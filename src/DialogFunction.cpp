@@ -28,6 +28,7 @@
 #include <qwt_plot_curve.h>
 #include <qwt_plot_intervalcurve.h>
 #include <qwt_series_data.h>
+#include <qwt_scale_div.h>
 #include <QtGui/QPen>
 #include <QtWidgets/QMenu>
 #include <QtGui/QCursor>
@@ -35,6 +36,7 @@
 #include <QtGui/QVector2D>
 
 #include <boost/bind.hpp>
+#include <algorithm>
 
 DialogFunction::DialogFunction( const LinearFunction::Description::Ptr& pDescription,
 								const QPolygonF& curveSamples,
@@ -90,7 +92,7 @@ void DialogFunction::onInsertPoint()
 		QPointF newPoint;
 		newPoint.setX(widgetPlot->invTransform(_pCurve->xAxis(), point.x()));
 		newPoint.setY(widgetPlot->invTransform(_pCurve->yAxis(), point.y()));
-		QPolygonF::iterator it = qLowerBound(samples.begin(), samples.end(), newPoint, boost::bind(&QPointF::x, _1) < boost::bind(&QPointF::x, _2));
+		QPolygonF::iterator it = std::lower_bound(samples.begin(), samples.end(), newPoint, boost::bind(&QPointF::x, _1) < boost::bind(&QPointF::x, _2));
 		samples.insert(it, newPoint);
 		_pCurve->setSamples(samples);
 		widgetPlot->replot();

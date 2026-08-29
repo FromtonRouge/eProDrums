@@ -24,7 +24,9 @@
 #include "qwt_plot_magnifier.h"
 #include "qwt_plot_canvas.h"
 #include "qwt_plot.h"
+#include <qwt_text.h>
 #include <QMouseEvent>
+#include <QPen>
 #include <boost/format.hpp>
 #include <cmath>
 #include <iostream>
@@ -36,15 +38,15 @@ EProPlotZoomer::EProPlotZoomer(QwtPlotCanvas* pCanvas)
 	_plotPanner = new QwtPlotPanner(pCanvas);
 	_plotPanner->setAxisEnabled(QwtPlot::xBottom, true);
 	_plotPanner->setAxisEnabled(QwtPlot::yLeft, true);
-	_plotPanner->setMouseButton(Qt::MidButton);
+	_plotPanner->setMouseButton(Qt::MiddleButton);
 	_plotPanner->setEnabled(true);
 
 	// Plot magnifier, allow zooming by wheel
 	_pPlotMagnifier = new QwtPlotMagnifier(pCanvas);
 	_pPlotMagnifier->setMouseButton(Qt::NoButton); // Zoom when clicking Qt::RightButton disabled
 
-	setRubberBandPen(QColor(Qt::white));
-	setTrackerPen(QColor(Qt::white));
+	setRubberBandPen(QPen(QColor(Qt::white)));
+	setTrackerPen(QPen(QColor(Qt::white)));
 	setTrackerMode(AlwaysOn);
 
 	connect(this, SIGNAL(appended(const QPoint&)), this, SLOT(onPlotSelectionAppended(const QPoint&)));
@@ -64,14 +66,14 @@ void EProPlotZoomer::widgetMousePressEvent(QMouseEvent*	pMouseEvent)
 	case Qt::LeftButton:
 		{
 			_bModifierPressed = false;
-			setRubberBandPen(QColor(Qt::white));
-			setTrackerPen(QColor(Qt::white));
+			setRubberBandPen(QPen(QColor(Qt::white)));
+			setTrackerPen(QPen(QColor(Qt::white)));
 
 			Qt::KeyboardModifiers kbModifiers = pMouseEvent->modifiers();
 			if (kbModifiers & Qt::ControlModifier)
 			{
-				setRubberBandPen(QColor(Qt::green));
-				setTrackerPen(QColor(Qt::green));
+			setRubberBandPen(QPen(QColor(Qt::green)));
+			setTrackerPen(QPen(QColor(Qt::green)));
 				_bModifierPressed = true;
 				pNewMouseEvent = new QMouseEvent(pMouseEvent->type(), pMouseEvent->pos(), pMouseEvent->button(), pMouseEvent->buttons(), Qt::NoModifier);
 			}
@@ -104,8 +106,8 @@ void EProPlotZoomer::widgetMouseReleaseEvent(QMouseEvent* pMouseEvent)
 	case Qt::LeftButton:
 		{
 
-			setRubberBandPen(QColor(Qt::white));
-			setTrackerPen(QColor(Qt::white));
+			setRubberBandPen(QPen(QColor(Qt::white)));
+			setTrackerPen(QPen(QColor(Qt::white)));
 			_rect.first = 0;
 			_rect.second = 0;
 
@@ -123,7 +125,7 @@ void EProPlotZoomer::widgetMouseReleaseEvent(QMouseEvent* pMouseEvent)
 		{
 			break;
 		}
-	case Qt::MidButton:
+	case Qt::MiddleButton:
 		{
 			break;
 		}
@@ -150,8 +152,8 @@ void EProPlotZoomer::widgetKeyPressEvent(QKeyEvent*	pKeyEvent)
 	Qt::KeyboardModifiers kbModifiers = pKeyEvent->modifiers();
 	if (kbModifiers & Qt::ControlModifier)
 	{
-		setRubberBandPen(QColor(Qt::green));
-		setTrackerPen(QColor(Qt::green));
+			setRubberBandPen(QPen(QColor(Qt::green)));
+			setTrackerPen(QPen(QColor(Qt::green)));
 		_bModifierPressed = true;
 	}
 }
@@ -159,8 +161,8 @@ void EProPlotZoomer::widgetKeyPressEvent(QKeyEvent*	pKeyEvent)
 void EProPlotZoomer::widgetKeyReleaseEvent(QKeyEvent*	pKeyEvent)
 {
 	_bModifierPressed = false;
-	setRubberBandPen(QColor(Qt::white));
-	setTrackerPen(QColor(Qt::white));
+	setRubberBandPen(QPen(QColor(Qt::white)));
+	setTrackerPen(QPen(QColor(Qt::white)));
 	QwtPlotZoomer::widgetKeyReleaseEvent(pKeyEvent);
 }
 
@@ -170,20 +172,17 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 	const QPointF& point = invTransform(pointInPixel);
 	if (_bModifierPressed)
 	{
-		QString result((fmtMsg%point.x()%point.y()).str().c_str());
-		return result;
+		return QwtText((fmtMsg%point.x()%point.y()).str().c_str());
 	}
 	else
 	{
 		if (_rect.first==0 && _rect.second==0)
 		{
-			QString result((fmtMsg%point.x()%point.y()).str().c_str());
-			return result;
+			return QwtText((fmtMsg%point.x()%point.y()).str().c_str());
 		}
 		else
 		{
-			QString result((fmtMsg%_rect.first%_rect.second).str().c_str());
-			return result;
+			return QwtText((fmtMsg%_rect.first%_rect.second).str().c_str());
 		}
 	}
 }

@@ -23,6 +23,7 @@
 #include "EProPlotMarker.h"
 #include "EProPlotData.h"
 #include "qwt_plot.h"
+#include <qwt_text.h>
 #include <boost/format.hpp>
 #include <boost/bind.hpp>
 #include <boost/lambda/lambda.hpp>

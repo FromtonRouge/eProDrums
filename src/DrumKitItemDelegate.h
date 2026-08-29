@@ -54,7 +54,7 @@ public:
 		QSize result = QStyledItemDelegate::sizeHint(option, index);
 		if (index.column()==0)
 		{
-			int width = option.fontMetrics.width(Pad::getName(index.data().value<Pad::MidiDescription>().type));
+			int width = option.fontMetrics.horizontalAdvance(Pad::getName(index.data().value<Pad::MidiDescription>().type));
 			result.rwidth() += width + INDENT;
 		}
 		return result;

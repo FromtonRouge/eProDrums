@@ -1,88 +1,73 @@
-Windows
-=======
+Windows (CMake + vcpkg)
+========================
 
-Visual Studio 2010 Express
---------------------------
+Prerequisites
+-------------
 
-1.	Get the last portmidi library here (Windows section): http://sourceforge.net/p/portmedia/wiki/portmidi
-	
-		-	Build the portmidi.dll (read first portmidi\pm_win\README_WIN.txt)
-				
-			-	Download and install JDK http://www.oracle.com/technetwork/java/javase/downloads/index.html
-			-	Set the environment variable JAVA_HOME to the jdk installation path
-			-	Download and install CMake
-			-	Run CMake and set "Where is the source code" to the portmidi directory
-			-	Set "Where is to build the binaries" to a directory of your choice
-			-	Click on "Configure" and select your Visual Studio version
-			-	Click on "Generate", a portmidi.sln file is generated
-			-	Open portmidi.sln
-			-	Select "Release" and build the solution
-			
-		-	Copy manually pm_common/portmidi.h and porttime/porttime.h files into portmidi/include (does not exist)
+1. **Visual Studio 2022** with the "Desktop development with C++" workload
+2. **CMake** 3.21+ (included with Visual Studio or standalone)
+3. **Git**
+4. **vcpkg** cloned and bootstrapped, with `VCPKG_ROOT` set:
 
-2.	Download and install "Qt 5.2.1 for Windows 32-bit (VS 2010, OpenGL, 517 MB)" : http://qt-project.org/downloads
-		
-		-	Warning wroblem with boost and Qt (https://bugreports.qt-project.org/browse/QTBUG-29331)
-		-	Open mkspecs\win32-msvc2010\qmake.conf and change
+```powershell
+git clone https://github.com/microsoft/vcpkg.git D:\Dev\vcpkg
+D:\Dev\vcpkg\bootstrap-vcpkg.bat
+$env:VCPKG_ROOT = "D:\Dev\vcpkg"
+# Persist for future sessions:
+[System.Environment]::SetEnvironmentVariable("VCPKG_ROOT", "D:\Dev\vcpkg", "User")
+```
 
-				QMAKE_COMPILER_DEFINES += _MSC_VER=1600 _WIN32
-			to 
-				QMAKE_COMPILER_DEFINES += _WIN32
+Build
+-----
 
-3.	Get and build Qwt 6.1.0 library here : http://qwt.sourceforge.net
-		
-		-	Open qwtconfig.pri and change QWT_INSTALL_PREFIX in the win32 section to a folder of your choice
-		-	Build Qwt
-			
-				qmake
-				nmake
-				nmake install
+Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
 
-4.	Get and build Boost 1.55.0 library here : http://www.boost.org
+```powershell
+cd D:\Dev\eProDrums
+cmake --preset vcpkg-msvc-release
+cmake --build --preset release
+```
 
-5.	Define PORTMIDI\_DIR QWT\_DIR and BOOST\_DIR variable in the file eProDrums.pro (win32 section)
+The executable is at `build\release\src\Release\eProDrums.exe`.
 
-6.	Build eProDrums
-	
-		qmake
-		nmake release
+Deploy (copy Qt/Qwt DLLs next to the exe)
+-------------------------------------------
 
-Note:	To generate .vcxproj and .vcxproj.filters
+```powershell
+.\cmake\deploy-windows.ps1 -BuildDir ".\build\release\src\Release"
+```
 
-		qmake -spec win32-msvc2010 -tp vc
+Run
+---
+
+```powershell
+.\build\release\src\Release\eProDrums.exe
+```
+
+Qt Creator
+----------
+
+1. Open the root [`CMakeLists.txt`](CMakeLists.txt)
+2. Select kit **Desktop MSVC 2022** and preset **vcpkg MSVC Release**
+3. Build and run
 
 Linux (debian/ubuntu/raspbian)
 ==============================
 
-1.	Get portmidi
+Install system packages:
 
-		sudo apt-get install libportmidi-dev
+```bash
+sudo apt-get install cmake g++ libportmidi-dev libboost-all-dev \
+    qt6-base-dev qt6-svg-dev libqwt-qt6-dev
+```
 
-2.	Get Qt 5.2.1
+Configure and build (without vcpkg; adjust `VCPKG_TARGET_TRIPLET` or use a Linux preset if added):
 
-3.	Get Qwt 6.1.0 from sources (at this time 27/01/2013, there is no Qwt6 dev package)
+```bash
+cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+sudo cmake --install build
+eProDrums
+```
 
-		-	Download Qwt source code from : http://qwt.sourceforge.net
-		-	Edit qwtconfig.pri and change QWT_INSTALL_PREFIX like below
-
-    			QWT_INSTALL_PREFIX    = /usr
-
-		-	Build Qwt :
-			
-				qmake
-				make
-				sudo make install
-
-4.	Get Boost
-
-		sudo apt-get install libboost1.50-all-dev
-
-5.	Build eProDrums
-	
-		qmake
-		make
-		sudo make install
-
-6.	Run eProDrums
-
-		eProDrums
+Note: Linux build via vcpkg is possible with an `x64-linux` triplet preset; the manifest above is primarily validated on Windows MSVC.

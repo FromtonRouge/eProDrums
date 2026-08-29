@@ -1,0 +1,39 @@
+{
+  "name": "eprodrums",
+  "version-string": "2.0.0",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "widgets",
+        "gui",
+        "opengl",
+        "concurrent",
+        "windeployqt"
+      ]
+    },
+    "qtsvg",
+    "qwt",
+    "portmidi",
+    "boost-filesystem",
+    "boost-serialization",
+    "boost-thread",
+    "boost-chrono",
+    "boost-program-options",
+    "boost-iostreams",
+    "boost-multi-index",
+    "boost-signals2",
+    "boost-any",
+    "boost-variant",
+    "boost-algorithm",
+    "boost-lexical-cast",
+    "boost-assign",
+    "boost-unordered",
+    "boost-format",
+    "boost-bind",
+    "boost-lambda",
+    "boost-smart-ptr"
+  ],
+  "builtin-baseline": "114d9fe62faf35856b45cf55cb93b57028a45d63"
+}

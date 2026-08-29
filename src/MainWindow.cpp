@@ -43,7 +43,7 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QDoubleSpinBox>
-#include <QtWidgets/QUndoStack>
+#include <QUndoStack>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QFileInfo>
 

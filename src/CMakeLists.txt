@@ -1,0 +1,187 @@
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS
+    Widgets
+    OpenGL
+    OpenGLWidgets
+    Svg
+    PrintSupport
+    Concurrent
+)
+
+find_package(Boost REQUIRED COMPONENTS
+    filesystem
+    serialization
+    thread
+    chrono
+    program_options
+    iostreams
+)
+
+find_package(PortMidi CONFIG REQUIRED)
+find_package(unofficial-qwt CONFIG REQUIRED)
+
+set(EPRODRUMS_HEADERS
+    AbstractItemModel.h
+    AddMidiNote.h
+    AnyProperty.h
+    CmdInsertRows.h
+    CmdRemoveRows.h
+    CmdRemoveSlots.h
+    CmdSetData.h
+    DialogAbout.h
+    DialogFunction.h
+    DrumKitItemDelegate.h
+    DrumKitItemModel.h
+    DrumKitItemEditor.h
+    DrumNoteItemModel.h
+    DrumNoteItemDelegate.h
+    DrumNoteItemEditor.h
+    DrumKitMidiMap.h
+    EProPlot.h
+    EProPlotCurve.h
+    EProPlotData.h
+    EProPlotIntervalData.h
+    EProPlotMarker.h
+    EProPlotZoomer.h
+    GraphSubWindow.h
+    GroupData.h
+    HiHatPedalCurve.h
+    HiHatPedalElement.h
+    HiHatPositionCurve.h
+    MainWindow.h
+    MidiDevicesWidget.h
+    MidiEngine.h
+    MidiMessage.h
+    ModelIndex.h
+    Pad.h
+    PadHandler.h
+    PadNotesWidget.h
+    ParameterData.h
+    ParamItemDelegate.h
+    ParamItemEditor.h
+    ParamItemModel.h
+    ParamItemProxyModel.h
+    Property.h
+    Settings.h
+    SettingsDlg.h
+    Slot.h
+    SlotItemModel.h
+    SlotListView.h
+    TimeBar.h
+    TimeSlider.h
+    TimeSpinBox.h
+    TreeNode.h
+    TreeNodeData.h
+    TreeNodeItemModel.h
+    TreeViewParameters.h
+    UndoCommand.h
+    UserSettings.h
+)
+
+set(EPRODRUMS_SOURCES
+    AbstractItemModel.cpp
+    AddMidiNote.cpp
+    CmdInsertRows.cpp
+    CmdRemoveRows.cpp
+    CmdRemoveSlots.cpp
+    CmdSetData.cpp
+    DialogAbout.cpp
+    DialogFunction.cpp
+    DrumNoteItemEditor.cpp
+    EProPlot.cpp
+    EProPlotCurve.cpp
+    EProPlotData.cpp
+    EProPlotIntervalData.cpp
+    EProPlotMarker.cpp
+    EProPlotZoomer.cpp
+    GraphSubWindow.cpp
+    HiHatPedalCurve.cpp
+    HiHatPedalElement.cpp
+    HiHatPositionCurve.cpp
+    LinearFunction.cpp
+    main.cpp
+    MainWindow.cpp
+    MidiDevicesWidget.cpp
+    MidiEngine.cpp
+    MidiMessage.cpp
+    Pad.cpp
+    PadNotesWidget.cpp
+    Parameter.cpp
+    ParameterData.cpp
+    ParamItemDelegate.cpp
+    ParamItemEditor.cpp
+    ParamItemModel.cpp
+    ParamItemProxyModel.cpp
+    Settings.cpp
+    SettingsDlg.cpp
+    Slot.cpp
+    SlotItemModel.cpp
+    SlotListView.cpp
+    TimeBar.cpp
+    TimeSlider.cpp
+    TimeSpinBox.cpp
+    TreeNode.cpp
+    TreeNodeItemModel.cpp
+    TreeViewParameters.cpp
+    UserSettings.cpp
+)
+
+set(EPRODRUMS_FORMS
+    AddMidiNote.ui
+    DialogAbout.ui
+    DialogFunction.ui
+    MainWindow.ui
+    PadNotesWidget.ui
+    SettingsDlg.ui
+)
+
+qt_add_executable(eProDrums WIN32
+    ${EPRODRUMS_SOURCES}
+    ${EPRODRUMS_HEADERS}
+    ${EPRODRUMS_FORMS}
+    EProDrums.qrc
+)
+
+if(MSVC)
+    target_compile_options(eProDrums PRIVATE /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+    target_compile_definitions(eProDrums PRIVATE _SCL_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(eProDrums PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+endif()
+
+if(WIN32)
+    target_sources(eProDrums PRIVATE EProDrums.rc)
+endif()
+
+target_include_directories(eProDrums PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# vcpkg installs Qwt headers under include/qwt/; sources use #include <qwt_*.h>
+if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+    target_include_directories(eProDrums PRIVATE
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include/qwt")
+endif()
+
+target_link_libraries(eProDrums PRIVATE
+    Qt6::Widgets
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
+    Qt6::Svg
+    Qt6::PrintSupport
+    Qt6::Concurrent
+    Boost::filesystem
+    Boost::serialization
+    Boost::thread
+    Boost::chrono
+    Boost::program_options
+    Boost::iostreams
+    PortMidi::portmidi
+    unofficial::qwt::qwt
+)
+
+install(TARGETS eProDrums RUNTIME DESTINATION bin)

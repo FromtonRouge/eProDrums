@@ -24,6 +24,7 @@
 
 #include <qwt_plot_grid.h>
 #include <qwt_plot_marker.h>
+#include <qwt_text.h>
 
 #include <QPen>
 #include <QMenu>

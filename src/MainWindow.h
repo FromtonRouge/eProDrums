@@ -33,7 +33,9 @@
 #include <QtWidgets/QMainWindow>
 #include <QtCore/QProcess>
 
-#include <boost/iostreams/stream_buffer.hpp> 
+#include <boost/iostreams/stream_buffer.hpp>
+
+#include <memory>
 
 class ParamItemProxyModel;
 class Settings;
@@ -94,7 +96,7 @@ private:
 
 	MidiEngine				_midiEngine;
 
-	std::auto_ptr<Settings> _pSettings;
+	std::unique_ptr<Settings> _pSettings;
 	UserSettings			_userSettings;
 	Slot::List::iterator	_currentSlot;
 

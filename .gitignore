@@ -1,7 +1,19 @@
+# CMake / vcpkg
+build/
+vcpkg_installed/
+CMakeUserPresets.json
+out/
+
+# Qt Creator (user-specific)
+**/.qtcreator/
+*.pro.user
+
+# Legacy qmake
 install/
 src/generated/
 src/[d|D]ebug/
 src/[r|R]elease/
+src/build/
 src/moc_*
 src/qrc_*
 src/eProDrums
@@ -23,6 +35,4 @@ src/Thumbs.db
 *.qhc
 *.qch
 tags
-*.db
-*.db
 *.db

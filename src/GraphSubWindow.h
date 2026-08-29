@@ -19,6 +19,8 @@
 // 
 // ============================================================ 
 
+#pragma once
+
 #include <QtWidgets/QMdiSubWindow>
 
 #include "EProPlotCurve.h"

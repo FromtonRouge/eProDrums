@@ -27,6 +27,8 @@
 #include <QtWidgets/QSlider>
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QEvent>
 
 class QCheckBox;
 class QSpinBox;
@@ -49,7 +51,13 @@ public:
 	Slider(Qt::Orientation orientation, QWidget* pParent=NULL):QSlider(orientation, pParent) {}
 
 protected:
-	virtual void wheelEvent(QWheelEvent* event) {QApplication::instance()->notify(parent(), event);}
+	virtual void wheelEvent(QWheelEvent* event)
+	{
+		if (QWidget* p = parentWidget())
+		{
+			QCoreApplication::sendEvent(p, event);
+		}
+	}
 };
 
 /**

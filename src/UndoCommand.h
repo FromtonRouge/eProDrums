@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include <QtWidgets/QUndoCommand>
+#include <QUndoCommand>
 
 class UndoCommand : public QUndoCommand
 {

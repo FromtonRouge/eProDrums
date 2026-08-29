@@ -42,7 +42,7 @@ Settings::~Settings()
 
 fs::path Settings::getUserSettingsFile() const
 {
-	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::DataLocation);
+	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::AppDataLocation);
 	return fs::path(_qSettings.value("UserSettingsFile", paths.front() + "/").toString().toStdString());
 }
 
@@ -53,7 +53,7 @@ void Settings::setUserSettingsFile(const std::string& szUserSettingsFile)
 
 fs::path Settings::getDrumKitConfigPath() const
 {
-	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::DataLocation);
+	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::AppDataLocation);
 	return fs::path(_qSettings.value("DrumKitConfigFile", paths.front() + "/Kits/").toString().toStdString());
 }
 

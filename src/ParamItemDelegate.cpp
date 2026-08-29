@@ -189,7 +189,7 @@ void ParamItemDelegate::paint(QPainter* pPainter, const QStyleOptionViewItem& op
 	rect.moveBottom(point.y()+offset);	// Relative to up-left corner of the treeview
 
 	// Horizontal indent
-	const int INDENT(pPainter->fontMetrics().width("- "));
+	const int INDENT(pPainter->fontMetrics().horizontalAdvance("- "));
 	rect.moveLeft(point.x()+INDENT);	// Relative to up-left corner of the treeview
 	rect.setWidth(rect.width()-INDENT);
 
