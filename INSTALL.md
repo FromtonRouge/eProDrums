@@ -44,6 +44,24 @@ Run
 .\build\release\src\Release\eProDrums.exe
 ```
 
+Windows installer (Inno Setup)
+------------------------------
+
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`iscc` in PATH or default install path).
+
+Builds the app, deploys DLLs, generates Qt Help (`collection.qhc`, `doc.qch`), bundles Qt Assistant, and compiles the setup executable:
+
+```powershell
+$env:VCPKG_ROOT = "D:\Dev\vcpkg"
+cmake --preset vcpkg-msvc-release
+cmake --build --preset release
+.\cmake\build-installer.ps1
+```
+
+Output: `installer\output\eProDrums-2.0.0-setup.exe`
+
+Use `-SkipBuild` if the Release binary is already built. The first run installs `qttools[assistant]` via vcpkg classic mode (extra time, one-time; requires `VCPKG_ROOT`).
+
 Qt Creator
 ----------
 

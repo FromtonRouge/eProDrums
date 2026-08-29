@@ -38,5 +38,12 @@ if (-not $windeployqt) {
 }
 
 Write-Host "Deploying $exe with $windeployqt ..."
-& $windeployqt $exe --no-translations
+$prevErrorAction = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $windeployqt $exe --no-translations 2>&1 | ForEach-Object { Write-Host $_ }
+$deployExit = $LASTEXITCODE
+$ErrorActionPreference = $prevErrorAction
+if ($deployExit -ne 0) {
+    throw "windeployqt failed with exit code $deployExit"
+}
 Write-Host "Done."

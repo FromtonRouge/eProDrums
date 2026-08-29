@@ -3,6 +3,7 @@ build/
 vcpkg_installed/
 CMakeUserPresets.json
 out/
+installer/output/
 
 # Qt Creator (user-specific)
 **/.qtcreator/
