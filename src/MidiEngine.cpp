@@ -115,6 +115,7 @@ MidiEngine::~MidiEngine()
 void MidiEngine::start(int midiInId, int midiOutId)
 {
 	clearAverageLatency();
+	clearActiveNotes();
 
 	Pm_Initialize();
 
@@ -168,6 +169,7 @@ void MidiEngine::start(int midiInId, int midiOutId)
 void MidiEngine::stop()
 {
 	Pt_Stop();
+	clearActiveNotes();
 
 	if (_pMidiOut)
 	{
@@ -198,6 +200,11 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 
 		if (error==pmNoError)
 		{
+			if (midiMessage.isNoteOnMsg() && midiMessage.getValue() > 0)
+			{
+				trackSentNoteOn(midiMessage);
+			}
+
 			if (!midiMessage.isControllerMsg())
 			{
 				// Note on message = 9
@@ -247,29 +254,28 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			data2 = Pm_MessageData2(buffer[i].message);
 
 			MidiMessage midiMessage(timestamp, status, data1, data2);
+
+			if (midiMessage.isNoteOnMsg() && midiMessage.getValue() == 0)
+			{
+				midiMessage.setAsNoteOff();
+			}
+
 			emit signalMidiIn(midiMessage);
 
-			// First filtering, we get only note-on and controller messages
-			if (midiMessage.isNoteOnMsg() || midiMessage.isControllerMsg())
+			// First filtering, we get note-on, note-off and controller messages
+			if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
 			{
-				if (midiMessage.isNoteOnMsg() && midiMessage.getValue()==0)
+				if (classify(midiMessage))
 				{
-					// Ignore note-on with velocity 0 (it happens...)
-				}
-				else
-				{
-					if (classify(midiMessage))
+					if (_inputBufferLength==0)
 					{
-						if (_inputBufferLength==0)
-						{
-							// Transform the message now when no buffering
-							transform(midiMessage);
-						}
-						else
-						{
-							// Add the message in the midi buffer
-							_inputBufferedMessages.push_back(midiMessage);
-						}
+						// Transform the message now when no buffering
+						transform(midiMessage);
+					}
+					else
+					{
+						// Add the message in the midi buffer
+						_inputBufferedMessages.push_back(midiMessage);
 					}
 				}
 			}
@@ -284,6 +290,13 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 {
 	if (!_pCurrentSlot.get())
 	{
+		return;
+	}
+
+	if (currentMsg.isNoteOffMsg())
+	{
+		resolveNoteOff(currentMsg);
+		sendMidiMessage(currentMsg);
 		return;
 	}
 
@@ -364,6 +377,7 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 void MidiEngine::onSlotChanged(const Slot::Ptr& pSlot)
 {
 	_pCurrentSlot = pSlot;
+	clearActiveNotes();
 }
 
 void MidiEngine::onInputBufferChanged(int value)
@@ -393,6 +407,21 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 	if (midiMessage.isNoteOnMsg())
 	{
 		// Filtering, we only process notes defined in the drumkit, we also change the default output note
+		Pad::List::const_iterator it = pads.begin();
+		while (it!=pads.end())
+		{
+			const Pad::Ptr& pPad = *(it++);
+			if (pPad->isA(midiMessage.getOriginalNote()))
+			{
+				midiMessage.changeNoteTo(pPad.get(), false);
+				midiMessage.padType = pPad->type->get();
+				bAccepted = true;
+				break;
+			}
+		}
+	}
+	else if (midiMessage.isNoteOffMsg())
+	{
 		Pad::List::const_iterator it = pads.begin();
 		while (it!=pads.end())
 		{
@@ -949,4 +978,38 @@ void MidiEngine::popInputBuffer(PtTimestamp timestamp)
 			}
 		}
 	}
+}
+
+void MidiEngine::trackSentNoteOn(const MidiMessage& msg)
+{
+	_activeOutputNotes[getActiveNoteKey(msg)].push_back(msg.getOutputNote());
+}
+
+MidiEngine::ActiveNoteKey MidiEngine::getActiveNoteKey(const MidiMessage& msg)
+{
+	return ActiveNoteKey(static_cast<unsigned char>(msg.getStatus() & 0x0F), msg.getOriginalNote());
+}
+
+void MidiEngine::resolveNoteOff(MidiMessage& msg)
+{
+	ActiveNoteStack::iterator it = _activeOutputNotes.find(getActiveNoteKey(msg));
+	if (it == _activeOutputNotes.end() || it->second.empty())
+	{
+		// No tracked NOTE ON: keep the default output note set by classify()
+		return;
+	}
+
+	const MidiMessage::Data outputNote = it->second.back();
+	it->second.pop_back();
+	if (it->second.empty())
+	{
+		_activeOutputNotes.erase(it);
+	}
+
+	msg.changeNoteTo(outputNote, false);
+}
+
+void MidiEngine::clearActiveNotes()
+{
+	_activeOutputNotes.clear();
 }

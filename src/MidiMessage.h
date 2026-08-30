@@ -85,6 +85,11 @@ public:
 	Data getOutputNote() const {return _outputNote;}
 	Data getValue() const { return _data2;}
 	void setValue(Data value) {_data2 = value;}
+	void setAsNoteOff()
+	{
+		_status = (_status & 0x0F) | 0x80;
+		_data2 = 0;
+	}
 	void changeNoteTo(Pad* pPad, bool bChangeModifiedState=true);
 	void changeNoteTo(Data note, bool bChangeModifiedState=true);
 

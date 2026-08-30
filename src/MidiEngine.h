@@ -30,6 +30,9 @@
 
 #include <boost/filesystem.hpp>
 
+#include <deque>
+#include <map>
+
 class DrumKitMidiMap;
 
 class MidiEngine : public QObject
@@ -72,8 +75,14 @@ private:
 	void sendMidiMessages(MidiMessage::List& midiMessages, bool bForce);
 	void clearAverageLatency();
 	void popInputBuffer(PtTimestamp t);
+	void trackSentNoteOn(const MidiMessage& msg);
+	void resolveNoteOff(MidiMessage& msg);
+	void clearActiveNotes();
 
-private:
+	typedef std::pair<unsigned char, MidiMessage::Data> ActiveNoteKey;
+	typedef std::map<ActiveNoteKey, std::deque<MidiMessage::Data>> ActiveNoteStack;
+	static ActiveNoteKey getActiveNoteKey(const MidiMessage& msg);
+
 	PmStream*	_pMidiIn;
 	PmStream*	_pMidiOut;
 
@@ -88,4 +97,5 @@ private:
 	Slot::Ptr					_pCurrentSlot;
 	MidiDevice::List			_midiInDevices;
 	MidiDevice::List			_midiOutDevices;
+	ActiveNoteStack				_activeOutputNotes;
 };
