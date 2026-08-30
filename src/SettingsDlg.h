@@ -59,6 +59,9 @@ public:
 
 	virtual void accept();
 
+public slots:
+	void forwardMidiIn(const MidiMessage& msg);
+
 private Q_SLOTS:
 
 	void on_treeWidget_itemSelectionChanged();

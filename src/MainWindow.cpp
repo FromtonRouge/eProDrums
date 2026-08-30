@@ -103,8 +103,11 @@ MainWindow::MainWindow():
 	toolBar->addAction(actionSettings);
 	toolBar->addSeparator();
 	_pMidiDevicesWidget = new MidiDevicesWidget(this);
-	connect(_pMidiDevicesWidget, SIGNAL(signalStart(int, int)), &_midiEngine, SLOT(start(int, int)));
+	connect(_pMidiDevicesWidget, SIGNAL(signalStart(QString,QString,int,int)), &_midiEngine, SLOT(start(QString,QString,int,int)));
 	connect(_pMidiDevicesWidget, SIGNAL(signalStop()), &_midiEngine, SLOT(stop()));
+	connect(&_midiEngine, SIGNAL(signalStarted()), _pMidiDevicesWidget, SLOT(onEngineStarted()));
+	connect(&_midiEngine, SIGNAL(signalStartFailed()), _pMidiDevicesWidget, SLOT(onEngineStartFailed()));
+	connect(&_midiEngine, SIGNAL(signalStopped()), _pMidiDevicesWidget, SLOT(onEngineStopped()));
 	toolBar->addWidget(_pMidiDevicesWidget);
 	toolBar->addSeparator();
 
@@ -132,7 +135,7 @@ MainWindow::MainWindow():
 
 	// Building the time toolbar
 	TimeBar* pTimeBar = new TimeBar(this);
-	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), pTimeBar, SLOT(onMidiOut(const MidiMessage&)), Qt::QueuedConnection);
+	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), pTimeBar, SLOT(onMidiOut(const MidiMessage&)));
 	toolBarTime->setWindowTitle(tr("Time toolbar"));
 	toolBarTime->addWidget(pTimeBar);
 
@@ -146,11 +149,11 @@ MainWindow::MainWindow():
 
 	_pSettings->signalKitDefined.connect(boost::bind(&GraphSubWindow::onDrumKitLoaded, _pGrapSubWindow, _1, _2));
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
-	connect(&_midiEngine, SIGNAL(signalHiHatStartMoving(int, int, int)), _pGrapSubWindow, SLOT(onHiHatStartMoving(int, int, int)), Qt::QueuedConnection);
-	connect(&_midiEngine, SIGNAL(signalHiHatState(int)), _pGrapSubWindow, SLOT(onHiHatState(int)), Qt::QueuedConnection);
-	connect(&_midiEngine, SIGNAL(signalFootCancelStarted(int, int, int)), _pGrapSubWindow, SLOT(onFootCancelStarted(int, int, int)), Qt::QueuedConnection);
-	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)), Qt::QueuedConnection);
-	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)), Qt::QueuedConnection);
+	connect(&_midiEngine, SIGNAL(signalHiHatStartMoving(int, int, int)), _pGrapSubWindow, SLOT(onHiHatStartMoving(int, int, int)));
+	connect(&_midiEngine, SIGNAL(signalHiHatState(int)), _pGrapSubWindow, SLOT(onHiHatState(int)));
+	connect(&_midiEngine, SIGNAL(signalFootCancelStarted(int, int, int)), _pGrapSubWindow, SLOT(onFootCancelStarted(int, int, int)));
+	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)));
+	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), this, SLOT(onMidiEngineStarted()));
 	connect(&_midiEngine, SIGNAL(signalStopped()), this, SLOT(onMidiEngineStopped()));
 	connect(listViewSlots, SIGNAL(signalSlotChanged(const Slot::Ptr&)), this, SLOT(onSlotChanged(const Slot::Ptr&)));
@@ -515,7 +518,7 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 void MainWindow::on_actionSettings_triggered()
 {
 	SettingsDlg settings(_pSettings.get());
-	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SIGNAL(onMidiIn(const MidiMessage&)));
+	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
 	settings.exec();
 }
 

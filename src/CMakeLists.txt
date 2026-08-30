@@ -155,6 +155,8 @@ else()
     target_compile_options(eProDrums PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
 endif()
 
+target_compile_definitions(eProDrums PRIVATE EPRODRUMS_VERSION="${PROJECT_VERSION}")
+
 if(WIN32)
     target_sources(eProDrums PRIVATE EProDrums.rc)
 endif()

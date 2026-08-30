@@ -26,6 +26,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QMessageBox>
+#include <QtCore/QString>
 
 MidiDevicesWidget::MidiDevicesWidget(QWidget* pParent):QWidget(pParent)
 {
@@ -61,17 +62,31 @@ MidiDevicesWidget::~MidiDevicesWidget()
 {
 }
 
+void MidiDevicesWidget::setEngineReadyState()
+{
+	_pComboBoxMidiIn->setEnabled(true);
+	_pComboBoxMidiOut->setEnabled(true);
+	_pPushButtonStart->setEnabled(_pComboBoxMidiIn->count() > 0 && _pComboBoxMidiOut->count() > 0);
+	_pPushButtonStop->setEnabled(false);
+}
+
+void MidiDevicesWidget::setEngineRunningState()
+{
+	_pComboBoxMidiIn->setEnabled(false);
+	_pComboBoxMidiOut->setEnabled(false);
+	_pPushButtonStart->setEnabled(false);
+	_pPushButtonStop->setEnabled(true);
+}
+
 void MidiDevicesWidget::onMidiStart()
 {
-	int midiInId = getMidiInId();
-	int midiOutId = getMidiOutId();
-	if (midiInId>=0 && midiOutId>=0)
+	if (getMidiInId() >= 0 && getMidiOutId() >= 0)
 	{
-		_pComboBoxMidiIn->setEnabled(false);
-		_pComboBoxMidiOut->setEnabled(false);
-		_pPushButtonStart->setEnabled(false);
-		_pPushButtonStop->setEnabled(true);
-		emit signalStart(midiInId, midiOutId);
+		emit signalStart(
+			_pComboBoxMidiIn->currentText(),
+			_pComboBoxMidiOut->currentText(),
+			getMidiInId(),
+			getMidiOutId());
 	}
 	else
 	{
@@ -81,16 +96,27 @@ void MidiDevicesWidget::onMidiStart()
 
 void MidiDevicesWidget::onMidiStop()
 {
-	_pComboBoxMidiIn->setEnabled(true);
-	_pComboBoxMidiOut->setEnabled(true);
-	_pPushButtonStart->setEnabled(true);
-	_pPushButtonStop->setEnabled(false);
 	emit signalStop();
+}
+
+void MidiDevicesWidget::onEngineStarted()
+{
+	setEngineRunningState();
+}
+
+void MidiDevicesWidget::onEngineStartFailed()
+{
+	setEngineReadyState();
+}
+
+void MidiDevicesWidget::onEngineStopped()
+{
+	setEngineReadyState();
 }
 
 bool MidiDevicesWidget::setMidiIn(const std::string& szMidiIn)
 {
-	int index = _pComboBoxMidiIn->findText(szMidiIn.c_str());
+	int index = _pComboBoxMidiIn->findText(QString::fromUtf8(szMidiIn.c_str()));
 	if (index>=0)
 	{
 		_pComboBoxMidiIn->setCurrentIndex(index);
@@ -107,7 +133,7 @@ bool MidiDevicesWidget::setMidiIn(const std::string& szMidiIn)
 
 bool MidiDevicesWidget::setMidiOut(const std::string& szMidiOut)
 {
-	int index = _pComboBoxMidiOut->findText(szMidiOut.c_str());
+	int index = _pComboBoxMidiOut->findText(QString::fromUtf8(szMidiOut.c_str()));
 	if (index>=0)
 	{
 		_pComboBoxMidiOut->setCurrentIndex(index);
@@ -158,7 +184,7 @@ void MidiDevicesWidget::setMidiInDevices(const MidiDevice::List& devices)
 	while (it!=devices.end())
 	{
 		const MidiDevice& device = *(it++);
-		_pComboBoxMidiIn->addItem(device.szName.c_str(), device.id);
+		_pComboBoxMidiIn->addItem(QString::fromUtf8(device.szName.c_str()), device.id);
 	}
 	_pComboBoxMidiIn->blockSignals(false);
 
@@ -176,7 +202,7 @@ void MidiDevicesWidget::setMidiOutDevices(const MidiDevice::List& devices)
 	while (it!=devices.end())
 	{
 		const MidiDevice& device = *(it++);
-		_pComboBoxMidiOut->addItem(device.szName.c_str(), device.id);
+		_pComboBoxMidiOut->addItem(QString::fromUtf8(device.szName.c_str()), device.id);
 	}
 	_pComboBoxMidiOut->blockSignals(false);
 

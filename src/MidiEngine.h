@@ -22,6 +22,9 @@
 #pragma once
 
 #include <QtCore/QObject>
+#include <QtCore/QTimer>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QString>
 #include "Pad.h"
 #include "Slot.h"
 
@@ -47,6 +50,7 @@ signals:
 	void signalHiHatState(int state);
 	void signalAverageLatency(double);
 	void signalStarted();
+	void signalStartFailed();
 	void signalStopped();
 
 public:
@@ -64,8 +68,11 @@ public:
 public slots:
 	void onSlotChanged(const Slot::Ptr&);
 	void onInputBufferChanged(int);
-	void start(int midiInId, int midiOutId);
+	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
+
+private slots:
+	void pollMidi();
 
 private:
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
@@ -78,6 +85,7 @@ private:
 	void trackSentNoteOn(const MidiMessage& msg);
 	void resolveNoteOff(MidiMessage& msg);
 	void clearActiveNotes();
+	void abortStart();
 
 	typedef std::pair<unsigned char, MidiMessage::Data> ActiveNoteKey;
 	typedef std::map<ActiveNoteKey, std::deque<MidiMessage::Data>> ActiveNoteStack;
@@ -98,4 +106,7 @@ private:
 	MidiDevice::List			_midiInDevices;
 	MidiDevice::List			_midiOutDevices;
 	ActiveNoteStack				_activeOutputNotes;
+	QTimer						_pollTimer;
+	QElapsedTimer				_midiClock;
+	bool						_running;
 };

@@ -10,7 +10,8 @@
         "gui",
         "opengl",
         "concurrent",
-        "windeployqt"
+        "windeployqt",
+        "png"
       ]
     },
     "qtsvg",

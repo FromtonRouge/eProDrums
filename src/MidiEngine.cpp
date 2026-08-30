@@ -35,6 +35,64 @@
 #include <boost/shared_ptr.hpp>
 #include <boost/format.hpp>
 
+namespace {
+
+bool deviceMatches(const PmDeviceInfo* pInfo, const QString& deviceName, bool wantInput)
+{
+	if (!pInfo || deviceName.isEmpty() || !pInfo->name)
+	{
+		return false;
+	}
+
+	if (wantInput && !pInfo->input)
+	{
+		return false;
+	}
+
+	if (!wantInput && !pInfo->output)
+	{
+		return false;
+	}
+
+	return QString::fromUtf8(pInfo->name) == deviceName;
+}
+
+int findDeviceIdByName(const QString& deviceName, bool wantInput)
+{
+	if (deviceName.isEmpty())
+	{
+		return -1;
+	}
+
+	for (int deviceId = 0; deviceId < Pm_CountDevices(); ++deviceId)
+	{
+		const PmDeviceInfo* pInfo = Pm_GetDeviceInfo(deviceId);
+		if (deviceMatches(pInfo, deviceName, wantInput))
+		{
+			return deviceId;
+		}
+	}
+	return -1;
+}
+
+int resolveDeviceId(int hintId, const QString& deviceName, bool wantInput)
+{
+	if (deviceName.isEmpty())
+	{
+		return -1;
+	}
+
+	const PmDeviceInfo* pHint = Pm_GetDeviceInfo(hintId);
+	if (deviceMatches(pHint, deviceName, wantInput))
+	{
+		return hintId;
+	}
+
+	return findDeviceIdByName(deviceName, wantInput);
+}
+
+} // namespace
+
 /**
  * Compute current speed, accel and jerk
  */
@@ -67,14 +125,6 @@ void computeSpeedAccelAndJerk(const MidiMessage& previous, MidiMessage& rCurrent
 	}
 }
 
-/**
- * readMidi is called every milliseconds.
- */
-void readMidi(PtTimestamp timestamp, void* pUserData)
-{
-	static_cast<MidiEngine*>(pUserData)->processMidi(timestamp);
-}
-
 MidiEngine::MidiEngine():
 	_pMidiIn(NULL),
 	_pMidiOut(NULL),
@@ -82,9 +132,14 @@ MidiEngine::MidiEngine():
 	_countLatency(0),
 	_inputBufferLength(0),
 	_lastMsgSent(Pad::TYPE_COUNT),
-	_hiHatControlCC(4)
+	_hiHatControlCC(4),
+	_running(false)
 {
 	qRegisterMetaType<MidiMessage>();
+
+	_pollTimer.setTimerType(Qt::PreciseTimer);
+	_pollTimer.setInterval(1);
+	connect(&_pollTimer, SIGNAL(timeout()), this, SLOT(pollMidi()));
 
 	Pm_Initialize();
 	int nbDevices = Pm_CountDevices();
@@ -112,7 +167,27 @@ MidiEngine::~MidiEngine()
 	stop();
 }
 
-void MidiEngine::start(int midiInId, int midiOutId)
+void MidiEngine::abortStart()
+{
+	_running = false;
+	_pollTimer.stop();
+
+	if (_pMidiOut)
+	{
+		Pm_Close(_pMidiOut);
+		_pMidiOut = NULL;
+	}
+
+	if (_pMidiIn)
+	{
+		Pm_Close(_pMidiIn);
+		_pMidiIn = NULL;
+	}
+
+	Pm_Terminate();
+}
+
+void MidiEngine::start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId)
 {
 	clearAverageLatency();
 	clearActiveNotes();
@@ -126,31 +201,56 @@ void MidiEngine::start(int midiInId, int midiOutId)
 #define TIME_INFO NULL
 #define LATENCY 0 // use zero latency because we want output to be immediate
 
-	PmError error = pmNoError;
+	const int midiInId = resolveDeviceId(midiInHintId, midiInName, true);
+	if (midiInId < 0)
+	{
+		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"),
+			tr("Midi in device not found: %1").arg(midiInName));
+		abortStart();
+		emit signalStartFailed();
+		return;
+	}
 
-	// Open Midi in device
 	const PmDeviceInfo* pDeviceInInfo = Pm_GetDeviceInfo(midiInId);
-	error = Pm_OpenInput(	&_pMidiIn, 
-			midiInId, 
+	const QString resolvedMidiInName = pDeviceInInfo && pDeviceInInfo->name
+		? QString::fromUtf8(pDeviceInInfo->name)
+		: midiInName;
+
+	PmError error = Pm_OpenInput(	&_pMidiIn,
+			midiInId,
 			DRIVER_INFO,
 			INPUT_BUFFER_SIZE,
 			TIME_PROC,
 			TIME_INFO);
 	if (error!=pmNoError)
 	{
-		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"), tr("Cannot open midi in %1, reason : %2").arg(pDeviceInInfo->name).arg(Pm_GetErrorText(error)));
+		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"),
+			tr("Cannot open midi in %1, reason : %2").arg(resolvedMidiInName).arg(Pm_GetErrorText(error)));
+		abortStart();
+		emit signalStartFailed();
 		return;
 	}
-	else
+
+	// Ignoring sysex, tick, song position etc...
+	Pm_SetFilter(_pMidiIn, PM_FILT_REALTIME | PM_FILT_SYSTEMCOMMON);
+
+	const int midiOutId = resolveDeviceId(midiOutHintId, midiOutName, false);
+	if (midiOutId < 0)
 	{
-		// Ignoring sysex, tick, song position etc...
-		Pm_SetFilter(_pMidiIn, PM_FILT_REALTIME | PM_FILT_SYSTEMCOMMON);
+		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"),
+			tr("Midi out device not found: %1").arg(midiOutName));
+		abortStart();
+		emit signalStartFailed();
+		return;
 	}
 
-	// Open Midi out device
 	const PmDeviceInfo* pDeviceOutInfo = Pm_GetDeviceInfo(midiOutId);
-	error = Pm_OpenOutput(	&_pMidiOut, 
-			midiOutId, 
+	const QString resolvedMidiOutName = pDeviceOutInfo && pDeviceOutInfo->name
+		? QString::fromUtf8(pDeviceOutInfo->name)
+		: midiOutName;
+
+	error = Pm_OpenOutput(	&_pMidiOut,
+			midiOutId,
 			DRIVER_INFO,
 			OUTPUT_BUFFER_SIZE,
 			TIME_PROC,
@@ -158,18 +258,35 @@ void MidiEngine::start(int midiInId, int midiOutId)
 			LATENCY);
 	if (error!=pmNoError)
 	{
-		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"), tr("Cannot open midi out %1, reason : %2").arg(pDeviceOutInfo->name).arg(Pm_GetErrorText(error)));
+		QMessageBox::critical(QApplication::activeWindow(), tr("Midi Error"),
+			tr("Cannot open midi out %1, reason : %2").arg(resolvedMidiOutName).arg(Pm_GetErrorText(error)));
+		abortStart();
+		emit signalStartFailed();
+		return;
 	}
 
-	// Now that midi in and out are opened we can start the timer (with millisecond accuracy)
-	Pt_Start(1, &readMidi, this);
+	_midiClock.start();
+	_pollTimer.start();
+	_running = true;
 	emit signalStarted();
+}
+
+void MidiEngine::pollMidi()
+{
+	processMidi(static_cast<PtTimestamp>(_midiClock.elapsed()));
 }
 
 void MidiEngine::stop()
 {
-	Pt_Stop();
+	_pollTimer.stop();
 	clearActiveNotes();
+
+	if (!_running)
+	{
+		return;
+	}
+
+	_running = false;
 
 	if (_pMidiOut)
 	{
@@ -194,7 +311,7 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 		const int NOT_USED(0); // no latency configuration
 		PmError error = Pm_WriteShort(_pMidiOut, NOT_USED, midiMessage.computeOutputMessage());
 
-		PtTimestamp tWrite = Pt_Time();
+		PtTimestamp tWrite = static_cast<PtTimestamp>(_midiClock.elapsed());
 		midiMessage.setSentTimestamp(tWrite);
 		_currentHiHatMsgControl.setSentTimestamp(tWrite);
 
@@ -234,6 +351,11 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 
 void MidiEngine::processMidi(PtTimestamp timestamp)
 {
+	if (!_pMidiIn)
+	{
+		return;
+	}
+
 	PmEvent buffer[5];
 	MidiMessage::Status status = 0;
 	MidiMessage::Data data1 = 0;

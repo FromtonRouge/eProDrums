@@ -24,6 +24,7 @@
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
 #include "Settings.h"
+#include "MidiMessage.h"
 
 #include <QtWidgets/QFileDialog>
 
@@ -68,6 +69,11 @@ SettingsDlg::SettingsDlg(Settings* pSettings, QWidget* pParent):QDialog(pParent)
 SettingsDlg::~SettingsDlg()
 {
 	_connectionToSettings.disconnect();
+}
+
+void SettingsDlg::forwardMidiIn(const MidiMessage& msg)
+{
+	emit onMidiIn(msg);
 }
 
 void SettingsDlg::on_treeWidget_itemSelectionChanged()

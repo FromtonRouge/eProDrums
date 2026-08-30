@@ -33,7 +33,7 @@ class MidiDevicesWidget : public QWidget
 	Q_OBJECT
 
 signals:
-	void signalStart(int, int);
+	void signalStart(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void signalStop();
 
 public:
@@ -53,8 +53,14 @@ public:
 public slots:
 	void onMidiStart();
 	void onMidiStop();
+	void onEngineStarted();
+	void onEngineStartFailed();
+	void onEngineStopped();
 
 private:
+	void setEngineReadyState();
+	void setEngineRunningState();
+
 	int getMidiInId() const;
 	int getMidiOutId() const;
 

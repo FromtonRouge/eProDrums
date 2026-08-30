@@ -30,6 +30,10 @@
 
 #include <iostream>
 
+#ifndef EPRODRUMS_VERSION
+#define EPRODRUMS_VERSION "2.0.0"
+#endif
+
 int main(int argc, char** argv)
 {
 	int programResult = EXIT_FAILURE;
@@ -59,7 +63,7 @@ int main(int argc, char** argv)
 	QApplication theApp(argc, argv);
 	QApplication::setOrganizationName("FromtonRouge");	// Same in .nsi file (WIN32)
 	QApplication::setApplicationName("eProDrums");		// Same in .nsi file (WIN32)
-	QApplication::setApplicationVersion("dev");
+	QApplication::setApplicationVersion(EPRODRUMS_VERSION);
 
 	// Program option help
 	if (vm.count("help"))
