@@ -170,6 +170,16 @@ public:
 
 	const DrumKitMidiMap& getDrumKit() const {return _drumKit;}
 
+	void clearAllInputNotes()
+	{
+		DrumKitMidiMap::Description& desc = _drumKit.getDescription();
+		if (desc.pads.empty())
+			return;
+		for (size_t i = 0; i < desc.pads.size(); ++i)
+			desc.pads[i].inputNotes.clearMidiNote();
+		emit dataChanged(index(0, 3), index(rowCount() - 1, 3));
+	}
+
 	void setDrumKit(const DrumKitMidiMap& drumKit)
 	{
 		if (rowCount())

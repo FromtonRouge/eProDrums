@@ -28,6 +28,7 @@
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTableWidgetItem>
 #include <QtWidgets/QMenu>
+#include <algorithm>
 #include <boost/lexical_cast.hpp>
 
 AddMidiNote::AddMidiNote(const Pad::MidiDescription& padDescription):
@@ -42,14 +43,26 @@ AddMidiNote::AddMidiNote(const Pad::MidiDescription& padDescription):
 	connect(_pActionAdd, SIGNAL(triggered(bool)), this, SLOT(onActionAddTriggered(bool)));
 	_pActionRemove = _pMenu->addAction(tr("Remove"));
 	connect(_pActionRemove, SIGNAL(triggered(bool)), this, SLOT(onActionRemoveTriggered(bool)));
+	_pMenu->addSeparator();
+	_pActionClear = _pMenu->addAction(tr("Clear"));
+	connect(_pActionClear, SIGNAL(triggered(bool)), this, SLOT(onActionClearTriggered(bool)));
+	_pActionRemove->setShortcut(QKeySequence::Delete);
+	_pActionRemove->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+	addAction(_pActionRemove);
 
 	connect(tableViewNotes, SIGNAL(customContextMenuRequested(const QPoint&)), this, SLOT(onCustomContextMenuRequested(const QPoint&)));
 	tableViewNotes->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	tableViewNotes->verticalHeader()->hide();
 	tableViewNotes->horizontalHeader()->setStretchLastSection(true);
+	tableViewNotes->setSelectionBehavior(QAbstractItemView::SelectRows);
+	tableViewNotes->setEditTriggers(QAbstractItemView::DoubleClicked);
 	tableViewNotes->setModel(_pDrumNoteItemModel.get());
 	tableViewNotes->setItemDelegate(_pDrumNoteItemDelegate.get());
+
+	connect(tableViewNotes->selectionModel(), SIGNAL(selectionChanged(QItemSelection,QItemSelection)),
+		this, SLOT(updateContextMenuActions()));
+	updateContextMenuActions();
 
 	setPadDescription(padDescription);
 
@@ -63,35 +76,78 @@ AddMidiNote::~AddMidiNote()
 
 void AddMidiNote::onCustomContextMenuRequested(const QPoint&)
 {
+	updateContextMenuActions();
+	_pMenu->exec(QCursor::pos());
+}
+
+void AddMidiNote::updateContextMenuActions()
+{
 	QItemSelectionModel* pItemSelectionModel = tableViewNotes->selectionModel();
 	if (pItemSelectionModel)
 	{
-		QModelIndexList selected = pItemSelectionModel->selectedIndexes();
-		_pActionAdd->setEnabled(selected.empty());
-		_pActionRemove->setEnabled(!selected.empty());
+		const bool hasSelection = pItemSelectionModel->hasSelection();
+		_pActionAdd->setEnabled(!hasSelection);
+		_pActionRemove->setEnabled(hasSelection);
 	}
-
-	_pMenu->exec(QCursor::pos());
+	_pActionClear->setEnabled(_pDrumNoteItemModel->rowCount() > 0);
 }
 
 void AddMidiNote::onActionAddTriggered(bool)
 {
 	int row = _pDrumNoteItemModel->add();
 	tableViewNotes->openPersistentEditor(_pDrumNoteItemModel->index(row, 1));
+	updateContextMenuActions();
 }
 
 void AddMidiNote::onActionRemoveTriggered(bool)
 {
 	QItemSelectionModel* pItemSelectionModel = tableViewNotes->selectionModel();
-	if (pItemSelectionModel)
+	if (!pItemSelectionModel || !pItemSelectionModel->hasSelection())
+		return;
+
+	QModelIndexList selected = pItemSelectionModel->selectedRows();
+	if (selected.isEmpty())
+		return;
+
+	QList<int> rows;
+	for (const QModelIndex& idx : selected)
+		rows.append(idx.row());
+	std::sort(rows.begin(), rows.end());
+	rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+
+	const int firstRemoved = rows.first();
+
+	for (int i = rows.size() - 1; i >= 0; --i)
+		_pDrumNoteItemModel->removeRow(rows[i]);
+
+	const int rowCount = _pDrumNoteItemModel->rowCount();
+	if (rowCount > 0)
 	{
-		QModelIndexList selected = pItemSelectionModel->selectedIndexes();
-		while (!selected.empty())
-		{
-			_pDrumNoteItemModel->removeRow(selected[0].row());
-			selected = pItemSelectionModel->selectedIndexes();
-		}
+		const int rowToSelect = qMin(firstRemoved, rowCount - 1);
+		const QModelIndex index = _pDrumNoteItemModel->index(rowToSelect, 0);
+		pItemSelectionModel->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		tableViewNotes->setCurrentIndex(index);
 	}
+
+	updateContextMenuActions();
+}
+
+void AddMidiNote::onActionClearTriggered(bool)
+{
+	const int rowCount = _pDrumNoteItemModel->rowCount();
+	if (rowCount == 0)
+		return;
+
+	for (int i = 0; i < rowCount; ++i)
+		tableViewNotes->closePersistentEditor(_pDrumNoteItemModel->index(i, 1));
+
+	_pDrumNoteItemModel->removeRows(0, rowCount);
+
+	QItemSelectionModel* pItemSelectionModel = tableViewNotes->selectionModel();
+	if (pItemSelectionModel)
+		pItemSelectionModel->clearSelection();
+
+	updateContextMenuActions();
 }
 
 DrumNotes AddMidiNote::getNotes() const
@@ -105,6 +161,7 @@ void AddMidiNote::onMidiNoteOn(const MidiMessage& midiMessage)
 	{
 		int row = _pDrumNoteItemModel->add(midiMessage.getOriginalNote());
 		tableViewNotes->openPersistentEditor(_pDrumNoteItemModel->index(row, 1));
+		updateContextMenuActions();
 	}
 }
 

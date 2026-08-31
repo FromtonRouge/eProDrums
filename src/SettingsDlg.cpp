@@ -23,10 +23,12 @@
 #include "DrumKitItemModel.h"
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
+#include "PadNotesWidget.h"
 #include "Settings.h"
 #include "MidiMessage.h"
 
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QMessageBox>
 
 #include <boost/bind.hpp>
 
@@ -157,6 +159,25 @@ void SettingsDlg::on_pushButtonSetupDrumKit_clicked(bool)
 			// Cancel
 			break;
 		}
+	}
+}
+
+void SettingsDlg::on_pushButtonClearDrumKit_clicked(bool)
+{
+	if (QMessageBox::question(this, tr("Clear Drum Kit"),
+			tr("Clear all input note mappings for every pad?"),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		return;
+
+	_pDrumKitItemModel->clearAllInputNotes();
+
+	const DrumKitMidiMap::Description& description = _pDrumKitItemModel->getDrumKit().getDescription();
+	for (int i = 0; i < _pDrumKitItemModel->rowCount(); ++i)
+	{
+		const QModelIndex idx = _pDrumKitItemModel->index(i, 3);
+		PadNotesWidget* pWidget = qobject_cast<PadNotesWidget*>(tableViewDrumKit->indexWidget(idx));
+		if (pWidget)
+			pWidget->setPadDescription(description.pads[i]);
 	}
 }
 

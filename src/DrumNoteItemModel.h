@@ -194,15 +194,18 @@ public:
 
 	virtual bool removeRows(int row, int count, const QModelIndex & parent = QModelIndex())
 	{
+		if (count <= 0 || row < 0 || row + count > rowCount())
+			return false;
+
 		beginRemoveRows(parent, row, row+count-1);
-		for (int i=row;i<row+count;++i)
+		for (int i = row + count - 1; i >= row; --i)
 		{
 			_drumNotes.eraseMidiNote(_drumNotes._container[i].midiNote);
 		}
 		endRemoveRows();
 
-		// Update all lines
-		emit dataChanged(index(0, 0), index(rowCount()-1, columnCount()-1));
+		if (rowCount() > 0)
+			emit dataChanged(index(0, 0), index(rowCount()-1, columnCount()-1));
 		return true;
 	}
 

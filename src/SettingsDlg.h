@@ -67,6 +67,7 @@ private Q_SLOTS:
 	void on_treeWidget_itemSelectionChanged();
 	void on_stackedWidget_currentChanged(int);
 	void on_pushButtonSetupDrumKit_clicked(bool checked=false);
+	void on_pushButtonClearDrumKit_clicked(bool checked=false);
 	void on_pushButtonOpen_clicked(bool checked=false);
 	void on_pushButtonSave_clicked(bool checked=false);
 	void on_spinBoxRefreshPeriod_valueChanged(int value);

@@ -54,6 +54,8 @@ protected slots:
 	void onCustomContextMenuRequested(const QPoint&);
 	void onActionAddTriggered(bool);
 	void onActionRemoveTriggered(bool);
+	void onActionClearTriggered(bool);
+	void updateContextMenuActions();
 
 private:
 	boost::scoped_ptr<DrumNoteItemModel>	_pDrumNoteItemModel;
@@ -61,5 +63,6 @@ private:
 	QMenu*									_pMenu;
 	QAction*								_pActionAdd;
 	QAction*								_pActionRemove;
+	QAction*								_pActionClear;
 	int _prevNextState;
 };
