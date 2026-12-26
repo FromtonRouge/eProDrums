@@ -84,6 +84,8 @@ public:
 				rect.moveLeft(point.x()+INDENT);			// Relative to up-left corner of the treeview
 				rect.setWidth(rect.width()-INDENT);
 
+				// The background doesn't follow the system theme, so the text color must depend on it
+				painter->setPen(qGray(lighterColor.rgb()) >= 128 ? Qt::black : Qt::white);
 				painter->drawText(rect, Qt::AlignLeft, Pad::getName(description.type));
 				painter->restore();
 				break;
