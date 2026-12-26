@@ -26,6 +26,8 @@
 
 #include <QtWidgets/QWidget>
 
+#include <map>
+
 class MidiMessage;
 
 class PadNotesWidget : public QWidget, private Ui::PadNotesWidget
@@ -36,8 +38,13 @@ public:
 	PadNotesWidget(QWidget* pParent);
 	virtual ~PadNotesWidget();
 
-	void setPadDescription(const Pad::MidiDescription& description);
-	const Pad::MidiDescription& getPadDescription() const {return _padDescription;}
+	/**
+	 * @param title Title of the dialog used to edit the notes
+	 * @param padType The hit zones depend on the pad
+	 * @param conflicts Notes already used elsewhere, with the name of their owner
+	 */
+	void setNotes(const QString& title, Pad::Type padType, const DrumNotes& notes, const std::map<int, QString>& conflicts);
+	const DrumNotes& getNotes() const {return _padDescription.inputNotes;}
 
 signals:
 	void onMidiIn(const MidiMessage&);
@@ -48,9 +55,10 @@ private slots:
 	void on_pushButtonRemove_clicked(bool checked=false);
 
 private:
-	void addMidiNote(int note);
-	void setDrumNotes(const DrumNotes& notes);
+	void updateList();
 
 private:
-	Pad::MidiDescription _padDescription;
+	Pad::MidiDescription	_padDescription;
+	QString					_title;
+	std::map<int, QString>	_conflicts;
 };

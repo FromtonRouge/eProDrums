@@ -53,6 +53,10 @@ set(EPRODRUMS_HEADERS
     GraphSubWindow.h
     GroupData.h
     HiHatPedalCurve.h
+    HitFilter.h
+    HitGraphWidget.h
+    HitHistory.h
+    HitHistoryItemModel.h
     HiHatPedalElement.h
     HiHatPositionCurve.h
     MainWindow.h
@@ -81,7 +85,13 @@ set(EPRODRUMS_HEADERS
     TreeNodeData.h
     TreeNodeItemModel.h
     TreeViewParameters.h
+    Trigger.h
+    TriggerItemDelegate.h
+    TriggerConfig.h
+    TriggerItemModel.h
+    TriggerTableView.h
     UndoCommand.h
+    UniqueName.h
     UserSettings.h
 )
 
@@ -104,6 +114,10 @@ set(EPRODRUMS_SOURCES
     EProPlotZoomer.cpp
     GraphSubWindow.cpp
     HiHatPedalCurve.cpp
+    HitFilter.cpp
+    HitGraphWidget.cpp
+    HitHistory.cpp
+    HitHistoryItemModel.cpp
     HiHatPedalElement.cpp
     HiHatPositionCurve.cpp
     LinearFunction.cpp
@@ -131,6 +145,11 @@ set(EPRODRUMS_SOURCES
     TreeNode.cpp
     TreeNodeItemModel.cpp
     TreeViewParameters.cpp
+    TriggerItemDelegate.cpp
+    TriggerConfig.cpp
+    TriggerItemModel.cpp
+    TriggerTableView.cpp
+    UniqueName.cpp
     UserSettings.cpp
 )
 

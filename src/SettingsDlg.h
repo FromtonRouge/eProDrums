@@ -28,11 +28,18 @@
 #include <boost/filesystem.hpp>
 #include <boost/scoped_ptr.hpp>
 
+#include "TriggerConfig.h"
+
 #include <vector>
 
 // Forward declarations
 class DrumKitItemModel;
 class DrumKitItemDelegate;
+class HitHistory;
+class HitHistoryItemModel;
+class TriggerItemDelegate;
+class TriggerItemModel;
+class QTimer;
 class Settings;
 class MidiMessage;
 
@@ -46,6 +53,7 @@ class SettingsDlg : public QDialog, private Ui::SettingsDlg
 public:
 	enum SettingIndex
 	{
+		SETTING_TRIGGERS,
 		SETTING_DRUM_KIT,
 		SETTING_CURVE
 	};
@@ -54,10 +62,11 @@ signals:
 	void onMidiIn(const MidiMessage&);
 
 public:
-	SettingsDlg(Settings* pSettings, QWidget* pParent=NULL);
+	SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent=NULL);
 	virtual ~SettingsDlg();
 
 	virtual void accept();
+	virtual void reject();
 
 public slots:
 	void forwardMidiIn(const MidiMessage& msg);
@@ -66,8 +75,17 @@ private Q_SLOTS:
 
 	void on_treeWidget_itemSelectionChanged();
 	void on_stackedWidget_currentChanged(int);
-	void on_pushButtonSetupDrumKit_clicked(bool checked=false);
-	void on_pushButtonClearDrumKit_clicked(bool checked=false);
+	void on_pushButtonOpenTriggers_clicked(bool checked=false);
+	void on_pushButtonSaveTriggers_clicked(bool checked=false);
+	void on_pushButtonSetupNotes_clicked(bool checked=false);
+	void on_pushButtonClearNotes_clicked(bool checked=false);
+	void on_checkBoxSelectedTrigger_toggled(bool checked);
+	void on_pushButtonLoadHits_clicked(bool checked=false);
+	void on_pushButtonSaveHits_clicked(bool checked=false);
+	void on_pushButtonClearHits_clicked(bool checked=false);
+	void onTriggersChanged();
+	void onHitClicked(int row);
+	void updateHits();
 	void on_pushButtonOpen_clicked(bool checked=false);
 	void on_pushButtonSave_clicked(bool checked=false);
 	void on_spinBoxRefreshPeriod_valueChanged(int value);
@@ -78,11 +96,28 @@ private Q_SLOTS:
 
 private:
 
+	void selectDescription(size_t id);
+	void openDrumKit(const QString& filePath);
+	TriggerConfig getTriggerConfig() const;
+	void setTriggerConfig(const TriggerConfig& triggerConfig);
+	void setTriggersFile(const QString& filePath);
+	bool isTriggerConfigModified() const;
+	bool confirmTriggersSaved();
+	bool openTriggers(const QString& filePath);
+	bool saveTriggers(const QString& filePath);
 	void onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path& pathConfig = boost::filesystem::path());
 
 private:
 	Settings*								_pSettings;
 	boost::scoped_ptr<DrumKitItemModel>		_pDrumKitItemModel;
 	boost::scoped_ptr<DrumKitItemDelegate>	_pDrumKitItemDelegate;
+	HitHistory*								_pHitHistory;
+	boost::scoped_ptr<TriggerItemModel>		_pTriggerItemModel;
+	boost::scoped_ptr<TriggerItemDelegate>	_pTriggerItemDelegate;
+	boost::scoped_ptr<HitHistoryItemModel>	_pHitHistoryItemModel;
+	QTimer*									_pTimerHits;
+	QString									_triggersFile;		///< Used by the engine only after accept()
+	QByteArray								_savedTriggers;		///< To know if the triggers are modified
+	bool									_bKitApplied;		///< Some changes are already used by the engine
 	boost::signals2::connection				_connectionToSettings;
 };

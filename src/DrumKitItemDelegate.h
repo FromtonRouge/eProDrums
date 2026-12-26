@@ -33,17 +33,12 @@
 Q_DECLARE_METATYPE(Pad::MidiDescription)
 #endif
 
-class MidiMessage;
-
 /**
  * Drum item delegate for QListView.
  */
 class DrumKitItemDelegate : public QStyledItemDelegate
 {
 	Q_OBJECT
-
-signals:
-	void onMidiIn(const MidiMessage&);
 
 public:
 	DrumKitItemDelegate(QObject* pParent=NULL):QStyledItemDelegate(pParent) { }
@@ -119,13 +114,6 @@ public:
 				connect(pEditor, SIGNAL(editFinished(QWidget*)), this, SIGNAL(commitData(QWidget*)));
 				return pEditor;
 			}
-		case 3:
-			{
-				PadNotesWidget* pEditor = new PadNotesWidget(parent);
-				connect(this, SIGNAL(onMidiIn(const MidiMessage&)), pEditor, SIGNAL(onMidiIn(const MidiMessage&)));
-				connect(pEditor, SIGNAL(editFinished(QWidget*)), this, SIGNAL(commitData(QWidget*)));
-				return pEditor;
-			}
 		default:
 			{
 				break;
@@ -147,12 +135,6 @@ public:
 				break;
 			}
 
-		case 3:
-			{
-				PadNotesWidget* p = static_cast<PadNotesWidget*>(pEditor);
-				p->setPadDescription(index.data(Qt::EditRole).value<Pad::MidiDescription>());
-				break;
-			}
 		default:
 			{
 				QStyledItemDelegate::setEditorData(pEditor, index);
@@ -170,14 +152,6 @@ public:
 		case 2:
 			{
 				DrumKitItemEditor* pEditor = static_cast<DrumKitItemEditor*>(p1);
-				QVariant variant;
-				variant.setValue(pEditor->getPadDescription());
-				pModel->setData(index, variant);
-				break;
-			}
-		case 3:
-			{
-				PadNotesWidget* pEditor = static_cast<PadNotesWidget*>(p1);
 				QVariant variant;
 				variant.setValue(pEditor->getPadDescription());
 				pModel->setData(index, variant);

@@ -24,6 +24,7 @@
 #include "DrumKitMidiMap.h"
 
 #include <QtCore/QSettings>
+#include <QtCore/QString>
 
 #include <boost/filesystem.hpp>
 #include <boost/signals2.hpp>
@@ -58,6 +59,13 @@ public:
 	boost::filesystem::path getDrumKitConfigPath() const;
 	void setDrumKitConfigFile(const std::string& szDrumKitConfigFile);
 
+	/**
+	 * Triggers of the current physical drum kit.
+	 * @return empty string if the triggers have never been saved
+	 */
+	QString getTriggersConfigFile() const;
+	void setTriggersConfigFile(const QString& filePath);
+
 public:
 	std::string getMidiIn() const;
 	void setMidiIn(const std::string& szMidiIn);
@@ -80,6 +88,9 @@ public:
 	void saveDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void loadDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void reloadDrumKitMidiMap();
+
+private:
+	void onDrumKitLoaded(const boost::filesystem::path& pathConfig);
 
 private:
 	QSettings					_qSettings;				///< Core settings.

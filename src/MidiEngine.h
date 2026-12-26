@@ -27,6 +27,7 @@
 #include <QtCore/QString>
 #include "Pad.h"
 #include "Slot.h"
+#include "HitFilter.h"
 
 #include "MidiMessage.h"
 #include "MidiDevice.h"
@@ -77,6 +78,7 @@ private slots:
 private:
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
 	bool classify(MidiMessage& midiMessage);
+	bool isFalseHit(const MidiMessage& midiMessage);
 	void computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
 	void convertHiHat(MidiMessage& currentMsg, int targetType);
 	bool applyChameleon(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
@@ -105,6 +107,7 @@ private:
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;
 	int							_hiHatControlCC;
+	HitFilter					_hitFilter;
 	Slot::Ptr					_pCurrentSlot;
 	MidiDevice::List			_midiInDevices;
 	MidiDevice::List			_midiOutDevices;

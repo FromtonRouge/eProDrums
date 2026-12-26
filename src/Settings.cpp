@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "Settings.h"
+#include "TriggerConfig.h"
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QApplication>
 #include <QtCore/QStandardPaths>
@@ -55,6 +56,16 @@ fs::path Settings::getDrumKitConfigPath() const
 {
 	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::AppDataLocation);
 	return fs::path(_qSettings.value("DrumKitConfigFile", paths.front() + "/Kits/").toString().toStdString());
+}
+
+QString Settings::getTriggersConfigFile() const
+{
+	return _qSettings.value("TriggersConfigFile").toString();
+}
+
+void Settings::setTriggersConfigFile(const QString& filePath)
+{
+	_qSettings.setValue("TriggersConfigFile", filePath);
 }
 
 void Settings::setDrumKitConfigFile(const std::string& szDrumKitConfigFile)
@@ -122,13 +133,41 @@ void Settings::reloadDrumKitMidiMap()
 	loadDrumKitMidiMap(getDrumKitConfigPath());
 }
 
+/**
+ * The kit file only contains the pads, the triggers of the current physical drum kit are in another file.
+ */
+void Settings::onDrumKitLoaded(const boost::filesystem::path& pathConfig)
+{
+	const QString& triggersFile = getTriggersConfigFile();
+	if (!triggersFile.isEmpty())
+	{
+		TriggerConfig triggerConfig;
+		const QString& error = triggerConfig.load(triggersFile);
+		if (error.isEmpty())
+		{
+			// Keep the input notes of the kit if the triggers are not configured yet
+			if (triggerConfig.hasInputNotes() || !TriggerConfig(_drumKitMidiMap).hasInputNotes())
+			{
+				triggerConfig.applyTo(_drumKitMidiMap);
+			}
+		}
+		else
+		{
+			setTriggersConfigFile(QString());
+			QMessageBox::critical(QApplication::activeWindow(), QObject::tr("Error while loading configuration"),
+				QObject::tr("Error while loading the triggers.\n%1\n%2").arg(triggersFile, error));
+		}
+	}
+	signalKitDefined(&_drumKitMidiMap, pathConfig);
+}
+
 void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 {
 	if (pathConfig.empty())
 	{
 		// Default drum kit map
 		setDrumKitConfigFile("");
-		signalKitDefined(&_drumKitMidiMap, fs::path());
+		onDrumKitLoaded(fs::path());
 	}
 	else if (fs::exists(pathConfig))
 	{
@@ -140,7 +179,7 @@ void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 			{
 				ia >> BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
 				setDrumKitConfigFile(pathConfig.generic_string());
-				signalKitDefined(&_drumKitMidiMap, pathConfig);
+				onDrumKitLoaded(pathConfig);
 			}
 			catch (const std::exception& e)
 			{
@@ -151,14 +190,14 @@ void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 				// Default drum kit map
 				setDrumKitConfigFile("");
 				_drumKitMidiMap = DrumKitMidiMap();
-				signalKitDefined(&_drumKitMidiMap, fs::path());
+				onDrumKitLoaded(fs::path());
 			}
 		}
 		else
 		{
 			// Default drum kit map
 			setDrumKitConfigFile("");
-			signalKitDefined(&_drumKitMidiMap, fs::path());
+			onDrumKitLoaded(fs::path());
 		}
 	}
 	else
@@ -169,7 +208,7 @@ void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 
 		// Default drum kit map
 		setDrumKitConfigFile("");
-		signalKitDefined(&_drumKitMidiMap, fs::path());
+		onDrumKitLoaded(fs::path());
 	}
 }
 

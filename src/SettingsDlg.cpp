@@ -23,21 +23,33 @@
 #include "DrumKitItemModel.h"
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
-#include "PadNotesWidget.h"
+#include "HitHistory.h"
+#include "HitHistoryItemModel.h"
+#include "TriggerItemDelegate.h"
+#include "TriggerItemModel.h"
 #include "Settings.h"
 #include "MidiMessage.h"
 
+#include <QtCore/QFile>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QScrollBar>
+#include <QtCore/QTimer>
 
 #include <boost/bind.hpp>
 
 namespace fs = boost::filesystem;
 
-SettingsDlg::SettingsDlg(Settings* pSettings, QWidget* pParent):QDialog(pParent),
+SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent):QDialog(pParent),
 	_pSettings(pSettings),
 	_pDrumKitItemModel(new DrumKitItemModel()),
-	_pDrumKitItemDelegate(new DrumKitItemDelegate())
+	_pDrumKitItemDelegate(new DrumKitItemDelegate()),
+	_pHitHistory(pHitHistory),
+	_pTriggerItemModel(new TriggerItemModel()),
+	_pTriggerItemDelegate(new TriggerItemDelegate()),
+	_pHitHistoryItemModel(new HitHistoryItemModel()),
+	_pTimerHits(new QTimer(this)),
+	_bKitApplied(false)
 {
 	setupUi(this);
 
@@ -52,20 +64,63 @@ SettingsDlg::SettingsDlg(Settings* pSettings, QWidget* pParent):QDialog(pParent)
 	_connectionToSettings = _pSettings->signalKitDefined.connect(boost::bind(&SettingsDlg::onDrumKitLoaded, this, _1, _2));
 
 	// Qt connections
-	connect(this, SIGNAL(onMidiIn(const MidiMessage&)), _pDrumKitItemDelegate.get(), SIGNAL(onMidiIn(const MidiMessage&)));
+	connect(this, SIGNAL(onMidiIn(const MidiMessage&)), _pTriggerItemDelegate.get(), SIGNAL(onMidiIn(const MidiMessage&)));
 
 	// Building drum kit view
 	tableViewDrumKit->setModel(_pDrumKitItemModel.get());
 	tableViewDrumKit->setItemDelegate(_pDrumKitItemDelegate.get());
 	tableViewDrumKit->horizontalHeader()->setStretchLastSection(true);
 	tableViewDrumKit->verticalHeader()->hide();
+	tableViewDrumKit->verticalHeader()->setDefaultSectionSize(28);
+
+	// Building the trigger view
+	tableViewTriggers->setModel(_pTriggerItemModel.get());
+	tableViewTriggers->setItemDelegate(_pTriggerItemDelegate.get());
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 190);
+	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Stretch);
+	connect(_pTriggerItemModel.get(), SIGNAL(triggersChanged()), this, SLOT(onTriggersChanged()));
+	connect(tableViewTriggers->selectionModel(), SIGNAL(currentRowChanged(const QModelIndex&, const QModelIndex&)), this, SLOT(updateHits()));
+	connect(widgetGraph, SIGNAL(hitClicked(int)), this, SLOT(onHitClicked(int)));
+
+	// Building the hit view, not updated for each hit
+	tableViewHits->setModel(_pHitHistoryItemModel.get());
+	tableViewHits->setSelectionBehavior(QAbstractItemView::SelectRows);
+	tableViewHits->verticalHeader()->hide();
+	tableViewHits->verticalHeader()->setDefaultSectionSize(tableViewHits->fontMetrics().height()+6);
+	tableViewHits->horizontalHeader()->setStretchLastSection(true);
+	tableViewHits->setColumnWidth(HitHistoryItemModel::COLUMN_TRIGGER, 180);
+	_pTimerHits->setSingleShot(true);
+	_pTimerHits->setInterval(50);
+	connect(_pTimerHits, SIGNAL(timeout()), this, SLOT(updateHits()));
+	connect(_pHitHistory, &HitHistory::changed, this, [this]()
+	{
+		if (!_pTimerHits->isActive())
+		{
+			_pTimerHits->start();
+		}
+	});
+
+	// The pads have the same color in both views
+	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, [this](const QModelIndex& topLeft)
+	{
+		if (topLeft.column()<=1)
+		{
+			_pTriggerItemModel->setPads(_pDrumKitItemModel->getDrumKit().getDescription().pads);
+		}
+	});
+
+	splitterTriggers->setStretchFactor(0, 1);
+	splitterTriggers->setStretchFactor(1, 1);
+	splitterTriggers->setSizes(QList<int>() << 370 << 370);
 
 	// Set the default stacked widget
 	treeWidget->topLevelItem(0)->setSelected(true);
-	on_stackedWidget_currentChanged(SETTING_DRUM_KIT);
+	on_stackedWidget_currentChanged(SETTING_TRIGGERS);
 
 	// Load the drumkit
 	_pSettings->loadDrumKitMidiMap(_pSettings->getDrumKitConfigPath());
+	setTriggersFile(_pSettings->getTriggersConfigFile());
+	_savedTriggers = getTriggerConfig().toXml();
 }
 
 SettingsDlg::~SettingsDlg()
@@ -94,6 +149,11 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 {
 	switch (index)
 	{
+	case SETTING_TRIGGERS:
+		{
+			updateHits(); // The colors of the pads can be different
+			break;
+		}
 	case SETTING_DRUM_KIT:
 		{
 			break;
@@ -111,74 +171,141 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 	}
 }
 
-void SettingsDlg::on_pushButtonSetupDrumKit_clicked(bool)
+void SettingsDlg::onTriggersChanged()
+{
+	_pDrumKitItemModel->setTriggers(_pTriggerItemModel->getTriggers());
+	updateHits();
+}
+
+void SettingsDlg::updateHits()
+{
+	_pTimerHits->stop();
+	const int selectedTrigger = tableViewTriggers->getSelectedRow();
+
+	// Stay on the last hit, unless the user is looking at an older one
+	QScrollBar* pScrollBar = tableViewHits->verticalScrollBar();
+	const int position = pScrollBar->value();
+	const bool bAtEnd = position==pScrollBar->maximum();
+
+	_pHitHistoryItemModel->update(_pHitHistory->getHits(), *_pTriggerItemModel, checkBoxSelectedTrigger->isChecked()?selectedTrigger:-1);
+	widgetGraph->update(*_pHitHistoryItemModel, *_pTriggerItemModel, selectedTrigger);
+	_pTriggerItemModel->setStatistics(_pHitHistoryItemModel->getStatistics());
+
+	if (bAtEnd)
+	{
+		tableViewHits->scrollToBottom();
+	}
+	else
+	{
+		pScrollBar->setValue(position);
+	}
+
+	const bool bHits = !_pHitHistory->getHits().empty();
+	pushButtonSaveHits->setEnabled(bHits);
+	pushButtonClearHits->setEnabled(bHits);
+}
+
+/**
+ * Select the trigger of a hit and show this hit in the list.
+ */
+void SettingsDlg::onHitClicked(int row)
+{
+	const int trigger = _pHitHistoryItemModel->getRows()[row].result.trigger;
+	if (trigger>=0)
+	{
+		tableViewTriggers->selectRow(trigger); // The hits are updated
+	}
+	tableViewHits->selectRow(row);
+}
+
+void SettingsDlg::on_pushButtonSetupNotes_clicked(bool)
 {
 	AddMidiNote dlg;
 	dlg.showPrevNextButtons();
 	connect(this, SIGNAL(onMidiIn(const MidiMessage&)), &dlg, SLOT(onMidiNoteOn(const MidiMessage&)));
 
-	DrumKitMidiMap* pDrumKit = _pSettings->getDrumKitMidiMap();
-	DrumKitMidiMap::Description& rDescription = pDrumKit->getDescription();
-	DrumKitMidiMap::Description::Pads& rPads = rDescription.pads;
-	for (size_t i=0;i<rPads.size();)
+	for (int row=0; row<_pTriggerItemModel->rowCount();)
 	{
-		Pad::MidiDescription& padDescription = rPads[i];
+		const Trigger trigger = _pTriggerItemModel->getTriggers()[row];
+		tableViewTriggers->selectRow(row);
 
-		// Clear the dialog first and set pad info
+		// Clear the dialog first and set trigger info
+		Pad::MidiDescription padDescription(trigger.padType);
+		padDescription.inputNotes = trigger.inputNotes;
 		dlg.clear();
-		dlg.setWindowTitle(Pad::getName(padDescription.type));
+		dlg.setWindowTitle(trigger.name);
 		dlg.setPadDescription(padDescription);
 
-		if (dlg.exec())
-		{
-			// Get the result
-			padDescription.inputNotes = dlg.getNotes();
-
-			// Save the result in the data model
-			QVariant variant;
-			variant.setValue(padDescription);
-			_pDrumKitItemModel->setData(_pDrumKitItemModel->index(i, 3), variant);
-
-			// Go to the next or previous pad
-			int state = dlg.getPrevNextState();
-			if (state>=0)
-			{
-				++i;
-			}
-			else if (state<0)
-			{
-				// Prev
-				if (i>0)
-				{
-					--i;
-				}
-			}
-		}
-		else
+		if (!dlg.exec())
 		{
 			// Cancel
 			break;
 		}
+		_pTriggerItemModel->setNotes(row, dlg.getNotes());
+
+		// Go to the next or previous trigger
+		if (dlg.getPrevNextState()>=0)
+		{
+			++row;
+		}
+		else if (row>0)
+		{
+			--row;
+		}
 	}
 }
 
-void SettingsDlg::on_pushButtonClearDrumKit_clicked(bool)
+void SettingsDlg::on_pushButtonClearNotes_clicked(bool)
 {
-	if (QMessageBox::question(this, tr("Clear Drum Kit"),
-			tr("Clear all input note mappings for every pad?"),
-			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-		return;
-
-	_pDrumKitItemModel->clearAllInputNotes();
-
-	const DrumKitMidiMap::Description& description = _pDrumKitItemModel->getDrumKit().getDescription();
-	for (int i = 0; i < _pDrumKitItemModel->rowCount(); ++i)
+	if (QMessageBox::question(this, tr("Clear Notes"),
+			tr("Clear the input notes of all the triggers?"),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
 	{
-		const QModelIndex idx = _pDrumKitItemModel->index(i, 3);
-		PadNotesWidget* pWidget = qobject_cast<PadNotesWidget*>(tableViewDrumKit->indexWidget(idx));
-		if (pWidget)
-			pWidget->setPadDescription(description.pads[i]);
+		_pTriggerItemModel->clearAllNotes();
 	}
+}
+
+void SettingsDlg::on_checkBoxSelectedTrigger_toggled(bool)
+{
+	updateHits();
+}
+
+void SettingsDlg::on_pushButtonLoadHits_clicked(bool)
+{
+	if (_pHitHistory->isModified() && QMessageBox::question(this, tr("Load Hits"),
+			tr("The last hits are not saved. Replace them?"),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+	{
+		return;
+	}
+
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Load hits"), QString(), tr("Hit recording (*.csv)"));
+	if (!filePath.isEmpty())
+	{
+		const QString& error = _pHitHistory->load(filePath);
+		if (!error.isEmpty())
+		{
+			QMessageBox::critical(this, tr("Load Hits"), error);
+		}
+	}
+}
+
+void SettingsDlg::on_pushButtonSaveHits_clicked(bool)
+{
+	const QString& filePath = QFileDialog::getSaveFileName(this, tr("Save hits"), "hits.csv", tr("Hit recording (*.csv)"));
+	if (!filePath.isEmpty())
+	{
+		const QString& error = _pHitHistory->save(filePath);
+		if (!error.isEmpty())
+		{
+			QMessageBox::critical(this, tr("Save Hits"), error);
+		}
+	}
+}
+
+void SettingsDlg::on_pushButtonClearHits_clicked(bool)
+{
+	_pHitHistory->clear();
 }
 
 void SettingsDlg::on_pushButtonOpen_clicked(bool)
@@ -189,7 +316,139 @@ void SettingsDlg::on_pushButtonOpen_clicked(bool)
 		return;
 	}
 
+	openDrumKit(filePath);
+}
+
+/**
+ * The triggers do not change, they depend on the physical drum kit. But a kit from an older version can be the only one
+ * having the input notes.
+ */
+void SettingsDlg::openDrumKit(const QString& filePath)
+{
+	const TriggerConfig triggerConfig = getTriggerConfig();
 	_pSettings->loadDrumKitMidiMap(fs::path(filePath.toStdString()));
+	if (triggerConfig.hasInputNotes() || !getTriggerConfig().hasInputNotes())
+	{
+		setTriggerConfig(triggerConfig);
+	}
+}
+
+TriggerConfig SettingsDlg::getTriggerConfig() const
+{
+	return TriggerConfig(static_cast<unsigned short>(spinBoxCC->value()), _pTriggerItemModel->getTriggers());
+}
+
+void SettingsDlg::setTriggerConfig(const TriggerConfig& triggerConfig)
+{
+	DrumKitMidiMap drumKit(_pDrumKitItemModel->getDrumKit());
+	triggerConfig.applyTo(drumKit);
+	onDrumKitLoaded(&drumKit);
+}
+
+void SettingsDlg::setTriggersFile(const QString& filePath)
+{
+	_triggersFile = filePath;
+	lineEditTriggersPath->setText(filePath);
+}
+
+bool SettingsDlg::isTriggerConfigModified() const
+{
+	return getTriggerConfig().toXml()!=_savedTriggers;
+}
+
+/**
+ * @return false if the user cancels
+ */
+bool SettingsDlg::confirmTriggersSaved()
+{
+	if (!isTriggerConfigModified())
+	{
+		return true;
+	}
+
+	const QMessageBox::StandardButton answer = QMessageBox::question(this, tr("Triggers"),
+		tr("The current triggers are modified. Save them before opening other triggers?"),
+		QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+	if (answer==QMessageBox::Save)
+	{
+		if (_triggersFile.isEmpty())
+		{
+			on_pushButtonSaveTriggers_clicked();
+		}
+		else
+		{
+			saveTriggers(_triggersFile);
+		}
+		return !isTriggerConfigModified();
+	}
+	return answer==QMessageBox::Discard;
+}
+
+bool SettingsDlg::openTriggers(const QString& filePath)
+{
+	TriggerConfig triggerConfig;
+	const QString& error = triggerConfig.load(filePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Open Triggers"), error);
+		return false;
+	}
+
+	setTriggerConfig(triggerConfig);
+	if (TriggerConfig::isDrumKitFile(filePath))
+	{
+		setTriggersFile(TriggerConfig::createFileName(filePath));
+		_savedTriggers.clear(); // Not saved yet
+	}
+	else
+	{
+		setTriggersFile(filePath);
+		_savedTriggers = getTriggerConfig().toXml();
+	}
+	return true;
+}
+
+bool SettingsDlg::saveTriggers(const QString& filePath)
+{
+	const TriggerConfig triggerConfig = getTriggerConfig();
+	const QString& error = triggerConfig.save(filePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Save Triggers"), QString("%1\n%2").arg(filePath, error));
+		return false;
+	}
+
+	setTriggersFile(filePath);
+	_savedTriggers = triggerConfig.toXml();
+	return true;
+}
+
+void SettingsDlg::on_pushButtonOpenTriggers_clicked(bool)
+{
+	if (!confirmTriggersSaved())
+	{
+		return;
+	}
+
+	const QString& directory = _triggersFile.isEmpty()?QString::fromStdString(_pSettings->getDrumKitConfigPath().string()):_triggersFile;
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open triggers"), directory,
+		tr("Triggers (*.triggers);;Input notes of a drum kit mapping (*.kit)"));
+	if (!filePath.isEmpty())
+	{
+		openTriggers(filePath);
+	}
+}
+
+void SettingsDlg::on_pushButtonSaveTriggers_clicked(bool)
+{
+	const QString& directory = _triggersFile.isEmpty()?QString::fromStdString(_pSettings->getDrumKitConfigPath().parent_path().string()):_triggersFile;
+	QFileDialog fileDlg(this, tr("Save triggers"), directory, tr("Triggers (*.triggers)"));
+	fileDlg.setDefaultSuffix(TriggerConfig::FILE_SUFFIX);
+	fileDlg.setAcceptMode(QFileDialog::AcceptSave);
+	if (fileDlg.exec())
+	{
+		saveTriggers(fileDlg.selectedFiles().front());
+	}
 }
 
 void SettingsDlg::on_pushButtonSave_clicked(bool)
@@ -206,6 +465,7 @@ void SettingsDlg::on_pushButtonSave_clicked(bool)
 		const QStringList& files = fileDlg.selectedFiles();
 		_pSettings->saveDrumKitMidiMap(fs::path(files[0].toStdString()));
 		lineEditPath->setText(files[0]);
+		_bKitApplied = true;
 	}
 }
 
@@ -219,13 +479,18 @@ void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& path
 	{
 		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 1));
 		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 2));
-		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 3));
 	}
+
+	_pTriggerItemModel->setPads(pDrumKit->getDescription().pads);
+	_pTriggerItemModel->setTriggers(pDrumKit->getTriggers());
+	tableViewTriggers->openEditors();
+	tableViewTriggers->selectRow(0);
+	tableViewTriggers->resizeColumnToContents(TriggerItemModel::COLUMN_NAME);
+	updateHits();
 
 	tableViewDrumKit->resizeColumnToContents(0);
 	tableViewDrumKit->resizeColumnToContents(1);
 	tableViewDrumKit->resizeColumnToContents(2);
-	tableViewDrumKit->resizeRowsToContents();
 	if (!pathConfig.empty())
 	{
 		lineEditPath->setText(pathConfig.generic_string().c_str());
@@ -261,24 +526,44 @@ void SettingsDlg::accept()
 	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
 	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
 	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
+	_bKitApplied = true;
 
 	if (fs::exists(_pSettings->getDrumKitConfigPath()))
 	{
 		// Be sure to save the drum map before leaving
 		_pSettings->saveDrumKitMidiMap(_pSettings->getDrumKitConfigPath());
-		QDialog::accept();
 	}
 	else
 	{
 		// Ask the user to save the drum map
 		on_pushButtonSave_clicked();
-
-		// Drum map saved properly ?
-		if (fs::exists(_pSettings->getDrumKitConfigPath()))
-		{
-			QDialog::accept();
-		}
 	}
+
+	// Drum map saved properly ?
+	const fs::path& drumKitPath = _pSettings->getDrumKitConfigPath();
+	if (!fs::exists(drumKitPath))
+	{
+		return;
+	}
+
+	// The triggers are saved next to the drum map if the user has not chosen a file
+	const QString& triggersFile = _triggersFile.isEmpty()?TriggerConfig::createFileName(QString::fromStdString(drumKitPath.string())):_triggersFile;
+	if ((isTriggerConfigModified() || !QFile::exists(triggersFile)) && !saveTriggers(triggersFile))
+	{
+		return;
+	}
+	_pSettings->setTriggersConfigFile(triggersFile);
+	QDialog::accept();
+}
+
+void SettingsDlg::reject()
+{
+	if (_bKitApplied)
+	{
+		// The saved kit is kept, but not the triggers of this dialog
+		_pSettings->reloadDrumKitMidiMap();
+	}
+	QDialog::reject();
 }
 
 void SettingsDlg::on_spinBoxRefreshPeriod_valueChanged(int value)
@@ -291,13 +576,25 @@ void SettingsDlg::on_spinBoxCurveWindowLength_valueChanged(int value)
 	_pSettings->setCurveWindowLength(value);
 }
 
+/**
+ * Show another description of the kit. The current changes are kept, they are applied by accept().
+ */
+void SettingsDlg::selectDescription(size_t id)
+{
+	DrumKitMidiMap drumKit(_pDrumKitItemModel->getDrumKit());
+	if (drumKit.getSelectedId()!=id)
+	{
+		drumKit.setHiHatControlCC(spinBoxCC->value());
+		drumKit.select(id);
+		onDrumKitLoaded(&drumKit);
+	}
+}
+
 void SettingsDlg::on_radioButtonRightHanded_toggled(bool checked)
 {
 	if (checked)
 	{
-		DrumKitMidiMap* pDrumKit = _pSettings->getDrumKitMidiMap();
-		pDrumKit->select(0);
-		onDrumKitLoaded(pDrumKit);
+		selectDescription(0);
 	}
 }
 
@@ -305,9 +602,7 @@ void SettingsDlg::on_radioButtonLeftHanded_toggled(bool checked)
 {
 	if (checked)
 	{
-		DrumKitMidiMap* pDrumKit = _pSettings->getDrumKitMidiMap();
-		pDrumKit->select(1);
-		onDrumKitLoaded(pDrumKit);
+		selectDescription(1);
 	}
 }
 
@@ -315,8 +610,6 @@ void SettingsDlg::on_radioButtonCustom_toggled(bool checked)
 {
 	if (checked)
 	{
-		DrumKitMidiMap* pDrumKit = _pSettings->getDrumKitMidiMap();
-		pDrumKit->select(2);
-		onDrumKitLoaded(pDrumKit);
+		selectDescription(2);
 	}
 }

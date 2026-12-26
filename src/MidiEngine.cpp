@@ -191,6 +191,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 {
 	clearAverageLatency();
 	clearActiveNotes();
+	_hitFilter.reset();
 
 	Pm_Initialize();
 
@@ -387,7 +388,7 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			// First filtering, we get note-on, note-off and controller messages
 			if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
 			{
-				if (classify(midiMessage))
+				if (classify(midiMessage) && !isFalseHit(midiMessage))
 				{
 					if (_inputBufferLength==0)
 					{
@@ -569,6 +570,24 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 void MidiEngine::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)
 {
 	_hiHatControlCC = pDrumKit->getHiHatControlCC();
+	_hitFilter.setTriggers(pDrumKit->getTriggers());
+}
+
+/**
+ * The false hits are removed before the input buffer: the other features (flams, chameleon...) only see the real hits.
+ */
+bool MidiEngine::isFalseHit(const MidiMessage& midiMessage)
+{
+	if (midiMessage.isNoteOnMsg())
+	{
+		return _hitFilter.onNoteOn(midiMessage.getChannel(), midiMessage.getOriginalNote(), midiMessage.getValue(), midiMessage.getTimestamp()).result!=HitFilter::KEPT;
+	}
+
+	if (midiMessage.isNoteOffMsg())
+	{
+		return !_hitFilter.onNoteOff(midiMessage.getChannel(), midiMessage.getOriginalNote());
+	}
+	return false;
 }
 
 /**

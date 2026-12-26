@@ -157,7 +157,8 @@ DrumNotes AddMidiNote::getNotes() const
 
 void AddMidiNote::onMidiNoteOn(const MidiMessage& midiMessage)
 {
-	if (midiMessage.getValue())
+	// The other messages are not hits (hi-hat position, cymbal choke...)
+	if (midiMessage.isNoteOnMsg() && midiMessage.getValue())
 	{
 		int row = _pDrumNoteItemModel->add(midiMessage.getOriginalNote());
 		tableViewNotes->openPersistentEditor(_pDrumNoteItemModel->index(row, 1));

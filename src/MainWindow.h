@@ -39,6 +39,7 @@
 
 class ParamItemProxyModel;
 class Settings;
+class HitHistory;
 class MidiDevicesWidget;
 class QSpinBox;
 class QDoubleSpinBox;
@@ -104,6 +105,7 @@ private:
 	GraphSubWindow*			_pGrapSubWindow;
 	QProcess*				_pProcessAssistant;
 	MidiDevicesWidget*		_pMidiDevicesWidget;
+	HitHistory*				_pHitHistory;
 	QSpinBox*				_pSpinBoxInputBuffer;
 	QDoubleSpinBox*			_pAverageLatency;
 	QUndoStack*				_pUndoStack;

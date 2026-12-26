@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include "PadNotesWidget.h"
+#include "Pad.h"
 
 #include <QtWidgets/QWidget>
 #include <QtWidgets/QPushButton>

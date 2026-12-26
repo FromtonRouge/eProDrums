@@ -20,12 +20,12 @@
 // ============================================================ 
 
 #include "SlotItemModel.h"
+#include "UniqueName.h"
 #include "Settings.h"
 #include "HiHatPedalElement.h"
 #include "CmdRemoveSlots.h"
 #include "CmdMoveSlot.h"
 
-#include <QtCore/QRegularExpression>
 
 #include <algorithm>
 #include <sstream>
@@ -344,33 +344,10 @@ void SlotItemModel::onDrumKitChanged(DrumKitMidiMap* pDrumKit, const boost::file
  */
 QString SlotItemModel::createNewSlotName(const QString& szBaseName) const
 {
-	const auto exists = [this](const QString& szName)
+	return createUniqueName(szBaseName, [this](const QString& szName)
 	{
 		return std::any_of(_pSlots->begin(), _pSlots->end(), [&szName](const Slot::Ptr& pSlot) {return pSlot && pSlot->getName()==szName;});
-	};
-
-	if (!exists(szBaseName))
-	{
-		return szBaseName;
-	}
-
-	// Continue the numbering of an already numbered name
-	QString szPrefix = szBaseName;
-	int number = 0;
-	const QRegularExpressionMatch& match = QRegularExpression("^(.+)_(\\d{1,6})$").match(szBaseName);
-	if (match.hasMatch())
-	{
-		szPrefix = match.captured(1);
-		number = match.captured(2).toInt();
-	}
-
-	QString szNewName;
-	do
-	{
-		szNewName = QString("%1_%2").arg(szPrefix).arg(++number);
-	}
-	while (exists(szNewName));
-	return szNewName;
+	});
 }
 
 Slot::Ptr SlotItemModel::createSlot(const QString& szSlotName)

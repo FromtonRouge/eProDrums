@@ -24,6 +24,7 @@
 #include "DialogAbout.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
+#include "HitHistory.h"
 #include "MidiDevicesWidget.h"
 #include "TreeViewParameters.h"
 #include "TreeNode.h"
@@ -132,6 +133,10 @@ MainWindow::MainWindow():
 	pLayout->addWidget(_pAverageLatency);
 	pBufferWidget->setLayout(pLayout);
 	toolBar->addWidget(pBufferWidget);
+
+	// The hits are always recorded
+	_pHitHistory = new HitHistory(this);
+	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), _pHitHistory, SLOT(onMidiIn(const MidiMessage&)));
 
 	// Building the time toolbar
 	TimeBar* pTimeBar = new TimeBar(this);
@@ -530,7 +535,7 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 
 void MainWindow::on_actionSettings_triggered()
 {
-	SettingsDlg settings(_pSettings.get());
+	SettingsDlg settings(_pSettings.get(), _pHitHistory);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
 	settings.exec();
 }

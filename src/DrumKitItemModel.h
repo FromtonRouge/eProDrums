@@ -23,6 +23,7 @@
 
 #include "DrumKitMidiMap.h"
 #include <QtCore/QAbstractTableModel>
+#include <QtCore/QStringList>
 
 #ifndef Q_DECLARE_METATYPE_FOR_PAD_DESCRIPTION_DONE
 #define Q_DECLARE_METATYPE_FOR_PAD_DESCRIPTION_DONE
@@ -62,7 +63,7 @@ public:
 			case 2:
 				return QString("Output note");
 			case 3:
-				return QString("Input notes");
+				return QString("Triggers (input notes)");
 			}
 		}
 		return QVariant();
@@ -86,12 +87,6 @@ public:
 			case 2:
 				{
 					rDescription.pads[idx.row()].outputNote = description.outputNote;
-					bResult = true;
-					break;
-				}
-			case 3:
-				{
-					rDescription.pads[idx.row()].inputNotes = description.inputNotes;
 					bResult = true;
 					break;
 				}
@@ -119,7 +114,6 @@ public:
 			return Qt::ItemIsEnabled|Qt::ItemIsSelectable;
 		case 1:
 		case 2:
-		case 3:
 			return Qt::ItemIsEnabled|Qt::ItemIsSelectable|Qt::ItemIsEditable;
 		}
 		return Qt::ItemIsEnabled|Qt::ItemIsSelectable;
@@ -144,6 +138,11 @@ public:
 				case 2:
 					{
 						variant = description.pads[index.row()].outputNote;
+						break;
+					}
+				case 3:
+					{
+						variant = getTriggerNames(description.pads[index.row()].type);
 						break;
 					}
 				default:
@@ -176,14 +175,13 @@ public:
 
 	const DrumKitMidiMap& getDrumKit() const {return _drumKit;}
 
-	void clearAllInputNotes()
+	void setTriggers(const Trigger::List& triggers)
 	{
-		DrumKitMidiMap::Description& desc = _drumKit.getDescription();
-		if (desc.pads.empty())
-			return;
-		for (size_t i = 0; i < desc.pads.size(); ++i)
-			desc.pads[i].inputNotes.clearMidiNote();
-		emit dataChanged(index(0, 3), index(rowCount() - 1, 3));
+		_drumKit.setTriggers(triggers);
+		if (rowCount())
+		{
+			emit dataChanged(index(0, 3), index(rowCount()-1, 3));
+		}
 	}
 
 	void setDrumKit(const DrumKitMidiMap& drumKit)
@@ -206,10 +204,28 @@ public:
 				variant.setValue(description.pads[i]);
 				setData(createIndex(i, 1), variant);
 				setData(createIndex(i, 2), variant);
-				setData(createIndex(i, 3), variant);
 			}
 			endInsertRows();
 		}
+	}
+
+private:
+	QString getTriggerNames(Pad::Type type) const
+	{
+		QStringList result;
+		for (const Trigger& trigger : _drumKit.getTriggers())
+		{
+			if (trigger.padType==type)
+			{
+				QStringList notes;
+				for (size_t i=0; i<trigger.inputNotes.size(); ++i)
+				{
+					notes << QString::number(trigger.inputNotes.at(i).midiNote);
+				}
+				result << (notes.empty()?trigger.name:QString("%1 (%2)").arg(trigger.name, notes.join(", ")));
+			}
+		}
+		return result.join(" + ");
 	}
 
 private:

@@ -22,6 +22,7 @@
 #pragma once
 
 #include "Pad.h"
+#include "Trigger.h"
 
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/archive/xml_iarchive.hpp>
@@ -29,6 +30,7 @@
 #include <QtCore/QObject>
 
 #include <algorithm>
+#include <set>
 #include <vector>
 
 /**
@@ -76,6 +78,36 @@ public:
 			pads.push_back(Pad::MidiDescription(Pad::BASS_DRUM, 33, Pad::getDefaultColor(Pad::BASS_DRUM)));
 		}
 
+		bool hasInputNotes() const
+		{
+			return std::any_of(pads.begin(), pads.end(), [](const Pad::MidiDescription& pad) {return pad.inputNotes.size()>0;});
+		}
+
+		/**
+		 * Update the input notes of the pads from the triggers. If several triggers have the same note the first one wins.
+		 */
+		void updateInputNotes(const Trigger::List& triggers)
+		{
+			for (Pad::MidiDescription& rPad : pads)
+			{
+				rPad.inputNotes.clearMidiNote();
+			}
+
+			std::set<int> usedNotes;
+			for (const Trigger& trigger : triggers)
+			{
+				const Pads::iterator it = std::find_if(pads.begin(), pads.end(), [&trigger](const Pad::MidiDescription& pad) {return pad.type==trigger.padType;});
+				for (size_t i=0; i<trigger.inputNotes.size(); ++i)
+				{
+					const DrumNote& note = trigger.inputNotes.at(i);
+					if (usedNotes.insert(note.midiNote).second && it!=pads.end())
+					{
+						it->inputNotes.insert(note);
+					}
+				}
+			}
+		}
+
 	private:
 		friend class boost::serialization::access;
 		template<class Archive> void serialize(Archive & ar, const unsigned int)
@@ -113,6 +145,8 @@ public:
 
 		Description custom(QObject::tr("Custom").toStdString());
 		_descriptions.push_back(custom);
+
+		createTriggers();
    	}
 
 	virtual ~DrumKitMidiMap() {}
@@ -125,7 +159,60 @@ public:
 	void select(size_t i) {_selectedId = i;}
 	size_t getSelectedId() const {return _selectedId;}
 
+	/**
+	 * The triggers are the physical elements of the drum kit: they are the same for all the descriptions.
+	 */
+	const Trigger::List& getTriggers() const {return _triggers;}
+	void setTriggers(const Trigger::List& triggers)
+	{
+		_triggers = triggers;
+		updateInputNotes();
+	}
+
+	/**
+	 * Create one trigger per pad from the input notes of the selected description, or of the first description having
+	 * input notes if the selected one has none.
+	 */
+	void createTriggers()
+	{
+		Description::List::const_iterator itDescription = _descriptions.begin()+_selectedId;
+		if (!itDescription->hasInputNotes())
+		{
+			const Description::List::const_iterator it = std::find_if(_descriptions.begin(), _descriptions.end(), [](const Description& description) {return description.hasInputNotes();});
+			itDescription = it==_descriptions.end()?itDescription:it;
+		}
+
+		_triggers.clear();
+		const Description::Pads& pads = itDescription->pads;
+		for (int type=0; type<Pad::TYPE_COUNT; ++type) // The first pad having a note wins, in this order
+		{
+			const Description::Pads::const_iterator it = std::find_if(pads.begin(), pads.end(), [type](const Pad::MidiDescription& pad) {return pad.type==type;});
+			if (it==pads.end())
+			{
+				continue;
+			}
+
+			// Open and Sizzle are states of the hi-hat, not physical elements
+			const bool bPhysical = type!=Pad::OPEN_HIHAT && type!=Pad::SIZZLE_HIHAT;
+			if (bPhysical || it->inputNotes.size())
+			{
+				Trigger trigger(Trigger::getDefaultName(it->type), it->type);
+				trigger.inputNotes = it->inputNotes;
+				_triggers.push_back(trigger);
+			}
+		}
+		updateInputNotes();
+	}
+
 private:
+	void updateInputNotes()
+	{
+		for (Description& rDescription : _descriptions)
+		{
+			rDescription.updateInputNotes(_triggers);
+		}
+	}
+
 	/**
 	 * Add the pads that did not exist in the first versions of the kit and remove the pads that no longer exist.
 	 */
@@ -161,6 +248,7 @@ private:
 	unsigned short		_hiHatControlCC;
 	Description::List   _descriptions;
 	size_t				_selectedId;
+	Trigger::List		_triggers;		///< The input notes of the pads come from the triggers
 
 private:
 	friend class boost::serialization::access;
@@ -170,8 +258,13 @@ private:
 		ar  & BOOST_SERIALIZATION_NVP(_descriptions);
 		updatePads(); // The file can have an older kit
 		ar  & BOOST_SERIALIZATION_NVP(_selectedId);
+
+		// The triggers have their own file (TriggerConfig), the kit only contains the input notes of the pads
+		if (Archive::is_loading::value)
+		{
+			createTriggers();
+		}
 	}
 };
 
 BOOST_CLASS_VERSION(DrumKitMidiMap, 0)
-BOOST_CLASS_VERSION(DrumKitMidiMap::Description, 0)

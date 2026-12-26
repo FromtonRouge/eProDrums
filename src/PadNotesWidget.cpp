@@ -36,41 +36,47 @@ PadNotesWidget::~PadNotesWidget()
 void PadNotesWidget::on_pushButtonAdd_clicked(bool)
 {
 	AddMidiNote dlg(_padDescription);
-	dlg.setWindowTitle(Pad::getName(_padDescription.type));
+	dlg.setWindowTitle(_title);
 	connect(this, SIGNAL(onMidiIn(const MidiMessage&)), &dlg, SLOT(onMidiNoteOn(const MidiMessage&)));
 
 	if (dlg.exec())
 	{
 		_padDescription.inputNotes = dlg.getNotes();
-		setDrumNotes(_padDescription.inputNotes);
+		updateList();
 		emit editFinished(this);
 	}
 }
 
-void PadNotesWidget::addMidiNote(int note)
+void PadNotesWidget::updateList()
 {
-	if (_padDescription.inputNotes.findMidiNote(note)==_padDescription.inputNotes.endMidiNote())
-	{
-		_padDescription.inputNotes.insert(DrumNote(note));
-		listWidgetNotes->addItem(boost::lexical_cast<std::string>(note).c_str());
-	}
-}
-
-void PadNotesWidget::setDrumNotes(const DrumNotes& notes)
-{
+	const int currentRow = listWidgetNotes->currentRow();
 	listWidgetNotes->clear();
-	DrumNotes::IteratorMidiNote it = notes.beginMidiNote();
-	while (it!=notes.endMidiNote())
+	const DrumNotes& notes = _padDescription.inputNotes;
+	for (size_t i=0; i<notes.size(); ++i)
 	{
-		const DrumNote& drumNote = *(it++);
-		listWidgetNotes->addItem(boost::lexical_cast<std::string>(drumNote.midiNote).c_str());
+		const int note = notes.at(i).midiNote;
+		QListWidgetItem* pItem = new QListWidgetItem(QString::number(note), listWidgetNotes);
+		const std::map<int, QString>::const_iterator it = _conflicts.find(note);
+		if (it!=_conflicts.end())
+		{
+			pItem->setForeground(QColor(220, 60, 60));
+			pItem->setToolTip(tr("Already used by \"%1\", this note has no effect here").arg(it->second));
+		}
+	}
+
+	if (currentRow<listWidgetNotes->count())
+	{
+		listWidgetNotes->setCurrentRow(currentRow);
 	}
 }
 
-void PadNotesWidget::setPadDescription(const Pad::MidiDescription& description)
+void PadNotesWidget::setNotes(const QString& title, Pad::Type padType, const DrumNotes& notes, const std::map<int, QString>& conflicts)
 {
-	_padDescription = description;
-	setDrumNotes(_padDescription.inputNotes);
+	_title = title;
+	_padDescription.type = padType;
+	_padDescription.inputNotes = notes;
+	_conflicts = conflicts;
+	updateList();
 }
 
 void PadNotesWidget::on_pushButtonRemove_clicked(bool)

@@ -23,11 +23,12 @@
 		<center><img src="images/quickstart-edit-settings.png" alt="" /></center>
 		</li>
 
-		<li>You see a settings dialog where you can assign midi notes to each eProDrums pad. CC# is defined to 4 (standard value), color and output notes are already defined you don't have to change them. If you are left handed, click on "Left Handed" mode.
+		<li>You see a settings dialog with 3 pages. The "Drum Kit Map" page contains the eProDrums pads. Color and output notes are already defined you don't have to change them. If you are left handed, click on "Left Handed" mode in this page, the triggers stay the same.
 		<p><center><img src="images/quickstart-settings-dialog.png" alt="" /></center></p>
 		</li>
 
-		<li>Let's assign midi notes for the "Snare", click on the "+" button to add midi notes to the snare
+		<li>Go back to the "Triggers" page, the first one. A trigger is a physical element of your drum kit (a cymbal, a drum, a pedal...): the midi notes it sends and the pad it plays. There is already one trigger for each element of a usual drum kit. If two cymbals must play the same pad, right-click on the list and choose "Add" to create a second trigger, then choose the same pad. "Hi-Hat control CC#" is defined to 4 (standard value), you don't have to change it.
+		<p>Let's assign midi notes for the "Snare Drum", click on the "+" button to add midi notes to the snare</p>
 		<center><img src="images/quickstart-click-plus-snare.png" alt="" /></center>
 		</li>
 
@@ -57,13 +58,22 @@
 		<center><img src="images/quickstart-hi-hat-midi-notes.png" alt="" /></center>
 		</li>
 
-		<li>Now that you understand how it works, repeat the process for each eProDrums pad. You can ignore "Open Hi-hat", "Sizzle Hi-hat", "Hi-hat pedal", "Left Chameleon Crash", "Left Crash" and "Right Chameleon Crash" at the moment.
+		<li>Now that you understand how it works, repeat the process for each trigger, or click on "Setup Notes..." to do them one after the other. You can ignore the cymbals that you don't have and the "Hi-Hat Pedal" at the moment.
 		<center><img src="images/quickstart-all-pads-done.png" alt="" /></center>
 		</li>
 
 		<li>Click on the "Ok" button of the "Settings" dialog and now just hit some pads on your drum kit, you should see your hits in the main window.
 		<p><center><img src="images/quickstart-final-check.png" alt="" /></center></p>
 		<p>Now you can play Rock Band without using eProDrums specific features</p>
+		</li>
+
+		<li>If a trigger sends false hits (double hits, micro hits after a strong hit), go back to "Triggers" in the settings.
+		<p>Hit this trigger several times: your hits are displayed at the bottom of the dialog, with their velocity. The false hits are the small ones just after a big one. Select the trigger and increase the "Retrig level" until all the false hits are ignored (red cross) and the real ones are kept: the hits under the yellow line are ignored. 40 % is a good start. If two strong hits are very close, use also the "Mask time".</p>
+		<p>The settings are applied immediately to the hits already displayed, you don't have to play again. You can also save these hits in a file and load them later.</p>
+		</li>
+
+		<li>If you use several drum kits with the same computer, save the triggers of each one in its own file: go back to "Triggers" in the settings and click on "Save As...".
+		<p>When you change your drum kit, click on "Open..." and choose its file, then click on "Ok". The pads, their colors and your slots stay the same.</p>
 		</li>
 	</ol>
 
