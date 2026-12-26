@@ -115,7 +115,7 @@ function Stage-Assistant {
 
     Write-Host "Staging assistant.exe dependencies ..."
     $classicBin = Join-Path $assistantRoot "bin"
-    foreach ($dllName in @("Qt6Help.dll", "Qt6Sql.dll")) {
+    foreach ($dllName in @("Qt6Help.dll", "Qt6PrintSupport.dll", "Qt6Sql.dll", "sqlite3.dll")) {
         $dllPath = Join-Path $classicBin $dllName
         if (Test-Path $dllPath) {
             Copy-Item -LiteralPath $dllPath -Destination $StagingRoot -Force

@@ -107,7 +107,8 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 Push-Location $docDir
 try {
-    $collectionQhc = Join-Path $OutputDir "collection.qhc"
+    # The collection stores the path of doc.qch relative to itself, so both files must be generated in the same directory
+    $collectionQhc = Join-Path $docDir "collection.qhc"
     Write-Host "Generating Qt help collection with $qhelpgenerator ..."
     & $qhelpgenerator "collection.qhcp" "-o" $collectionQhc
     if ($LASTEXITCODE -ne 0) {
@@ -119,6 +120,7 @@ try {
         throw "doc.qch was not created in $docDir"
     }
     Copy-Item -LiteralPath $generatedDocQch -Destination (Join-Path $OutputDir "doc.qch") -Force
+    Move-Item -LiteralPath $collectionQhc -Destination (Join-Path $OutputDir "collection.qhc") -Force
 }
 finally {
     Pop-Location

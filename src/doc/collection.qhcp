@@ -2,7 +2,8 @@
 <QHelpCollectionProject version="1.0">
      <assistant>
          <title>eProDrums manual</title>
-		 <startPage>FromtonRouge.eProDrums.0.8/doc/index.html</startPage>
+		 <startPage>qthelp://FromtonRouge.eProDrums.0.8/doc/index.html</startPage>
+		 <homePage>qthelp://FromtonRouge.eProDrums.0.8/doc/index.html</homePage>
          <currentFilter>eProDrums</currentFilter>
 		 <applicationIcon>../EProDrums.png</applicationIcon>
          <enableFilterFunctionality>false</enableFilterFunctionality>
