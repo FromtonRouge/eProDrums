@@ -66,6 +66,7 @@ public:
 	void setName(const QString& szName);
 	const Pad::List& getPads() const;
 	Pad::List& getPads();
+	void updatePads();
 	void onDrumKitLoaded(DrumKitMidiMap*, const boost::filesystem::path&);
 
 private:
@@ -74,30 +75,44 @@ private:
 	Pad::List    		_pads;
 
 public:
-	Property<int>::Ptr					cymbalSimHitWindow;
-	Property<bool>::Ptr					isChameleonCrashWithCrash;
-	Property<bool>::Ptr					isChameleonCrashWithRide;
-	Property<bool>::Ptr					isChameleonCrashWithSnare;
-	Property<bool>::Ptr					isChameleonCrashWithTom2;
-	Property<bool>::Ptr					isChameleonCrashWithTom3;
 	boost::shared_ptr<ParamItemModel>	model;
 
 private:
     friend class boost::serialization::access;
-    template<class Archive> void serialize(Archive & ar, const unsigned int)
+    template<class Archive> void serialize(Archive & ar, const unsigned int version)
 	{
 		ar & BOOST_SERIALIZATION_NVP(_szSlotName);
 		ar & BOOST_SERIALIZATION_NVP(_pads);
-		ar & BOOST_SERIALIZATION_NVP(cymbalSimHitWindow);
-		ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithCrash);
-		ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithRide);
-		ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithSnare);
-		ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithTom2);
-		ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithTom3);
+		updatePads(); // The file can have an older kit
+
+		if (version<1)
+		{
+			// Old file: only the left chameleon crash was a chameleon and its settings were in the slot
+			Property<int>::Ptr	cymbalSimHitWindow;
+			Property<bool>::Ptr	isChameleonCrashWithCrash;
+			Property<bool>::Ptr	isChameleonCrashWithRide;
+			Property<bool>::Ptr	isChameleonCrashWithSnare;
+			Property<bool>::Ptr	isChameleonCrashWithTom2;
+			Property<bool>::Ptr	isChameleonCrashWithTom3;
+			ar & BOOST_SERIALIZATION_NVP(cymbalSimHitWindow);
+			ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithCrash);
+			ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithRide);
+			ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithSnare);
+			ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithTom2);
+			ar & BOOST_SERIALIZATION_NVP(isChameleonCrashWithTom3);
+
+			Pad& rCrash = *_pads.at(Pad::LEFT_CHAMELEON_CRASH);
+			rCrash.chameleonTimeWindow->set(cymbalSimHitWindow->get());
+			rCrash.chameleonTriggers[Pad::RIGHT_CRASH]->set(isChameleonCrashWithCrash->get());
+			rCrash.chameleonTriggers[Pad::RIDE]->set(isChameleonCrashWithRide->get());
+			rCrash.chameleonTriggers[Pad::SNARE]->set(isChameleonCrashWithSnare->get());
+			rCrash.chameleonTriggers[Pad::TOM2]->set(isChameleonCrashWithTom2->get());
+			rCrash.chameleonTriggers[Pad::TOM3]->set(isChameleonCrashWithTom3->get());
+		}
 	}
 };
 
-BOOST_CLASS_VERSION(Slot, 0)
+BOOST_CLASS_VERSION(Slot, 1)
 
 Q_DECLARE_METATYPE(Slot)
 Q_DECLARE_METATYPE(Slot::Ptr)

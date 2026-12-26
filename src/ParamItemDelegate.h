@@ -38,5 +38,6 @@ public:
 	virtual void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const;
 	virtual QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem &, const QModelIndex&) const;
 	virtual void setEditorData(QWidget* p, const QModelIndex& index) const;
+	virtual void updateEditorGeometry(QWidget* pWidget, const QStyleOptionViewItem& option, const QModelIndex& index) const;
 	virtual void setModelData(QWidget* p1, QAbstractItemModel* p2, const QModelIndex& index) const;
 };

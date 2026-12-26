@@ -167,6 +167,15 @@ MainWindow::MainWindow():
 	_pSlotItemModel = new SlotItemModel(_pSettings.get(), NULL, this);
 	_pSlotItemModel->setUndoStack(_pUndoStack);
 
+	// The editors show the colors of the kit (connected after the slot model, which updates these colors)
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const fs::path&)
+	{
+		if (ParamItemModel* pModel = qobject_cast<ParamItemModel*>(_pProxyModel->sourceModel()))
+		{
+			pModel->update();
+		}
+	});
+
 	listViewSlots->setModel(_pSlotItemModel);
 
 	// Loading last user settings
@@ -415,23 +424,22 @@ Slot::Ptr MainWindow::createDefaultSlot(const QString& szSlotName)
 	pElTom3->typeFlam->set(Pad::TOM2);
 	pDefaultSlot->getPads().push_back(pElTom3);
 
-	const Pad::Ptr& pElCrash1 = Pad::Ptr(new Pad(Pad::CRASH1, Pad::NOTE_CRASH1)); 
+	const Pad::Ptr& pElCrash1 = Pad::Ptr(new Pad(Pad::LEFT_CHAMELEON_CRASH, Pad::NOTE_LEFT_CHAMELEON_CRASH)); 
 	pElCrash1->typeFlam->set(Pad::RIDE);
 	pDefaultSlot->getPads().push_back(pElCrash1);
 
-	const Pad::Ptr& pElCrash2 = Pad::Ptr(new Pad(Pad::CRASH2, Pad::NOTE_CRASH2)); 
+	const Pad::Ptr& pElCrash2 = Pad::Ptr(new Pad(Pad::RIGHT_CRASH, Pad::NOTE_RIGHT_CRASH)); 
 	pElCrash2->typeFlam->set(Pad::RIDE);
 	pDefaultSlot->getPads().push_back(pElCrash2);
 
-	const Pad::Ptr& pElCrash3 = Pad::Ptr(new Pad(Pad::CRASH3, Pad::NOTE_CRASH3)); 
-	pDefaultSlot->getPads().push_back(pElCrash3);
-
 	const Pad::Ptr& pElRide = Pad::Ptr(new Pad(Pad::RIDE, Pad::NOTE_RIDE)); 
-	pElRide->typeFlam->set(Pad::CRASH2);
+	pElRide->typeFlam->set(Pad::RIGHT_CRASH);
 	pDefaultSlot->getPads().push_back(pElRide);
 
 	const Pad::Ptr& pElBassDrum = Pad::Ptr(new Pad(Pad::BASS_DRUM, Pad::NOTE_BASS_DRUM)); 
 	pDefaultSlot->getPads().push_back(pElBassDrum);
+
+	pDefaultSlot->updatePads();
 
 	return pDefaultSlot;
 }
@@ -511,7 +519,7 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 
 	_pProxyModel->setPadSettingsType(index);
 	_pProxyModel->invalidate();
-	treeViewPadSettings->expandAll();
+	treeViewPadSettings->openEditors();
 	treeViewPadSettings->resizeColumnToContents(0);
 }
 
@@ -651,18 +659,48 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 																pElHihatPedal->halfOpenActivationTime, 0, 5000)));
 		}
 
-		TreeNode* pGroup7 = pRoot->addChild(new GroupData(tr("Chameleon Crash conversion")));
+		Parameter::DictEnumColors padColors;
+		for (const Pad::Ptr& pPad : pads)
 		{
-			pGroup7->addChild(new ParameterData(new Parameter(	tr("Time window (ms)"),
-																tr("Timing window used to detect simultaneous hits between cymbals"),
-																pSlot->cymbalSimHitWindow, 0, 100)));
+			padColors[pPad->type->get()] = pPad->color;
+		}
 
-			const QString& szDescription = tr("A Chameleon Crash change its crash color to hi-hat close color if one of these pads is hit at the same time");
-			pGroup7->addChild(new ParameterData(new Parameter(tr("Crash"), szDescription, pSlot->isChameleonCrashWithCrash)));
-			pGroup7->addChild(new ParameterData(new Parameter(tr("Ride"), szDescription, pSlot->isChameleonCrashWithRide)));
-			pGroup7->addChild(new ParameterData(new Parameter(tr("Snare"), szDescription, pSlot->isChameleonCrashWithSnare)));
-			pGroup7->addChild(new ParameterData(new Parameter(tr("Tom 2"), szDescription, pSlot->isChameleonCrashWithTom2)));
-			pGroup7->addChild(new ParameterData(new Parameter(tr("Tom 3"), szDescription, pSlot->isChameleonCrashWithTom3)));
+		// Chameleon crashes
+		Pad::List::const_iterator it = pads.begin();
+		while (it!=pads.end())
+		{
+			const Pad::Ptr& pPad = *(it++);
+			if (!Pad::isCrash(pPad->type->get()))
+			{
+				continue;
+			}
+
+			TreeNode* pGroup = pRoot->addChild(new GroupData(	tr("Chameleon conversion: %1").arg(pPad->getName()),
+																tr("This crash is converted to another pad if one of the checked pads is hit at the same time"),
+																pPad->isChameleon));
+
+			Parameter::DictEnums targets = Pad::DICT_NAMES;
+			targets.erase(Pad::HIHAT_PEDAL);
+			targets.erase(pPad->type->get());
+			Parameter* pTarget = new Parameter(	tr("Becomes"),
+												tr("The crash is converted to this pad"),
+												pPad->typeChameleon, 0, Pad::TYPE_COUNT, targets);
+			pTarget->setEnumColors(padColors);
+			pGroup->addChild(new ParameterData(pTarget));
+			pGroup->addChild(new ParameterData(new Parameter(	tr("Time window (ms)"),
+																tr("Timing window used to detect simultaneous hits"),
+																pPad->chameleonTimeWindow, 0, 100)));
+
+			for (const Pad::Ptr& pTrigger : pads)
+			{
+				Pad::ChameleonTriggers::const_iterator itTrigger = pPad->chameleonTriggers.find(pTrigger->type->get());
+				if (itTrigger!=pPad->chameleonTriggers.end())
+				{
+					pGroup->addChild(new ParameterData(new Parameter(	tr("With %1").arg(pTrigger->getName()),
+																		tr("The crash is converted if this pad is hit at the same time"),
+																		itTrigger->second)));
+				}
+			}
 		}
 
 		TreeNode* pGroup8 = pRoot->addChild(new GroupData(tr("Foot splash cancel from control speed"), tr("A hi-hat mask window is created if conditions below are met"), pElHihatPedal->isFootCancel));
@@ -713,7 +751,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 		}
 
 		// Flams
-		Pad::List::const_iterator it = pads.begin();
+		it = pads.begin();
 		while (it!=pads.end())
 		{
 			const Pad::Ptr& pPad = *(it++);
@@ -724,9 +762,11 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			TreeNode* pGroup = pRoot->addChild(new GroupData(pPad->getName(), tr(""), pPad->isFlamActivated));
 			// TODO: pPad->getColor()
 
-			pGroup->addChild(new ParameterData(new Parameter(	tr("Pad Type of the second hit"),
-																tr("Specify the Pad type of the second hit of the flam"),
-																pPad->typeFlam, 0, Pad::TYPE_COUNT, Pad::DICT_NAMES)));
+			Parameter* pFlam = new Parameter(	tr("Pad Type of the second hit"),
+												tr("Specify the Pad type of the second hit of the flam"),
+												pPad->typeFlam, 0, Pad::TYPE_COUNT, Pad::DICT_NAMES);
+			pFlam->setEnumColors(padColors);
+			pGroup->addChild(new ParameterData(pFlam));
 
 			LinearFunction::Description::Ptr pFuncDesc(new LinearFunction::Description());
 			pFuncDesc->szLabelX = tr("Time between 2 hits (ms)");
@@ -772,6 +812,6 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 
 	_pProxyModel->setPadSettingsType(comboBoxPadSettingsType->currentIndex());
 	_pProxyModel->invalidate();
-	treeViewPadSettings->expandAll();
+	treeViewPadSettings->openEditors();
 	treeViewPadSettings->resizeColumnToContents(0);
 }

@@ -214,9 +214,11 @@ void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& path
 	spinBoxCC->setValue(pDrumKit->getHiHatControlCC());
 	_pDrumKitItemModel->setDrumKit(*pDrumKit);
 
-	// Open persistent editor
+	// Open persistent editors
 	for (int i=0; i<_pDrumKitItemModel->rowCount(); ++i)
 	{
+		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 1));
+		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 2));
 		tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 3));
 	}
 
@@ -316,20 +318,5 @@ void SettingsDlg::on_radioButtonCustom_toggled(bool checked)
 		DrumKitMidiMap* pDrumKit = _pSettings->getDrumKitMidiMap();
 		pDrumKit->select(2);
 		onDrumKitLoaded(pDrumKit);
-	}
-
-	// Open persistent editor
-	for (int i=0; i<_pDrumKitItemModel->rowCount(); ++i)
-	{
-		if (checked)
-		{
-			tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 1));
-			tableViewDrumKit->openPersistentEditor(_pDrumKitItemModel->index(i, 2));
-		}
-		else
-		{
-			tableViewDrumKit->closePersistentEditor(_pDrumKitItemModel->index(i, 1));
-			tableViewDrumKit->closePersistentEditor(_pDrumKitItemModel->index(i, 2));
-		}
 	}
 }

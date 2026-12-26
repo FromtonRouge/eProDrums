@@ -27,7 +27,9 @@
 
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/archive/xml_iarchive.hpp>
+#include <boost/serialization/map.hpp>
 #include <boost/serialization/set.hpp>
+#include <boost/serialization/shared_ptr.hpp>
 #include <boost/serialization/variant.hpp>
 #include <boost/serialization/split_free.hpp>
 #include <boost/serialization/string.hpp>
@@ -36,6 +38,7 @@
 #include <boost/thread/recursive_mutex.hpp>
 
 #include <QtCore/QString>
+#include <map>
 #include <vector>
 
 /**
@@ -120,12 +123,13 @@ public:
 		TOM1,
 		TOM2,
 		TOM3,
-		CRASH1, // Left green crash
-		CRASH2, // Right green crash
-		CRASH3, // Yellow crash
+		LEFT_CHAMELEON_CRASH,
+		LEFT_CRASH,
+		RIGHT_CRASH,
+		RIGHT_CHAMELEON_CRASH,
 		RIDE,
 		BASS_DRUM,
-		TYPE_COUNT
+		TYPE_COUNT // Types are saved in files: see fromOldType() if the order changes
 	};
 
 	enum DefaultOutputNote
@@ -136,9 +140,10 @@ public:
 		NOTE_TOM1 = 48,
 		NOTE_TOM2 = 45,
 		NOTE_TOM3 = 41,
-		NOTE_CRASH1 = 49,
-		NOTE_CRASH2 = 52,
-		NOTE_CRASH3 = 26,
+		NOTE_LEFT_CHAMELEON_CRASH = 49,
+		NOTE_LEFT_CRASH = 57,
+		NOTE_RIGHT_CRASH = 52,
+		NOTE_RIGHT_CHAMELEON_CRASH = 55,
 		NOTE_RIDE = 51,
 		NOTE_BASS_DRUM = 33
 	};
@@ -161,12 +166,23 @@ public:
 
 	private:
 		friend class boost::serialization::access;
-		template<class Archive> void serialize(Archive & ar, const unsigned int)
+		template<class Archive> void serialize(Archive & ar, const unsigned int version)
 		{
 			ar  & BOOST_SERIALIZATION_NVP(type);
 			ar  & BOOST_SERIALIZATION_NVP(color);
 			ar  & BOOST_SERIALIZATION_NVP(outputNote);
 			ar  & BOOST_SERIALIZATION_NVP(inputNotes);
+
+			if (version<1)
+			{
+				type = fromOldType(type);
+
+				// The left chameleon crash was green (or red for left handed), a customized color is kept
+				if (type==LEFT_CHAMELEON_CRASH && (color==getDefaultColor(RIGHT_CRASH) || color==getDefaultColor(SNARE)))
+				{
+					color = getDefaultColor(LEFT_CHAMELEON_CRASH);
+				}
+			}
 		}
 	};
 
@@ -180,6 +196,13 @@ public:
 public:
 	static QString getName(Type type);
 	static QString getDefaultColor(Type type);
+	static bool isCrash(int type) {return type==LEFT_CHAMELEON_CRASH || type==LEFT_CRASH || type==RIGHT_CRASH || type==RIGHT_CHAMELEON_CRASH;}
+
+	/**
+	 * Convert a pad type saved when the kit had an alternate crash.
+	 * @return UNKNOWN for the alternate crash
+	 */
+	static Type fromOldType(int oldType);
 
 public:
 	Pad(Type type = SNARE, int defaultMidiNote=0);
@@ -195,6 +218,11 @@ public:
 	QString		getName() const;
 
 	/**
+	 * @return true if this pad is an activated chameleon triggered by the given pad type.
+	 */
+	bool		isChameleonWith(int padType) const;
+
+	/**
 	 * Compute flams, ghosts on current and next midi message.
 	 * @return midi message to send if any
 	 */
@@ -202,6 +230,9 @@ public:
 
 private:
 	bool isFlamAllowed(const MidiMessage& beforeFlamHit, const MidiMessage& flamHit) const;
+	void resetChameleon();
+	void addMissingChameleonTriggers();
+	void convertOldTypes();
 
 protected:
 	mutable Mutex	_mutex;
@@ -219,9 +250,19 @@ public:
 	Property<QPolygonF>::Ptr	funcFlams;
 	Property<int>::Ptr			flamCancelDuringRoll;
 
+	/**
+	 * Chameleon: the pad takes the output note of another pad when it is hit at the same time as one of the triggers.
+	 * Only used by crashes, the triggers are empty for the other pads.
+	 */
+	typedef std::map<int, Property<bool>::Ptr> ChameleonTriggers;
+	Property<bool>::Ptr			isChameleon;
+	Property<int>::Ptr			typeChameleon;
+	Property<int>::Ptr			chameleonTimeWindow;
+	ChameleonTriggers			chameleonTriggers;
+
 private:
 	friend class boost::serialization::access;
-	template<class Archive> void serialize(Archive & ar, const unsigned int)
+	template<class Archive> void serialize(Archive & ar, const unsigned int version)
 	{
 		// Basic Pad
 		ar  & BOOST_SERIALIZATION_NVP(type);
@@ -231,8 +272,27 @@ private:
 		ar  & BOOST_SERIALIZATION_NVP(isFlamActivated);
 		ar  & BOOST_SERIALIZATION_NVP(funcFlams);
 		ar  & BOOST_SERIALIZATION_NVP(flamCancelDuringRoll);
+
+		if (version>=1)
+		{
+			ar  & BOOST_SERIALIZATION_NVP(isChameleon);
+			ar  & BOOST_SERIALIZATION_NVP(typeChameleon);
+			ar  & BOOST_SERIALIZATION_NVP(chameleonTimeWindow);
+			ar  & BOOST_SERIALIZATION_NVP(chameleonTriggers);
+		}
+
+		if (version<2)
+		{
+			convertOldTypes();
+		}
+
+		if (version<1)
+		{
+			// Old file: the chameleon settings were in the slot, see Slot::serialize()
+			resetChameleon();
+		}
 	}
 };
 
-BOOST_CLASS_VERSION(Pad, 0)
-BOOST_CLASS_VERSION(Pad::MidiDescription, 0)
+BOOST_CLASS_VERSION(Pad, 2)
+BOOST_CLASS_VERSION(Pad::MidiDescription, 1)

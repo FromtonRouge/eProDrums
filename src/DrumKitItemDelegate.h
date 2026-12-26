@@ -191,6 +191,16 @@ public:
 		}
 	}
 
+protected:
+	virtual void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const
+	{
+		QStyledItemDelegate::initStyleOption(option, index);
+		if (index.column()==2)
+		{
+			option->text.clear(); // The value is displayed by the editor, always opened
+		}
+	}
+
 private:
 	static const int INDENT = 8;
 };

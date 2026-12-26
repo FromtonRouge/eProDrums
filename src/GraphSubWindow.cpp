@@ -85,9 +85,10 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curves[Pad::TOM1] = new EProPlotCurve("Tom 1", QColor(Pad::getDefaultColor(Pad::TOM1)), 2, _pPlot);
 	_curves[Pad::TOM2] = new EProPlotCurve("Tom 2", QColor(Pad::getDefaultColor(Pad::TOM2)), 2, _pPlot);
 	_curves[Pad::TOM3] = new EProPlotCurve("Tom 3", QColor(Pad::getDefaultColor(Pad::TOM3)), 2, _pPlot);
-	_curves[Pad::CRASH1] = new EProPlotCurve("Green Crash", QColor(Pad::getDefaultColor(Pad::CRASH1)), 2, _pPlot);
-	_curves[Pad::CRASH2] = _curves[Pad::CRASH1];
-	_curves[Pad::CRASH3] = new EProPlotCurve("Yellow Crash", QColor(Pad::getDefaultColor(Pad::CRASH3)), 2, _pPlot);
+	_curves[Pad::LEFT_CRASH] = new EProPlotCurve("Left Crash", QColor(Pad::getDefaultColor(Pad::LEFT_CRASH)), 2, _pPlot);
+	_curves[Pad::RIGHT_CRASH] = new EProPlotCurve("Right Crash", QColor(Pad::getDefaultColor(Pad::RIGHT_CRASH)), 2, _pPlot);
+	_curves[Pad::LEFT_CHAMELEON_CRASH] = _curves[Pad::LEFT_CRASH]; // A chameleon crash shares the curve of the crash on the same side
+	_curves[Pad::RIGHT_CHAMELEON_CRASH] = _curves[Pad::RIGHT_CRASH];
 	_curves[Pad::RIDE] = new EProPlotCurve("Ride", QColor(Pad::getDefaultColor(Pad::RIDE)), 2, _pPlot);
 	_curves[Pad::BASS_DRUM] = new EProPlotCurve("Bass Drum", QColor(Pad::getDefaultColor(Pad::BASS_DRUM)), 2, _pPlot);
 
@@ -270,8 +271,8 @@ void GraphSubWindow::loadCurveVisibility()
 	setCurveVisibility(_curveHiHatAcceleration, _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
 	setCurveVisibility(_curves[Pad::HIHAT], _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT));
 	setCurveVisibility(_curves[Pad::HIHAT_PEDAL], _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_PEDAL));
-	setCurveVisibility(_curves[Pad::CRASH1], _pUserSettings->isCurveVisible(UserSettings::CURVE_CRASH));
-	setCurveVisibility(_curves[Pad::CRASH3], _pUserSettings->isCurveVisible(UserSettings::CURVE_YELLOW_CRASH));
+	setCurveVisibility(_curves[Pad::RIGHT_CRASH], _pUserSettings->isCurveVisible(UserSettings::CURVE_CRASH));
+	setCurveVisibility(_curves[Pad::LEFT_CRASH], _pUserSettings->isCurveVisible(UserSettings::CURVE_LEFT_CRASH));
 	setCurveVisibility(_curves[Pad::RIDE], _pUserSettings->isCurveVisible(UserSettings::CURVE_RIDE));
 	setCurveVisibility(_curves[Pad::TOM1], _pUserSettings->isCurveVisible(UserSettings::CURVE_TOM1));
 	setCurveVisibility(_curves[Pad::TOM2], _pUserSettings->isCurveVisible(UserSettings::CURVE_TOM2));
@@ -288,8 +289,8 @@ void GraphSubWindow::saveCurveVisibility()
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT_ACCELERATION, _curveHiHatAcceleration->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT, _curves[Pad::HIHAT]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT_PEDAL, _curves[Pad::HIHAT_PEDAL]->isVisible());
-	_pUserSettings->setCurveVisibility(UserSettings::CURVE_CRASH, _curves[Pad::CRASH1]->isVisible());
-	_pUserSettings->setCurveVisibility(UserSettings::CURVE_YELLOW_CRASH, _curves[Pad::CRASH3]->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_CRASH, _curves[Pad::RIGHT_CRASH]->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_LEFT_CRASH, _curves[Pad::LEFT_CRASH]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_RIDE, _curves[Pad::RIDE]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_TOM1, _curves[Pad::TOM1]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_TOM2, _curves[Pad::TOM2]->isVisible());
@@ -412,6 +413,11 @@ void GraphSubWindow::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::file
 	while (it!=pads.end())
 	{
 		const Pad::MidiDescription& padDesc = *(it++);
+		if (padDesc.type==Pad::LEFT_CHAMELEON_CRASH || padDesc.type==Pad::RIGHT_CHAMELEON_CRASH)
+		{
+			continue; // Curve shared with the crash on the same side
+		}
+
 		EProPlotCurve::Dict::const_iterator itCurve = _curves.find(padDesc.type);
 		if (itCurve!=_curves.end())
 		{

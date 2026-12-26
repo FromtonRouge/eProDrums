@@ -25,12 +25,6 @@
 #include "ParamItemModel.h"
 
 Slot::Slot()
-	: cymbalSimHitWindow(new Property<int>(35))
-	, isChameleonCrashWithCrash(new Property<bool>(true))
-	, isChameleonCrashWithRide(new Property<bool>(true))
-	, isChameleonCrashWithSnare(new Property<bool>(false))
-	, isChameleonCrashWithTom2(new Property<bool>(true))
-	, isChameleonCrashWithTom3(new Property<bool>(true))
 {
 }
 
@@ -63,15 +57,35 @@ Slot& Slot::operator=(const Slot& rOther)
 				_pads.push_back(Pad::Ptr(new Pad(*pPad)));
 			}
 		}
-
-		cymbalSimHitWindow = rOther.cymbalSimHitWindow;
-		isChameleonCrashWithCrash = rOther.isChameleonCrashWithCrash;
-		isChameleonCrashWithRide = rOther.isChameleonCrashWithRide;
-		isChameleonCrashWithSnare = rOther.isChameleonCrashWithSnare;
-		isChameleonCrashWithTom2 = rOther.isChameleonCrashWithTom2;
-		isChameleonCrashWithTom3 = rOther.isChameleonCrashWithTom3;
 	}
 	return *this;
+}
+
+/**
+ * Add the crashes that did not exist in the first versions of the kit and remove the pads that no longer exist.
+ * The index of a pad in the list is its type.
+ */
+void Slot::updatePads()
+{
+	Mutex::scoped_lock lock(_mutex);
+	_pads.erase(std::remove_if(_pads.begin(), _pads.end(), [](const Pad::Ptr& p) {return p->type->get()==Pad::UNKNOWN;}), _pads.end());
+
+	const auto hasPad = [this](Pad::Type type) {return std::any_of(_pads.begin(), _pads.end(), [type](const Pad::Ptr& p) {return p->type->get()==type;});};
+	if (!hasPad(Pad::LEFT_CRASH))
+	{
+		const Pad::Ptr pLeftCrash(new Pad(Pad::LEFT_CRASH, Pad::NOTE_LEFT_CRASH));
+		pLeftCrash->typeFlam->set(Pad::RIDE);
+		_pads.push_back(pLeftCrash);
+	}
+
+	if (!hasPad(Pad::RIGHT_CHAMELEON_CRASH))
+	{
+		const Pad::Ptr pRightChameleonCrash(new Pad(Pad::RIGHT_CHAMELEON_CRASH, Pad::NOTE_RIGHT_CHAMELEON_CRASH));
+		pRightChameleonCrash->typeFlam->set(Pad::RIDE);
+		_pads.push_back(pRightChameleonCrash);
+	}
+
+	std::sort(_pads.begin(), _pads.end(), [](const Pad::Ptr& a, const Pad::Ptr& b) {return a->type->get()<b->type->get();});
 }
 
 void Slot::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)

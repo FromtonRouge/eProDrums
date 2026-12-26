@@ -77,6 +77,12 @@ public:
 	const Parameter& getData() const {return _data;}
 	bool hasDataChanged() const {return _bDataChanged;}
 
+protected:
+	/**
+	 * Same rule as the Slider: the wheel scrolls the view, it never changes a value.
+	 */
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
+
 private slots:
 	void onCheckBoxValueChanged(int);
 	void onSliderValueChanged(int);

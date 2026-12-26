@@ -28,6 +28,7 @@
 #include <boost/serialization/vector.hpp>
 #include <QtCore/QObject>
 
+#include <algorithm>
 #include <vector>
 
 /**
@@ -65,9 +66,10 @@ public:
 			pads.push_back(Pad::MidiDescription(Pad::TOM1, 48, Pad::getDefaultColor(Pad::TOM1)));
 			pads.push_back(Pad::MidiDescription(Pad::TOM2, 45, Pad::getDefaultColor(Pad::TOM2)));
 			pads.push_back(Pad::MidiDescription(Pad::TOM3, 41, Pad::getDefaultColor(Pad::TOM3)));
-			pads.push_back(Pad::MidiDescription(Pad::CRASH1, 49, Pad::getDefaultColor(Pad::CRASH1)));
-			pads.push_back(Pad::MidiDescription(Pad::CRASH2, 52, Pad::getDefaultColor(Pad::CRASH2)));
-			pads.push_back(Pad::MidiDescription(Pad::CRASH3, 26, Pad::getDefaultColor(Pad::CRASH3)));
+			pads.push_back(Pad::MidiDescription(Pad::LEFT_CHAMELEON_CRASH, 49, Pad::getDefaultColor(Pad::LEFT_CHAMELEON_CRASH)));
+			pads.push_back(Pad::MidiDescription(Pad::LEFT_CRASH, 57, Pad::getDefaultColor(Pad::LEFT_CRASH)));
+			pads.push_back(Pad::MidiDescription(Pad::RIGHT_CRASH, 52, Pad::getDefaultColor(Pad::RIGHT_CRASH)));
+			pads.push_back(Pad::MidiDescription(Pad::RIGHT_CHAMELEON_CRASH, 55, Pad::getDefaultColor(Pad::RIGHT_CHAMELEON_CRASH)));
 			pads.push_back(Pad::MidiDescription(Pad::RIDE, 51, Pad::getDefaultColor(Pad::RIDE)));
 			pads.push_back(Pad::MidiDescription(Pad::BASS_DRUM, 33, Pad::getDefaultColor(Pad::BASS_DRUM)));
 		}
@@ -97,9 +99,10 @@ public:
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::TOM1, 45, Pad::getDefaultColor(Pad::TOM2)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::TOM2, 48, Pad::getDefaultColor(Pad::TOM1)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::TOM3, 38, Pad::getDefaultColor(Pad::SNARE)));
-		leftHanded.pads.push_back(Pad::MidiDescription(Pad::CRASH1, 49, Pad::getDefaultColor(Pad::SNARE)));
-		leftHanded.pads.push_back(Pad::MidiDescription(Pad::CRASH2, 52, Pad::getDefaultColor(Pad::SNARE)));
-		leftHanded.pads.push_back(Pad::MidiDescription(Pad::CRASH3, 53, Pad::getDefaultColor(Pad::RIDE)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::LEFT_CHAMELEON_CRASH, 49, Pad::getDefaultColor(Pad::LEFT_CHAMELEON_CRASH)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::LEFT_CRASH, 57, Pad::getDefaultColor(Pad::LEFT_CRASH)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::RIGHT_CRASH, 52, Pad::getDefaultColor(Pad::SNARE)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::RIGHT_CHAMELEON_CRASH, 55, Pad::getDefaultColor(Pad::SNARE)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::RIDE, 22, Pad::getDefaultColor(Pad::HIHAT)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::BASS_DRUM, 33, Pad::getDefaultColor(Pad::BASS_DRUM)));
 		_descriptions.push_back(leftHanded);
@@ -119,6 +122,36 @@ public:
 	size_t getSelectedId() const {return _selectedId;}
 
 private:
+	/**
+	 * Add the crashes that did not exist in the first versions of the kit and remove the pads that no longer exist.
+	 */
+	void updatePads()
+	{
+		for (size_t i=0; i<_descriptions.size(); ++i)
+		{
+			const bool bLeftHanded = i==1;
+			Description::Pads& rPads = _descriptions[i].pads;
+			rPads.erase(std::remove_if(rPads.begin(), rPads.end(), [](const Pad::MidiDescription& pad) {return pad.type==Pad::UNKNOWN;}), rPads.end());
+			insertAfter(rPads, Pad::LEFT_CHAMELEON_CRASH, Pad::MidiDescription(Pad::LEFT_CRASH, Pad::NOTE_LEFT_CRASH, Pad::getDefaultColor(Pad::LEFT_CRASH)));
+			insertAfter(rPads, Pad::RIGHT_CRASH, Pad::MidiDescription(Pad::RIGHT_CHAMELEON_CRASH, Pad::NOTE_RIGHT_CHAMELEON_CRASH, Pad::getDefaultColor(bLeftHanded?Pad::SNARE:Pad::RIGHT_CHAMELEON_CRASH)));
+		}
+	}
+
+	static Description::Pads::iterator findPad(Description::Pads& rPads, Pad::Type type)
+	{
+		return std::find_if(rPads.begin(), rPads.end(), [type](const Pad::MidiDescription& pad) {return pad.type==type;});
+	}
+
+	static void insertAfter(Description::Pads& rPads, Pad::Type previousType, const Pad::MidiDescription& pad)
+	{
+		if (findPad(rPads, pad.type)==rPads.end())
+		{
+			Description::Pads::iterator it = findPad(rPads, previousType);
+			rPads.insert(it==rPads.end()?it:it+1, pad);
+		}
+	}
+
+private:
 	unsigned short		_hiHatControlCC;
 	Description::List   _descriptions;
 	size_t				_selectedId;
@@ -129,6 +162,7 @@ private:
 	{
 		ar  & BOOST_SERIALIZATION_NVP(_hiHatControlCC);
 		ar  & BOOST_SERIALIZATION_NVP(_descriptions);
+		updatePads(); // The file can have an older kit
 		ar  & BOOST_SERIALIZATION_NVP(_selectedId);
 	}
 };

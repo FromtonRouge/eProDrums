@@ -21,6 +21,9 @@
 
 #include "Parameter.h"
 
+#include <QtGui/QPainter>
+#include <QtGui/QPixmap>
+
 Parameter::Parameter(	const QString& szName,
 						const QString& szDescription,
 						const AnyProperty::Ptr& pProperty,
@@ -78,6 +81,24 @@ Parameter::Parameter(	const QString& szName,
 	{
 		_value = _pProperty->getValue();
 	}
+}
+
+QIcon Parameter::getEnumIcon(int value) const
+{
+	DictEnumColors::const_iterator it = _dictEnumColors.find(value);
+	if (it==_dictEnumColors.end())
+	{
+		return QIcon();
+	}
+
+	QPixmap pixmap(48, 48);
+	pixmap.fill(Qt::transparent);
+	QPainter painter(&pixmap);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(QPen(QColor(Qt::gray), 4));
+	painter.setBrush(QColor(boost::any_cast<QString>(it->second->getValue())));
+	painter.drawRoundedRect(QRectF(2, 2, 44, 44), 8, 8);
+	return QIcon(pixmap);
 }
 
 void Parameter::setValue(const AnyProperty::Value& value)

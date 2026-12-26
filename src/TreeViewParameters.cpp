@@ -22,12 +22,32 @@
 #include "TreeViewParameters.h"
 #include "ParamItemModel.h"
 #include "ParamItemDelegate.h"
+#include "Parameter.h"
 
 TreeViewParameters::TreeViewParameters(	QWidget* pParent)
 	: QTreeView(pParent)
 {
 	setItemDelegate(new ParamItemDelegate(this));
-	setEditTriggers(CurrentChanged);
+	setEditTriggers(NoEditTriggers); // The editors are always opened, see openEditors()
 	//setIndentation(0);
 	//setRootIsDecorated(false);
+}
+
+void TreeViewParameters::openEditors()
+{
+	expandAll();
+	openEditors(QModelIndex());
+}
+
+void TreeViewParameters::openEditors(const QModelIndex& parent)
+{
+	for (int i=0; i<model()->rowCount(parent); ++i)
+	{
+		const QModelIndex& valueIndex = model()->index(i, 1, parent);
+		if (!valueIndex.data(Qt::EditRole).value<Parameter>().getValue().empty()) // Some groups have no value
+		{
+			openPersistentEditor(valueIndex);
+		}
+		openEditors(model()->index(i, 0, parent));
+	}
 }

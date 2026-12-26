@@ -39,7 +39,9 @@ ParamItemDelegate::~ParamItemDelegate()
 
 QSize ParamItemDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
+	const int EDITOR_HEIGHT(24); // The editors are always opened
 	QSize result = QStyledItemDelegate::sizeHint(option, index);
+	result.setHeight(qMax(result.height(), EDITOR_HEIGHT));
 	return result;
 }
 
@@ -61,6 +63,14 @@ void ParamItemDelegate::initStyleOption(QStyleOptionViewItem* pOption, const QMo
 				if (it!=dictEnums.end())
 				{
 					pOption->text = it->second;
+
+					const QIcon& icon = parameter.getEnumIcon(it->first);
+					if (!icon.isNull())
+					{
+						pOption->icon = icon;
+						pOption->decorationSize = QSize(12, 12);
+						pOption->features |= QStyleOptionViewItem::HasDecoration;
+					}
 				}
 			}
 			else
@@ -220,6 +230,12 @@ void ParamItemDelegate::setEditorData(QWidget* pWidget, const QModelIndex& index
 	{
 		pEditor->setData(variant.value<Parameter>());
 	}
+}
+
+void ParamItemDelegate::updateEditorGeometry(QWidget* pWidget, const QStyleOptionViewItem& option, const QModelIndex&) const
+{
+	// Use the whole cell, the default geometry leaves the icon visible
+	pWidget->setGeometry(option.rect);
 }
 
 void ParamItemDelegate::setModelData(QWidget* pWidget, QAbstractItemModel* pModel, const QModelIndex& index) const

@@ -31,9 +31,10 @@ std::map<int, QString> Pad::DICT_NAMES = boost::assign::map_list_of
 	(TOM1, "Tom 1")
 	(TOM2, "Tom 2")
 	(TOM3, "Tom 3")
-	(CRASH1, "Chameleon Crash")
-	(CRASH2, "Crash")
-	(CRASH3, "Alternate Crash")
+	(LEFT_CHAMELEON_CRASH, "Left Chameleon Crash")
+	(LEFT_CRASH, "Left Crash")
+	(RIGHT_CRASH, "Right Crash")
+	(RIGHT_CHAMELEON_CRASH, "Right Chameleon Crash")
 	(RIDE, "Ride")
 	(BASS_DRUM, "Bass Drum");
 
@@ -44,9 +45,10 @@ std::map<int, QString> Pad::DICT_COLORS = boost::assign::map_list_of
 	(TOM1, "#FFFD70")
 	(TOM2, "#70A5FF")
 	(TOM3, "#86FF70")
-	(CRASH1, "#86FF70")
-	(CRASH2, "#86FF70")
-	(CRASH3, "#FFFD70")
+	(LEFT_CHAMELEON_CRASH, "#B070FF")
+	(LEFT_CRASH, "#B070FF")
+	(RIGHT_CRASH, "#86FF70")
+	(RIGHT_CHAMELEON_CRASH, "#86FF70")
 	(RIDE, "#70A5FF")
 	(BASS_DRUM, "#FCCB42");
 
@@ -66,6 +68,8 @@ Pad::Pad(Type t, int defaultMidiNote)
 	points.push_back(QPointF(45, 1.15));
 	points.push_back(QPointF(80, 1.20));
 	funcFlams.reset(new Property<QPolygonF>(points));
+
+	resetChameleon();
 }
 
 Pad::Pad(const Pad& rOther)
@@ -88,6 +92,17 @@ Pad& Pad::operator=(const Pad& rOther)
 		isFlamActivated = rOther.isFlamActivated;
 		funcFlams = rOther.funcFlams;
 		flamCancelDuringRoll = rOther.flamCancelDuringRoll;
+
+		isChameleon.reset(new Property<bool>(rOther.isChameleon->get()));
+		typeChameleon.reset(new Property<int>(rOther.typeChameleon->get()));
+		chameleonTimeWindow.reset(new Property<int>(rOther.chameleonTimeWindow->get()));
+		chameleonTriggers.clear();
+		ChameleonTriggers::const_iterator it = rOther.chameleonTriggers.begin();
+		while (it!=rOther.chameleonTriggers.end())
+		{
+			chameleonTriggers[it->first].reset(new Property<bool>(it->second->get()));
+			++it;
+		}
 	}
 	return *this;
 }
@@ -100,6 +115,38 @@ QString Pad::getName(Type t)
 QString Pad::getDefaultColor(Type t)
 {
 	return DICT_COLORS[t];
+}
+
+Pad::Type Pad::fromOldType(int oldType)
+{
+	static const Type types[] = {SNARE, HIHAT, HIHAT_PEDAL, TOM1, TOM2, TOM3, LEFT_CHAMELEON_CRASH, RIGHT_CRASH, UNKNOWN, RIDE, BASS_DRUM, LEFT_CRASH, RIGHT_CHAMELEON_CRASH};
+	return oldType>=0 && oldType<int(sizeof(types)/sizeof(types[0]))?types[oldType]:UNKNOWN;
+}
+
+/**
+ * The pads which were converted to the alternate crash are now converted to the hi-hat, it was the same color.
+ */
+void Pad::convertOldTypes()
+{
+	type->set(fromOldType(type->get()));
+
+	const Type flam = fromOldType(typeFlam->get());
+	typeFlam->set(flam==UNKNOWN?HIHAT:flam);
+
+	const Type chameleon = fromOldType(typeChameleon->get());
+	typeChameleon->set(chameleon==UNKNOWN?HIHAT:chameleon);
+
+	ChameleonTriggers triggers;
+	for (const ChameleonTriggers::value_type& v : chameleonTriggers)
+	{
+		const Type trigger = fromOldType(v.first);
+		if (trigger!=UNKNOWN)
+		{
+			triggers[trigger] = v.second;
+		}
+	}
+	chameleonTriggers.swap(triggers);
+	addMissingChameleonTriggers();
 }
 
 Pad::~Pad()
@@ -208,6 +255,42 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+bool Pad::isChameleonWith(int padType) const
+{
+	Mutex::scoped_lock lock(_mutex);
+	ChameleonTriggers::const_iterator it = chameleonTriggers.find(padType);
+	return it!=chameleonTriggers.end() && isChameleon->get() && it->second->get();
+}
+
+void Pad::resetChameleon()
+{
+	const int currentType = type->get();
+	isChameleon.reset(new Property<bool>(currentType==LEFT_CHAMELEON_CRASH || currentType==RIGHT_CHAMELEON_CRASH));
+	typeChameleon.reset(new Property<int>(currentType==RIGHT_CHAMELEON_CRASH?LEFT_CRASH:HIHAT));
+	chameleonTimeWindow.reset(new Property<int>(35));
+
+	chameleonTriggers.clear();
+	addMissingChameleonTriggers();
+}
+
+void Pad::addMissingChameleonTriggers()
+{
+	const int currentType = type->get();
+	if (isCrash(currentType))
+	{
+		const Type triggers[] = {SNARE, TOM2, TOM3, LEFT_CHAMELEON_CRASH, LEFT_CRASH, RIGHT_CRASH, RIGHT_CHAMELEON_CRASH, RIDE};
+		for (size_t i=0; i<sizeof(triggers)/sizeof(triggers[0]); ++i)
+		{
+			const Type trigger = triggers[i];
+			if (trigger!=currentType && chameleonTriggers.find(trigger)==chameleonTriggers.end())
+			{
+				const bool bEnabled = trigger==RIGHT_CRASH || trigger==RIDE || trigger==TOM2 || trigger==TOM3;
+				chameleonTriggers[trigger].reset(new Property<bool>(bEnabled));
 			}
 		}
 	}

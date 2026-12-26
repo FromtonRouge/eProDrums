@@ -63,9 +63,10 @@ DrumNoteItemEditor::DrumNoteItemEditor(Pad::Type type, QWidget* pParent):QWidget
 			_pComboBox->addItem(tr("Edge"),  static_cast<int>(DrumNote::EDGE));
 			break;
 		}
-	case Pad::CRASH1:
-	case Pad::CRASH2:
-	case Pad::CRASH3:
+	case Pad::LEFT_CHAMELEON_CRASH:
+	case Pad::RIGHT_CRASH:
+	case Pad::LEFT_CRASH:
+	case Pad::RIGHT_CHAMELEON_CRASH:
 	case Pad::RIDE:
 		{
 			_pComboBox->addItem(tr("Bow"), static_cast<int>(DrumNote::BOW));

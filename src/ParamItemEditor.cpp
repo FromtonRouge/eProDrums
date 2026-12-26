@@ -33,6 +33,7 @@
 #include <limits>
 
 const float SLIDER_FACTOR(1000);
+const int SPIN_BOX_WIDTH(100); // Same width everywhere to align the sliders
 
 ParamItemEditor::ParamItemEditor(QWidget* pParent)
 	: QWidget(pParent)
@@ -49,10 +50,24 @@ ParamItemEditor::ParamItemEditor(QWidget* pParent)
 	_pLayout = new QHBoxLayout;
 	_pLayout->setContentsMargins(0,0,0,0);	// Note: without this setting, widgets are not visible
 	setLayout(_pLayout);
+
+	// Hide the value painted by the delegate under the editor
+	setAutoFillBackground(true);
+	setBackgroundRole(QPalette::Base);
 }
 
 ParamItemEditor::~ParamItemEditor()
 {
+}
+
+bool ParamItemEditor::eventFilter(QObject* pObject, QEvent* pEvent)
+{
+	if (pEvent->type()==QEvent::Wheel)
+	{
+		pEvent->ignore(); // Forwarded to the parent
+		return true;
+	}
+	return QWidget::eventFilter(pObject, pEvent);
 }
 
 void ParamItemEditor::onCheckBoxValueChanged(int value)
@@ -148,6 +163,7 @@ void ParamItemEditor::onComboBoxIndexChanged(int index)
 void ParamItemEditor::setData(const Parameter& data)
 {
 	_data = data;
+	_bDataChanged = false;
 
 	setEnabled(_data.isEnabled());
 
@@ -175,6 +191,8 @@ void ParamItemEditor::setData(const Parameter& data)
 			if (!_pComboBox)
 			{
 				_pComboBox = new QComboBox(this);
+				_pComboBox->setIconSize(QSize(12, 12));
+				_pComboBox->installEventFilter(this);
 				_pLayout->addWidget(_pComboBox);
 				connect(_pComboBox, SIGNAL(currentIndexChanged(int)), this, SLOT(onComboBoxIndexChanged(int)));
 			}
@@ -192,6 +210,12 @@ void ParamItemEditor::setData(const Parameter& data)
 				}
 			}
 
+			// The colors can change with the drum kit
+			for (int i=0; i<_pComboBox->count(); ++i)
+			{
+				_pComboBox->setItemIcon(i, _data.getEnumIcon(_pComboBox->itemData(i).toInt()));
+			}
+
 			// Select the item that match the value
 			int index = _pComboBox->findData(boost::any_cast<int>(value));
 			if (index>=0)
@@ -206,12 +230,14 @@ void ParamItemEditor::setData(const Parameter& data)
 			if (!_pSlider && !_pSpinBox)
 			{
 				_pSpinBox = new QSpinBox(this);
+				_pSpinBox->installEventFilter(this);
+				_pSpinBox->setFixedWidth(SPIN_BOX_WIDTH);
 				connect(_pSpinBox, SIGNAL(valueChanged(int)), this, SLOT(onSpinBoxValueChanged(int)));
 				_pLayout->addWidget(_pSpinBox);
 
 				_pSlider = new Slider(Qt::Horizontal, this);
 				connect(_pSlider, SIGNAL(valueChanged(int)), this, SLOT(onSliderValueChanged(int)));
-				_pSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+				_pSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 				_pLayout->addWidget(_pSlider);
 			}
 
@@ -237,13 +263,15 @@ void ParamItemEditor::setData(const Parameter& data)
 		if (!_pDoubleSlider && !_pDoubleSpinBox)
 		{
 			_pDoubleSpinBox = new QDoubleSpinBox(this);
+			_pDoubleSpinBox->installEventFilter(this);
+			_pDoubleSpinBox->setFixedWidth(SPIN_BOX_WIDTH);
 			_pDoubleSpinBox->setSingleStep(0.01);
 			connect(_pDoubleSpinBox, SIGNAL(valueChanged(double)), this, SLOT(onDoubleSpinBoxValueChanged(double)));
 			_pLayout->addWidget(_pDoubleSpinBox);
 
 			_pDoubleSlider = new Slider(Qt::Horizontal, this);
 			connect(_pDoubleSlider, SIGNAL(valueChanged(int)), this, SLOT(onDoubleSliderValueChanged(int)));
-			_pDoubleSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+			_pDoubleSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			_pLayout->addWidget(_pDoubleSlider);
 		}
 

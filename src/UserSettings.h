@@ -47,7 +47,7 @@
  */
 struct UserSettings
 {
-	typedef std::bitset<14>	CurveVisibility;
+	typedef std::bitset<15>	CurveVisibility;
 	typedef std::bitset<5>	LogActivation;
 
 	static CurveVisibility CURVE_HIHAT_CONTROL;
@@ -55,7 +55,6 @@ struct UserSettings
 	static CurveVisibility CURVE_HIHAT;
 	static CurveVisibility CURVE_HIHAT_PEDAL;
 	static CurveVisibility CURVE_CRASH;
-	static CurveVisibility CURVE_YELLOW_CRASH;
 	static CurveVisibility CURVE_RIDE;
 	static CurveVisibility CURVE_TOM1;
 	static CurveVisibility CURVE_TOM2;
@@ -64,6 +63,7 @@ struct UserSettings
 	static CurveVisibility CURVE_BASS_PEDAL;
 	static CurveVisibility CURVE_UNKNOWN;
 	static CurveVisibility CURVE_LATENCY;
+	static CurveVisibility CURVE_LEFT_CRASH;
 
 	static LogActivation LOG_ACTIVATED;
 
@@ -107,12 +107,18 @@ public:
 
 private:
     friend class boost::serialization::access;
-    template<class Archive> void serialize(Archive & ar, const unsigned int)
+    template<class Archive> void serialize(Archive & ar, const unsigned int version)
 	{
 		ar  & BOOST_SERIALIZATION_NVP(bufferLength);
 		ar  & BOOST_SERIALIZATION_NVP(configSlots);
 		ar  & BOOST_SERIALIZATION_NVP(curveVisibility);
+
+		if (version<1)
+		{
+			// Old file: the left crash curve did not exist
+			setCurveVisibility(CURVE_LEFT_CRASH, true);
+		}
     }
 };
 
-BOOST_CLASS_VERSION(UserSettings, 0)
+BOOST_CLASS_VERSION(UserSettings, 1)

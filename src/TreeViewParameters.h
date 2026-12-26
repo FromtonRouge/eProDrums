@@ -35,4 +35,13 @@ class TreeViewParameters : public QTreeView
 
 public:
 	TreeViewParameters(QWidget* pParent);
+
+	/**
+	 * Expand all the groups and keep an editor opened on each value.
+	 * Must be called when the rows change: the editors are deleted with the rows.
+	 */
+	void openEditors();
+
+private:
+	void openEditors(const QModelIndex& parent);
 };

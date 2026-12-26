@@ -25,6 +25,7 @@
 #include "AnyProperty.h"
 
 #include <QtGui/QColor>
+#include <QtGui/QIcon>
 #include <QtCore/QMetaType>
 
 #include <utility>
@@ -38,6 +39,7 @@ struct Parameter
 {
 	typedef std::pair<bool, bool> InfiniteExtremities;
 	typedef std::map<int, QString> DictEnums;
+	typedef std::map<int, AnyProperty::Ptr> DictEnumColors;
 
 	Parameter(	const QString& szName = QString(),
 				const QString& szDescription = QString(),
@@ -78,6 +80,16 @@ struct Parameter
 	const DictEnums&	getEnums() const {return _dictEnums;}
 	bool				hasEnums() const {return !_dictEnums.empty();}
 
+	/**
+	 * Optional colors of the enums, the properties contain the color names.
+	 */
+	void				setEnumColors(const DictEnumColors& colors) {_dictEnumColors = colors;}
+
+	/**
+	 * @return a square with the current color of the enum, a null icon if the enum has no color
+	 */
+	QIcon				getEnumIcon(int value) const;
+
 	const LinearFunction::Description::Ptr& getFunctionDescription() const {return _pFunctionDescription;}
 
 	/**
@@ -96,6 +108,7 @@ private:
 	AnyProperty::Value					_minimum;
 	AnyProperty::Value					_maximum;
 	DictEnums							_dictEnums;
+	DictEnumColors						_dictEnumColors;
 	InfiniteExtremities					_infiniteExtremities;
 
 	LinearFunction::Description::Ptr	_pFunctionDescription;		// Only used on functions

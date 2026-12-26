@@ -11,8 +11,13 @@
         "opengl",
         "concurrent",
         "windeployqt",
-        "png"
+        "png",
+        "harfbuzz"
       ]
+    },
+    {
+      "name": "harfbuzz",
+      "default-features": false
     },
     "qtsvg",
     "qwt",

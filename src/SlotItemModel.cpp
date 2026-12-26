@@ -281,23 +281,22 @@ Slot::Ptr SlotItemModel::createSlot(const QString& szSlotName)
 	pElTom3->typeFlam->set(Pad::TOM2);
 	pDefaultSlot->getPads().push_back(pElTom3);
 
-	const Pad::Ptr& pElCrash1 = Pad::Ptr(new Pad(Pad::CRASH1, Pad::NOTE_CRASH1)); 
+	const Pad::Ptr& pElCrash1 = Pad::Ptr(new Pad(Pad::LEFT_CHAMELEON_CRASH, Pad::NOTE_LEFT_CHAMELEON_CRASH)); 
 	pElCrash1->typeFlam->set(Pad::RIDE);
 	pDefaultSlot->getPads().push_back(pElCrash1);
 
-	const Pad::Ptr& pElCrash2 = Pad::Ptr(new Pad(Pad::CRASH2, Pad::NOTE_CRASH2)); 
+	const Pad::Ptr& pElCrash2 = Pad::Ptr(new Pad(Pad::RIGHT_CRASH, Pad::NOTE_RIGHT_CRASH)); 
 	pElCrash2->typeFlam->set(Pad::RIDE);
 	pDefaultSlot->getPads().push_back(pElCrash2);
 
-	const Pad::Ptr& pElCrash3 = Pad::Ptr(new Pad(Pad::CRASH3, Pad::NOTE_CRASH3)); 
-	pDefaultSlot->getPads().push_back(pElCrash3);
-
 	const Pad::Ptr& pElRide = Pad::Ptr(new Pad(Pad::RIDE, Pad::NOTE_RIDE)); 
-	pElRide->typeFlam->set(Pad::CRASH2);
+	pElRide->typeFlam->set(Pad::RIGHT_CRASH);
 	pDefaultSlot->getPads().push_back(pElRide);
 
 	const Pad::Ptr& pElBassDrum = Pad::Ptr(new Pad(Pad::BASS_DRUM, Pad::NOTE_BASS_DRUM)); 
 	pDefaultSlot->getPads().push_back(pElBassDrum);
+
+	pDefaultSlot->updatePads();
 
 	return pDefaultSlot;
 }

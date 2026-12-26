@@ -78,7 +78,9 @@ private:
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
 	bool classify(MidiMessage& midiMessage);
 	void computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
+	bool applyChameleon(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
 	MidiMessage* getNextMessage(const boost::shared_ptr<Pad>& pElement, int msgType = 9);
+	MidiMessage* getPreviousMessage(const boost::shared_ptr<Pad>& pElement, MidiMessage::DictHistory& lastMsgSent);
 	void sendMidiMessages(MidiMessage::List& midiMessages, bool bForce);
 	void clearAverageLatency();
 	void popInputBuffer(PtTimestamp t);

@@ -29,6 +29,7 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSpinBox>
 #include <QtCore/QModelIndex>
+#include <QtCore/QSignalBlocker>
 
 class DrumKitItemEditor : public QWidget
 {
@@ -60,6 +61,7 @@ public:
 			{
 				_pSpinBoxOutputNote = new QSpinBox(this);
 				_pSpinBoxOutputNote->setMaximum(127);
+				_pSpinBoxOutputNote->installEventFilter(this);
 				_pSpinBoxOutputNote->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 				connect(_pSpinBoxOutputNote, SIGNAL(valueChanged(int)), this, SLOT(onEditOutputNote(int)));
 				pLayout->addWidget(_pSpinBoxOutputNote);
@@ -81,11 +83,36 @@ public:
 		_padDescription = description;
 		if (_pSpinBoxOutputNote)
 		{
+			const QSignalBlocker blocker(_pSpinBoxOutputNote);
 			_pSpinBoxOutputNote->setValue(_padDescription.outputNote);
+		}
+
+		if (_pPushButtonEditColor)
+		{
+			// The button hides the cell, so it shows the color of the pad
+			const QColor color(_padDescription.color);
+			_pPushButtonEditColor->setStyleSheet(QString(
+				"QPushButton {background-color: %1; color: %2; border: 1px solid transparent;}"
+				"QPushButton:hover, QPushButton:focus {border-color: %2;}")
+				.arg(color.name(), qGray(color.rgb()) >= 128 ? "black" : "white"));
 		}
 	}
 
 	const Pad::MidiDescription& getPadDescription() const {return _padDescription;}
+
+protected:
+	/**
+	 * The wheel scrolls the view, it never changes a value.
+	 */
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent)
+	{
+		if (pEvent->type()==QEvent::Wheel)
+		{
+			pEvent->ignore(); // Forwarded to the parent
+			return true;
+		}
+		return QWidget::eventFilter(pObject, pEvent);
+	}
 
 private Q_SLOTS:
 

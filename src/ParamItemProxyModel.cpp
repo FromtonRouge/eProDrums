@@ -35,7 +35,7 @@ bool ParamItemProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex & so
 		{
 			if (!sourceParent.isValid())
 			{
-				if (sourceRow>=0 && sourceRow <=6)
+				if (sourceRow>=0 && sourceRow <=9)
 				{
 					return true;
 				}
@@ -50,7 +50,7 @@ bool ParamItemProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex & so
 		{
 			if (!sourceParent.isValid())
 			{
-				if (sourceRow>=7 && sourceRow <=9)
+				if (sourceRow>=10 && sourceRow <=12)
 				{
 					return true;
 				}
@@ -66,7 +66,7 @@ bool ParamItemProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex & so
 			if (!sourceParent.isValid())
 			{
 				int rows = sourceModel()->rowCount(sourceParent);
-				if (sourceRow>=10 && sourceRow <rows-1)
+				if (sourceRow>=13 && sourceRow <rows-1)
 				{
 					return true;
 				}

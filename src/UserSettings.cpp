@@ -26,7 +26,7 @@ UserSettings::CurveVisibility UserSettings::CURVE_HIHAT_ACCELERATION	= 1<<1;
 UserSettings::CurveVisibility UserSettings::CURVE_HIHAT					= 1<<2;
 UserSettings::CurveVisibility UserSettings::CURVE_HIHAT_PEDAL			= 1<<3;
 UserSettings::CurveVisibility UserSettings::CURVE_CRASH					= 1<<4;
-UserSettings::CurveVisibility UserSettings::CURVE_YELLOW_CRASH			= 1<<5;
+// 1<<5 was the alternate crash
 UserSettings::CurveVisibility UserSettings::CURVE_RIDE					= 1<<6;
 UserSettings::CurveVisibility UserSettings::CURVE_TOM1					= 1<<7;
 UserSettings::CurveVisibility UserSettings::CURVE_TOM2					= 1<<8;
@@ -35,5 +35,6 @@ UserSettings::CurveVisibility UserSettings::CURVE_SNARE					= 1<<10;
 UserSettings::CurveVisibility UserSettings::CURVE_BASS_PEDAL			= 1<<11;
 UserSettings::CurveVisibility UserSettings::CURVE_UNKNOWN				= 1<<12;
 UserSettings::CurveVisibility UserSettings::CURVE_LATENCY				= 1<<13;
+UserSettings::CurveVisibility UserSettings::CURVE_LEFT_CRASH			= 1<<14;
 
 UserSettings::LogActivation UserSettings::LOG_ACTIVATED				= 1<<0;

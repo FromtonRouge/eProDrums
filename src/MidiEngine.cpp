@@ -580,24 +580,10 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 
 	Pad::List& pads = _pCurrentSlot->getPads();
 
-	const Pad::Ptr& pElSnare =		pads[Pad::SNARE];
 	const Pad::Ptr& pElHihat =		pads[Pad::HIHAT];
 	const HiHatPedalElement::Ptr& pElHihatPedal =	boost::dynamic_pointer_cast<HiHatPedalElement>(pads[Pad::HIHAT_PEDAL]);
-	const Pad::Ptr& pElTom1 =		pads[Pad::TOM1];
-	const Pad::Ptr& pElTom2 =		pads[Pad::TOM2];
-	const Pad::Ptr& pElTom3 =		pads[Pad::TOM3];
-	const Pad::Ptr& pElCrash1 =		pads[Pad::CRASH1];
-	const Pad::Ptr& pElCrash2 =		pads[Pad::CRASH2];
-	const Pad::Ptr& pElCrash3 =		pads[Pad::CRASH3];
 	const Pad::Ptr& pElRide =		pads[Pad::RIDE];
-	const Pad::Ptr& pElBassDrum =	pads[Pad::BASS_DRUM];
 
-	int cymbalsSimHitWindow = _pCurrentSlot->cymbalSimHitWindow->get();
-	bool mutableCrashWithCrash = _pCurrentSlot->isChameleonCrashWithCrash->get();
-	bool mutableCrashWithRide = _pCurrentSlot->isChameleonCrashWithRide->get();
-	bool mutableCrashWithSnare = _pCurrentSlot->isChameleonCrashWithSnare->get();
-	bool mutableCrashWithTom2 = _pCurrentSlot->isChameleonCrashWithTom2->get();
-	bool mutableCrashWithTom3 = _pCurrentSlot->isChameleonCrashWithTom3->get();
 	bool bHasNextMidiMessage = !_inputBufferedMessages.empty();
 
 	const int DEFAULT_NOTE_MSG_CTRL(4);
@@ -860,188 +846,24 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				break;
 			}
 
-		case Pad::CRASH1:
-			{
-				// For the crash 2 we only get the previous
-				MidiMessage* pPreviousCRASH2 = NULL;
-				if (!lastMsgSent[Pad::CRASH2].empty())
-				{
-					pPreviousCRASH2 = pads[Pad::CRASH2]->isA(lastMsgSent[Pad::CRASH2].front().getOriginalNote())?&(lastMsgSent[Pad::CRASH2].front()):NULL;
-				}
-
-				MidiMessage* pNextOrPreviousRIDE = NULL;
-				MidiMessage* pNextOrPreviousSNARE = NULL;
-				MidiMessage* pNextOrPreviousTOM2 = NULL;
-				MidiMessage* pNextOrPreviousTOM3 = NULL;
-				if (bHasNextMidiMessage)
-				{
-					// Get next messages
-					pNextOrPreviousRIDE = getNextMessage(pElRide);
-					pNextOrPreviousSNARE = getNextMessage(pElSnare);
-					pNextOrPreviousTOM2 = getNextMessage(pElTom2);
-					pNextOrPreviousTOM3 = getNextMessage(pElTom3);
-				}
-				else
-				{
-					// Get last messages
-					if (!lastMsgSent[Pad::RIDE].empty())
-					{
-						pNextOrPreviousRIDE = pads[Pad::RIDE]->isA(lastMsgSent[Pad::RIDE].front().getOriginalNote())?&(lastMsgSent[Pad::RIDE].front()):NULL;
-					}
-					if (!lastMsgSent[Pad::SNARE].empty())
-					{
-						pNextOrPreviousSNARE = pads[Pad::SNARE]->isA(lastMsgSent[Pad::SNARE].front().getOriginalNote())?&(lastMsgSent[Pad::SNARE].front()):NULL;
-					}
-					if (!lastMsgSent[Pad::TOM2].empty())
-					{
-						pNextOrPreviousTOM2 = pads[Pad::TOM2]->isA(lastMsgSent[Pad::TOM2].front().getOriginalNote())?&(lastMsgSent[Pad::TOM2].front()):NULL;
-					}
-					if (!lastMsgSent[Pad::TOM3].empty())
-					{
-						pNextOrPreviousTOM3 = pads[Pad::TOM3]->isA(lastMsgSent[Pad::TOM3].front().getOriginalNote())?&(lastMsgSent[Pad::TOM3].front()):NULL;
-					}
-				}
-
-				if (mutableCrashWithCrash && pPreviousCRASH2 && !pPreviousCRASH2->isAlreadyModified() && currentMsg.isInTimeWindow(*pPreviousCRASH2, cymbalsSimHitWindow))
-				{
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else if (mutableCrashWithRide && pNextOrPreviousRIDE && currentMsg.isInTimeWindow(*pNextOrPreviousRIDE, cymbalsSimHitWindow))
-				{
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else if (mutableCrashWithSnare && pNextOrPreviousSNARE && currentMsg.isInTimeWindow(*pNextOrPreviousSNARE, cymbalsSimHitWindow))
-				{
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else if (mutableCrashWithTom2 && pNextOrPreviousTOM2 && currentMsg.isInTimeWindow(*pNextOrPreviousTOM2, cymbalsSimHitWindow))
-				{
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else if (mutableCrashWithTom3 && pNextOrPreviousTOM3 && currentMsg.isInTimeWindow(*pNextOrPreviousTOM3, cymbalsSimHitWindow))
-				{
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElCrash1->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElCrash1), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
-		case Pad::CRASH3:
-			{
-				// Flam and ghost
-				pElCrash3->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElCrash3), messagesToSend);
-				sendMidiMessages(messagesToSend, true);
-				break;
-			}
-
-		case Pad::CRASH2:
-			{
-				MidiMessage* pPreviousAutoConvertCrash = NULL;
-				if (!lastMsgSent[Pad::CRASH1].empty())
-				{
-					pPreviousAutoConvertCrash = pads[Pad::CRASH1]->isA(lastMsgSent[Pad::CRASH1].front().getOriginalNote())?&(lastMsgSent[Pad::CRASH1].front()):NULL;
-				}
-
-				if (mutableCrashWithCrash && pPreviousAutoConvertCrash && !pPreviousAutoConvertCrash->isAlreadyModified() && currentMsg.isInTimeWindow(*pPreviousAutoConvertCrash, cymbalsSimHitWindow))
-				{
-					// Previous was a mutable crash, if the mutable was not changed we have to change the CRASH2 to yellow
-					currentMsg.changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElCrash2->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElCrash2), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
-		case Pad::RIDE:
-			{
-				MidiMessage* pNextAutoConvertCrash = getNextMessage(pElCrash1);
-				if (mutableCrashWithRide && pNextAutoConvertCrash && currentMsg.isInTimeWindow(*pNextAutoConvertCrash, cymbalsSimHitWindow))
-				{
-					// Yellow Crash
-					pNextAutoConvertCrash->changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElRide->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElRide), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
 		case Pad::SNARE:
-			{
-				MidiMessage* pNextAutoConvertCrash = getNextMessage(pElCrash1);
-				if (mutableCrashWithSnare && pNextAutoConvertCrash && currentMsg.isInTimeWindow(*pNextAutoConvertCrash, cymbalsSimHitWindow))
-				{
-					// Yellow Crash
-					pNextAutoConvertCrash->changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElSnare->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElSnare), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
 		case Pad::TOM1:
-			{
-				// Flam and ghost
-				pElTom1->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElTom1), messagesToSend);
-				sendMidiMessages(messagesToSend, true);
-				break;
-			}
-
 		case Pad::TOM2:
-			{
-				MidiMessage* pNextAutoConvertCrash = getNextMessage(pElCrash1);
-				if (mutableCrashWithTom2 && pNextAutoConvertCrash && currentMsg.isInTimeWindow(*pNextAutoConvertCrash, cymbalsSimHitWindow))
-				{
-					// Yellow crash
-					pNextAutoConvertCrash->changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElTom2->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElTom2), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
 		case Pad::TOM3:
-			{
-				MidiMessage* pNextAutoConvertCrash = getNextMessage(pElCrash1);
-				if (mutableCrashWithTom3 && pNextAutoConvertCrash && currentMsg.isInTimeWindow(*pNextAutoConvertCrash, cymbalsSimHitWindow))
-				{
-					// Yellow crash
-					pNextAutoConvertCrash->changeNoteTo(pElHihat.get());
-				}
-				else
-				{
-					// Flam and ghost
-					pElTom3->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElTom3), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
-				}
-				break;
-			}
-
+		case Pad::LEFT_CHAMELEON_CRASH:
+		case Pad::RIGHT_CRASH:
+		case Pad::LEFT_CRASH:
+		case Pad::RIGHT_CHAMELEON_CRASH:
+		case Pad::RIDE:
 		case Pad::BASS_DRUM:
 			{
-				// Flam and ghost
-				pElBassDrum->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElBassDrum), messagesToSend);
-				sendMidiMessages(messagesToSend, true);
+				if (!applyChameleon(currentMsg, lastMsgSent))
+				{
+					// Flam and ghost
+					const Pad::Ptr& pElement = pads[currentMsg.padType];
+					pElement->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElement), messagesToSend);
+					sendMidiMessages(messagesToSend, true);
+				}
 				break;
 			}
 
@@ -1051,6 +873,78 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 			}
 		}
 	}
+}
+
+/**
+ * Change the output note of a chameleon crash hit at the same time as one of its triggers.
+ * When 2 crashes are involved the first hit is already sent, so the second one is changed.
+ * @return true if a chameleon conversion was done
+ */
+bool MidiEngine::applyChameleon(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent)
+{
+	Pad::List& pads = _pCurrentSlot->getPads();
+	const int currentType = currentMsg.padType;
+	const Pad::Ptr& pCurrent = pads[currentType];
+
+	// The current pad is a chameleon
+	const int currentWindow = pCurrent->chameleonTimeWindow->get();
+	Pad::ChameleonTriggers::const_iterator it = pCurrent->chameleonTriggers.begin();
+	while (it!=pCurrent->chameleonTriggers.end())
+	{
+		const int triggerType = (it++)->first;
+		if (!pCurrent->isChameleonWith(triggerType))
+		{
+			continue;
+		}
+
+		const bool bPrevious = Pad::isCrash(triggerType) || _inputBufferedMessages.empty();
+		const MidiMessage* pTrigger = bPrevious?getPreviousMessage(pads[triggerType], lastMsgSent):getNextMessage(pads[triggerType]);
+		if (pTrigger && currentMsg.isInTimeWindow(*pTrigger, currentWindow) && !(Pad::isCrash(triggerType) && pTrigger->isAlreadyModified()))
+		{
+			currentMsg.changeNoteTo(pads[pCurrent->typeChameleon->get()].get());
+			return true;
+		}
+	}
+
+	// The current pad is a trigger
+	const Pad::Type crashes[] = {Pad::LEFT_CHAMELEON_CRASH, Pad::LEFT_CRASH, Pad::RIGHT_CRASH, Pad::RIGHT_CHAMELEON_CRASH};
+	for (size_t i=0; i<sizeof(crashes)/sizeof(crashes[0]); ++i)
+	{
+		const Pad::Ptr& pChameleon = pads[crashes[i]];
+		if (!pChameleon->isChameleonWith(currentType))
+		{
+			continue;
+		}
+
+		Pad* pTarget = pads[pChameleon->typeChameleon->get()].get();
+		const int window = pChameleon->chameleonTimeWindow->get();
+		if (Pad::isCrash(currentType))
+		{
+			const MidiMessage* pPrevious = getPreviousMessage(pChameleon, lastMsgSent);
+			if (pPrevious && !pPrevious->isAlreadyModified() && currentMsg.isInTimeWindow(*pPrevious, window))
+			{
+				currentMsg.changeNoteTo(pTarget);
+				return true;
+			}
+		}
+		else
+		{
+			MidiMessage* pNext = getNextMessage(pChameleon);
+			if (pNext && currentMsg.isInTimeWindow(*pNext, window))
+			{
+				pNext->changeNoteTo(pTarget);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+MidiMessage* MidiEngine::getPreviousMessage(const boost::shared_ptr<Pad>& pElement, MidiMessage::DictHistory& lastMsgSent)
+{
+	MidiMessage::History& rHistory = lastMsgSent[pElement->type->get()];
+	return !rHistory.empty() && pElement->isA(rHistory.front().getOriginalNote())?&rHistory.front():NULL;
 }
 
 MidiMessage* MidiEngine::getNextMessage(const boost::shared_ptr<Pad>& pElement, int msgType)
