@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!DOCTYPE boost_serialization>
+<boost_serialization signature="serialization::archive" version="20">
+<triggerConfig class_id="0" tracking_level="0" version="0">
+	<hiHatControlCC>4</hiHatControlCC>
+	<triggers class_id="1" tracking_level="0" version="0">
+		<count>12</count>
+		<item_version>0</item_version>
+		<item class_id="2" tracking_level="0" version="0">
+			<name class_id="3" tracking_level="0" version="0">
+				<string>Snare Drum</string>
+			</name>
+			<padType>0</padType>
+			<inputNotes class_id="4" tracking_level="0" version="0">
+				<_container class_id="5" tracking_level="0" version="4">
+					<count>1</count>
+					<value_version class_id="6" tracking_level="0" version="0"></value_version>
+					<item class_id="7" tracking_level="0" version="0">
+						<midiNote>38</midiNote>
+						<hitZone>1</hitZone>
+					</item>
+					<position class_id="8" tracking_level="1" version="0" object_id="_0"></position>
+					<position object_id="_1"></position>
+					<pointer class_id="-1"></pointer>
+					<position class_id="9" tracking_level="0" version="0"></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Hi-Hat Cymbal</string>
+			</name>
+			<padType>1</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_2"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Hi-Hat Pedal</string>
+			</name>
+			<padType>2</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_3"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Rack Tom 1</string>
+			</name>
+			<padType>3</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_4"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Rack Tom 2</string>
+			</name>
+			<padType>4</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_5"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Floor Tom</string>
+			</name>
+			<padType>5</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_6"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Splash Cymbal</string>
+			</name>
+			<padType>6</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_7"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Left Crash Cymbal</string>
+			</name>
+			<padType>7</padType>
+			<inputNotes>
+				<_container>
+					<count>2</count>
+					<value_version></value_version>
+					<item>
+						<midiNote>49</midiNote>
+						<hitZone>3</hitZone>
+					</item>
+					<position object_id="_8"></position>
+					<item>
+						<midiNote>55</midiNote>
+						<hitZone>4</hitZone>
+					</item>
+					<position object_id="_9"></position>
+					<position object_id="_10"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>40</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Right Crash Cymbal</string>
+			</name>
+			<padType>8</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_11"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>China Cymbal</string>
+			</name>
+			<padType>9</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_12"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Ride Cymbal</string>
+			</name>
+			<padType>10</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_13"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+		<item>
+			<name>
+				<string>Kick Drum</string>
+			</name>
+			<padType>11</padType>
+			<inputNotes>
+				<_container>
+					<count>0</count>
+					<value_version></value_version>
+					<position object_id="_14"></position>
+					<pointer class_id="-1"></pointer>
+					<position></position>
+					<position></position>
+				</_container>
+			</inputNotes>
+			<maskTime>0</maskTime>
+			<retrigWindow>200</retrigWindow>
+			<retrigLevel>0</retrigLevel>
+		</item>
+	</triggers>
+</triggerConfig>
+</boost_serialization>
+
