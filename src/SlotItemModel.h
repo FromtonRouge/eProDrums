@@ -24,6 +24,9 @@
 #include "Slot.h"
 #include "AbstractItemModel.h"
 
+#include <QtCore/QMimeData>
+#include <QtCore/QStringList>
+
 #include <boost/filesystem.hpp>
 
 class Settings;
@@ -44,7 +47,10 @@ public:
 
 	void setSlots(Slot::List* pSlots);
 	void clear();
-	void addSlot();
+	QModelIndex addSlot();
+	QModelIndex pasteSlot(const QMimeData* pMimeData, int row);
+	void moveSlot(int from, int to);
+	void moveSlotNoUndo(int from, int to);
 	void removeSlot(const Slot::Ptr& pSlot);
 
 	virtual Qt::ItemFlags	flags(const QModelIndex& index) const;
@@ -53,6 +59,9 @@ public:
 	virtual QModelIndex		index(int row, int column, const QModelIndex & parent = QModelIndex()) const;
 	virtual QModelIndex		parent(const QModelIndex&) const;
 	virtual QVariant		data(const QModelIndex& index, int role = Qt::DisplayRole) const;
+
+	virtual QStringList		mimeTypes() const;
+	virtual QMimeData*		mimeData(const QModelIndexList& indexes) const;
 
 	virtual void			insertRowsNoUndo(int row, int count, const QModelIndex& parent = QModelIndex());
 	virtual void			removeRowsNoUndo(int row, int count, const QModelIndex & parent = QModelIndex());

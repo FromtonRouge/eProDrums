@@ -177,6 +177,11 @@ MainWindow::MainWindow():
 	});
 
 	listViewSlots->setModel(_pSlotItemModel);
+	connect(_pSlotItemModel, &SlotItemModel::rowsMoved, this, [this]()
+	{
+		// The selected slot can have a new index
+		_pSettings->setLastSelectedSlotIndex(listViewSlots->currentIndex().row());
+	});
 
 	// Loading last user settings
 	loadUserSettings(_pSettings->getUserSettingsFile().generic_string());
@@ -589,6 +594,30 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 		// Build the new root
 		TreeNode* pRoot = pSlot->model->getRoot();
 
+		Parameter::DictEnumColors padColors;
+		for (const Pad::Ptr& pPad : pads)
+		{
+			padColors[pPad->type->get()] = pPad->color;
+		}
+
+		TreeNode* pGroupHiHat = pRoot->addChild(new GroupData(tr("Hi-hat conversion")));
+		{
+			Parameter::DictEnums targets = Pad::DICT_NAMES;
+			targets.erase(Pad::HIHAT_PEDAL);
+
+			Parameter* pOpen = new Parameter(	tr("Open hi-hat becomes"),
+												tr("The hi-hat hits in open color are converted to this pad.\nRide for Rock Band, Open Hi-hat for YARG Elite Drums"),
+												pElHihatPedal->typeOpen, 0, Pad::TYPE_COUNT, targets);
+			pOpen->setEnumColors(padColors);
+			pGroupHiHat->addChild(new ParameterData(pOpen));
+
+			Parameter* pHalfOpen = new Parameter(	tr("Half-open hi-hat becomes"),
+													tr("The hi-hat hits in half-open mode are converted to this pad, [Hi-hat half-open mode] must be checked.\nHi-hat for Rock Band, Sizzle Hi-hat for YARG Elite Drums"),
+													pElHihatPedal->typeHalfOpen, 0, Pad::TYPE_COUNT, targets);
+			pHalfOpen->setEnumColors(padColors);
+			pGroupHiHat->addChild(new ParameterData(pHalfOpen));
+		}
+
 		TreeNode* pGroup1 = pRoot->addChild(new GroupData(tr("Hi-hat secured positions")));
 		{
 			pGroup1->addChild(new ParameterData(new Parameter(	tr("Secured close position (unit)"),
@@ -657,12 +686,9 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pGroup6->addChild(new ParameterData(new Parameter(	tr("Half open detection time (ms)"),
 																tr("Afters the specified time (ms), if the hi-hat is still in close color, it goes in half open mode. It will leave this mode if the control position go back under [Security close position]"),
 																pElHihatPedal->halfOpenActivationTime, 0, 5000)));
-		}
-
-		Parameter::DictEnumColors padColors;
-		for (const Pad::Ptr& pPad : pads)
-		{
-			padColors[pPad->type->get()] = pPad->color;
+			pGroup6->addChild(new ParameterData(new Parameter(	tr("Always open above the maximum position"),
+																tr("If checked, the hi-hat is open above [Half open maximum position] and goes back in half-open mode under it.\nIf not checked, the hi-hat stays in half-open mode until it is closed"),
+																pElHihatPedal->isOpenAboveHalfOpen)));
 		}
 
 		// Chameleon crashes

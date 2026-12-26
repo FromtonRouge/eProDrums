@@ -129,6 +129,8 @@ public:
 		RIGHT_CHAMELEON_CRASH,
 		RIDE,
 		BASS_DRUM,
+		OPEN_HIHAT,
+		SIZZLE_HIHAT,
 		TYPE_COUNT // Types are saved in files: see fromOldType() if the order changes
 	};
 
@@ -145,7 +147,9 @@ public:
 		NOTE_RIGHT_CRASH = 52,
 		NOTE_RIGHT_CHAMELEON_CRASH = 55,
 		NOTE_RIDE = 51,
-		NOTE_BASS_DRUM = 33
+		NOTE_BASS_DRUM = 33,
+		NOTE_OPEN_HIHAT = 46,
+		NOTE_SIZZLE_HIHAT = 23
 	};
 
 	/**
@@ -196,6 +200,11 @@ public:
 public:
 	static QString getName(Type type);
 	static QString getDefaultColor(Type type);
+
+	/**
+	 * @return explanation of the pad for a beginner
+	 */
+	static QString getDescription(Type type);
 	static bool isCrash(int type) {return type==LEFT_CHAMELEON_CRASH || type==LEFT_CRASH || type==RIGHT_CRASH || type==RIGHT_CHAMELEON_CRASH;}
 
 	/**

@@ -32,6 +32,7 @@ set(EPRODRUMS_HEADERS
     AnyProperty.h
     CmdInsertRows.h
     CmdRemoveRows.h
+    CmdMoveSlot.h
     CmdRemoveSlots.h
     CmdSetData.h
     DialogAbout.h
@@ -89,6 +90,7 @@ set(EPRODRUMS_SOURCES
     AddMidiNote.cpp
     CmdInsertRows.cpp
     CmdRemoveRows.cpp
+    CmdMoveSlot.cpp
     CmdRemoveSlots.cpp
     CmdSetData.cpp
     DialogAbout.cpp

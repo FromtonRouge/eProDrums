@@ -23,8 +23,14 @@
 #include "Settings.h"
 #include "HiHatPedalElement.h"
 #include "CmdRemoveSlots.h"
+#include "CmdMoveSlot.h"
+
+#include <QtCore/QRegularExpression>
 
 #include <algorithm>
+#include <sstream>
+
+static const char* SLOT_MIME_TYPE = "application/x-eprodrums-slot";
 
 SlotItemModel::SlotItemModel(Settings* pSettings, Slot::List* pSlots, QObject* pParent)
 	: AbstractItemModel(pParent)
@@ -166,8 +172,13 @@ void SlotItemModel::insertRowsNoUndo(int row, int count, const QModelIndex& pare
 	endInsertRows();
 }
 
-void SlotItemModel::addSlot()
+/**
+ * Add a default slot at the end of the list.
+ * @return index of the new slot
+ */
+QModelIndex SlotItemModel::addSlot()
 {
+	QModelIndex newIndex;
 	if (_pSlots) 
 	{
 		// Get a new slot name first
@@ -180,7 +191,7 @@ void SlotItemModel::addSlot()
 		beginUndoMacro(tr("1 slot added"));
 		if (insertRow(rowCount()))
 		{
-			const QModelIndex& newIndex = index(rowCount()-1, 0);
+			newIndex = index(rowCount()-1, 0);
 
 			QVariant variant;
 			variant.setValue(createSlot(szSlotName));
@@ -189,6 +200,107 @@ void SlotItemModel::addSlot()
 			_pSettings->reloadDrumKitMidiMap();
 		}
 		endUndoMacro();
+	}
+	return newIndex;
+}
+
+QStringList SlotItemModel::mimeTypes() const
+{
+	return QStringList(SLOT_MIME_TYPE);
+}
+
+/**
+ * @return the first slot, in the same format as the configuration file
+ */
+QMimeData* SlotItemModel::mimeData(const QModelIndexList& indexes) const
+{
+	const Slot::Ptr& pSlot = indexes.isEmpty()?Slot::Ptr():indexes.front().data(SLOT_ROLE).value<Slot::Ptr>();
+	if (!pSlot)
+	{
+		return NULL;
+	}
+
+	std::ostringstream oss;
+	{
+		boost::archive::xml_oarchive oa(oss);
+		const Slot& slot = *pSlot;
+		oa << BOOST_SERIALIZATION_NVP(slot);
+	} // The end of the archive is written by the destructor
+
+	QMimeData* pMimeData = new QMimeData;
+	pMimeData->setData(SLOT_MIME_TYPE, QByteArray::fromStdString(oss.str()));
+	return pMimeData;
+}
+
+/**
+ * Insert a copied slot at the given row.
+ * @return index of the new slot, invalid if the data can't be read
+ */
+QModelIndex SlotItemModel::pasteSlot(const QMimeData* pMimeData, int row)
+{
+	if (!_pSlots || !pMimeData || !pMimeData->hasFormat(SLOT_MIME_TYPE))
+	{
+		return QModelIndex();
+	}
+
+	const Slot::Ptr pSlot(new Slot());
+	try
+	{
+		std::istringstream iss(pMimeData->data(SLOT_MIME_TYPE).toStdString());
+		boost::archive::xml_iarchive ia(iss);
+		Slot& slot = *pSlot;
+		ia >> BOOST_SERIALIZATION_NVP(slot);
+	}
+	catch (const std::exception&)
+	{
+		return QModelIndex(); // Copied from a newer version of eProDrums
+	}
+	pSlot->setName(createNewSlotName(pSlot->getName()));
+
+	// The colors and the input notes are not saved with the slot, they come from the kit
+	pSlot->onDrumKitLoaded(_pSettings->getDrumKitMidiMap(), boost::filesystem::path());
+
+	QModelIndex newIndex;
+	beginUndoMacro(tr("1 slot pasted"));
+	if (insertRow(row))
+	{
+		newIndex = index(row, 0);
+
+		QVariant variant;
+		variant.setValue(pSlot);
+		setData(newIndex, variant, SLOT_ROLE);
+	}
+	endUndoMacro();
+	return newIndex;
+}
+
+void SlotItemModel::moveSlot(int from, int to)
+{
+	const int count = rowCount();
+	if (from==to || from<0 || to<0 || from>=count || to>=count)
+	{
+		return;
+	}
+
+	if (QUndoStack* pUndoStack = getUndoStack())
+	{
+		pUndoStack->push(new CmdMoveSlot(this, from, to));
+	}
+	else
+	{
+		moveSlotNoUndo(from, to);
+	}
+}
+
+void SlotItemModel::moveSlotNoUndo(int from, int to)
+{
+	// Qt expects the row before which the slot is inserted
+	if (beginMoveRows(QModelIndex(), from, from, QModelIndex(), to>from?to+1:to))
+	{
+		const Slot::Ptr pSlot = _pSlots->at(from);
+		_pSlots->erase(_pSlots->begin()+from);
+		_pSlots->insert(_pSlots->begin()+to, pSlot);
+		endMoveRows();
 	}
 }
 
@@ -227,26 +339,37 @@ void SlotItemModel::onDrumKitChanged(DrumKitMidiMap* pDrumKit, const boost::file
 	}
 }
 
+/**
+ * @return the given name if it is free, otherwise the same name with the next free number (name, name_1, name_2...)
+ */
 QString SlotItemModel::createNewSlotName(const QString& szBaseName) const
 {
-	Slot::List::const_iterator it = std::find_if(_pSlots->begin(), _pSlots->end(), boost::bind(&Slot::getName, _1) == szBaseName);
-	if (it==_pSlots->end())
+	const auto exists = [this](const QString& szName)
+	{
+		return std::any_of(_pSlots->begin(), _pSlots->end(), [&szName](const Slot::Ptr& pSlot) {return pSlot && pSlot->getName()==szName;});
+	};
+
+	if (!exists(szBaseName))
 	{
 		return szBaseName;
 	}
 
-	// Find new name
-	QString szNewName("error");
-	for (size_t i=0; i<_pSlots->size(); i++)
+	// Continue the numbering of an already numbered name
+	QString szPrefix = szBaseName;
+	int number = 0;
+	const QRegularExpressionMatch& match = QRegularExpression("^(.+)_(\\d{1,6})$").match(szBaseName);
+	if (match.hasMatch())
 	{
-		QString szName = QString("%1_%2").arg(szBaseName).arg(i+1);
-		Slot::List::const_iterator it = std::find_if(_pSlots->begin(), _pSlots->end(), boost::bind(&Slot::getName, _1) == szName);
-		if (it==_pSlots->end())
-		{
-			szNewName = szName;
-			break;
-		}
+		szPrefix = match.captured(1);
+		number = match.captured(2).toInt();
 	}
+
+	QString szNewName;
+	do
+	{
+		szNewName = QString("%1_%2").arg(szPrefix).arg(++number);
+	}
+	while (exists(szNewName));
 	return szNewName;
 }
 

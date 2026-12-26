@@ -160,6 +160,12 @@ public:
 				variant.setValue(description.pads[index.row()]);
 				return variant;
 			}
+		case Qt::ToolTipRole:
+			{
+				// Rich text, otherwise the long lines are not wrapped
+				const Pad::Type type = description.pads[index.row()].type;
+				return QString("<b>%1</b><br>%2").arg(Pad::getName(type).toHtmlEscaped(), Pad::getDescription(type).toHtmlEscaped().replace("\n", "<br>"));
+			}
 		default:
 			{
 				break;

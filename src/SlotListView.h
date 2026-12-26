@@ -24,6 +24,8 @@
 #include "Slot.h"
 
 #include <QtWidgets/QListView>
+#include <QtGui/QAction>
+#include <QtGui/QKeySequence>
 
 class SlotListView : public QListView
 {
@@ -40,6 +42,21 @@ private slots:
 	void onAddSlot();
 	void onRemoveSlot();
 	void onCopySlot();
+	void onPasteSlot();
+	void onMoveSlotUp();
+	void onMoveSlotDown();
+
+private:
+	QAction* createAction(const QString& szIcon, const QString& szText, const char* szSlot, const QKeySequence& shortcut = QKeySequence());
+	void moveSelectedSlot(int offset);
+
+private:
+	QAction* _pActionAdd;
+	QAction* _pActionCopy;
+	QAction* _pActionPaste;
+	QAction* _pActionMoveUp;
+	QAction* _pActionMoveDown;
+	QAction* _pActionRemove;
 
 protected:
 	virtual void contextMenuEvent(QContextMenuEvent* pEvent);

@@ -62,7 +62,7 @@ Slot& Slot::operator=(const Slot& rOther)
 }
 
 /**
- * Add the crashes that did not exist in the first versions of the kit and remove the pads that no longer exist.
+ * Add the pads that did not exist in the first versions of the kit and remove the pads that no longer exist.
  * The index of a pad in the list is its type.
  */
 void Slot::updatePads()
@@ -83,6 +83,20 @@ void Slot::updatePads()
 		const Pad::Ptr pRightChameleonCrash(new Pad(Pad::RIGHT_CHAMELEON_CRASH, Pad::NOTE_RIGHT_CHAMELEON_CRASH));
 		pRightChameleonCrash->typeFlam->set(Pad::RIDE);
 		_pads.push_back(pRightChameleonCrash);
+	}
+
+	if (!hasPad(Pad::OPEN_HIHAT))
+	{
+		const Pad::Ptr pOpenHihat(new Pad(Pad::OPEN_HIHAT, Pad::NOTE_OPEN_HIHAT));
+		pOpenHihat->typeFlam->set(Pad::SNARE);
+		_pads.push_back(pOpenHihat);
+	}
+
+	if (!hasPad(Pad::SIZZLE_HIHAT))
+	{
+		const Pad::Ptr pSizzleHihat(new Pad(Pad::SIZZLE_HIHAT, Pad::NOTE_SIZZLE_HIHAT));
+		pSizzleHihat->typeFlam->set(Pad::SNARE);
+		_pads.push_back(pSizzleHihat);
 	}
 
 	std::sort(_pads.begin(), _pads.end(), [](const Pad::Ptr& a, const Pad::Ptr& b) {return a->type->get()<b->type->get();});

@@ -25,6 +25,7 @@ HiHatPedalElement::HiHatPedalElement():
 	Pad(HIHAT_PEDAL, NOTE_HIHAT_PEDAL),
 	_isBlue(false),
 	_isHalfOpen(false),
+	_isAboveHalfOpen(false),
 	_footCancelTimeLimit(0),
 	_halfOpenEnteringTime(0),
 	_blueStateEnteringTime(0),
@@ -67,7 +68,10 @@ HiHatPedalElement::HiHatPedalElement():
 	cancelOpenHitVelocity(new Property<int>(0)),
 	securityPosition(new Property<int>(0)),
 	halfOpenMaximumPosition(new Property<int>(65)),
-	halfOpenActivationTime(new Property<int>(50))
+	halfOpenActivationTime(new Property<int>(50)),
+	isOpenAboveHalfOpen(new Property<bool>(false)),
+	typeOpen(new Property<int>(RIDE)),
+	typeHalfOpen(new Property<int>(HIHAT))
 {
 	QPolygonF points;
 	points.push_back(QPointF(0, 127));
@@ -95,6 +99,7 @@ HiHatPedalElement& HiHatPedalElement::operator=(const HiHatPedalElement& rOther)
 
 		_isBlue = rOther._isBlue;
 		_isHalfOpen = rOther._isHalfOpen;
+		_isAboveHalfOpen = rOther._isAboveHalfOpen;
 		_footCancelTimeLimit = rOther._footCancelTimeLimit;
 		_halfOpenEnteringTime = rOther._halfOpenEnteringTime;
 		_blueStateEnteringTime = rOther._blueStateEnteringTime;
@@ -108,38 +113,41 @@ HiHatPedalElement& HiHatPedalElement::operator=(const HiHatPedalElement& rOther)
 		_posOnCloseBegin = rOther._posOnCloseBegin; 
 		_posOnOpenBegin = rOther._posOnOpenBegin; 
 
-		isBlueDetectionByAccent = rOther.isBlueDetectionByAccent;
-		isBlueDetectionByPosition = rOther.isBlueDetectionByPosition;
-		isBlueDetectionBySpeed = rOther.isBlueDetectionBySpeed;
-		isBlueDetectionByAcceleration = rOther.isBlueDetectionByAcceleration;
-		isHalfOpenModeEnabled = rOther.isHalfOpenModeEnabled;
-		isFootCancel = rOther.isFootCancel;
-		isFootCancelAfterPedalHit = rOther.isFootCancelAfterPedalHit;
-		isCancelHitWhileOpen = rOther.isCancelHitWhileOpen;
-		isBlueAccentOverride = rOther.isBlueAccentOverride;
-		isBowAlwaysYellow = rOther.isBowAlwaysYellow;
-		controlPosThreshold = rOther.controlPosThreshold;
-		controlPosDelayTime = rOther.controlPosDelayTime;
-		openSpeed = rOther.openSpeed;
-		closeSpeed = rOther.closeSpeed;
-		openAcceleration = rOther.openAcceleration;
-		closeAcceleration = rOther.closeAcceleration;
-		openPositionDelta = rOther.openPositionDelta;
-		closePositionDelta = rOther.closePositionDelta;
-		footCancelClosingSpeed = rOther.footCancelClosingSpeed;
-		footCancelPos = rOther.footCancelPos;
-		footCancelPosDiff = rOther.footCancelPosDiff;
-		footCancelMaskTime = rOther.footCancelMaskTime;
-		footCancelVelocity = rOther.footCancelVelocity;
-		footCancelAfterPedalHitMaskTime = rOther.footCancelAfterPedalHitMaskTime;
-		footCancelAfterPedalHitVelocity = rOther.footCancelAfterPedalHitVelocity;
-		cancelOpenHitThreshold = rOther.cancelOpenHitThreshold;
-		cancelOpenHitVelocity = rOther.cancelOpenHitVelocity;
-		securityPosition = rOther.securityPosition;
-		halfOpenMaximumPosition = rOther.halfOpenMaximumPosition;
-		halfOpenActivationTime = rOther.halfOpenActivationTime;
+		isBlueDetectionByAccent = rOther.isBlueDetectionByAccent->clone();
+		isBlueDetectionByPosition = rOther.isBlueDetectionByPosition->clone();
+		isBlueDetectionBySpeed = rOther.isBlueDetectionBySpeed->clone();
+		isBlueDetectionByAcceleration = rOther.isBlueDetectionByAcceleration->clone();
+		isHalfOpenModeEnabled = rOther.isHalfOpenModeEnabled->clone();
+		isFootCancel = rOther.isFootCancel->clone();
+		isFootCancelAfterPedalHit = rOther.isFootCancelAfterPedalHit->clone();
+		isCancelHitWhileOpen = rOther.isCancelHitWhileOpen->clone();
+		isBlueAccentOverride = rOther.isBlueAccentOverride->clone();
+		isBowAlwaysYellow = rOther.isBowAlwaysYellow->clone();
+		controlPosThreshold = rOther.controlPosThreshold->clone();
+		controlPosDelayTime = rOther.controlPosDelayTime->clone();
+		openSpeed = rOther.openSpeed->clone();
+		closeSpeed = rOther.closeSpeed->clone();
+		openAcceleration = rOther.openAcceleration->clone();
+		closeAcceleration = rOther.closeAcceleration->clone();
+		openPositionDelta = rOther.openPositionDelta->clone();
+		closePositionDelta = rOther.closePositionDelta->clone();
+		footCancelClosingSpeed = rOther.footCancelClosingSpeed->clone();
+		footCancelPos = rOther.footCancelPos->clone();
+		footCancelPosDiff = rOther.footCancelPosDiff->clone();
+		footCancelMaskTime = rOther.footCancelMaskTime->clone();
+		footCancelVelocity = rOther.footCancelVelocity->clone();
+		footCancelAfterPedalHitMaskTime = rOther.footCancelAfterPedalHitMaskTime->clone();
+		footCancelAfterPedalHitVelocity = rOther.footCancelAfterPedalHitVelocity->clone();
+		cancelOpenHitThreshold = rOther.cancelOpenHitThreshold->clone();
+		cancelOpenHitVelocity = rOther.cancelOpenHitVelocity->clone();
+		securityPosition = rOther.securityPosition->clone();
+		halfOpenMaximumPosition = rOther.halfOpenMaximumPosition->clone();
+		halfOpenActivationTime = rOther.halfOpenActivationTime->clone();
+		isOpenAboveHalfOpen = rOther.isOpenAboveHalfOpen->clone();
+		typeOpen = rOther.typeOpen->clone();
+		typeHalfOpen = rOther.typeHalfOpen->clone();
 		_blueStateChangeReason = rOther._blueStateChangeReason;
-		funcBlueAccent = rOther.funcBlueAccent;
+		funcBlueAccent = rOther.funcBlueAccent->clone();
 	}
 	return *this;
 }
@@ -171,6 +179,18 @@ void HiHatPedalElement::setHalfOpen(bool state)
 {
 	Mutex::scoped_lock lock(_mutex);
 	_isHalfOpen = state;
+}
+
+bool HiHatPedalElement::isAboveHalfOpen() const
+{
+	Mutex::scoped_lock lock(_mutex);
+	return _isAboveHalfOpen;
+}
+
+void HiHatPedalElement::setAboveHalfOpen(bool state)
+{
+	Mutex::scoped_lock lock(_mutex);
+	_isAboveHalfOpen = state;
 }
 
 int HiHatPedalElement::getFootCancelTimeLimit() const

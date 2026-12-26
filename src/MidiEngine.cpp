@@ -571,6 +571,16 @@ void MidiEngine::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesyst
 	_hiHatControlCC = pDrumKit->getHiHatControlCC();
 }
 
+/**
+ * The half-open state is updated when the pedal moves, but a still pedal sends nothing:
+ * the activation time must also be tested when the hi-hat is hit.
+ */
+static bool isHalfOpenHit(const HiHatPedalElement& pedal, int time)
+{
+	const int enteringTime = pedal.getHalfOpenEnteringTime();
+	return pedal.isHalfOpenModeEnabled->get() && (pedal.isHalfOpen() || (enteringTime>0 && time-enteringTime>pedal.halfOpenActivationTime->get()));
+}
+
 void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent)
 {
 	if (!_pCurrentSlot.get())
@@ -582,7 +592,6 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 
 	const Pad::Ptr& pElHihat =		pads[Pad::HIHAT];
 	const HiHatPedalElement::Ptr& pElHihatPedal =	boost::dynamic_pointer_cast<HiHatPedalElement>(pads[Pad::HIHAT_PEDAL]);
-	const Pad::Ptr& pElRide =		pads[Pad::RIDE];
 
 	bool bHasNextMidiMessage = !_inputBufferedMessages.empty();
 
@@ -721,6 +730,25 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 			}
 		}
 
+		// Always open above the half-open zone, back to half-open when the pedal returns in the zone
+		if (pElHihatPedal->isHalfOpenModeEnabled->get() && pElHihatPedal->isOpenAboveHalfOpen->get() && !bSecured
+				&& currentControlPos>pElHihatPedal->halfOpenMaximumPosition->get())
+		{
+			pElHihatPedal->setHalfOpen(false);
+			pElHihatPedal->setHalfOpenEnteringTime(0);
+			pElHihatPedal->setBlue(true, HiHatPedalElement::POSITION_THRESHOLD);
+			pElHihatPedal->setAboveHalfOpen(true);
+		}
+		else if (pElHihatPedal->isAboveHalfOpen())
+		{
+			pElHihatPedal->setAboveHalfOpen(false);
+			if (!bSecured && pElHihatPedal->isBlue() && pElHihatPedal->isHalfOpenModeEnabled->get()) // Not blue if it was closed by speed or acceleration
+			{
+				pElHihatPedal->setBlue(false, HiHatPedalElement::POSITION_THRESHOLD);
+				pElHihatPedal->setHalfOpen(true);
+			}
+		}
+
 		// Send the hi-hat open state to the GUI
 		HiHatPositionCurve::HiHatState state = HiHatPositionCurve::HHS_CLOSED;
 		if (pElHihatPedal->isBlue())
@@ -794,12 +822,20 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					currentMsg.ignore(MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL);
 				}
 
+				const bool bAlwaysClosed = pElHihatPedal->isBowAlwaysYellow->get() && pElHihat->isA(currentMsg.getOriginalNote(), DrumNote::BOW);
 				if (pElHihatPedal->isBlue())
 				{
-					if (!pElHihatPedal->isBowAlwaysYellow->get() || !pElHihat->isA(currentMsg.getOriginalNote(), DrumNote::BOW))
+					if (!bAlwaysClosed)
 					{
 						// Change the yellow hi-hat to blue if the pedal is blue
-						currentMsg.changeNoteTo(pElRide.get());
+						convertHiHat(currentMsg, pElHihatPedal->typeOpen->get());
+					}
+				}
+				else if (pElHihatPedal->typeHalfOpen->get()!=Pad::HIHAT && isHalfOpenHit(*pElHihatPedal, currentTime))
+				{
+					if (!bAlwaysClosed)
+					{
+						convertHiHat(currentMsg, pElHihatPedal->typeHalfOpen->get());
 					}
 				}
 				else if (pElHihatPedal->isBlueDetectionByAccent->get() && !pElHihatPedal->isHalfOpen())
@@ -817,7 +853,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 								float y = 0.f;
 								if (LinearFunction::apply(pElHihatPedal->funcBlueAccent->get(), currentControlPos, y) && currentMsg.getValue() > y)
 								{
-									currentMsg.changeNoteTo(pElRide.get());
+									convertHiHat(currentMsg, pElHihatPedal->typeOpen->get());
 								}
 							}
 						}
@@ -856,6 +892,8 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 		case Pad::RIGHT_CHAMELEON_CRASH:
 		case Pad::RIDE:
 		case Pad::BASS_DRUM:
+		case Pad::OPEN_HIHAT:
+		case Pad::SIZZLE_HIHAT:
 			{
 				if (!applyChameleon(currentMsg, lastMsgSent))
 				{
@@ -872,6 +910,17 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				break;
 			}
 		}
+	}
+}
+
+/**
+ * Convert a hi-hat hit to the pad selected for the open or half-open state.
+ */
+void MidiEngine::convertHiHat(MidiMessage& currentMsg, int targetType)
+{
+	if (targetType!=Pad::HIHAT) // Otherwise the hit is unchanged
+	{
+		currentMsg.changeNoteTo(_pCurrentSlot->getPads()[targetType].get());
 	}
 }
 

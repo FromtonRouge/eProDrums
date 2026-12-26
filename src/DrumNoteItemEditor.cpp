@@ -58,6 +58,8 @@ DrumNoteItemEditor::DrumNoteItemEditor(Pad::Type type, QWidget* pParent):QWidget
 		}
 
 	case Pad::HIHAT:
+	case Pad::OPEN_HIHAT:
+	case Pad::SIZZLE_HIHAT:
 		{
 			_pComboBox->addItem(tr("Bow"), static_cast<int>(DrumNote::BOW));
 			_pComboBox->addItem(tr("Edge"),  static_cast<int>(DrumNote::EDGE));

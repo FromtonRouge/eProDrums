@@ -22,6 +22,7 @@
 #include "Pad.h"
 #include "LinearFunction.h"
 #include <boost/assign.hpp>
+#include <QtCore/QObject>
 #include <map>
 
 std::map<int, QString> Pad::DICT_NAMES = boost::assign::map_list_of
@@ -36,7 +37,9 @@ std::map<int, QString> Pad::DICT_NAMES = boost::assign::map_list_of
 	(RIGHT_CRASH, "Right Crash")
 	(RIGHT_CHAMELEON_CRASH, "Right Chameleon Crash")
 	(RIDE, "Ride")
-	(BASS_DRUM, "Bass Drum");
+	(BASS_DRUM, "Bass Drum")
+	(OPEN_HIHAT, "Open Hi-hat")
+	(SIZZLE_HIHAT, "Sizzle Hi-hat");
 
 std::map<int, QString> Pad::DICT_COLORS = boost::assign::map_list_of
 	(SNARE, "#FF6060")
@@ -50,7 +53,9 @@ std::map<int, QString> Pad::DICT_COLORS = boost::assign::map_list_of
 	(RIGHT_CRASH, "#86FF70")
 	(RIGHT_CHAMELEON_CRASH, "#86FF70")
 	(RIDE, "#70A5FF")
-	(BASS_DRUM, "#FCCB42");
+	(BASS_DRUM, "#FCCB42")
+	(OPEN_HIHAT, "#70F0FF")
+	(SIZZLE_HIHAT, "#FFFDC0");
 
 Pad::Pad(Type t, int defaultMidiNote)
 	: type(new Property<Type>(t))
@@ -84,23 +89,23 @@ Pad& Pad::operator=(const Pad& rOther)
 	{
 		_drumNotes = rOther._drumNotes;
 
-		type = rOther.type;
-		color = rOther.color;
-		defaultOutputNote = rOther.defaultOutputNote;
-		typeFlam = rOther.typeFlam;
-		ghostVelocityLimit = rOther.ghostVelocityLimit;
-		isFlamActivated = rOther.isFlamActivated;
-		funcFlams = rOther.funcFlams;
-		flamCancelDuringRoll = rOther.flamCancelDuringRoll;
+		type = rOther.type->clone();
+		color = rOther.color->clone();
+		defaultOutputNote = rOther.defaultOutputNote->clone();
+		typeFlam = rOther.typeFlam->clone();
+		ghostVelocityLimit = rOther.ghostVelocityLimit->clone();
+		isFlamActivated = rOther.isFlamActivated->clone();
+		funcFlams = rOther.funcFlams->clone();
+		flamCancelDuringRoll = rOther.flamCancelDuringRoll->clone();
 
-		isChameleon.reset(new Property<bool>(rOther.isChameleon->get()));
-		typeChameleon.reset(new Property<int>(rOther.typeChameleon->get()));
-		chameleonTimeWindow.reset(new Property<int>(rOther.chameleonTimeWindow->get()));
+		isChameleon = rOther.isChameleon->clone();
+		typeChameleon = rOther.typeChameleon->clone();
+		chameleonTimeWindow = rOther.chameleonTimeWindow->clone();
 		chameleonTriggers.clear();
 		ChameleonTriggers::const_iterator it = rOther.chameleonTriggers.begin();
 		while (it!=rOther.chameleonTriggers.end())
 		{
-			chameleonTriggers[it->first].reset(new Property<bool>(it->second->get()));
+			chameleonTriggers[it->first] = it->second->clone();
 			++it;
 		}
 	}
@@ -115,6 +120,69 @@ QString Pad::getName(Type t)
 QString Pad::getDefaultColor(Type t)
 {
 	return DICT_COLORS[t];
+}
+
+QString Pad::getDescription(Type t)
+{
+	switch (t)
+	{
+	case SNARE:
+		return QObject::tr(
+			"The snare drum, the main drum in front of you.");
+	case HIHAT:
+		return QObject::tr(
+			"The pair of cymbals opened and closed with a foot pedal.\n\n"
+			"Assign here all the notes of your hi-hat cymbal, open or closed: eProDrums uses the position of the pedal to know if a hit is closed, half-open or open.");
+	case HIHAT_PEDAL:
+		return QObject::tr(
+			"The sound made by the hi-hat when it is closed with the foot, without the sticks.\n\n"
+			"Assign here the note sent when you press the pedal. The position of the pedal is not a note, it is read from [Hi-Hat control CC#].");
+	case TOM1:
+		return QObject::tr(
+			"The high tom, the smallest one.");
+	case TOM2:
+		return QObject::tr(
+			"The middle tom.");
+	case TOM3:
+		return QObject::tr(
+			"The floor tom, the largest and lowest one.");
+	case LEFT_CHAMELEON_CRASH:
+		return QObject::tr(
+			"A left crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the hi-hat by default.\n\n"
+			"Useful in Rock Band: two crashes hit together are written yellow + green, but without the conversion both of yours can be green.\n\n"
+			"Assign your left crash here if you want this conversion, otherwise use Left Crash. See [Chameleon conversion] in Pad Settings.");
+	case LEFT_CRASH:
+		return QObject::tr(
+			"The crash cymbal on your left, a loud cymbal used for accents.\n\n"
+			"Assign your left crash here if it must always stay the same, otherwise use Left Chameleon Crash.");
+	case RIGHT_CRASH:
+		return QObject::tr(
+			"The crash cymbal on your right, a loud cymbal used for accents.\n\n"
+			"Assign your right crash here if it must always stay the same, otherwise use Right Chameleon Crash.");
+	case RIGHT_CHAMELEON_CRASH:
+		return QObject::tr(
+			"A right crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the left crash by default.\n\n"
+			"Assign your right crash here if you want this conversion, otherwise use Right Crash. See [Chameleon conversion] in Pad Settings.");
+	case RIDE:
+		return QObject::tr(
+			"The large cymbal used to keep the rhythm.\n\n"
+			"By default an open hi-hat is also converted to this pad, as expected by Rock Band.");
+	case BASS_DRUM:
+		return QObject::tr(
+			"The big drum played with the foot, also called kick.");
+	case OPEN_HIHAT:
+		return QObject::tr(
+			"The hi-hat hit with the pedal up: the cymbals are apart and ring freely.\n\n"
+			"This is not a pad to hit, leave its input notes empty. Your hi-hat hits are converted to it if [Open hi-hat becomes] is set to Open Hi-hat in Pad Settings.\n\n"
+			"Used by YARG Elite Drums. Keep Ride for Rock Band.");
+	case SIZZLE_HIHAT:
+		return QObject::tr(
+			"The hi-hat hit half-open: the cymbals barely touch each other and sizzle.\n\n"
+			"This is not a pad to hit, leave its input notes empty. Your hi-hat hits are converted to it if [Half-open hi-hat becomes] is set to Sizzle Hi-hat in Pad Settings.\n\n"
+			"Used by YARG Elite Drums. Keep Hi-hat for Rock Band.");
+	default:
+		return QString();
+	}
 }
 
 Pad::Type Pad::fromOldType(int oldType)

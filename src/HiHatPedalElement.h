@@ -77,6 +77,8 @@ public:
 	void setBlueStateChangeReason(BlueStateChangeReason reason);
 	int		getPositionOnCloseBegin() const;
 	int		getPositionOnOpenBegin() const;
+	bool	isAboveHalfOpen() const;
+	void	setAboveHalfOpen(bool state);
 
 
 	/* TODO
@@ -86,6 +88,7 @@ public:
 private:
 	bool	_isBlue;
 	bool	_isHalfOpen;
+	bool	_isAboveHalfOpen;	///< Open because the pedal is above the half-open maximum position, see isOpenAboveHalfOpen
 	int		_footCancelTimeLimit;
 	int		_halfOpenEnteringTime;
 	int		_blueStateEnteringTime;
@@ -135,12 +138,15 @@ public:
 	Property<int>::Ptr	securityPosition;
 	Property<int>::Ptr	halfOpenMaximumPosition;
 	Property<int>::Ptr	halfOpenActivationTime;
+	Property<bool>::Ptr	isOpenAboveHalfOpen;	///< The hi-hat is always open above halfOpenMaximumPosition
+	Property<int>::Ptr	typeOpen;				///< An open hi-hat hit is converted to this pad
+	Property<int>::Ptr	typeHalfOpen;			///< A half-open hi-hat hit is converted to this pad
 
 	Property<QPolygonF>::Ptr	funcBlueAccent;
 
 private:
 	friend class boost::serialization::access;
-	template<class Archive> void serialize(Archive & ar, const unsigned int)
+	template<class Archive> void serialize(Archive & ar, const unsigned int version)
 	{
 		// Base class serialization
 		ar & BOOST_SERIALIZATION_BASE_OBJECT_NVP(Pad);
@@ -177,7 +183,14 @@ private:
 		ar  & BOOST_SERIALIZATION_NVP(halfOpenMaximumPosition);
 		ar  & BOOST_SERIALIZATION_NVP(halfOpenActivationTime);
 		ar  & BOOST_SERIALIZATION_NVP(funcBlueAccent);
+
+		if (version>=1)
+		{
+			ar  & BOOST_SERIALIZATION_NVP(isOpenAboveHalfOpen);
+			ar  & BOOST_SERIALIZATION_NVP(typeOpen);
+			ar  & BOOST_SERIALIZATION_NVP(typeHalfOpen);
+		}
 	}
 };
 
-BOOST_CLASS_VERSION(HiHatPedalElement, 0)
+BOOST_CLASS_VERSION(HiHatPedalElement, 1)

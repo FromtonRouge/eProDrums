@@ -24,48 +24,83 @@
 
 #include <QtWidgets/QStyledItemDelegate>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMessageBox>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QContextMenuEvent>
 
 SlotListView::SlotListView(QWidget* pParent)
 	: QListView(pParent)
 {
 	setItemDelegate(new QStyledItemDelegate(this));
+
+	_pActionAdd = createAction(":/icons/blue-document--plus.png", tr("Add"), SLOT(onAddSlot()), QKeySequence(Qt::CTRL | Qt::Key_N));
+	_pActionCopy = createAction(":/icons/blue-documents.png", tr("Copy"), SLOT(onCopySlot()), QKeySequence::Copy);
+	_pActionPaste = createAction(":/icons/clipboard-paste.png", tr("Paste"), SLOT(onPasteSlot()), QKeySequence::Paste);
+	_pActionMoveUp = createAction(":/icons/arrow-090.png", tr("Move Up"), SLOT(onMoveSlotUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
+	_pActionMoveDown = createAction(":/icons/arrow-270.png", tr("Move Down"), SLOT(onMoveSlotDown()), QKeySequence(Qt::CTRL | Qt::Key_Down));
+	_pActionRemove = createAction(":/icons/blue-document--minus.png", tr("Remove"), SLOT(onRemoveSlot()), QKeySequence::Delete);
 }
 
 SlotListView::~SlotListView()
 {
 }
 
+/**
+ * The shortcuts only work when the list has the focus, not when a slot is being renamed.
+ */
+QAction* SlotListView::createAction(const QString& szIcon, const QString& szText, const char* szSlot, const QKeySequence& shortcut)
+{
+	QAction* pAction = new QAction(QIcon(szIcon), szText, this);
+	pAction->setShortcut(shortcut);
+	pAction->setShortcutContext(Qt::WidgetShortcut);
+	pAction->setShortcutVisibleInContextMenu(true);
+	connect(pAction, SIGNAL(triggered(bool)), this, szSlot);
+	addAction(pAction);
+	return pAction;
+}
+
 void SlotListView::contextMenuEvent(QContextMenuEvent* pEvent)
 {
-	QMenu menu(this);
-
 	const QModelIndexList& selected = selectedIndexes();
+	const bool bSelected = !selected.isEmpty();
+	const int row = bSelected?selected.front().row():-1;
+	const QMimeData* pMimeData = QGuiApplication::clipboard()->mimeData();
 
-	QAction* pActionAdd = new QAction(QIcon(":/icons/blue-document--plus.png"), tr("Add"), &menu);
-	connect(pActionAdd, SIGNAL(triggered(bool)), this, SLOT(onAddSlot()));
-	menu.addAction(pActionAdd);
+	QMenu menu(this);
+	menu.addAction(_pActionAdd);
+	menu.addSeparator();
+	menu.addAction(_pActionCopy);
+	menu.addAction(_pActionPaste);
+	menu.addSeparator();
+	menu.addAction(_pActionMoveUp);
+	menu.addAction(_pActionMoveDown);
+	menu.addSeparator();
+	menu.addAction(_pActionRemove);
 
-	if (!selected.isEmpty())
-	{
-		/* TODO
-		QAction* pActionCopy = new QAction(QIcon(":/icons/blue-documents.png"), tr("Copy"), &menu);
-		connect(pActionCopy, SIGNAL(triggered(bool)), this, SLOT(onCopySlot()));
-		menu.addAction(pActionCopy);
-		*/
-
-		QAction* pActionRemove = new QAction(QIcon(":/icons/blue-document--minus.png"), tr("Remove"), &menu);
-		connect(pActionRemove, SIGNAL(triggered(bool)), this, SLOT(onRemoveSlot()));
-		menu.addAction(pActionRemove);
-	}
+	_pActionCopy->setEnabled(bSelected);
+	_pActionPaste->setEnabled(pMimeData && pMimeData->hasFormat(model()->mimeTypes().front()));
+	_pActionMoveUp->setEnabled(row>0);
+	_pActionMoveDown->setEnabled(bSelected && row<model()->rowCount()-1);
+	_pActionRemove->setEnabled(bSelected);
 
 	menu.exec(pEvent->globalPos());
+
+	// A disabled action has no shortcut, the slots check the selection and the clipboard
+	for (QAction* pAction : actions())
+	{
+		pAction->setEnabled(true);
+	}
 }
 
 void SlotListView::onAddSlot()
 {
 	SlotItemModel* pSlotItemModel = static_cast<SlotItemModel*>(model());
-	pSlotItemModel->addSlot();
+	const QModelIndex& newIndex = pSlotItemModel->addSlot();
+	if (newIndex.isValid())
+	{
+		setCurrentIndex(newIndex);
+	}
 }
 
 void SlotListView::onRemoveSlot()
@@ -80,33 +115,57 @@ void SlotListView::onRemoveSlot()
 
 void SlotListView::onCopySlot()
 {
-	/* TODO
-	Mutex::scoped_lock lock(_mutex);
-	const QList<QListWidgetItem*>& selected = listWidgetSlots->selectedItems();
-	if (!selected.empty())
+	QMimeData* pMimeData = model()->mimeData(selectedIndexes());
+	if (pMimeData)
 	{
-		QListWidgetItem* pSelected = selected[0];
-		const std::string& szSlotName = pSelected->text().toStdString();
-		Slot::List::iterator itSlot = std::find_if(_userSettings.configSlots.begin(), _userSettings.configSlots.end(), boost::bind(&Slot::getName, _1) == szSlotName);
-		if (itSlot!=_userSettings.configSlots.end())
-		{
-			const Slot::Ptr& pSlotToDuplicate = *(itSlot);
-			Slot::Ptr pDuplicated(new Slot(*pSlotToDuplicate));
-			pDuplicated->setName(createNewSlotName(pSlotToDuplicate->getName().c_str()).toStdString());
-
-			// Add the new slot internally and on the GUI
-			_userSettings.configSlots.push_back(pDuplicated);
-
-			QListWidgetItem* pNewItem = new QListWidgetItem(pDuplicated->getName().c_str());
-			QVariant variant;
-			variant.setValue(pDuplicated);
-			pNewItem->setData(Qt::UserRole, variant);
-			listWidgetSlots->addItem(pNewItem);
-			pNewItem->setFlags(pNewItem->flags() | Qt::ItemIsEditable);
-			pNewItem->setSelected(true);
-		}
+		QGuiApplication::clipboard()->setMimeData(pMimeData);
 	}
-	*/
+}
+
+/**
+ * Paste below the selected slot, or at the end of the list if there is no selection.
+ */
+void SlotListView::onPasteSlot()
+{
+	SlotItemModel* pSlotItemModel = static_cast<SlotItemModel*>(model());
+	const QMimeData* pMimeData = QGuiApplication::clipboard()->mimeData();
+	if (!pMimeData || !pMimeData->hasFormat(pSlotItemModel->mimeTypes().front()))
+	{
+		return;
+	}
+
+	const QModelIndexList& selected = selectedIndexes();
+	const int row = selected.isEmpty()?pSlotItemModel->rowCount():selected.front().row()+1;
+	const QModelIndex& newIndex = pSlotItemModel->pasteSlot(pMimeData, row);
+	if (newIndex.isValid())
+	{
+		setCurrentIndex(newIndex);
+	}
+	else
+	{
+		QMessageBox::warning(this, tr("Paste"), tr("The copied slot can't be read by this version of eProDrums"));
+	}
+}
+
+void SlotListView::onMoveSlotUp()
+{
+	moveSelectedSlot(-1);
+}
+
+void SlotListView::onMoveSlotDown()
+{
+	moveSelectedSlot(1);
+}
+
+void SlotListView::moveSelectedSlot(int offset)
+{
+	const QModelIndexList& selected = selectedIndexes();
+	if (!selected.isEmpty())
+	{
+		const int row = selected.front().row();
+		static_cast<SlotItemModel*>(model())->moveSlot(row, row+offset);
+		scrollTo(currentIndex());
+	}
 }
 
 void SlotListView::selectionChanged(const QItemSelection& selected, const QItemSelection& deselected)

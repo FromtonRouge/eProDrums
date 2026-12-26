@@ -78,6 +78,7 @@ private:
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
 	bool classify(MidiMessage& midiMessage);
 	void computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
+	void convertHiHat(MidiMessage& currentMsg, int targetType);
 	bool applyChameleon(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
 	MidiMessage* getNextMessage(const boost::shared_ptr<Pad>& pElement, int msgType = 9);
 	MidiMessage* getPreviousMessage(const boost::shared_ptr<Pad>& pElement, MidiMessage::DictHistory& lastMsgSent);

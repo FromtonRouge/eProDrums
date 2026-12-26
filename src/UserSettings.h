@@ -47,7 +47,7 @@
  */
 struct UserSettings
 {
-	typedef std::bitset<15>	CurveVisibility;
+	typedef std::bitset<17>	CurveVisibility;
 	typedef std::bitset<5>	LogActivation;
 
 	static CurveVisibility CURVE_HIHAT_CONTROL;
@@ -64,6 +64,8 @@ struct UserSettings
 	static CurveVisibility CURVE_UNKNOWN;
 	static CurveVisibility CURVE_LATENCY;
 	static CurveVisibility CURVE_LEFT_CRASH;
+	static CurveVisibility CURVE_OPEN_HIHAT;
+	static CurveVisibility CURVE_SIZZLE_HIHAT;
 
 	static LogActivation LOG_ACTIVATED;
 
@@ -118,7 +120,14 @@ private:
 			// Old file: the left crash curve did not exist
 			setCurveVisibility(CURVE_LEFT_CRASH, true);
 		}
+
+		if (version<2)
+		{
+			// Old file: the open and sizzle hi-hat curves did not exist
+			setCurveVisibility(CURVE_OPEN_HIHAT, true);
+			setCurveVisibility(CURVE_SIZZLE_HIHAT, true);
+		}
     }
 };
 
-BOOST_CLASS_VERSION(UserSettings, 1)
+BOOST_CLASS_VERSION(UserSettings, 2)

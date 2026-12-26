@@ -58,6 +58,11 @@ public:
 		return boost::any_cast<T>(_any);
 	}
 
+	/**
+	 * @return a new property with the same value, the connections are not copied
+	 */
+	Ptr clone() const {return Ptr(new Property<T>(get()));}
+
 private:
 	friend class boost::serialization::access;
 

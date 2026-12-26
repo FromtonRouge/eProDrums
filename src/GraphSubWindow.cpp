@@ -81,6 +81,8 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curves[Pad::UNKNOWN] = new EProPlotCurve("Unknown", QColor(Qt::lightGray), 2, _pPlot);
 	_curves[Pad::SNARE] = new EProPlotCurve("Snare", QColor(Pad::getDefaultColor(Pad::SNARE)), 2, _pPlot);
 	_curves[Pad::HIHAT] = new EProPlotCurve("Hi Hat", QColor(Pad::getDefaultColor(Pad::HIHAT)), 2, _pPlot);
+	_curves[Pad::OPEN_HIHAT] = new EProPlotCurve("Open Hi-hat", QColor(Pad::getDefaultColor(Pad::OPEN_HIHAT)), 2, _pPlot);
+	_curves[Pad::SIZZLE_HIHAT] = new EProPlotCurve("Sizzle Hi-hat", QColor(Pad::getDefaultColor(Pad::SIZZLE_HIHAT)), 2, _pPlot);
 	_curves[Pad::HIHAT_PEDAL] = new HiHatPedalCurve(_pPlot);
 	_curves[Pad::TOM1] = new EProPlotCurve("Tom 1", QColor(Pad::getDefaultColor(Pad::TOM1)), 2, _pPlot);
 	_curves[Pad::TOM2] = new EProPlotCurve("Tom 2", QColor(Pad::getDefaultColor(Pad::TOM2)), 2, _pPlot);
@@ -270,6 +272,8 @@ void GraphSubWindow::loadCurveVisibility()
 	setCurveVisibility(_curveHiHatPosition, _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_CONTROL));
 	setCurveVisibility(_curveHiHatAcceleration, _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
 	setCurveVisibility(_curves[Pad::HIHAT], _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT));
+	setCurveVisibility(_curves[Pad::OPEN_HIHAT], _pUserSettings->isCurveVisible(UserSettings::CURVE_OPEN_HIHAT));
+	setCurveVisibility(_curves[Pad::SIZZLE_HIHAT], _pUserSettings->isCurveVisible(UserSettings::CURVE_SIZZLE_HIHAT));
 	setCurveVisibility(_curves[Pad::HIHAT_PEDAL], _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_PEDAL));
 	setCurveVisibility(_curves[Pad::RIGHT_CRASH], _pUserSettings->isCurveVisible(UserSettings::CURVE_CRASH));
 	setCurveVisibility(_curves[Pad::LEFT_CRASH], _pUserSettings->isCurveVisible(UserSettings::CURVE_LEFT_CRASH));
@@ -288,6 +292,8 @@ void GraphSubWindow::saveCurveVisibility()
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT_CONTROL, _curveHiHatPosition->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT_ACCELERATION, _curveHiHatAcceleration->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT, _curves[Pad::HIHAT]->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_OPEN_HIHAT, _curves[Pad::OPEN_HIHAT]->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_SIZZLE_HIHAT, _curves[Pad::SIZZLE_HIHAT]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_HIHAT_PEDAL, _curves[Pad::HIHAT_PEDAL]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_CRASH, _curves[Pad::RIGHT_CRASH]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_LEFT_CRASH, _curves[Pad::LEFT_CRASH]->isVisible());

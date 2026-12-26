@@ -62,6 +62,8 @@ public:
 			 */
 			pads.push_back(Pad::MidiDescription(Pad::SNARE, 38, Pad::getDefaultColor(Pad::SNARE)));
 			pads.push_back(Pad::MidiDescription(Pad::HIHAT, 22, Pad::getDefaultColor(Pad::HIHAT)));
+			pads.push_back(Pad::MidiDescription(Pad::OPEN_HIHAT, Pad::NOTE_OPEN_HIHAT, Pad::getDefaultColor(Pad::OPEN_HIHAT)));
+			pads.push_back(Pad::MidiDescription(Pad::SIZZLE_HIHAT, Pad::NOTE_SIZZLE_HIHAT, Pad::getDefaultColor(Pad::SIZZLE_HIHAT)));
 			pads.push_back(Pad::MidiDescription(Pad::HIHAT_PEDAL, 44, Pad::getDefaultColor(Pad::HIHAT_PEDAL)));
 			pads.push_back(Pad::MidiDescription(Pad::TOM1, 48, Pad::getDefaultColor(Pad::TOM1)));
 			pads.push_back(Pad::MidiDescription(Pad::TOM2, 45, Pad::getDefaultColor(Pad::TOM2)));
@@ -95,6 +97,8 @@ public:
 		leftHanded.pads.clear();
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::SNARE, 41, Pad::getDefaultColor(Pad::TOM3)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::HIHAT, 51, Pad::getDefaultColor(Pad::RIDE)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::OPEN_HIHAT, Pad::NOTE_OPEN_HIHAT, Pad::getDefaultColor(Pad::OPEN_HIHAT)));
+		leftHanded.pads.push_back(Pad::MidiDescription(Pad::SIZZLE_HIHAT, Pad::NOTE_SIZZLE_HIHAT, Pad::getDefaultColor(Pad::SIZZLE_HIHAT)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::HIHAT_PEDAL, 44, Pad::getDefaultColor(Pad::HIHAT_PEDAL)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::TOM1, 45, Pad::getDefaultColor(Pad::TOM2)));
 		leftHanded.pads.push_back(Pad::MidiDescription(Pad::TOM2, 48, Pad::getDefaultColor(Pad::TOM1)));
@@ -123,7 +127,7 @@ public:
 
 private:
 	/**
-	 * Add the crashes that did not exist in the first versions of the kit and remove the pads that no longer exist.
+	 * Add the pads that did not exist in the first versions of the kit and remove the pads that no longer exist.
 	 */
 	void updatePads()
 	{
@@ -132,6 +136,8 @@ private:
 			const bool bLeftHanded = i==1;
 			Description::Pads& rPads = _descriptions[i].pads;
 			rPads.erase(std::remove_if(rPads.begin(), rPads.end(), [](const Pad::MidiDescription& pad) {return pad.type==Pad::UNKNOWN;}), rPads.end());
+			insertAfter(rPads, Pad::HIHAT, Pad::MidiDescription(Pad::OPEN_HIHAT, Pad::NOTE_OPEN_HIHAT, Pad::getDefaultColor(Pad::OPEN_HIHAT)));
+			insertAfter(rPads, Pad::OPEN_HIHAT, Pad::MidiDescription(Pad::SIZZLE_HIHAT, Pad::NOTE_SIZZLE_HIHAT, Pad::getDefaultColor(Pad::SIZZLE_HIHAT)));
 			insertAfter(rPads, Pad::LEFT_CHAMELEON_CRASH, Pad::MidiDescription(Pad::LEFT_CRASH, Pad::NOTE_LEFT_CRASH, Pad::getDefaultColor(Pad::LEFT_CRASH)));
 			insertAfter(rPads, Pad::RIGHT_CRASH, Pad::MidiDescription(Pad::RIGHT_CHAMELEON_CRASH, Pad::NOTE_RIGHT_CHAMELEON_CRASH, Pad::getDefaultColor(bLeftHanded?Pad::SNARE:Pad::RIGHT_CHAMELEON_CRASH)));
 		}
