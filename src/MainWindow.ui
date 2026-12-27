@@ -56,6 +56,7 @@
     <addaction name="actionOpen_Session"/>
     <addaction name="actionSave_Session"/>
     <addaction name="actionReplay_Session"/>
+    <addaction name="actionShow_Recordings"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
@@ -250,6 +251,14 @@
    </property>
    <property name="statusTip">
     <string>Save everything the drum kit has sent since the last start, to replay it later without the drum kit</string>
+   </property>
+  </action>
+  <action name="actionShow_Recordings">
+   <property name="text">
+    <string>Automatic Recordings</string>
+   </property>
+   <property name="statusTip">
+    <string>Open the folder of the last sessions: they are recorded automatically at each Stop</string>
    </property>
   </action>
   <action name="actionReplay_Session">

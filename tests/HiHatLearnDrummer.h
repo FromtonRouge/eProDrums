@@ -55,7 +55,8 @@ inline void playHiHatLearning(HiHatLearnDlg& dialog, const Foot& foot, const std
 			{
 				break;
 			}
-			dialog.onBeat(next, beatIndex%HiHatLearnDlg::BEAT_COUNT==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+			dialog.onBeat(next-1, MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME); // Between two beats, not used
+			dialog.onBeat(next, beatIndex%HiHatLearnDlg::BEAT_COUNT==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
 			if (beatIndex==7 || beatIndex==27 || beatIndex==47) // Last beat of each count
 			{
 				countEnd = next+beat/2;

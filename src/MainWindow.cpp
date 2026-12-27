@@ -64,6 +64,10 @@
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
+#include <QtCore/QMimeData>
+#include <QtCore/QUrl>
+#include <QtGui/QDropEvent>
+#include <QtGui/QDesktopServices>
 #include <QtCore/QFileInfo>
 #include <QtCore/QTimer>
 #include <QtGui/QActionGroup>
@@ -105,6 +109,7 @@ MainWindow::MainWindow():
 	qRegisterMetaType<MidiMessage>();
 
 	setupUi(this);
+	setAcceptDrops(true);
 	setWindowTitle(QApplication::applicationName());
 	setWindowIcon(Icons::getApplication());
 
@@ -131,6 +136,7 @@ MainWindow::MainWindow():
 	actionOpen_Session->setIcon(Icons::get(Icons::SESSION_OPEN));
 	actionSave_Session->setIcon(Icons::get(Icons::SESSION_SAVE));
 	actionReplay_Session->setIcon(Icons::get(Icons::SESSION_REPLAY));
+	actionShow_Recordings->setIcon(Icons::get(Icons::OPEN));
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));
@@ -333,6 +339,12 @@ MainWindow::MainWindow():
 	delete dockWidgetMetronome->widget();
 	_pMetronomeWidget->setPatterns(_pSettings->getMetronomePatterns());
 	_pMetronomeWidget->setTapOptions(_pSettings->isMetronomeTapExact(), _pSettings->getMetronomeTapPause());
+	_pMetronomeWidget->setOptions(_pSettings->getMetronomeDelay(), _pSettings->isMetronomeStopped());
+	connect(_pMetronomeWidget, &MetronomeWidget::signalOptionsChanged, this, [this](int delay, bool bStopWithDrums)
+	{
+		_pSettings->setMetronomeDelay(delay);
+		_pSettings->setMetronomeStopped(bStopWithDrums);
+	});
 	QScrollArea* pScrollArea = new QScrollArea(dockWidgetMetronome); // The docks on the same side stay small
 	pScrollArea->setFrameShape(QFrame::NoFrame);
 	pScrollArea->setWidgetResizable(true);
@@ -478,6 +490,10 @@ MainWindow::MainWindow():
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&TimingWidget::setSongOffset, _pTimingWidget, _1));
 	_pTimingWidget->setSongOffset(_pSettings->getBeatOffset());
+	_pSettings->signalMetronomeDelayChanged.connect(boost::bind(&GraphSubWindow::onMetronomeDelayChanged, _pGrapSubWindow, _1));
+	_pSettings->signalMetronomeDelayChanged.connect(boost::bind(&TimingWidget::setMetronomeOffset, _pTimingWidget, _1));
+	_pTimingWidget->setMetronomeOffset(_pSettings->getMetronomeDelay());
+	_pGrapSubWindow->onMetronomeDelayChanged(_pSettings->getMetronomeDelay());
 	_pSettings->signalSongRhythmsChanged.connect(boost::bind(&GraphSubWindow::onSongRhythmsChanged, _pGrapSubWindow, _1));
 	_pSettings->signalSongSectionsChanged.connect(boost::bind(&GraphSubWindow::onSongSectionsChanged, _pGrapSubWindow, _1));
 	_pGrapSubWindow->onSongRhythmsChanged(_pSettings->isSongRhythms());
@@ -549,6 +565,9 @@ MainWindow::~MainWindow()
 	// Not during the destruction, some members are already deleted
 	_midiEngine.disconnect(this);
 
+	// File > Quit does not close the window
+	saveRecording();
+
 	// Restoring the std::cout streambuf
 	std::cout.rdbuf(_pOldStreambuf);
 }
@@ -570,6 +589,11 @@ void MainWindow::onMidiEngineStarted()
 
 void MainWindow::onMidiEngineStopped()
 {
+	saveRecording();
+	if (_pSettings->isMetronomeStopped() && _pMetronome->isRunning())
+	{
+		_pMetronome->setRunning(false);
+	}
 }
 
 void MainWindow::on_actionSave_As_triggered()
@@ -705,15 +729,20 @@ void MainWindow::on_actionSave_triggered()
 
 void MainWindow::on_actionOpen_Session_triggered()
 {
-	if (_pSession->isModified() && QMessageBox::question(this, tr("Open Session"),
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open session"), _pSettings->getOpenedSessionDir(), tr("Session or hit recording (*.csv)"));
+	if (!filePath.isEmpty())
+	{
+		openSession(filePath);
+	}
+}
+
+void MainWindow::openSession(const QString& filePath)
+{
+	// Only modified if it can't be recorded
+	saveRecording();
+	if (_pSession->isModified() && _pSession->getHitCount()>0 && QMessageBox::question(this, tr("Open Session"),
 			tr("The last session is not saved. Replace it?"),
 			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-	{
-		return;
-	}
-
-	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open session"), _pSettings->getSessionDir(), tr("Session or hit recording (*.csv)"));
-	if (filePath.isEmpty())
 	{
 		return;
 	}
@@ -725,7 +754,7 @@ void MainWindow::on_actionOpen_Session_triggered()
 		return;
 	}
 
-	_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	_pSettings->setOpenedSessionDir(QFileInfo(filePath).absolutePath());
 	_midiEngine.stop();
 	_pHitHistory->setHits(*_pSession);
 	showSession(QFileInfo(filePath).fileName());
@@ -750,6 +779,26 @@ void MainWindow::on_actionSave_Session_triggered()
 			return;
 		}
 		_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	}
+}
+
+void MainWindow::on_actionShow_Recordings_triggered()
+{
+	saveRecording();
+	const QString& directory = _pSettings->getRecordingDir();
+	QDir().mkpath(directory);
+	QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+}
+
+/**
+ * The session is never lost, even if the user forgets to save it.
+ */
+void MainWindow::saveRecording()
+{
+	const QString& error = _pSession->saveRecording(_pSettings->getRecordingDir());
+	if (!error.isEmpty())
+	{
+		statusbar->showMessage(tr("The session is not recorded: %1").arg(error));
 	}
 }
 
@@ -1082,7 +1131,7 @@ void MainWindow::learnFlams(const AnyProperty::Ptr& pProperty)
 	bool bAccepted = false;
 	FlamLearner::Result result;
 	{
-		FlamLearnDlg dialog(_pMetronome, pPad->type->get(), pPad->getName(), pPad->flamCancelDuringRoll->get(), this);
+		FlamLearnDlg dialog(_pMetronome, pPad->type->get(), pPad->getName(), QColor(pPad->color->get()), pPad->flamCancelDuringRoll->get(), this);
 		connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &FlamLearnDlg::onHit);
 		connect(&_midiEngine, &MidiEngine::signalHitIgnored, &dialog, &FlamLearnDlg::onHit);
 		connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &FlamLearnDlg::onBeat);
@@ -1345,6 +1394,39 @@ void MainWindow::restoreLayout()
 	pSelected->raise();
 }
 
+/// @return First session of the dragged files, empty if there is none
+static QString getDroppedSession(const QMimeData* pData)
+{
+	for (const QUrl& url : pData->urls())
+	{
+		if (url.isLocalFile() && url.toLocalFile().endsWith(".csv", Qt::CaseInsensitive))
+		{
+			return url.toLocalFile();
+		}
+	}
+	return QString();
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
+{
+	if (!getDroppedSession(pEvent->mimeData()).isEmpty())
+	{
+		pEvent->setDropAction(Qt::CopyAction); // The file is not moved
+		pEvent->accept();
+	}
+}
+
+void MainWindow::dropEvent(QDropEvent* pEvent)
+{
+	const QString filePath = getDroppedSession(pEvent->mimeData());
+	if (!filePath.isEmpty())
+	{
+		pEvent->setDropAction(Qt::CopyAction);
+		pEvent->accept();
+		QTimer::singleShot(0, this, [this, filePath]() {openSession(filePath);}); // The file explorer waits for the end of this function
+	}
+}
+
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
 	QSettings* pSettings = _pSettings->getQSettings();
@@ -1356,6 +1438,7 @@ void MainWindow::closeEvent(QCloseEvent* pEvent)
 		docks << pDock->objectName();
 	}
 	pSettings->setValue("windowDocks", docks);
+	saveRecording();
     QMainWindow::closeEvent(pEvent);
 }
 

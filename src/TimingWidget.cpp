@@ -215,6 +215,12 @@ void TimingWidget::setPadColors(const std::map<int, QColor>& colors)
 	scheduleUpdate();
 }
 
+void TimingWidget::setMetronomeOffset(int offset)
+{
+	_stats.setMetronomeOffset(offset);
+	scheduleUpdate();
+}
+
 void TimingWidget::setSongOffset(int offset)
 {
 	_stats.setSongOffset(offset);

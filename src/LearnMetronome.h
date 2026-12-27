@@ -33,7 +33,7 @@ public:
 	explicit LearnMetronome(Metronome* pMetronome);
 	~LearnMetronome() {restore();}
 
-	/// Starts a new measure with all the clicks
+	/// Starts a new measure: a loud click on each beat, and a soft one between two beats (MidiSession::BEAT_WEAK)
 	void start(double bpm);
 
 	/// Used at once if it is playing

@@ -24,9 +24,12 @@
 #include "MidiMessage.h"
 #include "SongTempo.h"
 
-#include <QtCore/QFile>
-#include <QtCore/QSaveFile>
 #include <QtCore/QStringList>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QSaveFile>
 #include <QtCore/QTextStream>
 
 #include <algorithm>
@@ -71,6 +74,8 @@ void MidiSession::onMidiIn(const MidiMessage& msg)
 		_messages.swap(_waitingSong);
 		_waitingSong.clear();
 		_bNewSession = false;
+		_startDate = QDateTime::currentDateTime();
+		_recordingPath.clear();
 	}
 
 	const Message message = {msg.getTimestamp(), msg.getStatus(), msg.getOriginalNote(), msg.getValue()};
@@ -186,6 +191,43 @@ QString MidiSession::save(const QString& filePath)
 	return QString();
 }
 
+QString MidiSession::saveRecording(const QString& directory)
+{
+	const int MIN_DURATION = 10000; // The pedal always moves a little
+	if (!_bModified || _messages.empty() || (getHitCount()==0 && _messages.back().time-_messages.front().time<MIN_DURATION))
+	{
+		return QString();
+	}
+
+	QDir dir(directory);
+	if (!dir.mkpath("."))
+	{
+		return tr("The folder can't be created");
+	}
+
+	if (_recordingPath.isEmpty() || QFileInfo(_recordingPath).dir()!=dir)
+	{
+		_recordingPath = dir.filePath(_startDate.toString("'auto-'yyyyMMdd-HHmmss'.csv'"));
+	}
+	const QString error = save(_recordingPath);
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+
+	// The name contains the date: sorted from the oldest to the newest. A renamed file is kept
+	const QRegularExpression expression("^auto-\\d{8}-\\d{6}\\.csv$");
+	const QStringList files = dir.entryList(QStringList("auto-*.csv"), QDir::Files, QDir::Name).filter(expression);
+	for (int i=0; i<files.size()-MAX_RECORDINGS; ++i)
+	{
+		if (files[i]!=QFileInfo(_recordingPath).fileName())
+		{
+			dir.remove(files[i]);
+		}
+	}
+	return QString();
+}
+
 QString MidiSession::load(const QString& filePath)
 {
 	QFile file(filePath);
@@ -242,6 +284,7 @@ QString MidiSession::load(const QString& filePath)
 	}
 
 	_messages.swap(messages);
+	_recordingPath.clear();
 	_bNewSession = true;
 	_bModified = false;
 	return QString();

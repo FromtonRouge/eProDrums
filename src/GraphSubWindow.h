@@ -99,6 +99,7 @@ public:
 	void onContinuousScrollingChanged(bool state);
 	void onRedrawPeriodChanged(int value);
 	void onBeatOffsetChanged(int value);
+	void onMetronomeDelayChanged(int value);
 	void onSongRhythmsChanged(bool state);
 	void onSongSectionsChanged(bool state);
 	void onFootCancelActivated(bool state);

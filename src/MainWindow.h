@@ -82,6 +82,7 @@ private slots:
 	void on_actionSave_As_triggered();
 	void on_actionOpen_Session_triggered();
 	void on_actionSave_Session_triggered();
+	void on_actionShow_Recordings_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
@@ -101,6 +102,10 @@ private slots:
 protected:
 	void closeEvent(QCloseEvent*);
 
+	/// A session can be dropped on the window
+	virtual void dragEnterEvent(QDragEnterEvent* pEvent);
+	virtual void dropEvent(QDropEvent* pEvent);
+
 private:
 	void toLog(const std::string&);
 
@@ -112,7 +117,9 @@ private:
 	Slot::Ptr	getSelectedSlot() const;
 	int			getSelectedSlotRow() const;
 	void		selectLastSlot();
+	void		openSession(const QString& filePath);
 	void		showSession(const QString& szName);
+	void saveRecording();
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();

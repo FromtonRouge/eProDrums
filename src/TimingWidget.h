@@ -71,6 +71,7 @@ public:
 
 	void setPadColors(const std::map<int, QColor>& colors);
 	void setSongOffset(int offset);
+	void setMetronomeOffset(int offset);
 
 	/// @return for example "12 ms late"
 	static QString getText(double average);

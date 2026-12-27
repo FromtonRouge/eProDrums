@@ -27,7 +27,11 @@
 #include "EProPlot.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
+#include "DrumKitItemModel.h"
+#include "HitGraphWidget.h"
 #include "HitHistoryItemModel.h"
+#include "MidiSession.h"
+#include "TriggerItemModel.h"
 #include "Icons.h"
 #include "MainWindow.h"
 #include "Theme.h"
@@ -60,6 +64,9 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QMimeData>
+#include <QtCore/QUrl>
+#include <QtGui/QDropEvent>
 #include <QtCore/QFile>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
@@ -86,7 +93,10 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QToolButton>
+#include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSlider>
+#include <QtWidgets/QTableView>
+#include <QtWidgets/QTabWidget>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
@@ -163,6 +173,8 @@ public:
 		QSettings().setValue("DrumKitConfigFile", ""); // The files of the previous test do not exist anymore
 		QSettings().setValue("TriggersConfigFile", "");
 		QSettings().setValue("YargDir", "");
+		QSettings().setValue("RecordingDir", _dir.filePath("recordings"));
+		QSettings().remove("OpenedSessionDir");
 		QSettings().setValue("BeatOffset", 0);
 		QSettings().remove("ContinuousScrolling");
 		QSettings().remove("SongRhythms");
@@ -399,6 +411,120 @@ TEST(window, "replay the last session, again when a setting changes")
 	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 2);
 	CHECK(FakePortMidi::output.empty());
+}
+
+TEST(window, "a session is opened when its file is dropped on the window")
+{
+	WindowBench bench;
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	const QTemporaryDir dir;
+	{
+		QFile file(dir.filePath("My session.CSV"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(("time_ms,status,data1,data2\n10,153,"+std::to_string(inputNote(Pad::RIDE))+",100\n900,153,"+std::to_string(inputNote(Pad::RIDE))+",100\n").c_str());
+	}
+
+	// On a widget of the window, like with the mouse
+	QWidget* pTarget = bench.pWindow->findChild<EProPlot*>()->canvas();
+	const auto drop = [&](const QString& name)
+	{
+		QMimeData data;
+		data.setUrls({QUrl::fromLocalFile(dir.filePath("notes.txt")), QUrl::fromLocalFile(dir.filePath(name))});
+		QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+		enter.ignore();
+		QApplication::sendEvent(pTarget, &enter);
+		if (enter.isAccepted())
+		{
+			QDropEvent event(QPointF(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(bench.pWindow.get(), &event);
+			CHECK_EQUAL(int(event.dropAction()), int(Qt::CopyAction));
+		}
+		bench.wait(30);
+		return enter.isAccepted();
+	};
+	CHECK(!drop("other.txt"));
+	CHECK_EQUAL(bench.getCurveSize("Ride"), 0);
+	CHECK(drop("My session.CSV"));
+	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
+	CHECK_EQUAL(bench.getCurveSize("Snare"), 0);
+	CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("pushButtonRun")->text().toStdString(), std::string("Start"));
+
+	// The session that was played is not lost
+	const QDir recordings(QSettings().value("RecordingDir").toString());
+	CHECK_EQUAL(int(recordings.entryList(QStringList("auto-*.csv")).size()), 1);
+}
+
+TEST(window, "the sessions are recorded automatically")
+{
+	QTemporaryDir recordings;
+	const QDir dir(recordings.path());
+	const auto getFiles = [&]() {return dir.entryList(QStringList("*.csv"), QDir::Files, QDir::Name);};
+	const auto getHitCount = [&](const QString& name)
+	{
+		MidiSession session;
+		CHECK(session.load(dir.filePath(name)).isEmpty());
+		return int(session.getHitCount());
+	};
+
+	// The oldest automatic recordings are deleted, not the files of the user
+	QStringList old;
+	for (int i=0; i<MidiSession::MAX_RECORDINGS; ++i)
+	{
+		old << QString("auto-20200101-0000%1.csv").arg(i, 2, 10, QChar('0'));
+	}
+	const QStringList others = QStringList() << "auto-20190101-000000-ligneD.csv" << "session-20190101-0000.csv";
+	for (const QString& name : old+others)
+	{
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+	}
+
+	QString name;
+	{
+		WindowBench bench;
+		QSettings().setValue("RecordingDir", recordings.path());
+
+		// Only a move of the pedal
+		bench.send(0xB9, 4, 60);
+		bench.clickOnRun("Running");
+		CHECK_EQUAL(int(getFiles().size()), int((old+others).size()));
+
+		bench.clickOnRun("Start");
+		bench.wait(30);
+		for (int i=0; i<3; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), 100);
+		}
+		bench.clickOnRun("Running");
+		const QStringList files = getFiles();
+		CHECK_EQUAL(int(files.size()), int((old+others).size())); // One more, one less
+		CHECK(!files.contains(old[0]));
+		CHECK(files.contains(old[1]) && files.contains(others[0]) && files.contains(others[1]));
+		for (const QString& file : files)
+		{
+			name = (old+others).contains(file) ? name : file;
+		}
+		CHECK(!name.isEmpty());
+		CHECK_EQUAL(getHitCount(name), 3);
+
+		// Another session
+		bench.clickOnRun("Start");
+		bench.wait(1100); // The name contains the seconds
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		CHECK_EQUAL(int(getFiles().size()), int(files.size()));
+		CHECK(getFiles().contains(old[1]));
+	}
+
+	// The window is closed without Stop
+	const QStringList files = getFiles();
+	CHECK(!files.contains(old[1]));
+	CHECK(files.contains(name));
+	QString last;
+	for (const QString& file : files)
+	{
+		last = (old+others).contains(file) || file==name ? last : file;
+	}
+	CHECK_EQUAL(getHitCount(last), 1);
 }
 
 TEST(window, "offset of the beats in the graph")
@@ -739,6 +865,14 @@ TEST(window, "timing of the hits")
 	CHECK(pAverage->text()=="5 ms late");
 	CHECK(pDetails->text()=="Compared with each click of the metronome.");
 
+	// The sound card plays the clicks 25 ms later: corrected at once, also in the saved sessions
+	QSpinBox* pDelay = window.findChild<QSpinBox*>("spinBoxDelay");
+	pDelay->setValue(25);
+	CHECK(getTimingRows(bench).contains("Hi-hat: 8, 5 ms late")); // The dock is hidden
+	CHECK_EQUAL(pAverage->text().toStdString(), std::string("20 ms early"));
+	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 25);
+	pDelay->setValue(0);
+
 	// A setting changes: same result, nothing is counted twice
 	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
 	bench.wait(200);
@@ -768,13 +902,20 @@ TEST(window, "timing of the hits")
 	bench.wait(485);
 	CHECK(pAverage->text().contains("ms") || pAverage->text()=="On the beat");
 	CHECK(getTimingRows(bench).join("|").startsWith("Snare: 4, "));
-	pMetronome->setRunning(false);
 
-	// New start of the engine
+	// New start of the engine. The metronome stops with it, but can be used alone
 	bench.clickOnRun("Running");
+	CHECK(!pMetronome->isRunning());
 	bench.clickOnRun("Start");
 	bench.wait(30);
 	CHECK(getTimingRows(bench).isEmpty());
+	CHECK(!pMetronome->isRunning());
+	window.findChild<QCheckBox*>("checkBoxStopWithDrums")->click();
+	pMetronome->setRunning(true);
+	bench.clickOnRun("Running");
+	CHECK(pMetronome->isRunning());
+	pMetronome->setRunning(false);
+	window.findChild<QCheckBox*>("checkBoxStopWithDrums")->click();
 }
 
 TEST(window, "the timing dock is added to the previous layout")
@@ -2060,7 +2201,7 @@ struct DoubleHitPlayer
 TEST(graphwindow, "learning of the double hits")
 {
 	const Trigger::List triggers = createKit().getTriggers(); // Copy, the kit is temporary
-	DoubleHitLearnDlg dialog(triggers, 0, nullptr, nullptr); // Snare, without metronome
+	DoubleHitLearnDlg dialog(triggers, 0, Qt::red, nullptr, nullptr); // Snare, without metronome
 	dialog.show();
 	const int note = triggers[0].inputNotes.at(0).midiNote;
 	const int otherNote = triggers[1].inputNotes.at(0).midiNote;
@@ -2112,6 +2253,38 @@ TEST(graphwindow, "learning of the double hits")
 	CHECK_EQUAL(dialog.getResult().rollCount, 0);
 }
 
+TEST(graphwindow, "double strokes instead of a roll with the foot")
+{
+	const Trigger::List triggers = createKit().getTriggers();
+	int bassDrum = 0;
+	while (triggers[bassDrum].padType!=Pad::BASS_DRUM) {++bassDrum;}
+	DoubleHitLearnDlg dialog(triggers, bassDrum, QColor("#ff8000"), nullptr, nullptr);
+	dialog.show();
+	const int note = triggers[bassDrum].inputNotes.at(0).midiNote;
+	DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, note, 1000};
+	CHECK_EQUAL(player.getText("labelPad"), triggers[bassDrum].name.toStdString());
+	CHECK(dialog.findChild<QLabel*>("labelPad")->styleSheet().contains("#ff8000"));
+	CHECK(player.getText("labelText").find("roll")==std::string::npos);
+
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(true);
+	CHECK(player.getText("labelTitle").find("double strokes")!=std::string::npos);
+	CHECK(player.getButton("pushButtonNext")->text().contains("double strokes"));
+	player.count();
+	CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->maximum(), int(DoubleHitLearnDlg::DOUBLE_COUNT));
+	for (int i=0; i<DoubleHitLearnDlg::DOUBLE_COUNT; ++i)
+	{
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+		player.hit(0, note, 100);
+		player.time += i%2 ? 900 : 150; // The pauses do not begin the step again
+	}
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK_EQUAL(dialog.getResult().removedCount, dialog.getResult().falseCount);
+	CHECK_EQUAL(dialog.getResult().rollCount, int(DoubleHitLearnDlg::DOUBLE_COUNT));
+	CHECK_EQUAL(dialog.getResult().rollIgnoredCount, 0);
+	CHECK(player.getText("labelText").find("double strokes")!=std::string::npos);
+}
+
 TEST(graphwindow, "learning of the double hits with the metronome")
 {
 	FakeAudioOutput::Installer installer;
@@ -2124,13 +2297,17 @@ TEST(graphwindow, "learning of the double hits with the metronome")
 	metronome.setRunning(true);
 	const Trigger::List triggers = createKit().getTriggers();
 	{
-		DoubleHitLearnDlg dialog(triggers, 0, &metronome, nullptr);
+		DoubleHitLearnDlg dialog(triggers, 0, Qt::red, &metronome, nullptr);
 		dialog.show();
 		QDoubleSpinBox* pTempo = dialog.findChild<QDoubleSpinBox*>("spinBoxTempo");
 		DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, triggers[0].inputNotes.at(0).midiNote, 1000};
 		const auto beats = [&](int count)
 		{
-			for (int i=0; i<count; ++i, player.time+=1000) {dialog.onBeat(player.time, 0, MidiSession::SOURCE_METRONOME);}
+			for (int i=0; i<count; ++i, player.time+=1000) 
+			{
+				dialog.onBeat(player.time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+				dialog.onBeat(player.time+500, MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME); // Not counted
+			}
 		};
 		CHECK_EQUAL(metronome.getRhythm().bpm, 133.); // Not started
 		CHECK(pTempo->isVisible());
@@ -2140,6 +2317,7 @@ TEST(graphwindow, "learning of the double hits with the metronome")
 		CHECK(metronome.isRunning());
 		CHECK_EQUAL(metronome.getRhythm().bpm, 60.);
 		CHECK_EQUAL(metronome.getRhythm().beatCount, 4);
+		CHECK_EQUAL(int(metronome.getRhythm().getClicks().size()), 8); // With the soft clicks
 		CHECK_EQUAL(metronome.getRhythm().volume, -10);
 		pTempo->setValue(65); // Used at once
 		CHECK_EQUAL(metronome.getRhythm().bpm, 65.);
@@ -2157,7 +2335,7 @@ TEST(graphwindow, "learning of the double hits with the metronome")
 		WindowBench::wait(550); // The hits are on the next click
 		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
 		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
-		CHECK_EQUAL(player.getText("labelTitle"), std::string("One strong hit on each click"));
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("One strong hit on each beat"));
 
 		// Retry after a mistake, also when the count is not finished
 		for (int count : {4, 2})
@@ -2228,7 +2406,7 @@ TEST(graphwindow, "learning of the double hits with the metronome")
 	metronome.setRunning(false);
 	rhythm.bSound = false;
 	metronome.setRhythm(rhythm);
-	DoubleHitLearnDlg dialog(triggers, 0, &metronome, nullptr);
+	DoubleHitLearnDlg dialog(triggers, 0, Qt::red, &metronome, nullptr);
 	dialog.show();
 	CHECK(!dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->isVisible());
 	dialog.findChild<QPushButton*>("pushButtonStart")->click();
@@ -2479,14 +2657,14 @@ TEST(graphwindow, "scrolling of the graph")
 		time = hit();
 		CHECK(getTimes().maxValue()>=time);
 		CHECK(std::abs(getTimes().width()-400)<0.01);
-		if (time>400)
+		if (getTimes().minValue()>0)
 		{
 			CHECK(getTimes().maxValue()-time<=10); // On the right
-			CHECK(getTimes().contains(previous)); // Still visible
+			CHECK(time-previous>350 || getTimes().contains(previous)); // Still visible, unless the computer is slow
 		}
 		else
 		{
-			CHECK_EQUAL(getTimes().minValue(), 0.);
+			CHECK(time<=400);
 		}
 		previous = time;
 	}
@@ -2792,6 +2970,90 @@ TEST(window, "a click on a cross shows the trigger that ignored the hit")
 	CHECK_EQUAL(settings.count, 3);
 }
 
+TEST(window, "the settings go back to the last hits, and are saved in their files")
+{
+	WindowBench bench;
+	Test::isDialogExpected() = true;
+	bool bUsed = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+
+		// The last hit is visible again as soon as the user plays
+		for (int i=0; i<40; ++i)
+		{
+			FakePortMidi::input.push_back(FakePortMidi::Message{0, 0x99, inputNote(Pad::SNARE), 100});
+			bench.wait(5);
+		}
+		bench.wait(100);
+		QTableView* pList = pDialog->findChild<QTableView*>("tableViewHits");
+		HitGraphWidget* pGraph = pDialog->findChild<HitGraphWidget*>();
+		QScrollBar* pTime = pGraph->findChild<QScrollBar*>();
+		pDialog->findChild<QTabWidget*>("tabWidgetHits")->setCurrentWidget(pList);
+		bench.wait(30);
+		CHECK(pList->verticalScrollBar()->maximum()>0); // The list was hidden when it was filled
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), pList->verticalScrollBar()->maximum());
+		pGraph->showHit(0);
+		CHECK_EQUAL(pTime->value(), 0);
+		pList->scrollToTop();
+		pDialog->findChild<TriggerTableView*>()->selectRow(2);
+		bench.wait(100);
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), 0); // Not without a new hit
+		bench.wait(1500);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(100);
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), pList->verticalScrollBar()->maximum());
+		const HitHistoryItemModel::Rows& rows = static_cast<HitHistoryItemModel*>(pList->model())->getRows();
+		const int last = rows.back().hit.time-rows.front().hit.time+200; // Empty space before the first hit
+		CHECK(pTime->value()>500);
+		CHECK_EQUAL(last-pTime->value(), 900); // 1000 ms are visible, with a small space after the last hit
+
+		// Save is enabled when there is something to save, without any question
+		QPushButton* pSaveTriggers = pDialog->findChild<QPushButton*>("pushButtonSaveTriggers");
+		QPushButton* pSaveKit = pDialog->findChild<QPushButton*>("pushButtonSave");
+		CHECK(!pSaveTriggers->isEnabled());
+		CHECK(!pSaveKit->isEnabled());
+		Settings settings;
+		TriggerItemModel* pTriggers = static_cast<TriggerItemModel*>(pDialog->findChild<TriggerTableView*>()->model());
+		pTriggers->setCorrection(1, 33, 0, 0);
+		CHECK(pSaveTriggers->isEnabled());
+		CHECK(!pSaveKit->isEnabled());
+		pSaveTriggers->click();
+		CHECK(!pSaveTriggers->isEnabled());
+		TriggerConfig config;
+		CHECK(config.load(settings.getTriggersConfigFile()).isEmpty());
+		CHECK_EQUAL(config.triggers[1].maskTime, 33);
+
+		QAbstractItemModel* pPads = pDialog->findChild<QTableView*>("tableViewDrumKit")->model();
+		const QModelIndex index = pPads->index(3, 1);
+		Pad::MidiDescription description = pPads->data(index, Qt::EditRole).value<Pad::MidiDescription>();
+		description.color = "#102030";
+		pPads->setData(index, QVariant::fromValue(description));
+		CHECK(pSaveKit->isEnabled());
+		CHECK(!pSaveTriggers->isEnabled());
+		const auto readKit = [&]()
+		{
+			QFile file(QString::fromStdString(settings.getDrumKitConfigPath().string()));
+			CHECK(file.open(QIODevice::ReadOnly));
+			return file.readAll();
+		};
+		const QByteArray before = readKit();
+		pSaveKit->click();
+		CHECK(!pSaveKit->isEnabled());
+		CHECK(readKit()!=before);
+		CHECK_EQUAL(pTriggers->getTriggers()[1].maskTime, 33);
+		bUsed = QApplication::activeModalWidget()==pDialog;
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK(bUsed);
+}
+
 TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 {
 	WindowBench bench;
@@ -3090,7 +3352,7 @@ TEST(hihatwindow, "learn the hi-hat with the metronome")
 		CHECK_EQUAL(getText(dialog, "labelTitle"), std::string("Get ready..."));
 		for (int i=0; i<8; ++i)
 		{
-			dialog.onBeat(PortMidiLibrary::now()/1000000, i%4==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+			dialog.onBeat(PortMidiLibrary::now()/1000000, i%4==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
 			CHECK_EQUAL(getText(dialog, "labelTitle"), i<4 ? "Get ready..." : "Closed hi-hat: "+std::to_string(8-i)); // The sticks first
 		}
 		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Too early

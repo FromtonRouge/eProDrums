@@ -58,6 +58,7 @@ signals:
 	void signalSoundsChanged(const MetronomeSounds&);
 	void signalPatternsChanged(const QVariantMap&);
 	void signalTapOptionsChanged(bool bExact, int pause);
+	void signalOptionsChanged(int delay, bool bStopWithDrums);
 	void signalClockChanged(const QString& deviceName); ///< Empty if the midi clock is not used
 
 public:
@@ -93,6 +94,13 @@ public:
 
 	/// @param bExact true to use the average, false to use the nearest whole number. No signal is emitted
 	void setTapOptions(bool bExact, int pause);
+
+	/**
+	 * No signal is emitted.
+	 * @param delay In ms, see Settings::getMetronomeDelay()
+	 * @param bStopWithDrums See Settings::isMetronomeStopped()
+	 */
+	void setOptions(int delay, bool bStopWithDrums);
 
 private slots:
 	void onChanged();
@@ -144,6 +152,8 @@ private:
 	QSpinBox*			_pSpinBoxPlayed;
 	QSpinBox*			_pSpinBoxMuted;
 	QSpinBox*			_pSpinBoxPercent;
+	QSpinBox*			_pSpinBoxDelay;
+	QCheckBox*			_pCheckBoxStop;
 	QPointer<MetronomeSoundsDlg> _pSoundsDlg;
 	QSlider*			_pSliderVolume;
 	QPushButton*		_pButtonTap;

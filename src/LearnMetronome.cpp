@@ -43,6 +43,7 @@ void LearnMetronome::start(double bpm)
 	Rhythm rhythm; // 4/4, without silent measures
 	rhythm.bpm = bpm;
 	rhythm.beatCount = BEAT_COUNT;
+	rhythm.pattern = "(AC)(BC)(BC)(BC)"; // A soft click between two beats
 	rhythm.volume = _previousRhythm.volume;
 	_pMetronome->setRhythm(rhythm);
 	_pMetronome->setRunning(true);

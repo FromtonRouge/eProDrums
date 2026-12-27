@@ -279,6 +279,23 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	connect(_pComboBoxMuting, SIGNAL(currentIndexChanged(int)), this, SLOT(onChanged()));
 	showMuting();
 
+	_pSpinBoxDelay = new QSpinBox(this);
+	_pSpinBoxDelay->setObjectName("spinBoxDelay");
+	_pSpinBoxDelay->setRange(-100, 300);
+	_pSpinBoxDelay->setSuffix(tr(" ms"));
+	_pSpinBoxDelay->setKeyboardTracking(false);
+	_pSpinBoxDelay->setToolTip(tr("The sound card plays the clicks a bit late. If the timing says that you are always late by the same time, but only with the metronome, write this time here"));
+	_pCheckBoxStop = new QCheckBox(tr("Stop with the drum kit"), this);
+	_pCheckBoxStop->setObjectName("checkBoxStopWithDrums");
+	_pCheckBoxStop->setToolTip(tr("The metronome also stops when you click on Running in the main window. Play and Ctrl+M can start it again alone"));
+	_pCheckBoxStop->setChecked(true);
+	pLayout->addWidget(new QLabel(tr("Sound delay"), this), 13, 0);
+	pLayout->addWidget(_pSpinBoxDelay, 13, 1);
+	pLayout->addWidget(_pCheckBoxStop, 14, 0, 1, 3);
+	const auto emitOptions = [this]() {emit signalOptionsChanged(_pSpinBoxDelay->value(), _pCheckBoxStop->isChecked());};
+	connect(_pSpinBoxDelay, &QSpinBox::valueChanged, this, emitOptions);
+	connect(_pCheckBoxStop, &QCheckBox::toggled, this, emitOptions);
+
 	_pComboBoxClock = new QComboBox(this);
 	_pComboBoxClock->setObjectName("comboBoxClock");
 	_pComboBoxClock->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); // The names can be long
@@ -306,19 +323,19 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pLayout->addWidget(_pButtonSong, 3, 2);
 	connect(_pButtonSong, SIGNAL(clicked()), this, SLOT(onUseSong()));
 
-	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent};
+	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pCheckBoxStop};
 	for (size_t i=1; i<order.size(); ++i)
 	{
 		setTabOrder(order[i-1], order[i]);
 	}
 	pLayout->setColumnStretch(1, 1);
-	pLayout->setRowStretch(13, 1);
+	pLayout->setRowStretch(15, 1);
 	setLayout(pLayout);
 	setClockDevices(QStringList(), QString());
 	showPattern();
 	onRunning(pMetronome->isRunning());
 
-	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pSliderBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pComboBoxDivision, _pSliderVolume, _pComboBoxMuting, _pComboBoxClock})
+	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pSliderBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pComboBoxDivision, _pSliderVolume, _pComboBoxMuting, _pComboBoxClock, _pSpinBoxDelay})
 	{
 		pWidget->installEventFilter(this);
 	}
@@ -764,6 +781,14 @@ void MetronomeWidget::setTapOptions(bool bExact, int pause)
 		_pComboBoxPause->setCurrentIndex(index);
 		_tapTempo.setPause(pause);
 	}
+}
+
+void MetronomeWidget::setOptions(int delay, bool bStopWithDrums)
+{
+	const QSignalBlocker blockerDelay(_pSpinBoxDelay);
+	const QSignalBlocker blockerStop(_pCheckBoxStop);
+	_pSpinBoxDelay->setValue(delay);
+	_pCheckBoxStop->setChecked(bStopWithDrums);
 }
 
 void MetronomeWidget::showTaps()

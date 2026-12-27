@@ -40,7 +40,10 @@
 #include <QtWidgets/QScrollBar>
 #include <QtCore/QTimer>
 
+#include <boost/archive/xml_oarchive.hpp>
 #include <boost/bind.hpp>
+
+#include <sstream>
 
 namespace fs = boost::filesystem;
 
@@ -57,6 +60,8 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_pTimerHits(new QTimer(this)),
 	_pTimerYargDir(new QTimer(this)),
 	_yargDirCheck(0),
+	_bNewHits(true),
+	_bListAtEnd(true),
 	_bKitApplied(false)
 {
 	setupUi(this);
@@ -111,9 +116,18 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	connect(_pTimerHits, SIGNAL(timeout()), this, SLOT(updateHits()));
 	connect(_pHitHistory, &HitHistory::changed, this, [this]()
 	{
+		_bNewHits = true;
 		if (!_pTimerHits->isActive())
 		{
 			_pTimerHits->start();
+		}
+	});
+
+	connect(tabWidgetHits, &QTabWidget::currentChanged, this, [this]()
+	{
+		if (_bListAtEnd)
+		{
+			tableViewHits->scrollToBottom();
 		}
 	});
 
@@ -144,6 +158,9 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_pSettings->loadDrumKitMidiMap(_pSettings->getDrumKitConfigPath());
 	setTriggersFile(_pSettings->getTriggersConfigFile());
 	_savedTriggers = getTriggerConfig().toXml();
+	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, &SettingsDlg::updateSaveButtons);
+	connect(spinBoxCC, SIGNAL(valueChanged(int)), this, SLOT(updateSaveButtons()));
+	updateSaveButtons();
 }
 
 SettingsDlg::~SettingsDlg()
@@ -288,6 +305,7 @@ void SettingsDlg::onTriggersChanged()
 {
 	_pDrumKitItemModel->setTriggers(_pTriggerItemModel->getTriggers());
 	updateHits();
+	updateSaveButtons();
 }
 
 void SettingsDlg::updateHits()
@@ -295,16 +313,22 @@ void SettingsDlg::updateHits()
 	_pTimerHits->stop();
 	const int selectedTrigger = tableViewTriggers->getSelectedRow();
 
-	// Stay on the last hit, unless the user is looking at an older one
+	// Stay on the last hit. An older one stays visible until the user plays again
 	QScrollBar* pScrollBar = tableViewHits->verticalScrollBar();
 	const int position = pScrollBar->value();
-	const bool bAtEnd = position==pScrollBar->maximum();
+	const bool bNewHits = _bNewHits;
+	if (tableViewHits->isVisible()) // Otherwise its size is not known
+	{
+		_bListAtEnd = position==pScrollBar->maximum();
+	}
+	_bListAtEnd = _bListAtEnd || bNewHits;
+	_bNewHits = false;
 
 	_pHitHistoryItemModel->update(_pHitHistory->getHits(), *_pTriggerItemModel, checkBoxSelectedTrigger->isChecked()?selectedTrigger:-1);
-	widgetGraph->update(*_pHitHistoryItemModel, *_pTriggerItemModel, selectedTrigger);
+	widgetGraph->update(*_pHitHistoryItemModel, *_pTriggerItemModel, selectedTrigger, bNewHits);
 	_pTriggerItemModel->setStatistics(_pHitHistoryItemModel->getStatistics());
 
-	if (bAtEnd)
+	if (_bListAtEnd)
 	{
 		tableViewHits->scrollToBottom();
 	}
@@ -352,6 +376,7 @@ void SettingsDlg::showHit(const HitHistory::Hit& hit)
 		const HitHistory::Hit& other = rows[row].hit;
 		if (other.time==hit.time && other.channel==hit.channel && other.note==hit.note && other.velocity==hit.velocity)
 		{
+			_bListAtEnd = false;
 			tableViewHits->selectRow(row);
 			tableViewHits->scrollTo(_pHitHistoryItemModel->index(row, 0), QAbstractItemView::PositionAtCenter);
 			widgetGraph->showHit(hit.time);
@@ -429,7 +454,8 @@ void SettingsDlg::on_pushButtonLearn_clicked(bool)
 		return;
 	}
 
-	DoubleHitLearnDlg dialog(_pTriggerItemModel->getTriggers(), row, _pMetronome, this);
+	const Trigger::List& triggers = _pTriggerItemModel->getTriggers();
+	DoubleHitLearnDlg dialog(triggers, row, _pTriggerItemModel->getPadColor(triggers[row].padType), _pMetronome, this);
 	connect(this, &SettingsDlg::onMidiIn, &dialog, &DoubleHitLearnDlg::onMidiIn);
 	connect(this, &SettingsDlg::onBeat, &dialog, &DoubleHitLearnDlg::onBeat);
 	if (dialog.exec()==QDialog::Accepted && dialog.getResult().bFound)
@@ -518,6 +544,7 @@ void SettingsDlg::setTriggersFile(const QString& filePath)
 {
 	_triggersFile = filePath;
 	lineEditTriggersPath->setText(filePath);
+	updateSaveButtons();
 }
 
 bool SettingsDlg::isTriggerConfigModified() const
@@ -540,14 +567,7 @@ bool SettingsDlg::confirmTriggersSaved()
 		QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
 	if (answer==QMessageBox::Save)
 	{
-		if (_triggersFile.isEmpty())
-		{
-			on_pushButtonSaveTriggers_clicked();
-		}
-		else
-		{
-			saveTriggers(_triggersFile);
-		}
+		on_pushButtonSaveTriggers_clicked();
 		return !isTriggerConfigModified();
 	}
 	return answer==QMessageBox::Discard;
@@ -574,6 +594,7 @@ bool SettingsDlg::openTriggers(const QString& filePath)
 		setTriggersFile(filePath);
 		_savedTriggers = getTriggerConfig().toXml();
 	}
+	updateSaveButtons();
 	return true;
 }
 
@@ -587,8 +608,12 @@ bool SettingsDlg::saveTriggers(const QString& filePath)
 		return false;
 	}
 
-	setTriggersFile(filePath);
 	_savedTriggers = triggerConfig.toXml();
+	setTriggersFile(filePath);
+	if (filePath==_pSettings->getTriggersConfigFile())
+	{
+		_bKitApplied = true; // The engine must read this file again, even after Cancel
+	}
 	return true;
 }
 
@@ -610,6 +635,18 @@ void SettingsDlg::on_pushButtonOpenTriggers_clicked(bool)
 
 void SettingsDlg::on_pushButtonSaveTriggers_clicked(bool)
 {
+	if (_triggersFile.isEmpty())
+	{
+		on_pushButtonSaveTriggersAs_clicked();
+	}
+	else
+	{
+		saveTriggers(_triggersFile);
+	}
+}
+
+void SettingsDlg::on_pushButtonSaveTriggersAs_clicked(bool)
+{
 	const QString& directory = _triggersFile.isEmpty()?QString::fromStdString(_pSettings->getDrumKitConfigPath().parent_path().string()):_triggersFile;
 	QFileDialog fileDlg(this, tr("Save triggers"), directory, tr("Triggers (*.triggers)"));
 	fileDlg.setDefaultSuffix(TriggerConfig::FILE_SUFFIX);
@@ -620,21 +657,62 @@ void SettingsDlg::on_pushButtonSaveTriggers_clicked(bool)
 	}
 }
 
+/**
+ * The Save buttons are only enabled if there is something to save.
+ */
+void SettingsDlg::updateSaveButtons()
+{
+	pushButtonSaveTriggers->setEnabled(isTriggerConfigModified() || !QFile::exists(_triggersFile));
+	pushButtonSave->setEnabled(getDrumKitXml()!=_savedDrumKit || !fs::is_regular_file(_pSettings->getDrumKitConfigPath()));
+}
+
+/**
+ * Without the triggers: they are in their own file.
+ */
+QByteArray SettingsDlg::getDrumKitXml() const
+{
+	DrumKitMidiMap drumKit(_pDrumKitItemModel->getDrumKit());
+	TriggerConfig().applyTo(drumKit);
+	std::ostringstream oss;
+	{
+		boost::archive::xml_oarchive oa(oss);
+		const DrumKitMidiMap& constDrumKit = drumKit;
+		oa << boost::serialization::make_nvp("drumKit", constDrumKit);
+	} // The end of the archive is written by the destructor
+	return QByteArray::fromStdString(oss.str());
+}
+
+void SettingsDlg::saveDrumKit(const QString& filePath)
+{
+	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
+	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
+	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
+	_pSettings->saveDrumKitMidiMap(fs::path(filePath.toStdString()));
+	lineEditPath->setText(filePath);
+	_bKitApplied = true;
+}
+
 void SettingsDlg::on_pushButtonSave_clicked(bool)
+{
+	const fs::path& path = _pSettings->getDrumKitConfigPath();
+	if (fs::is_regular_file(path))
+	{
+		saveDrumKit(QString::fromStdString(path.generic_string()));
+	}
+	else
+	{
+		on_pushButtonSaveAs_clicked();
+	}
+}
+
+void SettingsDlg::on_pushButtonSaveAs_clicked(bool)
 {
 	QFileDialog fileDlg(this, tr( "Save drum kit mapping"), _pSettings->getDrumKitConfigPath().string().c_str(),  "Drum Kit Mapping (*.kit)");
 	fileDlg.setDefaultSuffix("kit");
 	fileDlg.setAcceptMode(QFileDialog::AcceptSave);
 	if (fileDlg.exec())
 	{
-		DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
-		drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
-		_pSettings->setDrumKitMidiMap(drumKitMidiMap);
-
-		const QStringList& files = fileDlg.selectedFiles();
-		_pSettings->saveDrumKitMidiMap(fs::path(files[0].toStdString()));
-		lineEditPath->setText(files[0]);
-		_bKitApplied = true;
+		saveDrumKit(fileDlg.selectedFiles().front());
 	}
 }
 
@@ -663,6 +741,7 @@ void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& path
 	if (!pathConfig.empty())
 	{
 		lineEditPath->setText(pathConfig.generic_string().c_str());
+		_savedDrumKit = getDrumKitXml();
 	}
 
 	switch (pDrumKit->getSelectedId())
@@ -687,6 +766,7 @@ void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& path
 			break;
 		}
 	}
+	updateSaveButtons();
 }
 
 void SettingsDlg::accept()
@@ -705,7 +785,7 @@ void SettingsDlg::accept()
 	else
 	{
 		// Ask the user to save the drum map
-		on_pushButtonSave_clicked();
+		on_pushButtonSaveAs_clicked();
 	}
 
 	// Drum map saved properly ?

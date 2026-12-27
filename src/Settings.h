@@ -55,6 +55,7 @@ public:
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
 	typedef boost::signals2::signal<void (bool)> SignalContinuousScrollingChanged;
 	typedef boost::signals2::signal<void (int)> SignalBeatOffsetChanged;
+	typedef boost::signals2::signal<void (int)> SignalMetronomeDelayChanged;
 	typedef boost::signals2::signal<void (bool)> SignalSongDisplayChanged;
 	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
@@ -64,6 +65,7 @@ public:	// public signals for convenience
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
 	SignalContinuousScrollingChanged	signalContinuousScrollingChanged;
 	SignalBeatOffsetChanged			signalBeatOffsetChanged;
+	SignalMetronomeDelayChanged		signalMetronomeDelayChanged;
 	SignalSongDisplayChanged		signalSongRhythmsChanged;
 	SignalSongDisplayChanged		signalSongSectionsChanged;
 	SignalSlotShortcutChanged		signalSlotShortcutChanged;
@@ -89,6 +91,18 @@ public:
 	void setTriggersConfigFile(const QString& filePath);
 	QString getSessionDir() const;
 	void setSessionDir(const QString& dir);
+
+	/**
+	 * Folder of the sessions recorded automatically.
+	 */
+	QString getRecordingDir() const;
+	void setRecordingDir(const QString& dir);
+
+	/**
+	 * Folder of the last opened session, by default the one of the automatic recordings.
+	 */
+	QString getOpenedSessionDir() const;
+	void setOpenedSessionDir(const QString& dir);
 
 	/**
 	 * Folder of the saved data of YARG, empty to use the default one.
@@ -136,6 +150,14 @@ public:
 	/// Patterns changed by the user, see MetronomeWidget::getPatternKey()
 	QVariantMap getMetronomePatterns() const;
 	void setMetronomePatterns(const QVariantMap& patterns);
+
+	/// Time in ms added to the clicks in the graph and in the timing: the sound card plays them later
+	int getMetronomeDelay() const;
+	void setMetronomeDelay(int delay);
+
+	/// The metronome stops when the midi engine stops
+	bool isMetronomeStopped() const;
+	void setMetronomeStopped(bool state);
 
 	/// See MetronomeWidget::setTapOptions()
 	bool isMetronomeTapExact() const;

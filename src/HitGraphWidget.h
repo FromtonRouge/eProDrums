@@ -58,7 +58,10 @@ public:
 	 */
 	void showHit(int time);
 
-	void update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger);
+	/**
+	 * @param bNewHits Show the last hit, even if the user was looking at an older one
+	 */
+	void update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger, bool bNewHits=false);
 
 protected:
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);

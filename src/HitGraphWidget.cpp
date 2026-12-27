@@ -38,6 +38,7 @@
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QScrollBar>
 
 #include <algorithm>
@@ -434,7 +435,7 @@ QwtPlot* HitGraphWidget::createPlot(const QString& toolTip)
 	return pPlot;
 }
 
-void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger)
+void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger, bool bNewHits)
 {
 	const Trigger::List& list = triggers.getTriggers();
 	const Rows& rows = hits.getRows();
@@ -471,14 +472,16 @@ void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemMo
 	_pPlotMeter->setAxisScaleDiv(QwtPlot::xBottom, QwtScaleDiv(-0.6, std::max<double>(list.size(), 1)-0.4, QList<double>(), QList<double>(), ticks));
 	_pPlotMeter->replot();
 
-	// Hits over time, stay on the last hit unless the user is looking at an older one
+	// Hits over time, go back to the last hit as soon as the user plays (but not while the graph is moved with the mouse)
 	const bool bAtEnd = _pScrollBar->value()==_pScrollBar->maximum();
+	const bool bFollow = bNewHits && QApplication::mouseButtons()==Qt::NoButton;
 	_pTimeItem->rows = rows;
 	_pTimeItem->trigger = trigger;
 	_pTimeItem->selectedTrigger = bSelected?selectedTrigger:-2; // Not -1, used by the unknown notes
 	_firstTime = rows.empty()?0:rows.front().hit.time-MARGIN;
 	_lastTime = rows.empty()?0:rows.back().hit.time+MARGIN;
-	setTimeRange(bAtEnd?_lastTime-_length:_start, _length);
+	// The space after the last hit is smaller than the visible part
+	setTimeRange(bFollow || bAtEnd?_lastTime-MARGIN+std::min(MARGIN, _length/10)-_length:_start, _length);
 
 	// Hits relative to the previous one
 	_pRetrigItem->trigger = trigger;

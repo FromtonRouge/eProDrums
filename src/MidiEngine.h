@@ -107,6 +107,8 @@ private:
 	PtTimestamp getCurrentTime() const;
 	void reset();
 	void resetHiHat();
+	void detectClosing(const MidiMessage& currentMsg);
+	bool isClosing(int time) const;
 	bool classify(MidiMessage& midiMessage);
 	bool isFalseHit(MidiMessage& midiMessage);
 	void notifyIgnoredHit(MidiMessage& midiMessage);
@@ -140,6 +142,8 @@ private:
 	MidiMessage			_lastHiHatMsgControl;
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;
+	int							_pedalStep = 127;	///< Smallest movement of the hi-hat pedal
+	int							_closingTime = -1;	///< Of the message that began a quick closing after a pause, -1 if there is none
 	int							_hiHatControlCC;
 	int							_hiHatState;	///< Last state (HiHatPositionCurve::HiHatState), -1 if unknown
 	int							_hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)

@@ -67,7 +67,8 @@ namespace
 
 TimingStats::TimingStats():
 	_bMetronome(true),
-	_songOffset(0)
+	_songOffset(0),
+	_metronomeOffset(0)
 {
 }
 
@@ -131,7 +132,7 @@ std::vector<TimingStats::Position> TimingStats::getPositions() const
 		return positions;
 	}
 
-	const int offset = _bMetronome ? 0 : _songOffset;
+	const int offset = _bMetronome ? _metronomeOffset : _songOffset;
 	const auto getLength = [&](int beat) {return double(_beats[beat+1].time-_beats[beat].time);};
 
 	// The clicks of the metronome never pause, their duration can change in a measure

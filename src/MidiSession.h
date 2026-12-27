@@ -22,6 +22,7 @@
 #pragma once
 
 #include <QtCore/QObject>
+#include <QtCore/QDateTime>
 #include <QtCore/QString>
 
 #include <vector>
@@ -111,6 +112,16 @@ public:
 	QString save(const QString& filePath);
 	QString load(const QString& filePath);
 
+	/// Number of automatic recordings kept by saveRecording()
+	static const int MAX_RECORDINGS = 30;
+
+	/**
+	 * Write the session in a file named with the date of its first message, if it is not saved yet. The oldest automatic
+	 * recordings are deleted, never the other files. Nothing is done if there is no hit and almost no message.
+	 * @return error message, empty if there is no error
+	 */
+	QString saveRecording(const QString& directory);
+
 public slots:
 	/**
 	 * The next message begins a new session. The current one is kept until then.
@@ -140,6 +151,8 @@ private:
 private:
 	List	_messages;
 	List	_waitingSong;	///< Last song started before the first message, its last rhythm and its last section, empty if there is none
+	QDateTime	_startDate;		///< Date of the first message
+	QString		_recordingPath;	///< File written by saveRecording() for this session
 	bool	_bNewSession;
 	bool	_bModified;
 };

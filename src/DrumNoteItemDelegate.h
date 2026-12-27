@@ -58,6 +58,17 @@ public:
 
 	void setType(Pad::Type type) {_type = type;}
 
+protected:
+	/// The hit zone is displayed by its editor, always open
+	virtual void initStyleOption(QStyleOptionViewItem* pOption, const QModelIndex& index) const
+	{
+		QStyledItemDelegate::initStyleOption(pOption, index);
+		if (index.column()==1)
+		{
+			pOption->text.clear();
+		}
+	}
+
 private:
 	Pad::Type _type;
 };

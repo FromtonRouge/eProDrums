@@ -75,6 +75,9 @@ public:
 	/// Added to the times of the beats of the songs
 	void setSongOffset(int offset) {_songOffset = offset;}
 
+	/// Same thing for the metronome
+	void setMetronomeOffset(int offset) {_metronomeOffset = offset;}
+
 	bool isEmpty() const {return _hits.empty() && _beats.empty();}
 
 	Report compute() const;
@@ -120,4 +123,5 @@ private:
 	std::vector<Beat>	_beats;
 	bool				_bMetronome;
 	int					_songOffset;
+	int					_metronomeOffset;
 };

@@ -297,3 +297,48 @@ TEST(hihat, "a hit in the same millisecond does not hide the position of the ped
 	player.hitHiHat(1300);
 	CHECK_EQUAL(player.takeNotes().back(), OPEN);
 }
+
+/// @param positions Of the pedal when it closes, one every 8 ms after a pause
+static int playClosing(const Slot::Ptr& pSlot, const std::vector<int>& opening, const std::vector<int>& positions, int hitAfter)
+{
+	Player player(pSlot);
+	int time = 1000;
+	player.movePedal(time, 0);
+	time += 500;
+	for (int position : opening) {player.movePedal(time+=8, position);}
+	time += 350;
+	for (int position : positions) {player.movePedal(time+=8, position);}
+	player.hitHiHat(time+hitAfter);
+	return player.takeNotes().back();
+}
+
+TEST(hihat, "the pedal begins to close just before the hit")
+{
+	const Slot::Ptr pSlot = createSpeedSlot();
+	getPedal(pSlot).openSpeed->set(195);
+	getPedal(pSlot).closeSpeed->set(-200);
+	const std::vector<int> opening = {1, 5, 15, 30, 50, 70, 88, 98};
+
+	// Measured on a real pedal: only one or two messages before the hit
+	CHECK_EQUAL(playClosing(pSlot, opening, {92}, 5), CLOSED);
+	CHECK_EQUAL(playClosing(pSlot, opening, {57}, 5), CLOSED);
+	CHECK_EQUAL(playClosing(pSlot, opening, {90, 60}, 3), CLOSED);
+
+	// A pedal held open goes down a little, slowly or not
+	CHECK_EQUAL(playClosing(pSlot, opening, {97}, 5), OPEN);
+	CHECK_EQUAL(playClosing(pSlot, opening, {94}, 5), OPEN);
+	CHECK_EQUAL(playClosing(pSlot, opening, {97, 96}, 300), OPEN);
+
+	// Some modules send a big step, then nothing: the pedal has stopped, it is still open
+	CHECK_EQUAL(playClosing(pSlot, opening, {46}, 80), OPEN);
+	CHECK_EQUAL(playClosing(pSlot, opening, {46, 60}, 5), OPEN);
+
+	getPedal(pSlot).isBlueDetectionByPosition->set(true);
+	CHECK_EQUAL(playClosing(pSlot, opening, {92}, 5), CLOSED);
+	CHECK_EQUAL(playClosing(pSlot, opening, {97}, 5), OPEN);
+	getPedal(pSlot).isBlueDetectionByPosition->set(false);
+
+	// Pedal with few positions: one step is nothing
+	CHECK_EQUAL(playClosing(pSlot, {8, 24, 48, 72, 96}, {88}, 5), OPEN);
+	CHECK_EQUAL(playClosing(pSlot, {8, 24, 48, 72, 96}, {64}, 5), CLOSED);
+}

@@ -26,6 +26,7 @@
 
 #include <QtCore/QString>
 #include <QtCore/QTimer>
+#include <QtGui/QColor>
 #include <QtWidgets/QDialog>
 
 class MidiMessage;
@@ -38,7 +39,7 @@ class QwtPlotCurve;
 class QwtPlotShapeItem;
 
 /**
- * The user plays a strong hit on each click of the metronome, then a roll: the correction of the double hits of the trigger is computed.
+ * The user plays a strong hit on each beat of the metronome, then a roll (some double strokes with the foot): the correction of the double hits of the trigger is computed.
  * Everything can be done with the sticks in the hands, nothing is changed before a click on Apply.
  */
 class DoubleHitLearnDlg : public QDialog
@@ -58,14 +59,16 @@ public:
 
 	static const int HIT_COUNT = 12;
 	static const int ROLL_COUNT = 32;
+	static const int DOUBLE_COUNT = 16; ///< Hits of the double strokes, instead of the roll
 
 	static const int BEAT_COUNT = LearnMetronome::BEAT_COUNT;
 
 	/**
 	 * @param trigger Index in the list
+	 * @param color Color of its pad
 	 * @param pMetronome Its tempo and its state are restored at the end. Without it, or without its sound, the window tells when to hit
 	 */
-	DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, Metronome* pMetronome, QWidget* pParent);
+	DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, const QColor& color, Metronome* pMetronome, QWidget* pParent);
 	virtual ~DoubleHitLearnDlg();
 
 	Step getStep() const {return _step;}
@@ -87,6 +90,8 @@ private slots:
 	void onMetronomeRunning(bool state);
 
 private:
+	int getRollCount() const {return _bFoot ? DOUBLE_COUNT : ROLL_COUNT;}
+
 	/// @return index of the trigger of a note, like the engine: the first one. -1 if there is none
 	int findTrigger(int note) const;
 	void setStep(Step step);
@@ -103,6 +108,7 @@ private:
 	const Trigger::List			_triggers;
 	const int					_trigger;
 	const QString				_name;
+	const bool					_bFoot;			///< Played with the foot: double strokes instead of a roll
 	Step						_step;
 	int							_count;			///< Beats or seconds before the hits or the roll, more than BEAT_COUNT if it is not started
 	int							_lastTime;		///< Of the last hit of the trigger, -1 if there is none

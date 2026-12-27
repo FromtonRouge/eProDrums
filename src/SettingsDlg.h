@@ -97,6 +97,7 @@ private Q_SLOTS:
 	void on_stackedWidget_currentChanged(int);
 	void on_pushButtonOpenTriggers_clicked(bool checked=false);
 	void on_pushButtonSaveTriggers_clicked(bool checked=false);
+	void on_pushButtonSaveTriggersAs_clicked(bool checked=false);
 	void on_pushButtonSetupNotes_clicked(bool checked=false);
 	void on_pushButtonClearNotes_clicked(bool checked=false);
 	void on_checkBoxSelectedTrigger_toggled(bool checked);
@@ -109,6 +110,8 @@ private Q_SLOTS:
 	void updateHits();
 	void on_pushButtonOpen_clicked(bool checked=false);
 	void on_pushButtonSave_clicked(bool checked=false);
+	void on_pushButtonSaveAs_clicked(bool checked=false);
+	void updateSaveButtons();
 	void on_spinBoxRefreshPeriod_valueChanged(int value);
 	void on_spinBoxCurveWindowLength_valueChanged(int value);
 	void on_comboBoxScrolling_activated(int index);
@@ -135,6 +138,8 @@ private:
 	bool confirmTriggersSaved();
 	bool openTriggers(const QString& filePath);
 	bool saveTriggers(const QString& filePath);
+	QByteArray getDrumKitXml() const;
+	void saveDrumKit(const QString& filePath);
 	void onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path& pathConfig = boost::filesystem::path());
 
 private:
@@ -152,6 +157,9 @@ private:
 	int										_yargDirCheck;	///< Number of the last check, the older ones are ignored
 	QString									_triggersFile;		///< Used by the engine only after accept()
 	QByteArray								_savedTriggers;		///< To know if the triggers are modified
+	QByteArray								_savedDrumKit;		///< Same thing for the drum kit mapping
+	bool									_bNewHits;			///< The hits have changed since the last updateHits()
+	bool									_bListAtEnd;		///< The last hit of the list is visible
 	bool									_bKitApplied;		///< Some changes are already used by the engine
 	boost::signals2::connection				_connectionToSettings;
 };

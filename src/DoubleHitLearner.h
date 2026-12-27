@@ -62,7 +62,8 @@ public:
 
 	static const int MAX_FALSE_TIME = 500; ///< In ms, a hit is not a rebound anymore after this time
 
-	DoubleHitLearner();
+	/// @param bDoubles The second part is not a roll: two quick hits, a pause, and so on. It is easier with the foot
+	explicit DoubleHitLearner(bool bDoubles=false);
 
 	/// The hits separated by less than MAX_FALSE_TIME are grouped: the first one is real, the other ones are false
 	void addSingleHit(int time, int velocity);
@@ -90,6 +91,7 @@ private:
 	void countRoll(HitFilter& rFilter, Result& rResult) const;
 
 private:
+	bool				_bDoubles;
 	Hits				_group;
 	std::vector<Hits>	_groups;
 	Hits				_roll;

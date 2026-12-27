@@ -66,7 +66,8 @@ namespace
 	}
 }
 
-DoubleHitLearner::DoubleHitLearner():
+DoubleHitLearner::DoubleHitLearner(bool bDoubles):
+	_bDoubles(bDoubles),
 	_playedTwiceCount(0)
 {
 }
@@ -105,7 +106,7 @@ void DoubleHitLearner::endGroup()
 
 void DoubleHitLearner::addRollHit(int time, int velocity)
 {
-	if (!_roll.empty() && time-_roll.back().time>ROLL_START && _roll.size()<8)
+	if (!_bDoubles && !_roll.empty() && time-_roll.back().time>ROLL_START && _roll.size()<8)
 	{
 		_roll.clear();
 	}

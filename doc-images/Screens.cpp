@@ -52,6 +52,7 @@
 #include "YargListener.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QSettings>
@@ -391,6 +392,7 @@ namespace
 			QSettings().setValue("DrumKitConfigFile", "");
 			QSettings().setValue("TriggersConfigFile", "");
 			QSettings().setValue("YargDir", "");
+			QSettings().setValue("RecordingDir", QFileInfo(QSettings().fileName()).dir().filePath("Sessions"));
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
 			QSettings().remove("SongSections");
@@ -779,7 +781,7 @@ namespace
 		FakeAudioOutput::Installer installer; // No sound
 		Trigger trigger("Left Crash Cymbal", Pad::LEFT_CRASH);
 		trigger.inputNotes.insert(DrumNote(LEFT_CRASH));
-		DoubleHitLearnDlg dialog(Trigger::List(1, trigger), 0, bench.pWindow->findChild<Metronome*>(), &settings);
+		DoubleHitLearnDlg dialog(Trigger::List(1, trigger), 0, Pad::getDefaultColor(Pad::LEFT_CRASH), bench.pWindow->findChild<Metronome*>(), &settings);
 		dialog.resize(560, 520);
 		dialog.show();
 		std::mt19937 random(6); // Always the same hits
@@ -833,7 +835,7 @@ namespace
 			selectTrigger(dialog, 0);
 
 			writer.save("screen-settings-triggers.png", dialog.grab().toImage(), {
-				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggers"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggers")->width()+190, 12)),
+				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs")->width()+190, 12)),
 				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSetupNotes"), QPoint(-2, 2)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(4), 0)),
@@ -933,7 +935,7 @@ namespace
 	void createFlamLearnImage(Bench& bench, Writer& writer)
 	{
 		FakeAudioOutput::Installer installer; // No sound
-		FlamLearnDlg dialog(bench.pWindow->findChild<Metronome*>(), Pad::SNARE, Pad::DICT_NAMES[Pad::SNARE], 100, bench.pWindow.get());
+		FlamLearnDlg dialog(bench.pWindow->findChild<Metronome*>(), Pad::SNARE, Pad::DICT_NAMES[Pad::SNARE], Pad::getDefaultColor(Pad::SNARE), 100, bench.pWindow.get());
 		dialog.resize(560, 520);
 		dialog.show();
 		std::mt19937 random(8); // Always the same hits

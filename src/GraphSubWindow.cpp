@@ -801,6 +801,12 @@ void GraphSubWindow::onBeatOffsetChanged(int value)
 	replot();
 }
 
+void GraphSubWindow::onMetronomeDelayChanged(int value)
+{
+	_curveMetronome->setOffset(value);
+	replot();
+}
+
 void GraphSubWindow::onSongRhythmsChanged(bool state)
 {
 	_curveBeats->setRhythmsVisible(state);

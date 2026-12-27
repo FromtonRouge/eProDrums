@@ -24,6 +24,7 @@
 #include "Icons.h"
 #include "MidiMessage.h"
 #include "MidiSession.h"
+#include "PadLabel.h"
 
 #include <qwt_legend.h>
 #include <qwt_plot.h>
@@ -91,6 +92,8 @@ HiHatLearnDlg::HiHatLearnDlg(const Slot::Ptr& pSlot, Metronome* pMetronome, int 
 	setWindowTitle(tr("Learn the hi-hat: %1").arg(pSlot->getName()));
 	resize(620, 580);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	const Pad::Ptr pPad = pSlot->getPads()[Pad::HIHAT];
+	pLayout->addWidget(new PadLabel(pPad->getName(), QColor(pPad->color->get()), this));
 
 	_pLabelTitle = new QLabel(this);
 	_pLabelTitle->setObjectName("labelTitle");
@@ -243,7 +246,7 @@ void HiHatLearnDlg::onMetronomeRunning(bool state)
 
 void HiHatLearnDlg::onBeat(int time, int type, int source)
 {
-	if (source!=MidiSession::SOURCE_METRONOME || _step==STEP_READY || _step==STEP_RESULT)
+	if (MidiSession::getBeatType(type)==MidiSession::BEAT_WEAK || source!=MidiSession::SOURCE_METRONOME || _step==STEP_READY || _step==STEP_RESULT)
 	{
 		return;
 	}
@@ -318,12 +321,12 @@ void HiHatLearnDlg::onMeasureEnd()
 		}
 	case HiHatLearner::MEASURE_MISSING_HIT:
 		{
-			_hint = tr("This measure is not counted, a hit is missing: play one hit on each click.");
+			_hint = tr("This measure is not counted, a hit is missing: play one hit on each beat, the loud clicks.");
 			break;
 		}
 	case HiHatLearner::MEASURE_TOO_MANY_HITS:
 		{
-			_hint = tr("This measure is not counted, there are too many hits: play only one on each click.");
+			_hint = tr("This measure is not counted, there are too many hits: play only one on each beat, the loud clicks.");
 			break;
 		}
 	case HiHatLearner::MEASURE_NOT_OPEN:
@@ -473,7 +476,7 @@ void HiHatLearnDlg::showInstructions()
 	case STEP_READY:
 		{
 			_pLabelTitle->setText(tr("Play, eProDrums finds the settings"));
-			_pLabelText->setText(tr("With the metronome, one hit on the hi-hat on each click:\n"
+			_pLabelText->setText(tr("With the metronome, one hit on each beat (the loud clicks):\n"
 				"1. The hi-hat closed.\n"
 				"2. The hi-hat open.\n"
 				"3. A rhythm: closed, closed, closed, open.\n"
@@ -483,31 +486,31 @@ void HiHatLearnDlg::showInstructions()
 	case STEP_COUNT_CLOSED:
 		{
 			_pLabelTitle->setText(bNumber ? tr("Closed hi-hat: %1").arg(number) : tr("Get ready..."));
-			_pLabelText->setText(tr("After the count, play one hit on each click with the hi-hat closed. Press the pedal as in your songs, not harder."));
+			_pLabelText->setText(tr("After the count, play one hit on each beat with the hi-hat closed. Press the pedal as in your songs, not harder."));
 			break;
 		}
 	case STEP_CLOSED:
 		{
-			_pLabelTitle->setText(tr("Closed, one hit on each click"));
+			_pLabelTitle->setText(tr("Closed, one hit on each beat"));
 			_pLabelText->setText(tr("Press the pedal as in your songs, not harder."));
 			break;
 		}
 	case STEP_COUNT_OPEN:
 		{
 			_pLabelTitle->setText(bNumber ? tr("Open hi-hat: %1").arg(number) : tr("Well done! Open the hi-hat"));
-			_pLabelText->setText(tr("After the count, play one hit on each click with the hi-hat open, and keep it open."));
+			_pLabelText->setText(tr("After the count, play one hit on each beat with the hi-hat open, and keep it open."));
 			break;
 		}
 	case STEP_OPEN:
 		{
-			_pLabelTitle->setText(tr("Open, one hit on each click"));
+			_pLabelTitle->setText(tr("Open, one hit on each beat"));
 			_pLabelText->setText(tr("Keep the hi-hat open as in your songs."));
 			break;
 		}
 	case STEP_COUNT_RHYTHM:
 		{
 			_pLabelTitle->setText(bNumber ? tr("Closed, closed, closed, open: %1").arg(number) : tr("Well done! Close the hi-hat"));
-			_pLabelText->setText(tr("After the count, one hit on each click: three hits closed, the fourth one open, and again. Close the hi-hat just before the next hit, as in your songs."));
+			_pLabelText->setText(tr("After the count, one hit on each beat: three hits closed, the fourth one open, and again. Close the hi-hat just before the next hit, as in your songs."));
 			break;
 		}
 	case STEP_RHYTHM:
@@ -519,7 +522,7 @@ void HiHatLearnDlg::showInstructions()
 				words << (_measure>0 && i==_beat ? QString("<u>%1</u>").arg(word) : QString("<span style=\"color:gray\">%1</span>").arg(word));
 			}
 			_pLabelTitle->setText(words.join("&nbsp;&nbsp; "));
-			_pLabelText->setText(tr("One hit on each click, the fourth one is open."));
+			_pLabelText->setText(tr("One hit on each beat, the fourth one is open."));
 			break;
 		}
 	default:

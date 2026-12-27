@@ -24,6 +24,7 @@
 #include "MidiMessage.h"
 #include "MidiSession.h"
 #include "Pad.h"
+#include "PadLabel.h"
 
 #include <qwt_legend.h>
 #include <qwt_plot.h>
@@ -71,7 +72,7 @@ namespace
 	}
 }
 
-FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& padName, int roll, QWidget* pParent): QDialog(pParent),
+FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& padName, const QColor& color, int roll, QWidget* pParent): QDialog(pParent),
 	_pMetronome(pMetronome),
 	_learnMetronome(pMetronome),
 	_padType(padType),
@@ -84,6 +85,7 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 	setWindowTitle(tr("Learn the flams: %1").arg(padName));
 	resize(620, 560);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	pLayout->addWidget(new PadLabel(padName, color, this));
 
 	_pLabelTitle = new QLabel(this);
 	_pLabelTitle->setObjectName("labelTitle");
@@ -218,9 +220,9 @@ void FlamLearnDlg::onMetronomeRunning(bool state)
 	}
 }
 
-void FlamLearnDlg::onBeat(int, int, int source)
+void FlamLearnDlg::onBeat(int, int type, int source)
 {
-	if (source!=MidiSession::SOURCE_METRONOME || (_step!=STEP_COUNT_FLAMS && _step!=STEP_COUNT_ROLL))
+	if (MidiSession::getBeatType(type)==MidiSession::BEAT_WEAK || source!=MidiSession::SOURCE_METRONOME || (_step!=STEP_COUNT_FLAMS && _step!=STEP_COUNT_ROLL))
 	{
 		return;
 	}
@@ -344,7 +346,7 @@ void FlamLearnDlg::showInstructions()
 	case STEP_READY:
 		{
 			_pLabelTitle->setText(tr("Play, eProDrums finds the settings"));
-			_pLabelText->setText(tr("1. After 4 clicks of the metronome, play one flam on each click, like in your songs.\n"
+			_pLabelText->setText(tr("1. After a count of 4 beats, play one flam on each beat (the loud clicks), like in your songs.\n"
 				"2. Then play a fast roll: it must not be taken for flams.\n"
 				"Keep your sticks, the steps follow each other. Nothing changes before you click on Apply."));
 			break;
@@ -352,25 +354,25 @@ void FlamLearnDlg::showInstructions()
 	case STEP_COUNT_FLAMS:
 		{
 			_pLabelTitle->setText(_beat ? tr("Get ready: %1").arg(count) : tr("Get ready..."));
-			_pLabelText->setText(tr("After 4 clicks, play one flam on each click on the pad %1: a soft hit immediately followed by a strong one.").arg(_padName));
+			_pLabelText->setText(tr("After the count, play one flam on each beat: a soft hit immediately followed by a strong one. The soft clicks are between the beats."));
 			break;
 		}
 	case STEP_FLAMS:
 		{
-			_pLabelTitle->setText(tr("One flam on each click"));
-			_pLabelText->setText(tr("Pad %1. A soft hit immediately followed by a strong one, like in your songs.").arg(_padName));
+			_pLabelTitle->setText(tr("One flam on each beat"));
+			_pLabelText->setText(tr("A soft hit immediately followed by a strong one, like in your songs."));
 			break;
 		}
 	case STEP_COUNT_ROLL:
 		{
 			_pLabelTitle->setText(_beat<=BEAT_COUNT ? tr("Well done! Stop, a roll is next") : tr("Get ready for the roll: %1").arg(count));
-			_pLabelText->setText(tr("After the count, play a roll on the pad %1, as fast as in your songs, until the bar is full. The clicks do not matter.").arg(_padName));
+			_pLabelText->setText(tr("After the count, play a roll as fast as in your songs, until the bar is full. The clicks do not matter."));
 			break;
 		}
 	case STEP_ROLL:
 		{
 			_pLabelTitle->setText(tr("Play a fast roll"));
-			_pLabelText->setText(tr("Pad %1. Until the bar is full, the clicks do not matter.").arg(_padName));
+			_pLabelText->setText(tr("Until the bar is full, the clicks do not matter."));
 			break;
 		}
 	default:

@@ -77,6 +77,27 @@ void Settings::setSessionDir(const QString& dir)
 	_qSettings.setValue("SessionDir", dir);
 }
 
+QString Settings::getRecordingDir() const
+{
+	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::AppDataLocation);
+	return _qSettings.value("RecordingDir", paths.front() + "/Sessions").toString();
+}
+
+void Settings::setRecordingDir(const QString& dir)
+{
+	_qSettings.setValue("RecordingDir", dir);
+}
+
+QString Settings::getOpenedSessionDir() const
+{
+	return _qSettings.value("OpenedSessionDir", getRecordingDir()).toString();
+}
+
+void Settings::setOpenedSessionDir(const QString& dir)
+{
+	_qSettings.setValue("OpenedSessionDir", dir);
+}
+
 QString Settings::getYargDir() const
 {
 	return _qSettings.value("YargDir").toString();
@@ -234,6 +255,27 @@ QVariantMap Settings::getMetronomePatterns() const
 void Settings::setMetronomePatterns(const QVariantMap& patterns)
 {
 	_qSettings.setValue("Metronome/Patterns", patterns);
+}
+
+int Settings::getMetronomeDelay() const
+{
+	return _qSettings.value("Metronome/Delay", 0).toInt();
+}
+
+void Settings::setMetronomeDelay(int delay)
+{
+	_qSettings.setValue("Metronome/Delay", delay);
+	signalMetronomeDelayChanged(delay);
+}
+
+bool Settings::isMetronomeStopped() const
+{
+	return _qSettings.value("Metronome/StopWithDrums", true).toBool();
+}
+
+void Settings::setMetronomeStopped(bool state)
+{
+	_qSettings.setValue("Metronome/StopWithDrums", state);
 }
 
 bool Settings::isMetronomeTapExact() const

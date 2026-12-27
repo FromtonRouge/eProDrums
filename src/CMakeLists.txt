@@ -46,6 +46,7 @@ set(EPRODRUMS_HEADERS
     HiHatLearnDlg.h
     HiHatLearner.h
     LearnMetronome.h
+    PadLabel.h
     FlamLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h

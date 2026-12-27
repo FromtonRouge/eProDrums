@@ -25,6 +25,7 @@
 
 #include <QtCore/QString>
 #include <QtCore/QTimer>
+#include <QtGui/QColor>
 #include <QtWidgets/QDialog>
 
 class MidiMessage;
@@ -61,9 +62,10 @@ public:
 
 	/**
 	 * @param pMetronome Its tempo and its state are restored at the end
+	 * @param color Color of the pad
 	 * @param roll Current value of "Cancel in a roll"
 	 */
-	FlamLearnDlg(Metronome* pMetronome, int padType, const QString& padName, int roll, QWidget* pParent);
+	FlamLearnDlg(Metronome* pMetronome, int padType, const QString& padName, const QColor& color, int roll, QWidget* pParent);
 	virtual ~FlamLearnDlg();
 
 	Step getStep() const {return _step;}
