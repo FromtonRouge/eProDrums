@@ -11,7 +11,23 @@
         "opengl",
         "concurrent",
         "network",
-        "windeployqt",
+        "thread",
+        {
+          "name": "windeployqt",
+          "platform": "windows"
+        },
+        {
+          "name": "xcb",
+          "platform": "linux"
+        },
+        {
+          "name": "xrender",
+          "platform": "linux"
+        },
+        {
+          "name": "fontconfig",
+          "platform": "linux"
+        },
         "png",
         "harfbuzz"
       ]

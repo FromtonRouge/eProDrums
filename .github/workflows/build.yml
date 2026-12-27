@@ -1,0 +1,109 @@
+# Builds eProDrums and runs the tests on Linux and macOS.
+# The first build of Qt takes about an hour, then it is kept in the cache.
+name: Linux and macOS
+
+on:
+  push:
+    branches: [master, refactor/v2, ci-linux-mac]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {preset: linux, os: ubuntu-24.04}
+          - {preset: macos, os: macos-15}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/build/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/build/vcpkg-cache
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build autoconf autoconf-archive automake libtool pkg-config bison gperf nasm xvfb \
+            '^libxcb.*-dev' libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev
+
+      - name: System packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install --quiet ninja autoconf autoconf-archive automake libtool pkgconf nasm
+
+      - name: Cache of the libraries
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: vcpkg-${{ matrix.os }}-
+
+      - name: Install vcpkg
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          find "$VCPKG_DEFAULT_BINARY_CACHE" -name '*.zip' | sort > "$RUNNER_TEMP/cache-before.txt"
+          git clone -q https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Configure (builds Qt and the other libraries)
+        run: |
+          set -o pipefail
+          cmake --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
+
+      - name: Check if the cache has changed
+        id: libraries
+        if: always() && steps.cache.conclusion == 'success'
+        run: |
+          find "$VCPKG_DEFAULT_BINARY_CACHE" -name '*.zip' | sort > "$RUNNER_TEMP/cache-after.txt"
+          cmp -s "$RUNNER_TEMP/cache-before.txt" "$RUNNER_TEMP/cache-after.txt" || echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Also after an error: the libraries already built are not built again
+      - name: Save the cache
+        if: always() && steps.libraries.outputs.changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
+
+      - name: Tests
+        run: |
+          set -o pipefail
+          ctest --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
+
+      - name: Start eProDrums for 10 seconds
+        run: |
+          set -o pipefail
+          RUN=""
+          if [ "$RUNNER_OS" = Linux ]; then RUN="xvfb-run -a"; fi
+          $RUN build/release/src/eProDrums > "$RUNNER_TEMP/step.log" 2>&1 &
+          PID=$!
+          sleep 10
+          if ! kill -0 $PID; then echo "eProDrums stopped by itself" | tee -a "$RUNNER_TEMP/step.log"; cat "$RUNNER_TEMP/step.log"; exit 1; fi
+          kill $PID
+
+      # The errors are displayed on the page of the run
+      - name: Errors
+        if: failure()
+        run: python3 .github/workflows/annotate.py "$RUNNER_TEMP/step.log" "$VCPKG_ROOT/buildtrees"
