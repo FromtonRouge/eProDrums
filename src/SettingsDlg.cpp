@@ -49,6 +49,8 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_pDrumKitItemModel(new DrumKitItemModel()),
 	_pDrumKitItemDelegate(new DrumKitItemDelegate()),
 	_pHitHistory(pHitHistory),
+	_pMetronome(NULL),
+	_bHitsReceived(true),
 	_pTriggerItemModel(new TriggerItemModel()),
 	_pTriggerItemDelegate(new TriggerItemDelegate()),
 	_pHitHistoryItemModel(new HitHistoryItemModel()),
@@ -421,8 +423,15 @@ void SettingsDlg::on_pushButtonLearn_clicked(bool)
 		return;
 	}
 
-	DoubleHitLearnDlg dialog(_pTriggerItemModel->getTriggers(), row, this);
+	if (!_bHitsReceived)
+	{
+		QMessageBox::information(this, tr("Learn Double Hits"), tr("eProDrums does not receive your drum kit: close the settings and click on Start first."));
+		return;
+	}
+
+	DoubleHitLearnDlg dialog(_pTriggerItemModel->getTriggers(), row, _pMetronome, this);
 	connect(this, &SettingsDlg::onMidiIn, &dialog, &DoubleHitLearnDlg::onMidiIn);
+	connect(this, &SettingsDlg::onBeat, &dialog, &DoubleHitLearnDlg::onBeat);
 	if (dialog.exec()==QDialog::Accepted && dialog.getResult().bFound)
 	{
 		const DoubleHitLearner::Result& result = dialog.getResult();

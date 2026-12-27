@@ -773,11 +773,12 @@ namespace
 	}
 
 	/// Same thing as a user: 12 strong hits on a cymbal that vibrates, then a roll
-	void createDoubleHitLearnImage(SettingsDlg& settings, Writer& writer)
+	void createDoubleHitLearnImage(Bench& bench, SettingsDlg& settings, Writer& writer)
 	{
+		FakeAudioOutput::Installer installer; // No sound
 		Trigger trigger("Left Crash Cymbal", Pad::LEFT_CRASH);
 		trigger.inputNotes.insert(DrumNote(LEFT_CRASH));
-		DoubleHitLearnDlg dialog(Trigger::List(1, trigger), 0, &settings);
+		DoubleHitLearnDlg dialog(Trigger::List(1, trigger), 0, bench.pWindow->findChild<Metronome*>(), &settings);
 		dialog.resize(560, 520);
 		dialog.show();
 		std::mt19937 random(6); // Always the same hits
@@ -790,12 +791,14 @@ namespace
 		};
 
 		dialog.findChild<QPushButton*>("pushButtonStart")->click();
-		for (int i=0; i<DoubleHitLearnDlg::HIT_COUNT; ++i, time+=1200)
+		for (int i=0; i<DoubleHitLearnDlg::BEAT_COUNT; ++i, time+=1000) {dialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);}
+		wait(600); // End of the count
+		for (int i=0; i<DoubleHitLearnDlg::HIT_COUNT; ++i, time+=1000)
 		{
 			hit(vary(112, 12));
 			QMetaObject::invokeMethod(&dialog, "onSilence");
 		}
-		while (dialog.getStep()==DoubleHitLearnDlg::STEP_COUNT_ROLL) {QMetaObject::invokeMethod(&dialog, "onCount");}
+		QMetaObject::invokeMethod(&dialog, "onCountEnd");
 		for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT && dialog.getStep()==DoubleHitLearnDlg::STEP_ROLL; ++i, time+=vary(122, 12))
 		{
 			hit(vary(88, 14));
@@ -835,7 +838,7 @@ namespace
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(4), 0)),
 				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
 
-			createDoubleHitLearnImage(dialog, writer);
+			createDoubleHitLearnImage(bench, dialog, writer);
 
 			// The other pages
 			QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeWidget");
@@ -954,6 +957,7 @@ namespace
 
 		dialog.findChild<QPushButton*>("pushButtonStart")->click();
 		beats(FlamLearnDlg::BEAT_COUNT);
+		wait(500); // End of the count
 		for (int i=0; i<FlamLearnDlg::FLAM_COUNT; ++i, time+=857)
 		{
 			hit(time, vary(52, 8));
@@ -961,6 +965,7 @@ namespace
 		}
 		wait(400); // End of the last flam
 		beats(2*FlamLearnDlg::BEAT_COUNT);
+		wait(500);
 		for (int i=0; i<FlamLearnDlg::ROLL_COUNT; ++i, time+=vary(94, 12))
 		{
 			hit(time, vary(88, 12));

@@ -37,6 +37,7 @@
 class DrumKitItemModel;
 class DrumKitItemDelegate;
 class HitHistoryItemModel;
+class Metronome;
 class TriggerItemDelegate;
 class TriggerItemModel;
 class QTimer;
@@ -63,6 +64,9 @@ public:
 signals:
 	void onMidiIn(const MidiMessage&);
 
+	/// See MidiEngine::signalBeat
+	void onBeat(int time, int type, int source);
+
 public:
 	SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent=NULL);
 	virtual ~SettingsDlg();
@@ -71,6 +75,12 @@ public:
 	 * Select the trigger of a hit and show this hit. The dialog must be visible.
 	 */
 	void showHit(const HitHistory::Hit& hit);
+
+	/// Used to learn the double hits
+	void setMetronome(Metronome* pMetronome) {_pMetronome = pMetronome;}
+
+	/// false: the drum kit is not started, its hits are not received
+	void setHitsReceived(bool state) {_bHitsReceived = state;}
 
 	virtual void accept();
 	virtual void reject();
@@ -132,6 +142,8 @@ private:
 	boost::scoped_ptr<DrumKitItemModel>		_pDrumKitItemModel;
 	boost::scoped_ptr<DrumKitItemDelegate>	_pDrumKitItemDelegate;
 	HitHistory*								_pHitHistory;
+	Metronome*								_pMetronome;	///< Can be NULL
+	bool									_bHitsReceived;
 	boost::scoped_ptr<TriggerItemModel>		_pTriggerItemModel;
 	boost::scoped_ptr<TriggerItemDelegate>	_pTriggerItemDelegate;
 	boost::scoped_ptr<HitHistoryItemModel>	_pHitHistoryItemModel;

@@ -21,7 +21,7 @@
 #pragma once
 
 #include "FlamLearner.h"
-#include "Metronome.h"
+#include "LearnMetronome.h"
 
 #include <QtCore/QString>
 #include <QtCore/QTimer>
@@ -57,7 +57,7 @@ public:
 
 	static const int FLAM_COUNT = 12;
 	static const int ROLL_COUNT = 32;
-	static const int BEAT_COUNT = 4; ///< Beats of a measure
+	static const int BEAT_COUNT = LearnMetronome::BEAT_COUNT;
 
 	/**
 	 * @param pMetronome Its tempo and its state are restored at the end
@@ -80,12 +80,11 @@ private slots:
 	void onStart();
 	void onNext();
 	void onSilence();
+	void onCountEnd();
 	void onMetronomeRunning(bool state);
 
 private:
 	void setStep(Step step);
-	void startMetronome();
-	void restoreMetronome();
 	void showInstructions();
 	void showProgress();
 	void showPoints();
@@ -93,22 +92,19 @@ private:
 
 private:
 	Metronome*			_pMetronome;
-	Rhythm				_previousRhythm;
-	bool				_bPreviousRunning;
-	bool				_bPreviousClock;
-	bool				_bMetronomeUsed;	///< It must be restored
+	LearnMetronome		_learnMetronome;
 
 	const int			_padType;
 	const QString		_padName;
 	const int			_currentRoll;
 	Step				_step;
 	int					_beat;				///< Beats since the beginning of the step
-	int					_startTime;			///< The previous hits are ignored
 	int					_lastTime;			///< Of the last hit
 	QString				_otherPad;			///< Last pad hit by mistake
 	FlamLearner			_learner;
 	FlamLearner::Result	_result;
 	QTimer				_silenceTimer;		///< Nothing is played anymore
+	QTimer				_startTimer;		///< Between the last click of a count and the next step
 
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelText;

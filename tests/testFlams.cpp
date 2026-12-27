@@ -596,11 +596,20 @@ TEST(flams, "learn the settings with the metronome")
 	{
 		dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->setValue(120);
 		click(dialog, "pushButtonStart");
+		play(3.8);
+		click(dialog, "pushButtonStart"); // Retry
+		CHECK_EQUAL(dialog.findChild<QPushButton*>("pushButtonStart")->text().toStdString(), std::string("Retry"));
+		waitGui(400); // The end of the previous count is not used
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_FLAMS));
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready..."));
 		hit(Pad::SNARE, 100, 20); // During the count
 		play(1.8);
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_FLAMS));
-		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready: 2"));
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready: 3"));
 		play(2);
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_FLAMS));
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready: 1"));
+		waitGui(150); // The flams are on the next click
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
 
 		hit(Pad::TOM1, 100, 20);
@@ -612,7 +621,11 @@ TEST(flams, "learn the settings with the metronome")
 			hit(Pad::SNARE, 100, i==FlamLearnDlg::FLAM_COUNT-1 ? 380 : 180);
 		}
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_ROLL));
-		play(7.8);
+		play(4.8);
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready for the roll: 4"));
+		play(3);
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready for the roll: 1"));
+		waitGui(150);
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_ROLL));
 		for (int i=0; i<FlamLearnDlg::ROLL_COUNT; ++i)
 		{

@@ -12,7 +12,7 @@ eProDrums sits between your electronic drum kit and the game. It receives what y
 Features
 --------
 
-- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. eProDrums can find these settings while you play. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
+- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. eProDrums can find these settings while you play with the metronome. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
 
   ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 

@@ -21,6 +21,7 @@
 #pragma once
 
 #include "DoubleHitLearner.h"
+#include "LearnMetronome.h"
 #include "Trigger.h"
 
 #include <QtCore/QString>
@@ -28,6 +29,7 @@
 #include <QtWidgets/QDialog>
 
 class MidiMessage;
+class QDoubleSpinBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -36,7 +38,7 @@ class QwtPlotCurve;
 class QwtPlotShapeItem;
 
 /**
- * The user plays some separate strong hits, then a roll: the correction of the double hits of the trigger is computed.
+ * The user plays a strong hit on each click of the metronome, then a roll: the correction of the double hits of the trigger is computed.
  * Everything can be done with the sticks in the hands, nothing is changed before a click on Apply.
  */
 class DoubleHitLearnDlg : public QDialog
@@ -47,6 +49,7 @@ public:
 	enum Step
 	{
 		STEP_READY,
+		STEP_COUNT_HITS,	///< Measure before the hits
 		STEP_HITS,
 		STEP_COUNT_ROLL,	///< Time to read the text before the roll, the hits are ignored
 		STEP_ROLL,
@@ -56,8 +59,14 @@ public:
 	static const int HIT_COUNT = 12;
 	static const int ROLL_COUNT = 32;
 
-	/// @param trigger Index in the list
-	DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, QWidget* pParent);
+	static const int BEAT_COUNT = LearnMetronome::BEAT_COUNT;
+
+	/**
+	 * @param trigger Index in the list
+	 * @param pMetronome Its tempo and its state are restored at the end. Without it, or without its sound, the window tells when to hit
+	 */
+	DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, Metronome* pMetronome, QWidget* pParent);
+	virtual ~DoubleHitLearnDlg();
 
 	Step getStep() const {return _step;}
 	const DoubleHitLearner::Result& getResult() const {return _result;}
@@ -66,27 +75,36 @@ public slots:
 	/// Hits of the drum kit, before any processing
 	void onMidiIn(const MidiMessage& midiMessage);
 
+	/// @param time Same clock as the hits, see MidiEngine::signalBeat
+	void onBeat(int time, int type, int source);
+
 private slots:
 	void onStart();
 	void onNext();
 	void onSilence();
 	void onCount();
+	void onCountEnd();
+	void onMetronomeRunning(bool state);
 
 private:
 	/// @return index of the trigger of a note, like the engine: the first one. -1 if there is none
 	int findTrigger(int note) const;
 	void setStep(Step step);
+	void stopUsingClicks();
 	void showInstructions();
 	void showProgress();
 	void showPoints();
 	void showResult();
 
 private:
+	Metronome*					_pMetronome;
+	LearnMetronome				_learnMetronome;
+	bool						_bClicks;		///< The metronome tells when to hit
 	const Trigger::List			_triggers;
 	const int					_trigger;
 	const QString				_name;
 	Step						_step;
-	int							_count;			///< Seconds before the roll
+	int							_count;			///< Beats or seconds before the hits or the roll, more than BEAT_COUNT if it is not started
 	int							_lastTime;		///< Of the last hit of the trigger, -1 if there is none
 	bool						_bWaiting;		///< The pad still vibrates
 	bool						_bSoft;			///< The hits are not strong enough
@@ -95,11 +113,14 @@ private:
 	DoubleHitLearner::Result	_result;
 	QTimer						_silenceTimer;	///< Nothing is played anymore
 	QTimer						_countTimer;
+	QTimer						_startTimer;	///< Between the last click of a count and the next step
 
 	QLabel*						_pLabelTitle;
 	QLabel*						_pLabelText;
 	QLabel*						_pLabelHint;
 	QProgressBar*				_pProgress;
+	QLabel*						_pLabelTempo;
+	QDoubleSpinBox*				_pSpinBoxTempo;
 	QwtPlot*					_pPlot;
 	QwtPlotShapeItem*			_pZone;
 	QwtPlotCurve*				_pFalse;

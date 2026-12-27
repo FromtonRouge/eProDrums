@@ -23,6 +23,7 @@
 #include "HitFilter.h"
 #include "Icons.h"
 #include "MidiMessage.h"
+#include "MidiSession.h"
 
 #include <qwt_legend.h>
 #include <qwt_plot.h>
@@ -32,6 +33,7 @@
 #include <qwt_symbol.h>
 
 #include <QtGui/QPainterPath>
+#include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QProgressBar>
@@ -42,12 +44,12 @@
 
 namespace
 {
+	const double DEFAULT_TEMPO(60);
 	const double MAX_TIME(300);			// Of the plot, in ms
 	const double MAX_LEVEL(120);		// Of the plot, in %, the stronger hits are drawn at the top
 	const int GROUP_END(550);			// ms, more than DoubleHitLearner::MAX_FALSE_TIME
 	const int ROLL_END(2000);			// ms, the roll is finished before ROLL_COUNT
 	const int MIN_ROLL(8);				// Hits
-	const int COUNT_DURATION(4);		// Seconds before the roll
 	const int CROSSTALK_TIME(60);		// ms, the other pads also vibrate
 	const int SOFT_VELOCITY(70);
 
@@ -66,13 +68,22 @@ namespace
 		return pCurve;
 	}
 
+	/// @return NULL if its clicks can't be heard
+	Metronome* getAudible(Metronome* pMetronome)
+	{
+		return pMetronome && pMetronome->getRhythm().bSound && pMetronome->getRhythm().volume>Rhythm::MIN_VOLUME ? pMetronome : nullptr;
+	}
+
 	QPointF createPoint(const DoubleHitLearner::Hit& first, const DoubleHitLearner::Hit& second)
 	{
 		return QPointF(second.time-first.time, std::min(MAX_LEVEL-2, 100.*second.velocity/std::max(1, first.velocity)));
 	}
 }
 
-DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, QWidget* pParent): QDialog(pParent),
+DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger, Metronome* pMetronome, QWidget* pParent): QDialog(pParent),
+	_pMetronome(getAudible(pMetronome)),
+	_learnMetronome(_pMetronome),
+	_bClicks(_pMetronome!=nullptr),
 	_triggers(triggers),
 	_trigger(trigger),
 	_name(triggers[trigger].name),
@@ -135,6 +146,19 @@ DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger,
 	pLayout->addWidget(_pPlot, 1);
 
 	QHBoxLayout* pButtons = new QHBoxLayout;
+	_pLabelTempo = new QLabel(tr("Tempo"), this);
+	_pLabelTempo->setVisible(_pMetronome!=nullptr);
+	pButtons->addWidget(_pLabelTempo);
+	_pSpinBoxTempo = new QDoubleSpinBox(this);
+	_pSpinBoxTempo->setObjectName("spinBoxTempo");
+	_pSpinBoxTempo->setDecimals(0);
+	_pSpinBoxTempo->setRange(40, 70); // The vibration must be finished before the next hit
+	_pSpinBoxTempo->setValue(DEFAULT_TEMPO);
+	_pSpinBoxTempo->setSuffix(tr(" bpm"));
+	_pSpinBoxTempo->setKeyboardTracking(false);
+	connect(_pSpinBoxTempo, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double tempo) {_learnMetronome.setTempo(tempo);});
+	_pSpinBoxTempo->setVisible(_pMetronome!=nullptr);
+	pButtons->addWidget(_pSpinBoxTempo);
 	pButtons->addStretch();
 	_pButtonStart = new QPushButton(this);
 	_pButtonStart->setObjectName("pushButtonStart");
@@ -152,14 +176,28 @@ DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger,
 	pLayout->addLayout(pButtons);
 
 	_silenceTimer.setSingleShot(true);
+	_startTimer.setSingleShot(true);
 	_countTimer.setInterval(1000);
 	connect(&_silenceTimer, &QTimer::timeout, this, &DoubleHitLearnDlg::onSilence);
+	connect(&_startTimer, &QTimer::timeout, this, &DoubleHitLearnDlg::onCountEnd);
 	connect(&_countTimer, &QTimer::timeout, this, &DoubleHitLearnDlg::onCount);
 	connect(_pButtonStart, &QPushButton::clicked, this, &DoubleHitLearnDlg::onStart);
 	connect(_pButtonNext, &QPushButton::clicked, this, &DoubleHitLearnDlg::onNext);
 	connect(_pButtonApply, &QPushButton::clicked, this, &QDialog::accept);
 	connect(pButtonCancel, &QPushButton::clicked, this, &QDialog::reject);
+	if (_pMetronome)
+	{
+		connect(_pMetronome, &Metronome::signalRunning, this, &DoubleHitLearnDlg::onMetronomeRunning);
+	}
 	setStep(STEP_READY);
+}
+
+DoubleHitLearnDlg::~DoubleHitLearnDlg()
+{
+	if (_pMetronome)
+	{
+		disconnect(_pMetronome, nullptr, this, nullptr);
+	}
 }
 
 int DoubleHitLearnDlg::findTrigger(int note) const
@@ -179,7 +217,82 @@ void DoubleHitLearnDlg::onStart()
 	_learner = DoubleHitLearner();
 	_result = DoubleHitLearner::Result();
 	_lastTime = -1;
-	setStep(STEP_HITS);
+	_bClicks = _pMetronome!=nullptr;
+	setStep(_bClicks ? STEP_COUNT_HITS : STEP_HITS);
+	if (_bClicks)
+	{
+		_learnMetronome.start(_pSpinBoxTempo->value());
+	}
+}
+
+/**
+ * The window continues without the metronome: there is no sound, or the user has stopped it.
+ */
+void DoubleHitLearnDlg::onMetronomeRunning(bool state)
+{
+	if (!state)
+	{
+		// Also received when the previous rhythm is stopped at the beginning
+		QTimer::singleShot(0, this, [this]()
+		{
+			if (_bClicks && !_pMetronome->isRunning())
+			{
+				stopUsingClicks();
+			}
+		});
+	}
+}
+
+void DoubleHitLearnDlg::stopUsingClicks()
+{
+	switch (_step)
+	{
+	case STEP_COUNT_HITS:
+		{
+			_bClicks = false;
+			setStep(STEP_HITS);
+			break;
+		}
+	case STEP_HITS:
+		{
+			_bClicks = false;
+			showInstructions();
+			break;
+		}
+	case STEP_COUNT_ROLL:
+		{
+			_bClicks = false;
+			_startTimer.stop();
+			_count = std::min<int>(_count, BEAT_COUNT);
+			_countTimer.start();
+			showInstructions();
+			break;
+		}
+	default:
+		{
+			break; // Not needed anymore
+		}
+	}
+}
+
+void DoubleHitLearnDlg::onBeat(int, int, int source)
+{
+	if (_bClicks && source==MidiSession::SOURCE_METRONOME && (_step==STEP_COUNT_HITS || _step==STEP_COUNT_ROLL) && _count>1)
+	{
+		if (--_count==1)
+		{
+			_startTimer.start(_learnMetronome.getHalfBeat());
+		}
+		showInstructions();
+	}
+}
+
+/**
+ * The user plays from the next click.
+ */
+void DoubleHitLearnDlg::onCountEnd()
+{
+	setStep(_step==STEP_COUNT_HITS ? STEP_HITS : STEP_ROLL);
 }
 
 void DoubleHitLearnDlg::onNext()
@@ -260,7 +373,7 @@ void DoubleHitLearnDlg::onCount()
 {
 	if (--_count<=0)
 	{
-		setStep(STEP_ROLL);
+		onCountEnd();
 	}
 	else
 	{
@@ -275,20 +388,27 @@ void DoubleHitLearnDlg::setStep(Step step)
 	_bSoft = false;
 	_otherTrigger.clear();
 	_silenceTimer.stop();
+	_startTimer.stop();
 	_countTimer.stop();
-	if (step==STEP_COUNT_ROLL)
+	if (step==STEP_COUNT_ROLL && !_bClicks)
 	{
-		_count = COUNT_DURATION;
+		_count = BEAT_COUNT;
 		_countTimer.start();
+	}
+	else if (step==STEP_COUNT_HITS || step==STEP_COUNT_ROLL)
+	{
+		_count = BEAT_COUNT+1; // Decreased by the first click
 	}
 	else if (step==STEP_RESULT)
 	{
 		_result = _learner.compute();
 	}
+	if (_bClicks && (step==STEP_ROLL || step==STEP_RESULT))
+	{
+		_pMetronome->setRunning(false); // The roll has its own speed
+	}
 
-	const bool bPlaying = step!=STEP_READY && step!=STEP_RESULT;
-	_pButtonStart->setVisible(!bPlaying);
-	_pButtonStart->setText(step==STEP_RESULT ? tr("Again") : tr("Start"));
+	_pButtonStart->setText(step==STEP_READY ? tr("Start") : tr("Retry")); // Also while playing
 	_pButtonNext->setVisible(step==STEP_COUNT_ROLL || step==STEP_ROLL);
 	_pButtonApply->setVisible(step==STEP_RESULT);
 	_pButtonApply->setEnabled(_result.bFound);
@@ -311,20 +431,33 @@ void DoubleHitLearnDlg::showInstructions()
 	case STEP_READY:
 		{
 			_pLabelTitle->setText(tr("Play, eProDrums finds the settings"));
-			_pLabelText->setText(tr("1. Hit %1 strongly, only once each time: everything received after your hit is a false hit.\n"
-				"2. Then play a fast roll: its hits must not be ignored.\n"
-				"Keep your sticks, the steps follow each other. Nothing changes before you click on Apply.").arg(_name));
+			_pLabelText->setText((_pMetronome ? tr("1. After 4 clicks of the metronome, play one strong hit on each click on %1: everything received after your hit is a false hit.")
+				: tr("1. Hit %1 strongly, only once each time: everything received after your hit is a false hit.")).arg(_name)+"\n"
+				+tr("2. Then play a fast roll: its hits must not be ignored.\n"
+				"Keep your sticks, the steps follow each other. Nothing changes before you click on Apply."));
+			break;
+		}
+	case STEP_COUNT_HITS:
+		{
+			_pLabelTitle->setText(_count<=BEAT_COUNT ? tr("Get ready: %1").arg(_count) : tr("Get ready..."));
+			_pLabelText->setText(tr("After 4 clicks, play one strong hit on each click on %1, as strong as in your songs.").arg(_name));
 			break;
 		}
 	case STEP_HITS:
 		{
+			if (_bClicks)
+			{
+				_pLabelTitle->setText(tr("One strong hit on each click"));
+				_pLabelText->setText(tr("%1: only one hit, as strong as in your songs. Let it vibrate.").arg(_name));
+				break;
+			}
 			_pLabelTitle->setText(_bWaiting ? tr("Wait...") : tr("Hit!"));
 			_pLabelText->setText(tr("%1: one strong hit each time \"Hit!\" is displayed, as strong as in your songs.").arg(_name));
 			break;
 		}
 	case STEP_COUNT_ROLL:
 		{
-			_pLabelTitle->setText(tr("Well done! Stop, a roll is next: %1").arg(_count));
+			_pLabelTitle->setText(_count<=BEAT_COUNT ? tr("Well done! Stop, a roll is next: %1").arg(_count) : tr("Well done! Stop, a roll is next"));
 			_pLabelText->setText(tr("After the count, play a regular roll on %1, as fast as in your songs, until the bar is full.").arg(_name));
 			break;
 		}
@@ -361,7 +494,7 @@ void DoubleHitLearnDlg::showProgress()
 	}
 	else if (_step==STEP_HITS && _learner.getPlayedTwiceCount()>=2)
 	{
-		hint = tr("Two real hits are received: hit only once, then wait for \"Hit!\".");
+		hint = _bClicks ? tr("Two real hits are received: hit only once on each click.") : tr("Two real hits are received: hit only once, then wait for \"Hit!\".");
 	}
 	_pLabelHint->setText(hint.isEmpty() ? QString(" ") : hint);
 }

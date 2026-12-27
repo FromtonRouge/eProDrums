@@ -49,7 +49,6 @@ namespace
 	const int GROUP_END(300);			// ms, more than FlamLearner::MAX_FLAM_TIME
 	const int ROLL_END(2000);			// ms, the roll is finished before ROLL_COUNT
 	const int MIN_ROLL(8);				// Hits
-	const int START_DELAY(150);			// ms after the last beat of the count
 
 	const QColor COLOR_FLAM(255, 214, 90);
 	const QColor COLOR_ROLL(255, 100, 100);
@@ -74,15 +73,12 @@ namespace
 
 FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& padName, int roll, QWidget* pParent): QDialog(pParent),
 	_pMetronome(pMetronome),
-	_bPreviousRunning(false),
-	_bPreviousClock(false),
-	_bMetronomeUsed(false),
+	_learnMetronome(pMetronome),
 	_padType(padType),
 	_padName(padName),
 	_currentRoll(roll),
 	_step(STEP_READY),
 	_beat(0),
-	_startTime(0),
 	_lastTime(0)
 {
 	setWindowTitle(tr("Learn the flams: %1").arg(padName));
@@ -145,6 +141,8 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 	_pSpinBoxTempo->setRange(40, 120); // Enough time between the flams
 	_pSpinBoxTempo->setValue(DEFAULT_TEMPO);
 	_pSpinBoxTempo->setSuffix(tr(" bpm"));
+	_pSpinBoxTempo->setKeyboardTracking(false);
+	connect(_pSpinBoxTempo, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double tempo) {_learnMetronome.setTempo(tempo);});
 	pButtons->addWidget(_pSpinBoxTempo);
 	pButtons->addStretch();
 	_pButtonStart = new QPushButton(this);
@@ -163,7 +161,9 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 	pLayout->addLayout(pButtons);
 
 	_silenceTimer.setSingleShot(true);
+	_startTimer.setSingleShot(true);
 	connect(&_silenceTimer, &QTimer::timeout, this, &FlamLearnDlg::onSilence);
+	connect(&_startTimer, &QTimer::timeout, this, &FlamLearnDlg::onCountEnd);
 	connect(_pButtonStart, &QPushButton::clicked, this, &FlamLearnDlg::onStart);
 	connect(_pButtonNext, &QPushButton::clicked, this, &FlamLearnDlg::onNext);
 	connect(_pButtonApply, &QPushButton::clicked, this, &QDialog::accept);
@@ -174,43 +174,7 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 
 FlamLearnDlg::~FlamLearnDlg()
 {
-	restoreMetronome();
-}
-
-void FlamLearnDlg::startMetronome()
-{
-	if (!_bMetronomeUsed)
-	{
-		_bMetronomeUsed = true;
-		_previousRhythm = _pMetronome->getRhythm();
-		_bPreviousRunning = _pMetronome->isRunning();
-		_bPreviousClock = _pMetronome->isClockMode();
-	}
-
-	_pMetronome->setClockMode(false);
-	_pMetronome->setRunning(false);
-	Rhythm rhythm; // 4/4, without silent measures
-	rhythm.bpm = _pSpinBoxTempo->value();
-	rhythm.beatCount = BEAT_COUNT;
-	rhythm.volume = _previousRhythm.volume;
-	_pMetronome->setRhythm(rhythm);
-	_pMetronome->setRunning(true);
-}
-
-void FlamLearnDlg::restoreMetronome()
-{
-	if (_bMetronomeUsed)
-	{
-		_bMetronomeUsed = false;
-		disconnect(_pMetronome, nullptr, this, nullptr);
-		_pMetronome->setRunning(false);
-		_pMetronome->setRhythm(_previousRhythm);
-		_pMetronome->setClockMode(_bPreviousClock);
-		if (!_bPreviousClock) // Otherwise the other device starts it
-		{
-			_pMetronome->setRunning(_bPreviousRunning);
-		}
-	}
+	disconnect(_pMetronome, nullptr, this, nullptr);
 }
 
 void FlamLearnDlg::onStart()
@@ -220,7 +184,7 @@ void FlamLearnDlg::onStart()
 	_otherPad.clear();
 	_lastTime = -1;
 	setStep(STEP_COUNT_FLAMS);
-	startMetronome();
+	_learnMetronome.start(_pSpinBoxTempo->value());
 }
 
 void FlamLearnDlg::onNext()
@@ -248,14 +212,13 @@ void FlamLearnDlg::onMetronomeRunning(bool state)
 		{
 			if (!_pMetronome->isRunning() && (_step==STEP_COUNT_FLAMS || _step==STEP_COUNT_ROLL))
 			{
-				_startTime = _lastTime+1;
-				setStep(_step==STEP_COUNT_FLAMS ? STEP_FLAMS : STEP_ROLL);
+				onCountEnd();
 			}
 		});
 	}
 }
 
-void FlamLearnDlg::onBeat(int time, int, int source)
+void FlamLearnDlg::onBeat(int, int, int source)
 {
 	if (source!=MidiSession::SOURCE_METRONOME || (_step!=STEP_COUNT_FLAMS && _step!=STEP_COUNT_ROLL))
 	{
@@ -264,21 +227,25 @@ void FlamLearnDlg::onBeat(int time, int, int source)
 
 	++_beat;
 	const int count = _step==STEP_COUNT_FLAMS ? BEAT_COUNT : 2*BEAT_COUNT; // More time to read the text
-	if (_beat>=count)
+	if (_beat==count)
 	{
-		_startTime = time+START_DELAY;
-		setStep(_step==STEP_COUNT_FLAMS ? STEP_FLAMS : STEP_ROLL);
+		_startTimer.start(_learnMetronome.getHalfBeat());
 	}
-	else
-	{
-		showInstructions();
-	}
+	showInstructions();
+}
+
+/**
+ * The user plays from the next click.
+ */
+void FlamLearnDlg::onCountEnd()
+{
+	setStep(_step==STEP_COUNT_FLAMS ? STEP_FLAMS : STEP_ROLL);
 }
 
 void FlamLearnDlg::onHit(const MidiMessage& midiMessage)
 {
 	const int time = midiMessage.getTimestamp();
-	if (!midiMessage.isNoteOnMsg() || midiMessage.getValue()==0 || time<_startTime)
+	if (!midiMessage.isNoteOnMsg() || midiMessage.getValue()==0)
 	{
 		return;
 	}
@@ -347,21 +314,19 @@ void FlamLearnDlg::setStep(Step step)
 	_step = step;
 	_beat = 0;
 	_silenceTimer.stop();
+	_startTimer.stop();
 	if (step==STEP_RESULT)
 	{
 		_pMetronome->setRunning(false);
 		_result = _learner.compute(_currentRoll);
 	}
 
-	const bool bPlaying = step!=STEP_READY && step!=STEP_RESULT;
-	_pButtonStart->setVisible(!bPlaying);
-	_pButtonStart->setText(step==STEP_RESULT ? tr("Again") : tr("Start"));
+	_pButtonStart->setText(step==STEP_READY ? tr("Start") : tr("Retry")); // Also while playing
 	_pButtonNext->setVisible(step==STEP_COUNT_ROLL || step==STEP_ROLL);
 	_pButtonNext->setText(tr("Skip the roll"));
 	_pButtonApply->setVisible(step==STEP_RESULT);
 	_pButtonApply->setDefault(step==STEP_RESULT);
 	_pButtonStart->setDefault(step==STEP_READY);
-	_pSpinBoxTempo->setEnabled(!bPlaying);
 	showInstructions();
 	showProgress();
 	showPoints();
@@ -373,7 +338,7 @@ void FlamLearnDlg::setStep(Step step)
 
 void FlamLearnDlg::showInstructions()
 {
-	const QString count = QString::number(_beat%BEAT_COUNT);
+	const QString count = QString::number(BEAT_COUNT-(_beat+BEAT_COUNT-1)%BEAT_COUNT); // 4, 3, 2, 1, then the user plays
 	switch (_step)
 	{
 	case STEP_READY:

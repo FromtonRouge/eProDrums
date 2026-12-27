@@ -1104,6 +1104,9 @@ void MainWindow::openSettings(const MidiMessage* pHit)
 {
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
+	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
+	settings.setMetronome(_pMetronome);
+	settings.setHitsReceived(_midiEngine.isRunning());
 	if (pHit)
 	{
 		// When the dialog is visible, otherwise the lists can't scroll
@@ -1111,6 +1114,7 @@ void MainWindow::openSettings(const MidiMessage* pHit)
 		QTimer::singleShot(0, &settings, [&settings, hit]() {settings.showHit(hit);});
 	}
 	settings.exec();
+	updateMetronomeButtons(); // The tempo can have been changed, then restored
 	_pYargListener->setDirectory(_pSettings->getYargDir());
 }
 

@@ -43,6 +43,7 @@ set(EPRODRUMS_HEADERS
     DoubleHitLearner.h
     DoubleHitLearnDlg.h
     FlamLearner.h
+    LearnMetronome.h
     FlamLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
@@ -144,6 +145,7 @@ set(EPRODRUMS_SOURCES
     DoubleHitLearner.cpp
     DoubleHitLearnDlg.cpp
     FlamLearner.cpp
+    LearnMetronome.cpp
     FlamLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp

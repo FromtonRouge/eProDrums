@@ -79,6 +79,8 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QToolButton>
@@ -2056,7 +2058,7 @@ struct DoubleHitPlayer
 TEST(window, "learning of the double hits")
 {
 	const Trigger::List triggers = createKit().getTriggers(); // Copy, the kit is temporary
-	DoubleHitLearnDlg dialog(triggers, 0, nullptr); // Snare
+	DoubleHitLearnDlg dialog(triggers, 0, nullptr, nullptr); // Snare, without metronome
 	dialog.show();
 	const int note = triggers[0].inputNotes.at(0).midiNote;
 	const int otherNote = triggers[1].inputNotes.at(0).midiNote;
@@ -2108,10 +2110,165 @@ TEST(window, "learning of the double hits")
 	CHECK_EQUAL(dialog.getResult().rollCount, 0);
 }
 
+TEST(window, "learning of the double hits with the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	Metronome metronome;
+	Rhythm rhythm;
+	rhythm.bpm = 133;
+	rhythm.beatCount = 3;
+	rhythm.volume = -10;
+	metronome.setRhythm(rhythm);
+	metronome.setRunning(true);
+	const Trigger::List triggers = createKit().getTriggers();
+	{
+		DoubleHitLearnDlg dialog(triggers, 0, &metronome, nullptr);
+		dialog.show();
+		QDoubleSpinBox* pTempo = dialog.findChild<QDoubleSpinBox*>("spinBoxTempo");
+		DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, triggers[0].inputNotes.at(0).midiNote, 1000};
+		const auto beats = [&](int count)
+		{
+			for (int i=0; i<count; ++i, player.time+=1000) {dialog.onBeat(player.time, 0, MidiSession::SOURCE_METRONOME);}
+		};
+		CHECK_EQUAL(metronome.getRhythm().bpm, 133.); // Not started
+		CHECK(pTempo->isVisible());
+
+		player.getButton("pushButtonStart")->click();
+		WindowBench::wait(20);
+		CHECK(metronome.isRunning());
+		CHECK_EQUAL(metronome.getRhythm().bpm, 60.);
+		CHECK_EQUAL(metronome.getRhythm().beatCount, 4);
+		CHECK_EQUAL(metronome.getRhythm().volume, -10);
+		pTempo->setValue(65); // Used at once
+		CHECK_EQUAL(metronome.getRhythm().bpm, 65.);
+		pTempo->setValue(60);
+		dialog.onBeat(player.time, 0, MidiSession::SOURCE_YARG);
+		player.hit(0, player.note, 110); // Too early
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Get ready..."));
+		for (int i=4; i>0; --i)
+		{
+			beats(1);
+			CHECK_EQUAL(player.getText("labelTitle"), "Get ready: "+std::to_string(i));
+		}
+		player.hit(-950, player.note, 110); // On the last click of the count
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_HITS);
+		WindowBench::wait(550); // The hits are on the next click
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("One strong hit on each click"));
+
+		// Retry after a mistake, also when the count is not finished
+		for (int count : {4, 2})
+		{
+			player.hit(0, player.note, 110);
+			CHECK_EQUAL(player.getButton("pushButtonStart")->text().toStdString(), std::string("Retry"));
+			CHECK(player.getButton("pushButtonStart")->isVisible());
+			player.getButton("pushButtonStart")->click();
+			WindowBench::wait(20);
+			CHECK(metronome.isRunning());
+			CHECK_EQUAL(player.getText("labelTitle"), std::string("Get ready..."));
+			CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+			beats(count);
+		}
+		beats(2);
+		WindowBench::wait(550);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		player.playSingles(true);
+
+		// The metronome is only used for the count of the roll
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Well done! Stop, a roll is next"));
+		for (int i=4; i>0; --i)
+		{
+			beats(1);
+			CHECK_EQUAL(player.getText("labelTitle"), "Well done! Stop, a roll is next: "+std::to_string(i));
+		}
+		WindowBench::wait(200);
+		CHECK(metronome.isRunning()); // The last click is heard
+		WindowBench::wait(350);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+		CHECK(!metronome.isRunning());
+		for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT; ++i, player.time+=100) {player.hit(0, player.note, 90);}
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+		CHECK(dialog.getResult().bFound);
+		CHECK_EQUAL(dialog.getResult().hitCount, int(DoubleHitLearnDlg::HIT_COUNT));
+		CHECK_EQUAL(dialog.getResult().falseCount, int(DoubleHitLearnDlg::HIT_COUNT));
+
+		// Again with another tempo, then the sound device is lost: the window tells when to hit
+		pTempo->setValue(50);
+		player.getButton("pushButtonStart")->click();
+		CHECK_EQUAL(metronome.getRhythm().bpm, 50.);
+		beats(4);
+		WindowBench::wait(650); // Slower
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		metronome.setRunning(false);
+		WindowBench::wait(20);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+		player.playSingles(true);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL);
+		player.count();
+		player.getButton("pushButtonNext")->click();
+		CHECK(dialog.getResult().bFound);
+
+		// Same thing during the count
+		player.getButton("pushButtonStart")->click();
+		WindowBench::wait(20);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_HITS);
+		metronome.setRunning(false);
+		WindowBench::wait(20);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+	}
+	CHECK(metronome.isRunning());
+	CHECK_EQUAL(metronome.getRhythm().bpm, 133.);
+	CHECK_EQUAL(metronome.getRhythm().beatCount, 3);
+
+	// The user does not want the sound of the metronome
+	metronome.setRunning(false);
+	rhythm.bSound = false;
+	metronome.setRhythm(rhythm);
+	DoubleHitLearnDlg dialog(triggers, 0, &metronome, nullptr);
+	dialog.show();
+	CHECK(!dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->isVisible());
+	dialog.findChild<QPushButton*>("pushButtonStart")->click();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+	CHECK(!metronome.isRunning());
+}
+
 TEST(window, "the learned double hits change the selected trigger")
 {
+	FakeAudioOutput::Installer installer;
 	WindowBench bench;
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	const double tempo = pMetronome->getRhythm().bpm;
 	Test::isDialogExpected() = true;
+
+	// The drum kit is not started: its hits can't be received
+	bench.clickOnRun("Running");
+	bool bRefused = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+		pDialog->findChild<TriggerTableView*>()->selectRow(0);
+		QTimer::singleShot(50, [&]()
+		{
+			if (QMessageBox* pMessage = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+			{
+				bRefused = pMessage->text().contains("click on Start");
+			}
+			QApplication::activeModalWidget()->close();
+		});
+		pDialog->findChild<QPushButton*>("pushButtonLearn")->click();
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	CHECK(bRefused);
+	bench.clickOnRun("Start");
+	bench.wait(30);
+
 	bool bUsed = false;
 	QTimer::singleShot(100, [&]()
 	{
@@ -2138,8 +2295,12 @@ TEST(window, "the learned double hits change the selected trigger")
 				if (DoubleHitLearnDlg* pLearn = qobject_cast<DoubleHitLearnDlg*>(QApplication::activeModalWidget()))
 				{
 					++count;
-					DoubleHitPlayer player{[&](const MidiMessage& message) {pDialog->forwardMidiIn(message);}, pLearn, inputNote(Pad::TOM1), 1000};
+					DoubleHitPlayer player{[&](const MidiMessage& message) {pDialog->forwardMidiIn(message);}, pLearn, inputNote(Pad::TOM1), 100000};
 					player.getButton("pushButtonStart")->click();
+					CHECK_EQUAL(pMetronome->getRhythm().bpm, 60.);
+					FakeAudioOutput::pInstance.load()->play(48000*39/10, PortMidiLibrary::now()); // 4 real clicks
+					bench.wait(600);
+					CHECK_EQUAL(pLearn->getStep(), DoubleHitLearnDlg::STEP_HITS);
 					player.playSingles(true);
 					player.count();
 					player.getButton("pushButtonNext")->click();
@@ -2165,6 +2326,8 @@ TEST(window, "the learned double hits change the selected trigger")
 	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
 	Test::isDialogExpected() = false;
 	CHECK(bUsed);
+	CHECK(!pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, tempo);
 }
 
 TEST(window, "points displayed in the graph")
