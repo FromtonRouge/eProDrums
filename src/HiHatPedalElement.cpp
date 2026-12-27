@@ -156,6 +156,33 @@ HiHatPedalElement::~HiHatPedalElement()
 {
 }
 
+void HiHatPedalElement::resetTimes()
+{
+	Mutex::scoped_lock lock(_mutex);
+	_footCancelTimeLimit = 0;
+	_halfOpenEnteringTime = 0;
+	_blueStateEnteringTime = 0;
+}
+
+void HiHatPedalElement::resetState()
+{
+	Mutex::scoped_lock lock(_mutex);
+	resetTimes();
+	_isBlue = false;
+	_isHalfOpen = false;
+	_isAboveHalfOpen = false;
+	_previousControlPos = 0;
+	_currentControlPos = 0;
+	_currentDeltaPos = 0;
+	_currentControlSpeed = 0;
+	_previousControlSpeed = 0;
+	_currentControlAcceleration = 0;
+	_currentJerk = 0;
+	_blueStateChangeReason = INITIAL_STATE;
+	_posOnCloseBegin = 127;
+	_posOnOpenBegin = 0;
+}
+
 bool HiHatPedalElement::isBlue() const
 {
 	Mutex::scoped_lock lock(_mutex);

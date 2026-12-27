@@ -21,12 +21,13 @@
 
 #include "HitHistory.h"
 #include "MidiMessage.h"
+#include "MidiSession.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
 #include <QtCore/QTextStream>
 
-static const char* CSV_HEADER = "time_ms,channel,note,velocity";
+const char* const HitHistory::CSV_HEADER = "time_ms,channel,note,velocity";
 
 HitHistory::HitHistory(QObject* pParent): QObject(pParent),
 	_timeOffset(0),
@@ -76,6 +77,18 @@ void HitHistory::onMidiIn(const MidiMessage& msg)
 
 	_hits.push_back(hit);
 	_bModified = true;
+	emit changed();
+}
+
+void HitHistory::setHits(const MidiSession& session)
+{
+	_hits.clear();
+	_timeOffset = 0;
+	for (const MidiSession::Message& message : session.getMessages())
+	{
+		onMidiIn(MidiMessage(message.time, static_cast<MidiMessage::Status>(message.status), message.data1, message.data2));
+	}
+	_bModified = false;
 	emit changed();
 }
 

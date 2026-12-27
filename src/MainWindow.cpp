@@ -25,6 +25,7 @@
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "HitHistory.h"
+#include "MidiSession.h"
 #include "MidiDevicesWidget.h"
 #include "TreeViewParameters.h"
 #include "TreeNode.h"
@@ -47,7 +48,10 @@
 #include <QtWidgets/QDoubleSpinBox>
 #include <QUndoStack>
 #include <QtCore/QItemSelectionModel>
+#include <QtCore/QDateTime>
+#include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QTimer>
 
 #include <boost/filesystem.hpp>
 #include <boost/bind.hpp>
@@ -139,19 +143,43 @@ MainWindow::MainWindow():
 	_pHitHistory = new HitHistory(this);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), _pHitHistory, SLOT(onMidiIn(const MidiMessage&)));
 
+	_pSession = new MidiSession(this);
+	connect(&_midiEngine, SIGNAL(signalStarted()), _pSession, SLOT(onStarted()));
+	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), _pSession, SLOT(onMidiIn(const MidiMessage&)));
+
+	_pLabelSession = new QLabel(this);
+	_pLabelSession->hide();
+	statusbar->addPermanentWidget(_pLabelSession);
+
+	// When a setting changes the session is replayed after a short idle time
+	_pTimerReplay = new QTimer(this);
+	_pTimerReplay->setSingleShot(true);
+	_pTimerReplay->setInterval(100);
+	connect(_pTimerReplay, SIGNAL(timeout()), this, SLOT(onReplayTimeout()));
+	connect(_pUndoStack, &QUndoStack::indexChanged, this, [this]() {scheduleReplay();});
+	connect(_pSpinBoxInputBuffer, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() {scheduleReplay();});
+	connect(listViewSlots, &SlotListView::signalSlotChanged, this, [this]() {scheduleReplay();});
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const fs::path&) {scheduleReplay();});
+
 	// Building the time toolbar
-	TimeBar* pTimeBar = new TimeBar(this);
-	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), pTimeBar, SLOT(onMidiOut(const MidiMessage&)));
+	_pTimeBar = new TimeBar(this);
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pTimeBar, [this](const MidiMessage& midiMessage)
+	{
+		if (_midiEngine.isRunning()) // Not during a replay
+		{
+			_pTimeBar->onMidiOut(midiMessage);
+		}
+	});
 	toolBarTime->setWindowTitle(tr("Time toolbar"));
-	toolBarTime->addWidget(pTimeBar);
+	toolBarTime->addWidget(_pTimeBar);
 
 	// Process "assistant" for help
 	_pProcessAssistant = new QProcess(this);
 
 	// Building the graph subwindow
 	_pGrapSubWindow = new GraphSubWindow(&_userSettings, this);
-	connect(pTimeBar, SIGNAL(signalTimeChanged(int)), _pGrapSubWindow, SLOT(onTimeChange(int)));
-	connect(_pGrapSubWindow, SIGNAL(signalTimeOffset(int)), pTimeBar, SLOT(onTimeOffset(int)));
+	connect(_pTimeBar, SIGNAL(signalTimeChanged(int)), _pGrapSubWindow, SLOT(onTimeChange(int)));
+	connect(_pGrapSubWindow, SIGNAL(signalTimeOffset(int)), _pTimeBar, SLOT(onTimeOffset(int)));
 
 	_pSettings->signalKitDefined.connect(boost::bind(&GraphSubWindow::onDrumKitLoaded, _pGrapSubWindow, _1, _2));
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
@@ -254,6 +282,11 @@ void MainWindow::onMidiEngineStarted()
 {
 	_pSettings->setMidiIn(_pMidiDevicesWidget->getMidiInString());
 	_pSettings->setMidiOut(_pMidiDevicesWidget->getMidiOutString());
+
+	// Back to the drum kit
+	_szSessionName.clear();
+	_pLabelSession->hide();
+	_pTimerReplay->stop();
 
 	_pGrapSubWindow->clearPlots();
 	_pGrapSubWindow->replot();
@@ -393,6 +426,107 @@ void MainWindow::on_actionSave_triggered()
 	{
 		on_actionSave_As_triggered();
 	}
+}
+
+void MainWindow::on_actionOpen_Session_triggered()
+{
+	if (_pSession->isModified() && QMessageBox::question(this, tr("Open Session"),
+			tr("The last session is not saved. Replace it?"),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+	{
+		return;
+	}
+
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open session"), _pSettings->getSessionDir(), tr("Session or hit recording (*.csv)"));
+	if (filePath.isEmpty())
+	{
+		return;
+	}
+
+	const QString& error = _pSession->load(filePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Open Session"), error);
+		return;
+	}
+
+	_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	_midiEngine.stop();
+	_pHitHistory->setHits(*_pSession);
+	showSession(QFileInfo(filePath).fileName());
+}
+
+void MainWindow::on_actionSave_Session_triggered()
+{
+	if (_pSession->getMessages().empty())
+	{
+		QMessageBox::information(this, tr("Save Session"), tr("The drum kit has sent nothing since the last start."));
+		return;
+	}
+
+	const QString szDefaultName = QDateTime::currentDateTime().toString("'session-'yyyyMMdd-HHmm'.csv'");
+	const QString& filePath = QFileDialog::getSaveFileName(this, tr("Save session"), QDir(_pSettings->getSessionDir()).filePath(szDefaultName), tr("Session (*.csv)"));
+	if (!filePath.isEmpty())
+	{
+		const QString& error = _pSession->save(filePath);
+		if (!error.isEmpty())
+		{
+			QMessageBox::critical(this, tr("Save Session"), error);
+			return;
+		}
+		_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	}
+}
+
+void MainWindow::on_actionReplay_Session_triggered()
+{
+	if (_pSession->getMessages().empty())
+	{
+		QMessageBox::information(this, tr("Replay Session"), tr("There is no session: play something or open a session first."));
+		return;
+	}
+
+	_midiEngine.stop();
+	showSession(_szSessionName.isEmpty() ? tr("last session") : _szSessionName);
+}
+
+/**
+ * Display the start of the session.
+ */
+void MainWindow::showSession(const QString& szName)
+{
+	const MidiSession::List& messages = _pSession->getMessages();
+	const int start = messages.front().time;
+	const int seconds = (messages.back().time-start)/1000;
+
+	_szSessionName = szName;
+	_pLabelSession->setText(tr("Session: %1 (%2:%3, %4 hits). Click on Start to go back to the drum kit").arg(szName)
+			.arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(_pSession->getHitCount()));
+	_pLabelSession->show();
+
+	_pTimerReplay->stop();
+	_pTimeBar->setTimes(start, messages.back().time);
+	_pGrapSubWindow->beginReplay();
+	_midiEngine.replay(messages);
+	_pGrapSubWindow->endReplay(std::max(0, start-500));
+}
+
+void MainWindow::scheduleReplay()
+{
+	if (!_szSessionName.isEmpty())
+	{
+		_pTimerReplay->start();
+	}
+}
+
+/**
+ * A setting has changed: same zone of the session with the new settings.
+ */
+void MainWindow::onReplayTimeout()
+{
+	_pGrapSubWindow->beginReplay();
+	_midiEngine.replay(_pSession->getMessages());
+	_pGrapSubWindow->endReplay(-1);
 }
 
 void MainWindow::on_actionQuit_triggered()

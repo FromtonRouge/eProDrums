@@ -68,6 +68,16 @@ void Settings::setTriggersConfigFile(const QString& filePath)
 	_qSettings.setValue("TriggersConfigFile", filePath);
 }
 
+QString Settings::getSessionDir() const
+{
+	return _qSettings.value("SessionDir").toString();
+}
+
+void Settings::setSessionDir(const QString& dir)
+{
+	_qSettings.setValue("SessionDir", dir);
+}
+
 void Settings::setDrumKitConfigFile(const std::string& szDrumKitConfigFile)
 {
 	_qSettings.setValue("DrumKitConfigFile", szDrumKitConfigFile.c_str());

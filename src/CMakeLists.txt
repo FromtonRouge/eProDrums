@@ -64,6 +64,7 @@ set(EPRODRUMS_HEADERS
     MidiDevicesWidget.h
     MidiEngine.h
     MidiMessage.h
+    MidiSession.h
     ModelIndex.h
     Pad.h
     PadHandler.h
@@ -128,6 +129,7 @@ set(EPRODRUMS_SOURCES
     MidiDevicesWidget.cpp
     MidiEngine.cpp
     MidiMessage.cpp
+    MidiSession.cpp
     Pad.cpp
     PadNotesWidget.cpp
     Parameter.cpp

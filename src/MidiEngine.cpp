@@ -26,6 +26,8 @@
 #include "DrumKitMidiMap.h"
 #include "LinearFunction.h"
 
+#include <algorithm>
+#include <limits>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
 #include <QtCore/QMetaType>
@@ -135,7 +137,9 @@ MidiEngine::MidiEngine():
 	_hiHatControlCC(4),
 	_hiHatState(-1),
 	_hiHatReason(HiHatPedalElement::REASON_NONE),
-	_running(false)
+	_running(false),
+	_bReplay(false),
+	_replayTime(0)
 {
 	qRegisterMetaType<MidiMessage>();
 
@@ -189,15 +193,97 @@ void MidiEngine::abortStart()
 	Pm_Terminate();
 }
 
-void MidiEngine::start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId)
+/**
+ * To call when the clock restarts at 0: the old times are not valid anymore, for example an old message would block the buffer.
+ */
+void MidiEngine::reset()
 {
 	clearAverageLatency();
 	clearActiveNotes();
 	_hitFilter.reset();
-
-	// The clock restarts at 0: an old message would block the buffer
 	_inputBufferedMessages.clear();
 	_falseHits.clear();
+
+	if (_pCurrentSlot.get())
+	{
+		boost::dynamic_pointer_cast<HiHatPedalElement>(_pCurrentSlot->getPads()[Pad::HIHAT_PEDAL])->resetTimes();
+	}
+}
+
+/**
+ * Forget everything about the hi-hat and the previous hits.
+ */
+void MidiEngine::resetHiHat()
+{
+	_lastHiHatMsgControl = MidiMessage();
+	_currentHiHatMsgControl = MidiMessage();
+	_lastMsgSent.assign(Pad::TYPE_COUNT, MidiMessage::History());
+	_hiHatState = -1;
+	_hiHatReason = HiHatPedalElement::REASON_NONE;
+	boost::dynamic_pointer_cast<HiHatPedalElement>(_pCurrentSlot->getPads()[Pad::HIHAT_PEDAL])->resetState();
+}
+
+PtTimestamp MidiEngine::getCurrentTime() const
+{
+	return _bReplay ? _replayTime : static_cast<PtTimestamp>(_midiClock.elapsed());
+}
+
+void MidiEngine::replay(const MidiSession::List& messages)
+{
+	if (_running || !_pCurrentSlot.get())
+	{
+		return;
+	}
+
+	reset();
+	resetHiHat();
+	_bReplay = true;
+
+	size_t next = 0;
+	while (true)
+	{
+		// Go to the next message or to the end of the buffer time of the first waiting message
+		int time = std::numeric_limits<int>::max();
+		if (next<messages.size())
+		{
+			time = messages[next].time;
+		}
+		if (!_inputBufferedMessages.empty())
+		{
+			time = std::min(time, int(_inputBufferedMessages.front().getTimestamp()+_inputBufferLength));
+		}
+		if (!_falseHits.empty())
+		{
+			time = std::min(time, int(_falseHits.front().getTimestamp()+_inputBufferLength));
+		}
+		if (time==std::numeric_limits<int>::max())
+		{
+			break;
+		}
+
+		_replayTime = time;
+		for (; next<messages.size() && messages[next].time<=time; ++next)
+		{
+			const MidiSession::Message& message = messages[next];
+			MidiMessage midiMessage(time, static_cast<MidiMessage::Status>(message.status), message.data1, message.data2);
+			if (midiMessage.isNoteOnMsg() && midiMessage.getValue()==0)
+			{
+				midiMessage.setAsNoteOff();
+			}
+			processMessage(midiMessage);
+		}
+		popInputBuffer(time);
+	}
+
+	// The end of the session must not change the next real hits
+	_bReplay = false;
+	reset();
+	resetHiHat();
+}
+
+void MidiEngine::start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId)
+{
+	reset();
 
 	Pm_Initialize();
 
@@ -316,9 +402,9 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 	if (!midiMessage.isIgnored() || bForce)
 	{
 		const int NOT_USED(0); // no latency configuration
-		PmError error = Pm_WriteShort(_pMidiOut, NOT_USED, midiMessage.computeOutputMessage());
+		PmError error = _bReplay ? pmNoError : Pm_WriteShort(_pMidiOut, NOT_USED, midiMessage.computeOutputMessage());
 
-		PtTimestamp tWrite = static_cast<PtTimestamp>(_midiClock.elapsed());
+		PtTimestamp tWrite = getCurrentTime();
 		midiMessage.setSentTimestamp(tWrite);
 		_currentHiHatMsgControl.setSentTimestamp(tWrite);
 
@@ -349,7 +435,10 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 			// Average latency
 			_sumLatency += midiMessage.getLatency();
 			_countLatency++;
-			emit signalAverageLatency(double(_sumLatency)/_countLatency);
+			if (!_bReplay)
+			{
+				emit signalAverageLatency(double(_sumLatency)/_countLatency);
+			}
 		}
 		else
 		{
@@ -392,29 +481,33 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			}
 
 			emit signalMidiIn(midiMessage);
-
-			// First filtering, we get note-on, note-off and controller messages
-			if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
-			{
-				if (classify(midiMessage) && !isFalseHit(midiMessage))
-				{
-					if (_inputBufferLength==0)
-					{
-						// Transform the message now when no buffering
-						transform(midiMessage);
-					}
-					else
-					{
-						// Add the message in the midi buffer
-						_inputBufferedMessages.push_back(midiMessage);
-					}
-				}
-			}
+			processMessage(midiMessage);
 		}
 	}
 
 	// Pop buffers if any
 	popInputBuffer(timestamp);
+}
+
+void MidiEngine::processMessage(MidiMessage& midiMessage)
+{
+	// First filtering, we get note-on, note-off and controller messages
+	if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
+	{
+		if (classify(midiMessage) && !isFalseHit(midiMessage))
+		{
+			if (_inputBufferLength==0)
+			{
+				// Transform the message now when no buffering
+				transform(midiMessage);
+			}
+			else
+			{
+				// Add the message in the midi buffer
+				_inputBufferedMessages.push_back(midiMessage);
+			}
+		}
+	}
 }
 
 void MidiEngine::transform(MidiMessage& currentMsg)
@@ -617,7 +710,7 @@ bool MidiEngine::isFalseHit(MidiMessage& midiMessage)
  */
 void MidiEngine::notifyIgnoredHit(MidiMessage& midiMessage)
 {
-	midiMessage.setSentTimestamp(static_cast<PtTimestamp>(_midiClock.elapsed()));
+	midiMessage.setSentTimestamp(getCurrentTime());
 	emit signalHitIgnored(midiMessage);
 }
 

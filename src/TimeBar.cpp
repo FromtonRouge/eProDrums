@@ -46,16 +46,21 @@ TimeBar::~TimeBar()
 {
 }
 
-void TimeBar::onMidiOut(const MidiMessage& midiMessage)
+void TimeBar::setTimes(int value, int maximum)
 {
 	_pTimeSlider->blockSignals(true);
-	_pTimeSlider->setMaximum(midiMessage.getSentTimestamp());
-	_pTimeSlider->setValue(_pTimeSlider->maximum());
+	_pTimeSlider->setMaximum(maximum);
+	_pTimeSlider->setValue(value);
 	_pTimeSlider->blockSignals(false);
 
 	_pTimeSpinBox->blockSignals(true);
-	_pTimeSpinBox->setTime(_pTimeSlider->maximum());
+	_pTimeSpinBox->setTime(_pTimeSlider->value());
 	_pTimeSpinBox->blockSignals(false);
+}
+
+void TimeBar::onMidiOut(const MidiMessage& midiMessage)
+{
+	setTimes(midiMessage.getSentTimestamp(), midiMessage.getSentTimestamp());
 }
 
 void TimeBar::onTimeOffset(int offset)

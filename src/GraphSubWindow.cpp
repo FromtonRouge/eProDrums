@@ -127,6 +127,8 @@ namespace
 GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QMdiSubWindow(pParent),
 	_pUserSettings(pUserSettings),
 	_bRedrawState(true),
+	_bReplay(false),
+	_replayStartTime(0),
 	_redrawPeriod(25)
 {
 	setAttribute(Qt::WA_DeleteOnClose);
@@ -214,6 +216,35 @@ void GraphSubWindow::clearPlots()
 	_curveIgnored->showMarkers(false);
 
 	_pPlot->clear();
+}
+
+void GraphSubWindow::beginReplay()
+{
+	_timesBeforeReplay = _pPlot->axisScaleDiv(QwtPlot::xBottom).interval();
+	_valuesBeforeReplay = _pPlot->axisScaleDiv(QwtPlot::yLeft).interval();
+	_bReplay = true;
+
+	clearPlots();
+	_curveHiHatPosition->setHiHatState(HiHatPositionCurve::HHS_CLOSED);
+}
+
+void GraphSubWindow::endReplay(int startTime)
+{
+	_bReplay = false;
+	if (startTime>=0)
+	{
+		_pPlot->setAxisScale(QwtPlot::xBottom, startTime, startTime+_pPlot->getDefaultScaleLength());
+		_replayStartTime = startTime;
+	}
+	else
+	{
+		_pPlot->setAxisScale(QwtPlot::xBottom, _timesBeforeReplay.minValue(), _timesBeforeReplay.maxValue());
+		_pPlot->setAxisScale(QwtPlot::yLeft, _valuesBeforeReplay.minValue(), _valuesBeforeReplay.maxValue());
+	}
+	_pPlot->setLastTime(_replayStartTime); // "Reset Zoom" goes back to the start of the session
+
+	_pRedrawTimer->stop();
+	replot();
 }
 
 void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
@@ -359,6 +390,11 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 
 void GraphSubWindow::showTime(int time)
 {
+	if (_bReplay)
+	{
+		return;
+	}
+
 	// Auto pan if the time of the midi message is above the maximum axis value
 	// Note: Should be configurable
 	const QwtScaleDiv& scaleDiv = _pPlot->axisScaleDiv(QwtPlot::xBottom);

@@ -27,6 +27,7 @@
 #include <vector>
 
 class MidiMessage;
+class MidiSession;
 
 /**
  * Last hits received from the drum kit, before any processing.
@@ -46,6 +47,7 @@ public:
 	typedef std::vector<Hit> List;
 
 	static const size_t MAX_HITS = 5000;
+	static const char* const CSV_HEADER;
 
 signals:
 	void changed();
@@ -56,6 +58,11 @@ public:
 
 	const List& getHits() const {return _hits;}
 	void clear();
+
+	/**
+	 * Replace the hits by the ones of a session.
+	 */
+	void setHits(const MidiSession& session);
 
 	/**
 	 * @return true if some hits were received since the last save

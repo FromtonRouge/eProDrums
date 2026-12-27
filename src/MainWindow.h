@@ -40,6 +40,9 @@
 class ParamItemProxyModel;
 class Settings;
 class HitHistory;
+class MidiSession;
+class TimeBar;
+class QTimer;
 class MidiDevicesWidget;
 class QSpinBox;
 class QDoubleSpinBox;
@@ -67,6 +70,9 @@ private slots:
 	void on_actionOpen_triggered();
 	void on_actionSave_triggered();
 	void on_actionSave_As_triggered();
+	void on_actionOpen_Session_triggered();
+	void on_actionSave_Session_triggered();
+	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
 	void on_actionAbout_triggered();
@@ -77,6 +83,7 @@ private slots:
 	void onInputBufferChanged(int);
 	void onMidiEngineStarted();
 	void onMidiEngineStopped();
+	void onReplayTimeout();
 	void onSlotChanged(const Slot::Ptr&);
 
 protected:
@@ -91,6 +98,8 @@ private:
 	Slot::Ptr	createDefaultSlot(const QString& szSlotName = QString("default"));
 	Slot::Ptr	getCurrentSlot() const;
 	void		selectLastSlot();
+	void		showSession(const QString& szName);
+	void		scheduleReplay();
 
 private:
 	boost::iostreams::stream_buffer<StreamSink> _streamBuffer;
@@ -107,6 +116,11 @@ private:
 	QProcess*				_pProcessAssistant;
 	MidiDevicesWidget*		_pMidiDevicesWidget;
 	HitHistory*				_pHitHistory;
+	MidiSession*			_pSession;
+	QString					_szSessionName;			///< Empty if no session is replayed
+	QLabel*					_pLabelSession;
+	QTimer*					_pTimerReplay;
+	TimeBar*				_pTimeBar;
 	QSpinBox*				_pSpinBoxInputBuffer;
 	QDoubleSpinBox*			_pAverageLatency;
 	QUndoStack*				_pUndoStack;

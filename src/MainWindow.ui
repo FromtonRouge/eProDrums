@@ -73,6 +73,10 @@
     <addaction name="actionSave"/>
     <addaction name="actionSave_As"/>
     <addaction name="separator"/>
+    <addaction name="actionOpen_Session"/>
+    <addaction name="actionSave_Session"/>
+    <addaction name="actionReplay_Session"/>
+    <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
    <widget class="QMenu" name="menuEdit">
@@ -282,6 +286,45 @@
    </property>
    <property name="text">
     <string>Save As...</string>
+   </property>
+  </action>
+  <action name="actionOpen_Session">
+   <property name="icon">
+    <iconset resource="EProDrums.qrc">
+     <normaloff>:/icons/blue-folder-open-film.png</normaloff>:/icons/blue-folder-open-film.png</iconset>
+   </property>
+   <property name="text">
+    <string>Open Session...</string>
+   </property>
+   <property name="statusTip">
+    <string>Open a recorded session and display it with the current settings</string>
+   </property>
+  </action>
+  <action name="actionSave_Session">
+   <property name="icon">
+    <iconset resource="EProDrums.qrc">
+     <normaloff>:/icons/blue-document-film.png</normaloff>:/icons/blue-document-film.png</iconset>
+   </property>
+   <property name="text">
+    <string>Save Session...</string>
+   </property>
+   <property name="statusTip">
+    <string>Save everything the drum kit has sent since the last start, to replay it later without the drum kit</string>
+   </property>
+  </action>
+  <action name="actionReplay_Session">
+   <property name="icon">
+    <iconset resource="EProDrums.qrc">
+     <normaloff>:/icons/clock-history.png</normaloff>:/icons/clock-history.png</iconset>
+   </property>
+   <property name="text">
+    <string>Replay Session</string>
+   </property>
+   <property name="statusTip">
+    <string>Stop the midi engine and display the last session with the current settings</string>
+   </property>
+   <property name="shortcut">
+    <string>F5</string>
    </property>
   </action>
   <action name="actionQuit">

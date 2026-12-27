@@ -38,6 +38,9 @@ public:
 	TimeBar(QWidget* pParent);
 	virtual ~TimeBar();
 
+	/// No signal is emitted
+	void setTimes(int value, int maximum);
+
 public slots:
 	void onTimeSliderChanged(int);
 	void onTimeSpinBoxChanged(int);

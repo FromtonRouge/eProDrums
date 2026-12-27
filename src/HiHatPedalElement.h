@@ -95,6 +95,11 @@ public:
 	bool	isAboveHalfOpen() const;
 	void	setAboveHalfOpen(bool state);
 
+	/// To call when the clock restarts at 0, the position of the pedal is kept
+	void	resetTimes();
+	/// Same state as a new pedal, the settings are kept
+	void	resetState();
+
 
 	/* TODO
 	void setBlueDetectionByPosition(const Property::Value& state);

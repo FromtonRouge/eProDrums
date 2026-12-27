@@ -65,6 +65,8 @@ public:
 	 */
 	QString getTriggersConfigFile() const;
 	void setTriggersConfigFile(const QString& filePath);
+	QString getSessionDir() const;
+	void setSessionDir(const QString& dir);
 
 public:
 	std::string getMidiIn() const;

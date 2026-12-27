@@ -26,6 +26,8 @@
 #include "EProPlotCurve.h"
 #include "MidiMessage.h"
 
+#include <qwt_interval.h>
+
 #include <boost/filesystem.hpp>
 
 class EProPlot;
@@ -52,6 +54,11 @@ public:
 
 	void replot();
 	void clearPlots();
+
+	/// To call before and after a replay: the graph does not follow the time meanwhile
+	void beginReplay();
+	/// @param startTime First time to display, -1 to keep the zone displayed before the replay
+	void endReplay(int startTime);
 	void setCurveVisibility(EProPlotCurve* pCurve, bool state);
 
 	void loadCurveVisibility();
@@ -99,6 +106,10 @@ private:
 	EProPlotZoomer*		_pPlotZoomer;
 
 	bool				_bRedrawState;
+	bool				_bReplay;
+	int					_replayStartTime;
+	QwtInterval			_timesBeforeReplay;
+	QwtInterval			_valuesBeforeReplay;
 	QTimer*				_pRedrawTimer;
 	int					_redrawPeriod;
 

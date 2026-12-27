@@ -30,6 +30,7 @@
 #include "HitFilter.h"
 
 #include "MidiMessage.h"
+#include "MidiSession.h"
 #include "MidiDevice.h"
 
 #include <boost/filesystem.hpp>
@@ -65,6 +66,14 @@ public:
 	void processMidi(PtTimestamp timestamp);
 	void transform(MidiMessage& currentMsg);
 
+	bool isRunning() const {return _running;}
+
+	/**
+	 * Process a whole session at once with the current settings, the engine must be stopped.
+	 * The same signals as in real time are emitted (except signalMidiIn and signalAverageLatency) but nothing is sent to the midi out.
+	 */
+	void replay(const MidiSession::List& messages);
+
 	void onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&);
 
 public slots:
@@ -77,7 +86,11 @@ private slots:
 	void pollMidi();
 
 private:
+	void processMessage(MidiMessage& midiMessage);
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
+	PtTimestamp getCurrentTime() const;
+	void reset();
+	void resetHiHat();
 	bool classify(MidiMessage& midiMessage);
 	bool isFalseHit(MidiMessage& midiMessage);
 	void notifyIgnoredHit(MidiMessage& midiMessage);
@@ -120,4 +133,6 @@ private:
 	QTimer						_pollTimer;
 	QElapsedTimer				_midiClock;
 	bool						_running;
+	bool						_bReplay;
+	PtTimestamp					_replayTime;
 };
