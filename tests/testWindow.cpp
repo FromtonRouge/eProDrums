@@ -224,6 +224,13 @@ public:
 		pButton->click();
 	}
 
+	void sendMouse(QEvent::Type type, const QPoint& position)
+	{
+		QWidget* pCanvas = pWindow->findChild<EProPlot*>()->canvas();
+		QMouseEvent event(type, position, pCanvas->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(pCanvas, &event);
+	}
+
 	QwtPlotCurve* getCurve(const QString& title) const
 	{
 		for (QwtPlotItem* pItem : pWindow->findChild<EProPlot*>()->itemList(QwtPlotItem::Rtti_PlotCurve))
@@ -267,14 +274,6 @@ public:
 
 	std::unique_ptr<MainWindow>	pWindow;
 	SlotListView*				pSlots;
-
-private:
-	void sendMouse(QEvent::Type type, const QPoint& position)
-	{
-		QWidget* pCanvas = pWindow->findChild<EProPlot*>()->canvas();
-		QMouseEvent event(type, position, pCanvas->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton, Qt::NoModifier);
-		QApplication::sendEvent(pCanvas, &event);
-	}
 
 private:
 	QTemporaryDir _dir;
@@ -1724,6 +1723,122 @@ TEST(window, "scrolling of the graph")
 
 	select(1, 0);
 	CHECK(!QSettings().value("ContinuousScrolling").toBool());
+}
+
+TEST(window, "zoom of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	QWidget* pCanvas = pPlot->canvas();
+	const auto getTimeAt = [&](double x) {return pPlot->canvasMap(QwtPlot::xBottom).invTransform(x);};
+	const auto getWidth = [&](QwtAxisId axis) {return pPlot->axisScaleDiv(axis).interval().width();};
+	const auto isNear = [](double a, double b) {return std::abs(a-b)<0.01;};
+	const auto turnWheel = [&](double x, int delta)
+	{
+		const QPointF position(x, pCanvas->height()/3);
+		QWheelEvent event(position, pCanvas->mapToGlobal(position), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(pCanvas, &event);
+		QApplication::processEvents();
+	};
+
+	for (const char* szMode : {"buttonLanes", "buttonClassic"})
+	{
+		bench.pWindow->findChild<QPushButton*>(szMode)->click();
+		bench.wait(30);
+		for (double position : {0.1, 0.5, 0.9})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+			pPlot->replot();
+			const double x = std::floor(pCanvas->width()*position);
+			const double time = getTimeAt(x);
+			for (int delta : {120, 120, -120, 60}) // Forward to zoom in
+			{
+				const double width = getWidth(QwtPlot::xBottom);
+				turnWheel(x, delta);
+				CHECK(isNear(getWidth(QwtPlot::xBottom), width*std::pow(0.9, delta/120.)));
+				CHECK(isNear(getTimeAt(x), time)); // The time under the mouse does not move
+				CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).lowerBound(), 0.);
+				CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).upperBound(), 127.);
+			}
+		}
+	}
+
+	// Ctrl + drag and middle button: only the time too
+	const auto drag = [&](Qt::MouseButton button, Qt::KeyboardModifiers modifiers, const QPoint& from, const QPoint& to)
+	{
+		const auto send = [&](QEvent::Type type, const QPoint& position, Qt::MouseButton changed, Qt::MouseButtons buttons)
+		{
+			QMouseEvent event(type, position, pCanvas->mapToGlobal(position), changed, buttons, modifiers);
+			QApplication::sendEvent(pCanvas, &event);
+		};
+		send(QEvent::MouseButtonPress, from, button, button);
+		send(QEvent::MouseMove, (from+to)/2, Qt::NoButton, button);
+		send(QEvent::MouseMove, to, Qt::NoButton, button);
+		send(QEvent::MouseButtonRelease, to, button, Qt::NoButton);
+		QApplication::processEvents();
+	};
+	for (const char* szMode : {"buttonLanes", "buttonClassic"})
+	{
+		bench.pWindow->findChild<QPushButton*>(szMode)->click();
+		bench.wait(30);
+		for (bool bZoom : {true, false})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+			pPlot->replot();
+			const QPoint from(100, 60);
+			const QPoint to(250, 200);
+			const double first = getTimeAt(from.x());
+			const double last = getTimeAt(to.x());
+			drag(bZoom ? Qt::LeftButton : Qt::MiddleButton, bZoom ? Qt::ControlModifier : Qt::NoModifier, from, to);
+			const QwtInterval times = pPlot->axisScaleDiv(QwtPlot::xBottom).interval();
+			CHECK(std::abs(times.minValue()-(bZoom ? first : 10000-(last-first)))<20);
+			CHECK(std::abs(times.width()-(bZoom ? last-first : 5000))<20);
+			CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).lowerBound(), 0.);
+			CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).upperBound(), 127.);
+		}
+	}
+
+	// Double-click: default length, around the mouse too
+	for (double start : {10000., 100.})
+	{
+		for (int x : {60, 300})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, start, start+800);
+			pPlot->replot();
+			const double time = getTimeAt(x);
+			bench.sendMouse(QEvent::MouseButtonPress, QPoint(x, 60));
+			bench.sendMouse(QEvent::MouseButtonRelease, QPoint(x, 60));
+			CHECK(isNear(getWidth(QwtPlot::xBottom), 800));
+			bench.sendMouse(QEvent::MouseButtonDblClick, QPoint(x, 60));
+			bench.sendMouse(QEvent::MouseButtonRelease, QPoint(x, 60));
+			QApplication::processEvents();
+			CHECK(isNear(getWidth(QwtPlot::xBottom), 5000));
+			CHECK(isNear(getTimeAt(x), time) || start<1000);
+			CHECK((pPlot->axisScaleDiv(QwtPlot::xBottom).lowerBound()==0)==(start<1000)); // Nothing before 0
+			CHECK_EQUAL(getWidth(QwtPlot::yLeft), 127.);
+		}
+	}
+
+	// Same width everywhere, with or without a label on the border
+	pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+	pPlot->replot();
+	const double right = pPlot->canvasMap(QwtPlot::xBottom).p2();
+	for (int start=10000; start<=12000; start+=130)
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, start, start+5000);
+		pPlot->replot();
+		QApplication::processEvents();
+		CHECK_EQUAL(pPlot->canvasMap(QwtPlot::xBottom).p2(), right);
+	}
+
+	// With the keyboard, around the middle
+	pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+	pPlot->replot();
+	QKeyEvent event(QEvent::KeyPress, Qt::Key_Plus, Qt::NoModifier, "+");
+	QApplication::sendEvent(pCanvas, &event);
+	CHECK(isNear(pPlot->axisScaleDiv(QwtPlot::xBottom).lowerBound(), 10250));
+	CHECK(isNear(pPlot->axisScaleDiv(QwtPlot::xBottom).upperBound(), 14750));
+	CHECK_EQUAL(getWidth(QwtPlot::yLeft), 127.);
 }
 
 TEST(window, "grid of the graph")

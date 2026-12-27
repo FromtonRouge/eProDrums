@@ -55,6 +55,10 @@ public:
 	int getDefaultScaleLength() const {return _defaultScaleLength;}
 	void setLastTime(int t) {_lastTime = t;}
 
+	/// Default length around this position: the time under it does not move, except to avoid the empty space before 0
+	/// @param x Position in the canvas, in pixels
+	void resetZoomAround(double x);
+
 	/// Hidden by default, it can be confused with the beats
 	bool isGridVisible() const;
 	void setGridVisible(bool bVisible);
@@ -86,6 +90,11 @@ public:
 	QwtScaleMap getLaneMap(int lane, const QwtScaleMap& yMap) const;
 	/// The item follows the lane of a curve, NULL for the full height
 	void setItemLane(const QwtPlotItem* pItem, const EProPlotCurve* pCurve);
+
+	/// Space for half of a label on the right of the time axis. The width of the graph does not depend anymore on the
+	/// labels displayed near the border, otherwise it would change while the graph is moved or zoomed.
+	/// @param label One of the widest labels, only its width is used
+	static void setRightMargin(QwtPlot* pPlot, const QString& label);
 
 	virtual void replot() override;
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent) override;

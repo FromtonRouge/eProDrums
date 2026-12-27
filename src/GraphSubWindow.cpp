@@ -188,6 +188,11 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QW
 	connect(_pPlotZoomer, SIGNAL(inRectSelection(bool)), this, SLOT(onRectSelection(bool)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseClicked(const QPoint&)), this, SLOT(onLeftMouseClicked(const QPoint&)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseReleased(const QPoint&)), this, SLOT(onLeftMouseReleased(const QPoint&)));
+	connect(_pPlotZoomer, &EProPlotZoomer::leftMouseDoubleClicked, this, [this](const QPoint& position)
+	{
+		_pPlot->resetZoomAround(position.x());
+		_pPlotZoomer->refreshTracker();
+	});
 	_pPlotZoomer->setEnabled(true);
 	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getInfo(point, pointInPixel);});
 
@@ -315,7 +320,7 @@ void GraphSubWindow::updatePads()
 void GraphSubWindow::setLanesVisible(bool state)
 {
 	_pPlot->setAxisScale(QwtPlot::yLeft, 0, 127);
-	_pPlotZoomer->setTimeOnly(state);
+	_pPlotZoomer->setLanesVisible(state);
 	_curveIgnored->showMarkers(false); // Its marker is in a lane
 	_pPlot->setLanesVisible(state);
 	replot();

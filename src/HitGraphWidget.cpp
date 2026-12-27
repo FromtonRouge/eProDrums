@@ -508,6 +508,7 @@ void HitGraphWidget::setTimeRange(double start, double length)
 	_length = std::min(std::max(length, MIN_LENGTH), total);
 	_start = std::max(_firstTime, std::min(start, _firstTime+total-_length));
 	_pPlotTime->setAxisScale(QwtPlot::xBottom, _start, _start+_length);
+	EProPlot::setRightMargin(_pPlotTime, QString::number(int(_lastTime/1000))+".88"); // The graph can be zoomed down to 200 ms
 	updateScrollBar();
 	_pPlotTime->replot();
 }
@@ -584,7 +585,9 @@ bool HitGraphWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 		}
 	case QEvent::MouseButtonDblClick:
 		{
-			setTimeRange(_start+(_length-DEFAULT_LENGTH)/2, DEFAULT_LENGTH);
+			// Like the wheel, the time under the cursor does not move
+			const double time = xMap.invTransform(static_cast<QMouseEvent*>(pEvent)->pos().x());
+			setTimeRange(time-(time-_start)/_length*DEFAULT_LENGTH, DEFAULT_LENGTH);
 			break;
 		}
 	default:

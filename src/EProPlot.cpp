@@ -24,9 +24,11 @@
 #include "Icons.h"
 
 #include <qwt_plot_grid.h>
+#include <qwt_scale_draw.h>
 #include <qwt_scale_widget.h>
 #include <qwt_scale_map.h>
 #include <algorithm>
+#include <cmath>
 #include <QPainter>
 #include <qwt_plot_marker.h>
 #include <qwt_text.h>
@@ -331,7 +333,27 @@ void EProPlot::replot()
 	{
 		updateLanes();
 	}
+	updateAxes(); // The margin depends on the new scale
+	const double end = std::floor(axisScaleDiv(QwtPlot::xBottom).upperBound());
+	setRightMargin(this, axisScaleDraw(QwtPlot::xBottom)->label(end).text());
 	QwtPlot::replot();
+}
+
+void EProPlot::setRightMargin(QwtPlot* pPlot, const QString& label)
+{
+	QString text(label);
+	for (QChar& rChar : text)
+	{
+		rChar = rChar.isDigit() ? QChar('8') : rChar; // Same width for all the numbers
+	}
+	QwtScaleWidget* pScale = pPlot->axisWidget(QwtPlot::xBottom);
+	int start, end;
+	pScale->getMinBorderDist(start, end);
+	const int margin = int(std::ceil(QwtText(text).textSize(pScale->font()).width()/2))+1;
+	if (margin!=end)
+	{
+		pScale->setMinBorderDist(start, margin);
+	}
 }
 
 /**
@@ -431,6 +453,15 @@ void EProPlot::clear()
 			pCurve->clear();
 		}
 	}
+}
+
+void EProPlot::resetZoomAround(double x)
+{
+	const QwtScaleMap map = canvasMap(QwtPlot::xBottom);
+	const double time = map.invTransform(x);
+	const double start = std::max(0., time-(time-map.s1())/(map.s2()-map.s1())*_defaultScaleLength);
+	setAxisScale(QwtPlot::xBottom, start, start+_defaultScaleLength);
+	replot();
 }
 
 void EProPlot::onResetZoom()
