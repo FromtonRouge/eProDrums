@@ -31,6 +31,10 @@
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
 
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <string>
 #include <vector>
 
 typedef std::vector<int> Beats;
@@ -253,6 +257,203 @@ TEST(yarg, "one signal at the beginning of each song")
 	wait(1700);
 	CHECK_EQUAL(songs.size(), count+2);
 	CHECK(songs.back().empty());
+}
+
+/**
+ * Same rules as YARG for the charts without beats.
+ */
+static int getYargBeat(int index, int beatCount, int beatUnit)
+{
+	const int beat = index%beatCount;
+	if (beat==0)
+	{
+		return MidiSession::BEAT_MEASURE;
+	}
+	if (beatUnit<=4)
+	{
+		return MidiSession::BEAT_STRONG;
+	}
+	return beat%(beatUnit/4)==0 && beat!=beatCount-1 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_WEAK;
+}
+
+/**
+ * Plays the measures of a chart.
+ */
+class SongPlayer
+{
+public:
+	SongPlayer(): speed(1), _time(1000), _index(0) {}
+
+	/// @param quarters Duration of a beat
+	void play(int type, double bpm, double quarters)
+	{
+		const int JITTER[] = {0, 11, 4, 18, 7, 15, 2}; // YARG is late
+		tempo.addBeat(type, std::round(bpm), std::llround(_time)+JITTER[_index++%7]);
+		_time += quarters*60000/bpm/speed;
+	}
+
+	void playMeasure(double bpm, int beatCount, int beatUnit)
+	{
+		for (int i=0; i<beatCount; ++i)
+		{
+			play(getYargBeat(i, beatCount, beatUnit), bpm, 4./beatUnit);
+		}
+	}
+
+	void pause(int duration) {_time += duration;}
+
+	std::string getResult() const
+	{
+		const SongRhythm& rhythm = tempo.getRhythm();
+		return QString("%1 %2/%3").arg(rhythm.bpm).arg(rhythm.beatCount).arg(rhythm.beatUnit).toStdString();
+	}
+
+	SongTempo	tempo;
+	double		speed;	///< Selected in the game
+
+private:
+	double	_time;
+	int		_index;
+};
+
+TEST(yarg, "tempo and time signature of a song")
+{
+	for (double speed : {0.5, 0.75, 1., 1.5})
+	{
+		for (const std::pair<int, int>& signature : std::vector<std::pair<int, int>>{{4, 4}, {3, 4}, {5, 4}, {7, 4}, {6, 4}, {6, 8}, {9, 8}, {12, 8}, {5, 8}, {7, 8}, {4, 8}, {7, 16}, {9, 16}, {12, 16}})
+		{
+			for (int bpm : {60, 125, 180})
+			{
+				SongPlayer player;
+				player.speed = speed;
+				for (int i=0; i<3; ++i)
+				{
+					CHECK_EQUAL(player.tempo.getRhythm().isValid(), i>1);
+					player.playMeasure(bpm, signature.first, signature.second);
+				}
+				CHECK_EQUAL(player.getResult(), QString("%1 %2/%3").arg(bpm).arg(signature.first).arg(signature.second).toStdString());
+			}
+		}
+	}
+
+	// Without accent, only the duration can tell it
+	for (const std::pair<int, int>& signature : std::vector<std::pair<int, int>>{{2, 4}, {3, 8}, {2, 8}, {5, 16}, {3, 16}})
+	{
+		SongPlayer player;
+		for (int i=0; i<6; ++i)
+		{
+			player.playMeasure(110, signature.first, signature.second);
+		}
+		CHECK_EQUAL(player.getResult(), QString("110 %1/%2").arg(signature.first).arg(signature.second).toStdString());
+	}
+}
+
+TEST(yarg, "tempo of the charts of Rock Band")
+{
+	// Their beats are chosen by the authors: count, duration in quarter notes
+	const auto play = [](int count, double quarters)
+	{
+		SongPlayer player;
+		for (int i=0; i<4*count; ++i)
+		{
+			player.play(i%count ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE, 150, quarters);
+		}
+		return player.getResult();
+	};
+	CHECK_EQUAL(play(4, 1), std::string("150 4/4"));
+	CHECK_EQUAL(play(2, 1.5), std::string("150 6/8"));
+	CHECK_EQUAL(play(4, 1.5), std::string("150 12/8"));
+	CHECK_EQUAL(play(2, 2), std::string("150 4/4")); // Fast song
+	CHECK_EQUAL(play(8, 0.5), std::string("150 4/4")); // Slow song
+	CHECK_EQUAL(play(7, 0.5), std::string("150 7/8"));
+}
+
+TEST(yarg, "changes in a song")
+{
+	SongPlayer player;
+	const auto play = [&player](int count, double bpm, int beatCount, int beatUnit)
+	{
+		for (int i=0; i<count; ++i)
+		{
+			player.playMeasure(bpm, beatCount, beatUnit);
+		}
+		return player.getResult();
+	};
+	CHECK_EQUAL(play(1, 120, 4, 4), std::string("0 0/0"));
+	CHECK_EQUAL(play(6, 120, 4, 4), std::string("120 4/4"));
+
+	// A single measure
+	CHECK_EQUAL(play(1, 120, 2, 4), std::string("120 4/4"));
+	CHECK_EQUAL(play(3, 120, 4, 4), std::string("120 4/4"));
+	CHECK_EQUAL(play(1, 120, 7, 8), std::string("120 4/4"));
+	CHECK_EQUAL(play(1, 120, 4, 4), std::string("120 4/4"));
+
+	// A pause and a jump
+	player.pause(3000);
+	CHECK_EQUAL(play(1, 120, 4, 4), std::string("120 4/4"));
+	player.play(MidiSession::BEAT_STRONG, 120, 1);
+	CHECK_EQUAL(play(2, 120, 4, 4), std::string("120 4/4"));
+
+	// Other parts
+	CHECK_EQUAL(play(3, 90, 6, 8), std::string("90 6/8"));
+	CHECK_EQUAL(play(3, 160, 4, 4), std::string("160 4/4"));
+
+	// Live recording: the tempo is different at each measure
+	for (double bpm : {161.4, 158.6, 160.3, 159.1, 160.8, 159.6, 160.2, 159.9})
+	{
+		play(1, bpm, 4, 4);
+	}
+	CHECK_EQUAL(player.getResult(), std::string("160 4/4"));
+
+	// Next song
+	player.tempo.reset();
+	CHECK_EQUAL(play(1, 100, 3, 4), std::string("0 0/0"));
+	CHECK_EQUAL(play(1, 100, 3, 4), std::string("100 3/4"));
+
+	// Unknown tempo
+	player.tempo.reset();
+	for (int i=0; i<8; ++i)
+	{
+		player.tempo.addBeat(i%4 ? 1 : 0, i<4 ? 0 : std::numeric_limits<double>::quiet_NaN(), 1000+i*500);
+	}
+	CHECK_EQUAL(player.getResult(), std::string("0 0/0"));
+}
+
+static void setBpm(QByteArray& rDatagram, float bpm)
+{
+	std::memcpy(rDatagram.data()+9, &bpm, sizeof(bpm)); // Little endian
+}
+
+TEST(yarg, "the rhythm of the song is sent when it changes")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	for (int version : {4, 5})
+	{
+		YargListener listener;
+		std::vector<std::string> rhythms;
+		QObject::connect(&listener, &YargListener::signalRhythm, [&rhythms](const SongRhythm& rhythm)
+		{
+			rhythms.push_back(QString("%1 %2/%3").arg(rhythm.bpm).arg(rhythm.beatCount).arg(rhythm.beatUnit).toStdString());
+		});
+		qint64 time = 1000;
+		const auto play = [&](int scene, int pause, int beatCount)
+		{
+			for (int i=0; i<beatCount; ++i)
+			{
+				QByteArray datagram = createDatagram(i%3 ? 1 : 0, version, scene, pause);
+				setBpm(datagram, 128);
+				listener.processDatagram(datagram, QHostAddress("192.0.2.1"), time);
+				time += 469;
+			}
+		};
+		play(2, 1, 10);
+		CHECK_EQUAL(rhythms, (std::vector<std::string>{"0 0/0", "128 3/4"}));
+		play(3, 0, 10); // Score: the last rhythm is still valid
+		CHECK_EQUAL(int(rhythms.size()), 2);
+		play(2, 1, 3);
+		CHECK_EQUAL(rhythms, (std::vector<std::string>{"0 0/0", "128 3/4", "0 0/0"}));
+	}
 }
 
 TEST(yarg, "the songs are saved in the session")

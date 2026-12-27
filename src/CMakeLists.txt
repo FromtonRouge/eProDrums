@@ -76,6 +76,7 @@ set(EPRODRUMS_HEADERS
     MetronomeSounds.h
     MetronomeSoundsDlg.h
     MetronomeWidget.h
+    SongTempo.h
     TapTempo.h
     TimingStats.h
     TimingWidget.h
@@ -191,6 +192,7 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    SongTempo.cpp
     Theme.cpp
     TimeBar.cpp
     ToggleSwitch.cpp

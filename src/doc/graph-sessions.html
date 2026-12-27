@@ -94,7 +94,7 @@
 <ul>
 <li><b>Play</b> starts it and <b>Stop</b> stops it. Ctrl+M does the same, even if the dock is behind another one. The sound comes out of the default sound device of the computer.</li>
 <li>Change the <b>tempo</b> with its value, the slider, or the buttons <b>-5</b> and <b>+5</b>: useful to play an exercise faster and faster. The slider goes from 40 to 240, type the other tempos.</li>
-<li>If you do not know the tempo, use <b>Tap</b>: see below.</li>
+<li>If you do not know the tempo, use the one of the <a href="#song-tempo">song of YARG</a>, or <b>Tap</b>: see below.</li>
 <li>The <b>time signature</b> can be 4/4, 7/8, 31/4... The first number is the count of beats in a measure, the second one the note of a beat.</li>
 <li>The list next to the tempo is the <b>BPM basis</b>: the note counted by the tempo. It becomes a dotted quarter note in 6/8, 9/8 or 12/8, and a quarter note again in the other time signatures. You can select another one afterwards.</li>
 <li>The <b>grid</b> has one column per beat and one row per sound: <b>A</b>, <b>B</b>, <b>C</b> and <b>D</b>. Click in a row to select the sound of a beat, click on its dot to make it silent. By default A is the first beat of a measure.</li>
@@ -107,7 +107,24 @@
 <p>Click also on Start to see the clicks in the graph, behind your hits: you see if you play early or late. They are saved in the session. To hide them, right-click on the graph and uncheck <b>Metronome</b>.</p>
 <p align="center"><img src="images/screen-metronome-graph.png" alt="Clicks of the metronome behind the hits" /></p>
 <p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones. To have the numbers, see <a href="#timing">Are you early or late?</a></p>
-<h3><a name="tap-tempo"></a>Find the tempo of a song</h3>
+<h3><a name="song-tempo"></a>Practice a song of YARG</h3>
+<p>You have failed a song? eProDrums knows its tempo and its time signature: practice it with the metronome, then try again.</p>
+<p align="center"><img src="images/screen-metronome-song.png" alt="Tempo of the last song in the metronome" /></p>
+<ol>
+<li>Display the <a href="#beats">beats of the song</a> in the graph: without them eProDrums does not listen to YARG. You need it only once.</li>
+<li>Play the song in YARG. Its name, its tempo and its time signature appear in the metronome after the first measure, and stay there when you leave the song.</li>
+<li>Click on <b>Use</b>, then on <b>Play</b>. The buttons <b>-5</b> and <b>+5</b> are useful to begin slower.</li>
+</ol>
+<ul>
+<li>If the tempo or the time signature changes during the song, you have the ones of the last part that you played: the part where you failed. A single different measure is ignored.</li>
+<li>It is the real tempo of the song, even if you play it slower in the game. YARG rounds it to a whole number.</li>
+<li>In 6/8, 9/8 or 12/8 the tempo counts the dotted quarter notes, as usual in the metronome.</li>
+<li>YARG does not send the time signature: eProDrums finds it with the first beats of the measures and the accents. It can be wrong in some charts, for example 4/4 instead of 2/2. Change it if necessary.</li>
+<li>The metronome never changes alone, and it is not synchronized with the game: do not use it while you play in YARG.</li>
+<li>Rock Band does not send its tempo: use Tap.</li>
+</ul>
+
+<h3><a name="tap-tempo"></a>Find the tempo of another song</h3>
 <p>Listen to the song and click on <b>Tap</b> on each beat. After the first click, you can also use any key of the keyboard, or hit a pad of your drum kit.</p>
 <p align="center"><img src="images/screen-metronome-tap.png" alt="Tempo found with the taps" /></p>
 <ul>
@@ -148,7 +165,7 @@
 <li>The metronome stops if the clock stops, for example if the cable is unplugged.</li>
 </ul>
 
-<p>The metronome does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
+<p>The metronome can <a href="#song-tempo">use the tempo of a song of YARG</a>, but it does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
 
 <h2><a name="timing"></a>Are you early or late?</h2>
 <p>The dock <b>Timing</b>, behind the slots and the metronome, compares your hits with the clicks of the metronome. Click on Start, play the metronome and hit your pads: the result is updated while you play.</p>

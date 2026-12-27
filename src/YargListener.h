@@ -20,6 +20,8 @@
 // ============================================================ 
 #pragma once
 
+#include "SongTempo.h"
+
 #include <QtCore/QByteArray>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
@@ -43,6 +45,9 @@ signals:
 	/// A song starts
 	/// @param name Empty if it is not known
 	void signalSong(const QString& name);
+
+	/// Tempo and time signature of the current part of the song. Not valid when a song starts, unchanged after its end
+	void signalRhythm(const SongRhythm&);
 
 public:
 	/// Where to listen, only changed by the tests
@@ -100,6 +105,7 @@ private:
 	QHostAddress				_source;		///< The only YARG used, null if there is none
 	qint64						_sourceTime;	///< Time of its last datagram
 	qint64						_lastBeatTime;	///< -1 if there is no previous beat
+	SongTempo					_tempo;
 	QString						_directory;
 	int							_songRequest;	///< Number of the last name to read, the older ones are ignored
 	bool						_bSong;			///< A song is playing or paused

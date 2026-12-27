@@ -749,6 +749,17 @@ namespace
 			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), widget.findChild<QDoubleSpinBox*>("spinBoxBpm")->geometry().bottom()+8));
 		}
 		{
+			Metronome metronome;
+			MetronomeWidget widget(&metronome, nullptr);
+			widget.setSongName("My Song - My Band");
+			widget.setSongRhythm(SongRhythm(142, 4, 4));
+			widget.resize(pMetronome->widget()->width(), widget.sizeHint().height());
+			widget.show();
+			wait(100);
+			const QImage image = widget.grab().toImage();
+			writer.save("screen-metronome-song.png", image.copy(0, 0, image.width(), widget.findChild<QComboBox*>("comboBoxBeatUnit")->geometry().bottom()+8));
+		}
+		{
 			MetronomeSoundsDlg dlg(MetronomeSounds(), nullptr);
 			dlg.show();
 			wait(100);

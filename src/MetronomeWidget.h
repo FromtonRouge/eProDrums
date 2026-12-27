@@ -27,6 +27,7 @@
 #include <QtCore/QVariantMap>
 #include <QtWidgets/QWidget>
 
+#include "SongTempo.h"
 #include "TapTempo.h"
 
 struct ClickPattern;
@@ -72,6 +73,12 @@ public:
 	/// Why the clock can't be received, empty if there is no error
 	void setClockError(const QString& error);
 
+	/// Name of the song which starts in the game, can be empty
+	void setSongName(const QString& name);
+
+	/// Its tempo, only used by the metronome when the user asks it. Not valid when a song starts
+	void setSongRhythm(const SongRhythm& rhythm);
+
 	/// @param state false if the hits on the drum kit are not received
 	void setPadsAvailable(bool state);
 
@@ -101,11 +108,14 @@ private slots:
 	void onDivision();
 	void onDefaultPattern();
 	void onSounds();
+	void onUseSong();
 
 private:
 	Rhythm readRhythm() const;
 	void showPattern();
 	void showTempo();
+	void showSong();
+	Rhythm getSongRhythm() const;
 	void showMuting();
 	void updatePatternHeight();
 	void addTap(double time, bool bPad);
@@ -141,6 +151,12 @@ private:
 	QComboBox*			_pComboBoxClock;
 	QLabel*				_pLabelClock;
 	QString				_clockError;
+	QLabel*				_pLabelSongTitle;
+	QLabel*				_pLabelSong;
+	QPushButton*		_pButtonSong;
+	QString				_songName;
+	QString				_nextSongName;	///< Its tempo is not known yet
+	SongRhythm			_songRhythm;
 	double				_tempo;			///< Of the midi clock, 0 if nothing is received
 	QElapsedTimer		_tapTimer;
 	TapTempo			_tapTempo;
@@ -148,6 +164,7 @@ private:
 	bool				_bPadTaps;		///< The current taps are hits on the drum kit
 	QTimer				_padTimer;		///< End of the taps
 	bool				_bListeningPads;
+	bool				_bCurrentSong;	///< The tempo displayed is the one of the current song
 	QLabel*				_pLabelTapHint;	///< Before the second tap
 	QWidget*			_pTapPanel;		///< Only visible after a tap
 	QLabel*				_pLabelTaps;

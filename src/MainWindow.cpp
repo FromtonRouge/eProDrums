@@ -348,6 +348,8 @@ MainWindow::MainWindow():
 		_pSettings->setMetronomeRhythm(rhythm);
 		updateMetronomeButtons();
 	});
+	connect(_pYargListener, &YargListener::signalSong, _pMetronomeWidget, &MetronomeWidget::setSongName); // Even if the drum kit is not started
+	connect(_pYargListener, &YargListener::signalRhythm, _pMetronomeWidget, &MetronomeWidget::setSongRhythm);
 	connect(_pMetronome, &Metronome::signalRunning, this, &MainWindow::updateMetronomeButtons);
 	connect(_pMetronome, &Metronome::signalTempo, this, &MainWindow::updateMetronomeButtons);
 	updateMetronomeButtons();

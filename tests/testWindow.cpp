@@ -92,6 +92,7 @@
 #include <qwt_text.h>
 
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <memory>
 
@@ -1278,6 +1279,114 @@ TEST(window, "tempo of the taps on the metronome")
 	WindowBench bench(QKeySequence(), true); // Next start
 	CHECK(bench.pWindow->findChild<QPushButton*>("pushButtonAverage")->isChecked());
 	CHECK_EQUAL(bench.pWindow->findChild<QComboBox*>("comboBoxPause")->currentData().toInt(), 5);
+}
+
+TEST(window, "the metronome uses the tempo of the song of YARG")
+{
+	const QTemporaryDir dir;
+	const auto writeSong = [&dir](const QByteArray& content)
+	{
+		QFile file(dir.filePath("currentSong.txt"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(content);
+	};
+	writeSong("My <b>Song</b>\nMy Band");
+	YargListener::defaultDirectory = dir.path();
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+	QLabel* pSong = pWidget->findChild<QLabel*>("labelSong");
+	QPushButton* pUse = pWidget->findChild<QPushButton*>("pushButtonSong");
+	QComboBox* pClock = pWidget->findChild<QComboBox*>("comboBoxClock");
+	const Rhythm& rhythm = bench.pWindow->findChild<Metronome*>()->getRhythm();
+	qint64 time = 1000;
+	const auto send = [&](int beat, float bpm, int scene=2, int pause=1)
+	{
+		QByteArray datagram(66, 0);
+		datagram.replace(0, 4, "GRAY");
+		datagram[4] = 5;
+		datagram[6] = char(scene);
+		datagram[7] = char(pause);
+		std::memcpy(datagram.data()+9, &bpm, sizeof(bpm));
+		datagram[40] = char(beat);
+		pListener->processDatagram(datagram, QHostAddress::LocalHost, time);
+	};
+	const auto play = [&](float bpm, int beatCount, int beatUnit, int measureCount)
+	{
+		for (int i=0; i<beatCount*measureCount; ++i)
+		{
+			const int beat = i%beatCount;
+			send(beat==0 ? 0 : beatUnit==8 && (beat%2 || beat==beatCount-1) ? 2 : 1, bpm);
+			time += qRound64(240000/bpm/beatUnit);
+		}
+		bench.wait(80); // The name is read in another thread
+	};
+	const auto stop = [&]() {send(3, 0, 1, 0);};
+	bench.wait(20);
+	CHECK(pUse->isHidden() && pSong->isHidden());
+
+	// The user decides
+	play(125, 3, 4, 1);
+	CHECK(pUse->isHidden());
+	play(125, 3, 4, 2);
+	CHECK(pUse->isVisible() && pUse->isEnabled());
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	CHECK_EQUAL(int(pSong->textFormat()), int(Qt::PlainText));
+	CHECK_EQUAL(rhythm.bpm, 120.);
+	int changeCount = 0;
+	QObject::connect(pWidget, &MetronomeWidget::signalRhythmChanged, [&changeCount]() {++changeCount;});
+	pUse->click();
+	CHECK_EQUAL(changeCount, 1);
+	CHECK_EQUAL(rhythm.bpm, 125.);
+	CHECK_EQUAL(rhythm.beatCount, 3);
+	CHECK_EQUAL(rhythm.beatUnit, 4);
+	CHECK_EQUAL(rhythm.basis, 1.);
+	CHECK_EQUAL(QString::fromStdString(rhythm.pattern).size(), 3);
+	CHECK_EQUAL(bench.pWindow->findChild<QToolButton*>("buttonMetronome")->text().toStdString(), std::string("125 bpm  3/4"));
+	CHECK(!pUse->isEnabled());
+	pWidget->findChild<QPushButton*>("pushButtonSlower")->click();
+	CHECK(pUse->isEnabled());
+
+	// The previous song is still displayed after a fail, and during the first measure of the next one
+	stop();
+	CHECK(pUse->isVisible());
+	writeSong("Next");
+	play(200, 6, 8, 1);
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	play(200, 6, 8, 2);
+	const QString bpm = QLocale().toString(133.33, 'g', 6);
+	CHECK_EQUAL(pSong->text().toStdString(), ("Next\n"+bpm+" bpm  6/8").toStdString());
+	pUse->click();
+	CHECK_EQUAL(rhythm.bpm, 133.33); // Dotted quarter notes
+	CHECK_EQUAL(rhythm.basis, 1.5);
+	CHECK_EQUAL(rhythm.beatUnit, 8);
+	CHECK(std::abs(rhythm.getBeatLength()-0.15)<0.0001);
+	CHECK(!pUse->isEnabled());
+
+	// Back to 4/4: the tempo counts the quarter notes again
+	play(90, 4, 4, 3);
+	pUse->click();
+	CHECK_EQUAL(rhythm.bpm, 90.);
+	CHECK_EQUAL(rhythm.basis, 1.);
+	pWidget->findChild<QPushButton*>("pushButtonFaster")->click();
+
+	// The name arrives after the tempo
+	stop();
+	pListener->setDirectory("");
+	writeSong("");
+	play(100, 4, 4, 3);
+	writeSong("Late");
+	bench.wait(700);
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("Late\n100 bpm  4/4"));
+	CHECK(pUse->isEnabled());
+
+	// Another device gives the tempo
+	pClock->setCurrentText("clock");
+	CHECK(!pUse->isEnabled());
+	pClock->setCurrentIndex(0);
+	CHECK(pUse->isEnabled());
 }
 
 TEST(window, "metronome with the midi clock of a device")

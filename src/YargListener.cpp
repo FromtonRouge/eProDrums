@@ -29,10 +29,12 @@
 #include <QtCore/QStringList>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtCore/QtEndian>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtNetwork/QNetworkInterface>
 #include <QtNetwork/QUdpSocket>
 
+#include <cstring>
 #include <iostream>
 
 QHostAddress YargListener::listenAddress(QHostAddress::AnyIPv4); // The broadcasts are not received on the local host
@@ -53,6 +55,7 @@ namespace
 	const int OFFSET_VERSION = 4;
 	const int OFFSET_SCENE = 6;
 	const int OFFSET_PAUSE = 7;
+	const int OFFSET_BPM = 9;
 
 	const int SCENE_GAMEPLAY = 2;
 	const int SCENE_PRACTICE = 5;
@@ -69,6 +72,15 @@ namespace
 			return 40; // The duration of the fog was added before
 		}
 		return version<5 ? 38 : -1;
+	}
+
+	/// Little endian float, the size is already checked
+	float getBpm(const QByteArray& datagram)
+	{
+		const quint32 bits = qFromLittleEndian<quint32>(datagram.constData()+OFFSET_BPM);
+		float bpm;
+		std::memcpy(&bpm, &bits, sizeof(bpm));
+		return bpm;
 	}
 }
 
@@ -322,6 +334,11 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 	if (bSong!=_bSong)
 	{
 		_bSong = bSong;
+		if (bSong)
+		{
+			_tempo.reset();
+			emit signalRhythm(SongRhythm());
+		}
 		repeatSong();
 	}
 
@@ -344,5 +361,9 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 	if (!bTooClose)
 	{
 		emit signalBeat(beat);
+		if (_tempo.addBeat(beat, getBpm(datagram), time))
+		{
+			emit signalRhythm(_tempo.getRhythm());
+		}
 	}
 }
