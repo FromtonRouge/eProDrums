@@ -20,6 +20,8 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "Icons.h"
+#include "Theme.h"
 #include "TimeBar.h"
 #include "DialogAbout.h"
 #include "Settings.h"
@@ -59,6 +61,8 @@
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QTimer>
+#include <QtGui/QActionGroup>
+#include <QtGui/QStyleHints>
 
 #include <chrono>
 
@@ -95,6 +99,28 @@ MainWindow::MainWindow():
 	// Proxy model for Pad Settings
 	_pProxyModel = new ParamItemProxyModel(this);
 	treeViewPadSettings->setModel(_pProxyModel);
+	tabBarPadSettings->setDrawBase(false);
+	tabBarPadSettings->setExpanding(false);
+	{
+		// Same order as ParamItemProxyModel::PadSettingsType
+		const QSignalBlocker blocker(tabBarPadSettings);
+		tabBarPadSettings->addTab(tr("Hi-hat"));
+		tabBarPadSettings->addTab(tr("Crashes"));
+		tabBarPadSettings->addTab(tr("Foot splash"));
+		tabBarPadSettings->addTab(tr("Flams"));
+		tabBarPadSettings->addTab(tr("Ghost notes"));
+	}
+
+	actionOpen->setIcon(Icons::get(Icons::OPEN));
+	actionSave->setIcon(Icons::get(Icons::SAVE));
+	actionSave_As->setIcon(Icons::get(Icons::SAVE_AS));
+	actionOpen_Session->setIcon(Icons::get(Icons::SESSION_OPEN));
+	actionSave_Session->setIcon(Icons::get(Icons::SESSION_SAVE));
+	actionReplay_Session->setIcon(Icons::get(Icons::SESSION_REPLAY));
+	actionQuit->setIcon(Icons::get(Icons::CLOSE));
+	actionAbout->setIcon(Icons::get(Icons::ABOUT));
+	actionAssistant->setIcon(Icons::get(Icons::HELP));
+	actionSettings->setIcon(Icons::get(Icons::SETTINGS));
 
 	// Docks
 	dockWidgetLogs->hide();
@@ -113,7 +139,7 @@ MainWindow::MainWindow():
 
 	// Building the first toolbar
 	toolBar->setWindowTitle(tr("Main toolbar"));
-	toolBar->setIconSize(QSize(16, 16));
+	toolBar->setIconSize(QSize(20, 20));
 	toolBar->addAction(actionOpen);
 	toolBar->addAction(actionSave);
 	toolBar->addAction(actionSettings);
@@ -386,11 +412,11 @@ MainWindow::MainWindow():
 
 	// Create redo/undo actions and add them to the main menu
 	QAction* pUndoAction = _pUndoStack->createUndoAction(this);
-	pUndoAction->setIcon(QIcon(":/icons/arrow-circle-225-left.png"));
+	pUndoAction->setIcon(Icons::get(Icons::UNDO));
 	pUndoAction->setShortcut(tr("Ctrl+z"));
 	menuEdit->insertAction(actionSettings, pUndoAction);
 	QAction* pRedoAction = _pUndoStack->createRedoAction(this);
-	pRedoAction->setIcon(QIcon(":/icons/arrow-circle-315.png"));
+	pRedoAction->setIcon(Icons::get(Icons::REDO));
 	pRedoAction->setShortcut(tr("Ctrl+y"));
 	menuEdit->insertAction(actionSettings, pRedoAction);
 	QAction* pSeparator = new QAction(this);
@@ -400,8 +426,31 @@ MainWindow::MainWindow():
 	// Add the docks and toolbars menu to the main menu
 	QMenu* pDocksMenu = createPopupMenu();
 	pDocksMenu->setTitle(tr("Docks and Toolbars"));
-	pDocksMenu->setIcon(QIcon(":/icons/application-dock-270.png"));
+	pDocksMenu->setIcon(Icons::get(Icons::LAYOUT));
 	menuWindows->addMenu(pDocksMenu);
+
+	QMenu* pThemeMenu = menuWindows->addMenu(Icons::get(Icons::THEME), tr("Theme"));
+	pThemeMenu->setObjectName("menuTheme");
+	QActionGroup* pThemes = new QActionGroup(this);
+	for (int i=0; i<Theme::TYPE_COUNT; ++i)
+	{
+		QAction* pAction = pThemeMenu->addAction(Theme::getName(Theme::Type(i)));
+		pAction->setCheckable(true);
+		pAction->setChecked(i==Theme::getSelected());
+		pThemes->addAction(pAction);
+		connect(pAction, &QAction::triggered, this, [i]() {Theme::select(Theme::Type(i));});
+	}
+
+	// Qt keeps the icons of the previous theme in the title of the docks (queued: the style must be up to date)
+	connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this]()
+	{
+		for (QDockWidget* pDock : findChildren<QDockWidget*>())
+		{
+			const QDockWidget::DockWidgetFeatures features = pDock->features();
+			pDock->setFeatures(features & ~QDockWidget::DockWidgetFloatable);
+			pDock->setFeatures(features);
+		}
+	}, Qt::QueuedConnection);
 }
 
 MainWindow::~MainWindow()
@@ -793,18 +842,18 @@ void MainWindow::on_pushButtonClearLogs_clicked(bool)
 	textEditLog->clear();
 }
 
-void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
+void MainWindow::on_tabBarPadSettings_currentChanged(int index)
 {
 	switch(index)
 	{
-	case 0:
+	case ParamItemProxyModel::TYPE_HIHAT:
 		{
 			_pGrapSubWindow->showHiHatLayers(true);
 			_pGrapSubWindow->showFootCancelLayers(false);
 			_pGrapSubWindow->showHiHatPedalMaskLayer(false);
 			break;
 		}
-	case 1:
+	case ParamItemProxyModel::TYPE_FOOT_CANCEL:
 		{
 			_pGrapSubWindow->showHiHatLayers(false);
 			_pGrapSubWindow->showFootCancelLayers(true);
@@ -820,7 +869,6 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 	_pProxyModel->setPadSettingsType(index);
 	_pProxyModel->invalidate();
 	treeViewPadSettings->openEditors();
-	treeViewPadSettings->resizeColumnToContents(0);
 }
 
 void MainWindow::on_actionSettings_triggered()
@@ -889,7 +937,7 @@ void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pPr
 {
 	dockWidgetPadSettings->show();
 	dockWidgetPadSettings->raise();
-	comboBoxPadSettingsType->setCurrentIndex(padSettingsType);
+	tabBarPadSettings->setCurrentIndex(padSettingsType);
 	treeViewPadSettings->selectProperty(pProperty);
 	treeViewPadSettings->setFocus();
 }
@@ -969,7 +1017,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			_pSettings->setLastSelectedSlotIndex(index.row());
 
 			// Hi Hat Curve default states
-			on_comboBoxPadSettingsType_currentIndexChanged(comboBoxPadSettingsType->currentIndex());
+			on_tabBarPadSettings_currentChanged(tabBarPadSettings->currentIndex());
 		}
 	}
 
@@ -1243,8 +1291,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 
 	_pProxyModel->setSourceModel(pSlot->model.get());
 
-	_pProxyModel->setPadSettingsType(comboBoxPadSettingsType->currentIndex());
+	_pProxyModel->setPadSettingsType(tabBarPadSettings->currentIndex());
 	_pProxyModel->invalidate();
 	treeViewPadSettings->openEditors();
-	treeViewPadSettings->resizeColumnToContents(0);
 }

@@ -26,7 +26,9 @@
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
 #include "HitHistoryItemModel.h"
+#include "Icons.h"
 #include "MainWindow.h"
+#include "Theme.h"
 #include "Metronome.h"
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
@@ -56,6 +58,7 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QUndoStack>
 #include <QtGui/QWheelEvent>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
@@ -70,6 +73,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
@@ -1227,7 +1231,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	bench.getCurve("Ignored hits")->setVisible(true);
 	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
 	HiHatPedalElement& rPedal = getPedal(pSlot);
-	const QComboBox* pType = bench.pWindow->findChild<QComboBox*>("comboBoxPadSettingsType");
+	const QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 
 	for (int padType : {Pad::RIDE, Pad::HIHAT})
 	{
@@ -1236,7 +1240,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 		pSlot->getPads()[padType]->ghostVelocityLimit->set(20);
 		bench.send(0x99, inputNote(padType), 10);
 		bench.clickOnLastCross();
-		CHECK_EQUAL(pType->currentText().toStdString(), std::string("Ghost Notes"));
+		CHECK_EQUAL(pTabs->tabText(pTabs->currentIndex()).toStdString(), std::string("Ghost notes"));
 		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::Type(padType)).toStdString());
 	}
 
@@ -1245,7 +1249,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	rPedal.cancelOpenHitVelocity->set(50);
 	bench.send(0x99, NOTE_HIHAT_EDGE, 40);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(pType->currentText().toStdString(), std::string("Foot Splash Cancel"));
+	CHECK_EQUAL(pTabs->tabText(pTabs->currentIndex()).toStdString(), std::string("Foot splash"));
 	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel while open"));
 
 	bench.send(0xB9, 4, 127);
@@ -1276,6 +1280,113 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 }
 
 #ifdef _WIN32
+TEST(window, "the settings of a disabled detection are hidden")
+{
+	WindowBench bench;
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	HiHatPedalElement& rPedal = getPedal(pSlot);
+	QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
+	TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
+	const QAbstractItemModel* pModel = pTree->model();
+	CHECK_EQUAL(pTabs->count(), 5);
+
+	// Number of groups of each tab
+	const std::vector<int> groups = {7, 4, 3, int(Pad::TYPE_COUNT)-1, 1};
+	for (int i=pTabs->count()-1; i>=0; --i)
+	{
+		pTabs->setCurrentIndex(i);
+		CHECK_EQUAL(pModel->rowCount(), groups[i]);
+	}
+
+	// Only the groups that can be disabled are collapsed
+	const int POSITION(2);
+	const int SPEED(3);
+	rPedal.isBlueDetectionByPosition->set(false);
+	rPedal.isBlueDetectionBySpeed->set(true);
+	pTabs->setCurrentIndex(1);
+	pTabs->setCurrentIndex(0);
+	CHECK(pTree->isExpanded(pModel->index(0, 0)));
+	CHECK(pTree->isExpanded(pModel->index(1, 0)));
+	CHECK(!pTree->isExpanded(pModel->index(POSITION, 0)));
+	CHECK(pTree->isExpanded(pModel->index(SPEED, 0)));
+
+	// With the mouse on the switch, then with undo
+	QCheckBox* pSwitch = pTree->indexWidget(pModel->index(POSITION, 1))->findChild<QCheckBox*>();
+	const QColor off = pSwitch->grab().toImage().pixelColor(pSwitch->rect().center());
+	pSwitch->click();
+	CHECK_EQUAL(off.saturation(), 0);
+	CHECK(pSwitch->grab().toImage().pixelColor(pSwitch->rect().center()).saturation()>50);
+	CHECK(rPedal.isBlueDetectionByPosition->get());
+	CHECK(pTree->isExpanded(pModel->index(POSITION, 0)));
+	bench.pWindow->findChild<QUndoStack*>()->undo();
+	CHECK(!rPedal.isBlueDetectionByPosition->get());
+	CHECK(!pTree->isExpanded(pModel->index(POSITION, 0)));
+
+	// A group opened by the user stays opened when another one changes
+	pTree->expand(pModel->index(POSITION, 0));
+	pTree->indexWidget(pModel->index(SPEED, 1))->findChild<QCheckBox*>()->click();
+	CHECK(!pTree->isExpanded(pModel->index(SPEED, 0)));
+	CHECK(pTree->isExpanded(pModel->index(POSITION, 0)));
+}
+
+TEST(window, "theme and icons")
+{
+	WindowBench bench;
+	QMenu* pMenu = bench.pWindow->findChild<QMenu*>("menuTheme");
+	CHECK_EQUAL(pMenu->actions().size(), int(Theme::TYPE_COUNT));
+	CHECK(pMenu->actions()[Theme::SYSTEM]->isChecked());
+
+	const auto getInk = [](Icons::Type type, qreal ratio)
+	{
+		// Average brightness of the visible pixels
+		const QImage image = Icons::get(type).pixmap(QSize(20, 20), ratio).toImage();
+		CHECK_EQUAL(image.width(), int(20*ratio));
+		int count = 0;
+		int sum = 0;
+		for (int y=0; y<image.height(); ++y)
+		{
+			for (int x=0; x<image.width(); ++x)
+			{
+				const QColor color = image.pixelColor(x, y);
+				if (color.alpha()>100)
+				{
+					++count;
+					sum += color.lightness();
+				}
+			}
+		}
+		CHECK(count>5);
+		return count?sum/count:-1;
+	};
+
+	// In color, except when it is disabled
+	const auto getSaturation = [](QIcon::Mode mode)
+	{
+		return Icons::get(Icons::OPEN).pixmap(QSize(20, 20), 1., mode).toImage().pixelColor(10, 7).saturation();
+	};
+	CHECK(getSaturation(QIcon::Normal)>150);
+	CHECK(getSaturation(QIcon::Disabled)<60);
+
+	for (Theme::Type theme : {Theme::DARK, Theme::LIGHT})
+	{
+		pMenu->actions()[theme]->trigger();
+		CHECK_EQUAL(int(Theme::getSelected()), int(theme));
+
+		// The platform of the tests has no color scheme
+		QPalette palette;
+		palette.setColor(QPalette::WindowText, theme==Theme::DARK?Qt::white:Qt::black);
+		QApplication::setPalette(palette);
+		for (int type=0; type<Icons::TYPE_COUNT; ++type)
+		{
+			CHECK_EQUAL(getInk(Icons::Type(type), 1.)>135, theme==Theme::DARK);
+			CHECK_EQUAL(getInk(Icons::Type(type), 1.5)>135, theme==Theme::DARK);
+		}
+	}
+	QApplication::setPalette(QPalette());
+	pMenu->actions()[Theme::SYSTEM]->trigger();
+	CHECK_EQUAL(int(Theme::getSelected()), int(Theme::SYSTEM));
+}
+
 TEST(window, "global shortcuts")
 {
 	GlobalShortcuts shortcuts;

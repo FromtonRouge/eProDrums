@@ -30,7 +30,8 @@ class ParamItemProxyModel : public QSortFilterProxyModel
 public:
 	enum PadSettingsType
 	{
-		TYPE_CYMBALS,
+		TYPE_HIHAT,
+		TYPE_CRASHES,
 		TYPE_FOOT_CANCEL,
 		TYPE_FLAMS,
 		TYPE_GHOST_NOTES
@@ -40,6 +41,7 @@ public:
 	ParamItemProxyModel(QObject* pParent=NULL);
 	virtual ~ParamItemProxyModel() {}
 
+	int getPadSettingsType() const {return _padSettingsType;}
 	void setPadSettingsType(int type) {_padSettingsType = type;}
 	virtual bool filterAcceptsRow(int sourceRow, const QModelIndex & sourceParent) const;
 

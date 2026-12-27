@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "MetronomeSoundsDlg.h"
 #include "ClickPatternWidget.h"
+#include "Icons.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QEvent>
@@ -82,7 +83,7 @@ MetronomeSoundsDlg::MetronomeSoundsDlg(const MetronomeSounds& sounds, QWidget* p
 		pBrowse->setAutoDefault(false);
 		pLayout->addWidget(pBrowse, i+1, 4);
 
-		rRow.pRemove = new QPushButton(QIcon(":/icons/cross.png"), QString(), this);
+		rRow.pRemove = new QPushButton(Icons::get(Icons::CLOSE), QString(), this);
 		rRow.pRemove->setObjectName("pushButtonRemove"+suffix);
 		rRow.pRemove->setAutoDefault(false);
 		rRow.pRemove->setToolTip(tr("Use the frequency"));

@@ -62,6 +62,7 @@ set(EPRODRUMS_HEADERS
     HitGraphWidget.h
     HitHistory.h
     HitHistoryItemModel.h
+    Icons.h
     HiHatPedalElement.h
     HiHatPositionCurve.h
     MainWindow.h
@@ -73,6 +74,7 @@ set(EPRODRUMS_HEADERS
     MetronomeSoundsDlg.h
     MetronomeWidget.h
     TapTempo.h
+    Theme.h
     MidiClock.h
     MidiClockInput.h
     MidiDevicesWidget.h
@@ -98,6 +100,7 @@ set(EPRODRUMS_HEADERS
     SlotOverlay.h
     SlotTemplate.h
     TimeBar.h
+    ToggleSwitch.h
     TimeSlider.h
     TimeSpinBox.h
     TreeNode.h
@@ -142,6 +145,7 @@ set(EPRODRUMS_SOURCES
     HitGraphWidget.cpp
     HitHistory.cpp
     HitHistoryItemModel.cpp
+    Icons.cpp
     HiHatPedalElement.cpp
     HiHatPositionCurve.cpp
     LinearFunction.cpp
@@ -175,7 +179,9 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    Theme.cpp
     TimeBar.cpp
+    ToggleSwitch.cpp
     TimeSlider.cpp
     TimeSpinBox.cpp
     TreeNode.cpp

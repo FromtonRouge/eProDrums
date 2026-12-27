@@ -31,6 +31,8 @@ class EProPlot : public QwtPlot
     Q_OBJECT
 
 public:
+	static const QColor COLOR_BACKGROUND; ///< Same color in all the graphs
+
     EProPlot(QWidget* pParent, int plotTimeWindow = 5000);
     virtual ~EProPlot();
     void showAll();

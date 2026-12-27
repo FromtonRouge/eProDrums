@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "Icons.h"
+
 #include <QtWidgets/QTableView>
 
 class QAction;
@@ -59,7 +61,7 @@ private slots:
 	void onRemove();
 
 private:
-	QAction* createAction(const QString& icon, const QString& text, const char* szSlot, const QKeySequence& shortcut);
+	QAction* createAction(Icons::Type icon, const QString& text, const char* szSlot, const QKeySequence& shortcut);
 	TriggerItemModel* getTriggerModel() const;
 	void moveSelected(int offset);
 

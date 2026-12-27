@@ -40,6 +40,7 @@
 #include "SlotTemplate.h"
 #include "TimeBar.h"
 #include "TreeViewParameters.h"
+#include "ParamItemProxyModel.h"
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
 #include "UserSettings.h"
@@ -66,6 +67,7 @@
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
@@ -434,7 +436,7 @@ namespace
 
 		void selectPadSettings(int type)
 		{
-			pWindow->findChild<QComboBox*>("comboBoxPadSettingsType")->setCurrentIndex(type);
+			pWindow->findChild<QTabBar*>("tabBarPadSettings")->setCurrentIndex(type);
 			wait(80);
 		}
 
@@ -797,6 +799,10 @@ namespace
 		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
 		bench.selectPadSettings(type);
 		TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
+		if (type==ParamItemProxyModel::TYPE_FOOT_CANCEL)
+		{
+			pTree->expandAll(); // Described in the help, but disabled
+		}
 		wait(100);
 		pTree->scrollToTop();
 		wait(50);
@@ -878,13 +884,13 @@ namespace
 		window.resize(740, 1000);
 		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {780}, Qt::Vertical);
 		wait(200);
-		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, 0, 760));
-		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, 1, 470));
-		writer.save("screen-pad-flams.png", grabPadSettings(bench, 2, 215));
-		writer.save("screen-pad-ghost.png", grabPadSettings(bench, 3, 360));
+		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_HIHAT, 760));
+		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FOOT_CANCEL, 470));
+		writer.save("screen-pad-flams.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FLAMS, 215));
+		writer.save("screen-pad-ghost.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_GHOST_NOTES, 360));
 
 		// Functions of the snare flam
-		bench.selectPadSettings(2);
+		bench.selectPadSettings(ParamItemProxyModel::TYPE_FLAMS);
 		QPushButton* pEdit = nullptr;
 		for (QPushButton* p : window.findChild<TreeViewParameters*>("treeViewPadSettings")->findChildren<QPushButton*>())
 		{

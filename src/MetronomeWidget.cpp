@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "MetronomeWidget.h"
 #include "ClickPatternWidget.h"
+#include "Icons.h"
 #include "Metronome.h"
 #include "MetronomeSoundsDlg.h"
 
@@ -374,7 +375,7 @@ void MetronomeWidget::onRunning(bool state)
 		onTapReset(); // The user wants to play
 	}
 	_pButtonPlay->setText(state ? tr("Stop") : tr("Play"));
-	_pButtonPlay->setIcon(QIcon(state ? ":/icons/control-stop-square.png" : ":/icons/metronome.png"));
+	_pButtonPlay->setIcon(Icons::get(state ? Icons::STOP : Icons::METRONOME));
 	updateClockState();
 }
 

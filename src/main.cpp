@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "Theme.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -73,6 +74,8 @@ int main(int argc, char** argv)
 		QMessageBox::information(NULL, "Allowed options", str.str().c_str());
 		return programResult;
 	}
+
+	Theme::apply(Theme::getSelected());
 
 	MainWindow mainWindow;
 	mainWindow.show();

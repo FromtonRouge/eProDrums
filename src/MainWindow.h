@@ -83,7 +83,7 @@ private slots:
 	void on_actionAssistant_triggered();
 	void on_actionAbout_triggered();
 	void on_actionSettings_triggered();
-	void on_comboBoxPadSettingsType_currentIndexChanged(int index);
+	void on_tabBarPadSettings_currentChanged(int index);
 	void on_pushButtonClearLogs_clicked(bool checked=false);
 
 	void onInputBufferChanged(int);

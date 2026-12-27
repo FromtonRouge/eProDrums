@@ -21,6 +21,7 @@
 
 #include "EProPlot.h"
 #include "EProPlotCurve.h"
+#include "Icons.h"
 
 #include <qwt_plot_grid.h>
 #include <qwt_plot_marker.h>
@@ -34,6 +35,8 @@
 
 Q_DECLARE_METATYPE(EProPlotCurve*);
 
+const QColor EProPlot::COLOR_BACKGROUND(24, 28, 32);
+
 EProPlot::EProPlot(QWidget* pParent, int plotTimeWindow)
 	: QwtPlot(pParent)
 	, _defaultScaleLength(5000)
@@ -46,7 +49,7 @@ EProPlot::EProPlot(QWidget* pParent, int plotTimeWindow)
     setAxisMaxMinor(QwtPlot::yLeft, 2);
     setAxisScale(QwtPlot::xBottom, 0, plotTimeWindow, 1000);
 
-    setCanvasBackground(QColor(Qt::black));
+    setCanvasBackground(COLOR_BACKGROUND);
 
 	_pGrid = new QwtPlotGrid;
 	_pGrid->setMajorPen(QPen(Qt::gray, 0, Qt::DotLine));
@@ -133,7 +136,7 @@ void EProPlot::mousePressEvent(QMouseEvent* pEvent)
 	if (buttons & Qt::RightButton)
 	{
 		QMenu menu(this);
-		menu.addAction(QIcon(":/icons/magnifier-zoom-fit.png"), tr("Reset Zoom"), this, SLOT(onResetZoom()));
+		menu.addAction(Icons::get(Icons::ZOOM_RESET), tr("Reset Zoom"), this, SLOT(onResetZoom()));
 		QAction* pActionGrid = menu.addAction(tr("Grid"), this, &EProPlot::setGridVisible);
 		pActionGrid->setCheckable(true);
 		pActionGrid->setChecked(isGridVisible());

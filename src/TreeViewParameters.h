@@ -39,7 +39,7 @@ public:
 	TreeViewParameters(QWidget* pParent);
 
 	/**
-	 * Expand all the groups and keep an editor opened on each value.
+	 * Keep an editor opened on each value, and hide the settings of the disabled groups.
 	 * Must be called when the rows change: the editors are deleted with the rows.
 	 */
 	void openEditors();
@@ -50,6 +50,12 @@ public:
 	 */
 	bool selectProperty(const AnyProperty::Ptr& pProperty, const QModelIndex& parent=QModelIndex());
 
+	/// The settings of a group are displayed when it is enabled
+	virtual void dataChanged(const QModelIndex& topLeft, const QModelIndex& bottomRight, const QList<int>& roles=QList<int>()) override;
+
 private:
 	void openEditors(const QModelIndex& parent);
+
+	/// @param valueIndex Second column of a group
+	void updateExpanded(const QModelIndex& valueIndex);
 };

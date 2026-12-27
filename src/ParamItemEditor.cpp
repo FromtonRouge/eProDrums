@@ -21,6 +21,8 @@
 
 #include "ParamItemEditor.h"
 #include "DialogFunction.h"
+#include "Icons.h"
+#include "ToggleSwitch.h"
 
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QCheckBox>
@@ -174,8 +176,9 @@ void ParamItemEditor::setData(const Parameter& data)
 		// For bool values
 		if (!_pCheckBox)
 		{
-			_pCheckBox = new QCheckBox(this);
+			_pCheckBox = new ToggleSwitch(this);
 			_pLayout->addWidget(_pCheckBox);
+			_pLayout->addStretch();
 			connect(_pCheckBox, SIGNAL(stateChanged(int)), this, SLOT(onCheckBoxValueChanged(int)));
 		}
 
@@ -309,7 +312,7 @@ void ParamItemEditor::setData(const Parameter& data)
 		if (!_pPushButton)
 		{
 			_pPushButton = new QPushButton(this);
-			_pPushButton->setIcon(QIcon(":/icons/application-wave.png"));
+			_pPushButton->setIcon(Icons::get(Icons::FUNCTION));
 			_pPushButton->setText(tr("Edit parameters..."));
 			_pLayout->addWidget(_pPushButton);
 			connect(_pPushButton, SIGNAL(clicked(bool)), this, SLOT(onPushButtonClicked()));

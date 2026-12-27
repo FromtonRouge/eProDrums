@@ -29,74 +29,23 @@ ParamItemProxyModel::ParamItemProxyModel(QObject* pParent)
 
 bool ParamItemProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex & sourceParent) const
 {
+	if (sourceParent.isValid())
+	{
+		return true;
+	}
+
+	// The groups are created in this order, see MainWindow::onSlotChanged()
+	const int FIRST_CRASH(7);
+	const int FIRST_FOOT_CANCEL(11);
+	const int FIRST_FLAM(14);
+	const int ghostNotes = sourceModel()->rowCount(sourceParent)-1;
 	switch (_padSettingsType)
 	{
-	case 0:
-		{
-			if (!sourceParent.isValid())
-			{
-				if (sourceRow>=0 && sourceRow <=10)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				return true;
-			}
-			break;
-		}
-	case 1:
-		{
-			if (!sourceParent.isValid())
-			{
-				if (sourceRow>=11 && sourceRow <=13)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				return true;
-			}
-			break;
-		}
-	case 2:
-		{
-			if (!sourceParent.isValid())
-			{
-				int rows = sourceModel()->rowCount(sourceParent);
-				if (sourceRow>=14 && sourceRow <rows-1)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				return true;
-			}
-			break;
-		}
-	case 3:
-		{
-			if (!sourceParent.isValid())
-			{
-				int rows = sourceModel()->rowCount(sourceParent);
-				if (sourceRow==rows-1)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				return true;
-			}
-			break;
-		}
-	default:
-		{
-			return true;
-		}
+	case TYPE_HIHAT:		return sourceRow<FIRST_CRASH;
+	case TYPE_CRASHES:		return sourceRow>=FIRST_CRASH && sourceRow<FIRST_FOOT_CANCEL;
+	case TYPE_FOOT_CANCEL:	return sourceRow>=FIRST_FOOT_CANCEL && sourceRow<FIRST_FLAM;
+	case TYPE_FLAMS:		return sourceRow>=FIRST_FLAM && sourceRow<ghostNotes;
+	case TYPE_GHOST_NOTES:	return sourceRow==ghostNotes;
+	default:				return true;
 	}
-	return false;
 }

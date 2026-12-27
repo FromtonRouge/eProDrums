@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "HitGraphWidget.h"
+#include "EProPlot.h"
 
 #include <qwt_plot.h>
 #include <qwt_plot_canvas.h>
@@ -45,7 +46,6 @@
 typedef HitHistoryItemModel::Row Row;
 typedef HitHistoryItemModel::Rows Rows;
 
-static const QColor COLOR_BACKGROUND(24, 28, 32);
 static const QColor COLOR_LIMIT(255, 200, 60);
 static const QColor COLOR_IGNORED(255, 70, 70);
 static const QColor COLOR_IGNORED_BAR(130, 130, 130);
@@ -254,7 +254,7 @@ public:
 			}
 			else
 			{
-				pPainter->setPen(QPen(COLOR_BACKGROUND, 1));
+				pPainter->setPen(QPen(EProPlot::COLOR_BACKGROUND, 1));
 				pPainter->setBrush(row.color);
 				pPainter->drawEllipse(center, 4, 4);
 			}
@@ -412,7 +412,7 @@ QwtPlot* HitGraphWidget::createPlot(const QString& toolTip)
 	QwtPlot* pPlot = new QwtPlot(this);
 	pPlot->setMinimumSize(1, 1);
 	pPlot->setAutoReplot(false);
-	pPlot->setCanvasBackground(COLOR_BACKGROUND);
+	pPlot->setCanvasBackground(EProPlot::COLOR_BACKGROUND);
 	pPlot->plotLayout()->setAlignCanvasToScales(true);
 	pPlot->canvas()->setToolTip(toolTip);
 	static_cast<QwtPlotCanvas*>(pPlot->canvas())->setFrameStyle(QFrame::NoFrame);
