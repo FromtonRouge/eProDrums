@@ -90,6 +90,7 @@ private Q_SLOTS:
 	void on_pushButtonSetupNotes_clicked(bool checked=false);
 	void on_pushButtonClearNotes_clicked(bool checked=false);
 	void on_checkBoxSelectedTrigger_toggled(bool checked);
+	void on_pushButtonLearn_clicked(bool checked=false);
 	void on_pushButtonLoadHits_clicked(bool checked=false);
 	void on_pushButtonSaveHits_clicked(bool checked=false);
 	void on_pushButtonClearHits_clicked(bool checked=false);

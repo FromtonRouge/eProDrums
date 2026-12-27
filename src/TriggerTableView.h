@@ -49,6 +49,10 @@ public:
 	 */
 	int getSelectedRow() const;
 
+signals:
+	/// Find the correction of the double hits of the selected trigger
+	void learnRequested();
+
 protected:
 	virtual void contextMenuEvent(QContextMenuEvent* pEvent);
 
@@ -66,6 +70,7 @@ private:
 	void moveSelected(int offset);
 
 private:
+	QAction*	_pActionLearn;
 	QAction*	_pActionAdd;
 	QAction*	_pActionCopy;
 	QAction*	_pActionPaste;

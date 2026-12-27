@@ -27,6 +27,7 @@
 #include "BeatCurve.h"
 #include "EProPlot.h"
 #include "FakeAudioOutput.h"
+#include "DoubleHitLearnDlg.h"
 #include "FlamLearnDlg.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
@@ -771,6 +772,41 @@ namespace
 		wait(100);
 	}
 
+	/// Same thing as a user: 12 strong hits on a cymbal that vibrates, then a roll
+	void createDoubleHitLearnImage(SettingsDlg& settings, Writer& writer)
+	{
+		Trigger trigger("Left Crash Cymbal", Pad::LEFT_CRASH);
+		trigger.inputNotes.insert(DrumNote(LEFT_CRASH));
+		DoubleHitLearnDlg dialog(Trigger::List(1, trigger), 0, &settings);
+		dialog.resize(560, 520);
+		dialog.show();
+		std::mt19937 random(6); // Always the same hits
+		const auto vary = [&random](int value, int deviation) {return value-deviation+int(random()%(2*deviation+1));};
+		int time = 1000;
+		const auto hit = [&](int velocity)
+		{
+			dialog.onMidiIn(MidiMessage(time, 0x99, LEFT_CRASH, velocity));
+			if (random()%4) {dialog.onMidiIn(MidiMessage(time+vary(42, 9), 0x99, LEFT_CRASH, velocity*vary(19, 6)/100));}
+		};
+
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		for (int i=0; i<DoubleHitLearnDlg::HIT_COUNT; ++i, time+=1200)
+		{
+			hit(vary(112, 12));
+			QMetaObject::invokeMethod(&dialog, "onSilence");
+		}
+		while (dialog.getStep()==DoubleHitLearnDlg::STEP_COUNT_ROLL) {QMetaObject::invokeMethod(&dialog, "onCount");}
+		for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT && dialog.getStep()==DoubleHitLearnDlg::STEP_ROLL; ++i, time+=vary(122, 12))
+		{
+			hit(vary(88, 14));
+		}
+		wait(100);
+		const DoubleHitLearner::Result& result = dialog.getResult();
+		writer.check(dialog.getStep()==DoubleHitLearnDlg::STEP_RESULT && result.removedCount==result.falseCount && result.rollLostCount==0, "learning of the double hits");
+		writer.save("screen-double-hits-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
 	void createSettingsImages(Bench& bench, Writer& writer)
 	{
 		QAction* pActionSettings = bench.pWindow->findChild<QAction*>("actionSettings");
@@ -798,6 +834,8 @@ namespace
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(4), 0)),
 				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
+
+			createDoubleHitLearnImage(dialog, writer);
 
 			// The other pages
 			QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeWidget");

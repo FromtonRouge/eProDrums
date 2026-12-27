@@ -201,6 +201,16 @@ bool TriggerItemModel::setData(const QModelIndex& index, const QVariant& value, 
 	return true;
 }
 
+void TriggerItemModel::setCorrection(int row, int maskTime, int retrigWindow, int retrigLevel)
+{
+	Trigger& rTrigger = _triggers[row];
+	rTrigger.maskTime = maskTime;
+	rTrigger.retrigWindow = retrigWindow;
+	rTrigger.retrigLevel = retrigLevel;
+	emitRowsChanged();
+	emit triggersChanged();
+}
+
 void TriggerItemModel::setTriggers(const Trigger::List& triggers)
 {
 	beginResetModel();

@@ -22,6 +22,7 @@
 #include "Test.h"
 #include "Bench.h"
 #include "BeatCurve.h"
+#include "DoubleHitLearnDlg.h"
 #include "EProPlot.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
@@ -2010,6 +2011,160 @@ TEST(window, "options of the songs in the graph")
 	CHECK(!QSettings().value("SongSections").toBool());
 	CHECK_EQUAL(int(pCurve->getSections().size()), 1); // Only hidden
 	pCurve->setVisible(false);
+}
+
+/**
+ * Plays in the window that learns the double hits, without waiting.
+ */
+struct DoubleHitPlayer
+{
+	std::function<void(const MidiMessage&)> send;
+	DoubleHitLearnDlg* pDialog;
+	int note;
+	int time;
+
+	void hit(int delay, int hitNote, int velocity)
+	{
+		send(MidiMessage(time+delay, 0x99, hitNote, velocity));
+	}
+
+	void silence()
+	{
+		QMetaObject::invokeMethod(pDialog, "onSilence");
+		time += 1200;
+	}
+
+	void playSingles(bool bFalseHits)
+	{
+		for (int i=0; i<DoubleHitLearnDlg::HIT_COUNT; ++i)
+		{
+			hit(0, note, 115);
+			if (bFalseHits) {hit(30+i%3, note, 24);}
+			silence();
+		}
+	}
+
+	void count()
+	{
+		while (pDialog->getStep()==DoubleHitLearnDlg::STEP_COUNT_ROLL) {QMetaObject::invokeMethod(pDialog, "onCount");}
+	}
+
+	std::string getText(const char* szName) const {return pDialog->findChild<QLabel*>(szName)->text().toStdString();}
+	QPushButton* getButton(const char* szName) const {return pDialog->findChild<QPushButton*>(szName);}
+};
+
+TEST(window, "learning of the double hits")
+{
+	const Trigger::List triggers = createKit().getTriggers(); // Copy, the kit is temporary
+	DoubleHitLearnDlg dialog(triggers, 0, nullptr); // Snare
+	dialog.show();
+	const int note = triggers[0].inputNotes.at(0).midiNote;
+	const int otherNote = triggers[1].inputNotes.at(0).midiNote;
+	DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, note, 1000};
+
+	player.hit(0, note, 100); // Not started
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_READY);
+	CHECK(!player.getButton("pushButtonApply")->isVisible());
+	player.getButton("pushButtonStart")->click();
+	CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+
+	// The false hits of the other pads are not mistakes, but another pad alone is one
+	player.hit(0, note, 40);
+	CHECK_EQUAL(player.getText("labelTitle"), std::string("Wait..."));
+	CHECK(player.getText("labelHint").find("Hit harder")==0);
+	player.hit(10, otherNote, 20);
+	CHECK(player.getText("labelHint").find("Hit harder")==0);
+	player.silence();
+	player.hit(0, otherNote, 100);
+	CHECK(player.getText("labelHint").find("You hit ")==0);
+	player.hit(300, 5, 100);
+	CHECK(player.getText("labelHint").find("note 5")!=std::string::npos);
+
+	player.playSingles(true);
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL); // The first hit is also counted, the last one is ignored
+	player.count();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+	for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT; ++i, player.time+=100) {player.hit(0, note, 90);}
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(dialog.getResult().bFound);
+	CHECK_EQUAL(dialog.getResult().removedCount, dialog.getResult().falseCount);
+	CHECK_EQUAL(dialog.getResult().rollCount, int(DoubleHitLearnDlg::ROLL_COUNT));
+	CHECK_EQUAL(dialog.getResult().rollIgnoredCount, 0);
+	CHECK(player.getButton("pushButtonApply")->isVisible() && player.getButton("pushButtonApply")->isEnabled());
+
+	// Without a false hit, no roll and nothing to apply
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(false);
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(player.getText("labelTitle").find("No false hit")==0);
+	CHECK(!player.getButton("pushButtonApply")->isEnabled());
+
+	// Without the roll
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(true);
+	player.getButton("pushButtonNext")->click();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(dialog.getResult().bFound);
+	CHECK_EQUAL(dialog.getResult().rollCount, 0);
+}
+
+TEST(window, "the learned double hits change the selected trigger")
+{
+	WindowBench bench;
+	Test::isDialogExpected() = true;
+	bool bUsed = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+		TriggerTableView* pTable = pDialog->findChild<TriggerTableView*>();
+		const TriggerItemModel* pModel = static_cast<TriggerItemModel*>(pTable->model());
+		QPushButton* pButton = pDialog->findChild<QPushButton*>("pushButtonLearn");
+		pTable->setCurrentIndex(QModelIndex());
+		CHECK(!pButton->isEnabled());
+		int row = 0;
+		while (pModel->getTriggers()[row].padType!=Pad::TOM1) {++row;}
+		pTable->selectRow(row);
+		CHECK(pButton->isEnabled());
+
+		int count = 0;
+		const auto learn = [&](const char* szLastButton, const std::function<void()>& open)
+		{
+			QTimer::singleShot(50, [&]()
+			{
+				if (DoubleHitLearnDlg* pLearn = qobject_cast<DoubleHitLearnDlg*>(QApplication::activeModalWidget()))
+				{
+					++count;
+					DoubleHitPlayer player{[&](const MidiMessage& message) {pDialog->forwardMidiIn(message);}, pLearn, inputNote(Pad::TOM1), 1000};
+					player.getButton("pushButtonStart")->click();
+					player.playSingles(true);
+					player.count();
+					player.getButton("pushButtonNext")->click();
+					player.getButton(szLastButton)->click();
+				}
+			});
+			open();
+		};
+		learn("pushButtonCancel", [&]() {pButton->click();});
+		CHECK_EQUAL(count, 1);
+		CHECK_EQUAL(pModel->getTriggers()[row].retrigLevel, 0);
+		learn("pushButtonApply", [&]() {emit pTable->learnRequested();}); // Same thing with the menu
+		CHECK_EQUAL(count, 2);
+		const Trigger& trigger = pModel->getTriggers()[row];
+		CHECK(trigger.retrigLevel>=25 && trigger.retrigWindow>=50 && trigger.maskTime==0);
+		for (const Trigger& other : pModel->getTriggers())
+		{
+			if (other.padType!=Pad::TOM1 && other.padType!=Pad::TOM2) {CHECK_EQUAL(other.retrigLevel, 0);} // TOM2: see WindowBench
+		}
+		bUsed = true;
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK(bUsed);
 }
 
 TEST(window, "points displayed in the graph")

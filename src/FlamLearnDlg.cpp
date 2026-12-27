@@ -436,7 +436,7 @@ void FlamLearnDlg::showProgress()
 	}
 	else if (_step==STEP_FLAMS && _learner.getMultipleCount()>=3 && _learner.getMultipleCount()>=int(_learner.getFlams().size()))
 	{
-		hint = tr("More than two hits are received for each flam: remove the double hits first, in Settings, page Triggers.");
+		hint = tr("More than two hits are received for each flam: remove the double hits first, with \"Learn Double Hits...\" in Settings, page Triggers.");
 	}
 	_pLabelHint->setText(hint.isEmpty() ? QString(" ") : hint);
 }

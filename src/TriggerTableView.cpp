@@ -40,6 +40,8 @@ TriggerTableView::TriggerTableView(QWidget* pParent): QTableView(pParent)
 	verticalHeader()->hide();
 	verticalHeader()->setDefaultSectionSize(28);
 
+	_pActionLearn = new QAction(Icons::get(Icons::TRIGGER), tr("Learn Double Hits..."), this);
+	connect(_pActionLearn, &QAction::triggered, this, &TriggerTableView::learnRequested);
 	_pActionAdd = createAction(Icons::ADD, tr("Add"), SLOT(onAdd()), QKeySequence(Qt::CTRL | Qt::Key_N));
 	_pActionCopy = createAction(Icons::COPY, tr("Copy"), SLOT(onCopy()), QKeySequence::Copy);
 	_pActionPaste = createAction(Icons::PASTE, tr("Paste"), SLOT(onPaste()), QKeySequence::Paste);
@@ -111,6 +113,8 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 	const bool bSelected = row>=0;
 
 	QMenu menu(this);
+	menu.addAction(_pActionLearn);
+	menu.addSeparator();
 	menu.addAction(_pActionAdd);
 	menu.addSeparator();
 	menu.addAction(_pActionCopy);
@@ -122,6 +126,7 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 	menu.addAction(_pActionRemove);
 
 	const QMimeData* pMimeData = QGuiApplication::clipboard()->mimeData();
+	_pActionLearn->setEnabled(bSelected && getTriggerModel()->getTriggers()[row].inputNotes.size()>0);
 	_pActionCopy->setEnabled(bSelected);
 	_pActionPaste->setEnabled(pMimeData && pMimeData->hasFormat(model()->mimeTypes().front()));
 	_pActionMoveUp->setEnabled(row>0);

@@ -20,7 +20,22 @@
 <p align="center"><img src="images/diagram-mask-time.png" alt="All the hits are ignored for a short time" /></p>
 <p>All the hits are ignored for a short time after a hit, even the strong ones. Use it only when the false hits are as strong as the real ones, and keep it short: a mask time longer than the time between two notes of a fast roll removes real notes. A few tens of milliseconds are usually enough.</p>
 
-<h3>How to set the retrig</h3>
+<h3><a name="learn"></a>Learn the settings by playing</h3>
+<p>eProDrums can find these settings from your own hits. Open the settings, page Triggers, select the drum or the cymbal that has a problem, then click on <b>Learn Double Hits...</b> (also in the menu of the list, right-click).</p>
+<ol>
+<li>Click on <b>Start</b>. Each time <b>Hit!</b> is displayed, play <b>one strong hit</b>, 12 times. Everything received after your hit is a false hit.</li>
+<li>After a count, play a <b>fast and regular roll</b> until the bar is full. It shows what must <i>not</i> be ignored. To do without it, click on <b>Skip the roll</b>. If there is no false hit, there is no roll and nothing to correct.</li>
+<li>Look at the result, then click on <b>Apply</b>, or on <b>Again</b> if it is not good. Nothing changes before Apply, and the game uses the new settings after a click on <b>OK</b> in the settings.</li>
+</ol>
+<p align="center"><img src="images/screen-double-hits-learn.png" alt="Result of the learning: the false hits are in the yellow zone" /></p>
+<p>Each red cross is a false hit, each green circle is a hit of your roll. The hits in the yellow zone are ignored. eProDrums chooses the smallest zone that contains the false hits, with a margin: the retrig if they are weak, the mask time if they are strong.</p>
+<ul>
+<li>The steps follow each other: keep your sticks in your hands.</li>
+<li>Hit as strongly as in your songs: a soft hit does not make the pad vibrate enough.</li>
+<li>If some real hits are ignored, or if some false hits remain, the false hits look too much like your roll: first reduce the sensitivity of this element in your drum module.</li>
+</ul>
+
+<h3>How to set the retrig yourself</h3>
 <ol>
 <li>Open the settings and stay on the page Triggers.</li>
 <li>Hit the drum that has a problem: strong hits, soft hits, and a roll. The hits are drawn at the bottom of the page.</li>

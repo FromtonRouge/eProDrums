@@ -90,6 +90,9 @@ public:
 	static QPixmap createColorIcon(const QColor& color);
 
 	void setNotes(int row, const DrumNotes& notes);
+
+	/// Correction of the double hits
+	void setCorrection(int row, int maskTime, int retrigWindow, int retrigLevel);
 	void clearAllNotes();
 	Conflicts getConflicts(int row) const;
 	void setStatistics(const Statistics& statistics);

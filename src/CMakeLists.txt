@@ -40,6 +40,8 @@ set(EPRODRUMS_HEADERS
     CmdSetData.h
     DialogAbout.h
     DialogFunction.h
+    DoubleHitLearner.h
+    DoubleHitLearnDlg.h
     FlamLearner.h
     FlamLearnDlg.h
     GlobalShortcuts.h
@@ -139,6 +141,8 @@ set(EPRODRUMS_SOURCES
     CmdSetData.cpp
     DialogAbout.cpp
     DialogFunction.cpp
+    DoubleHitLearner.cpp
+    DoubleHitLearnDlg.cpp
     FlamLearner.cpp
     FlamLearnDlg.cpp
     GlobalShortcuts.cpp

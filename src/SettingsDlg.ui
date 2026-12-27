@@ -247,6 +247,19 @@
                   </spacer>
                  </item>
                  <item>
+                  <widget class="QPushButton" name="pushButtonLearn">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected above: eProDrums finds the correction of its double hits</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Double Hits...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <widget class="QPushButton" name="pushButtonLoadHits">
                    <property name="toolTip">
                     <string>Load a recording: the hits below are replaced</string>

@@ -23,6 +23,7 @@
 #include "DrumKitItemModel.h"
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
+#include "DoubleHitLearnDlg.h"
 #include "HitHistoryItemModel.h"
 #include "TriggerItemDelegate.h"
 #include "TriggerItemModel.h"
@@ -92,6 +93,8 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Stretch);
 	connect(_pTriggerItemModel.get(), SIGNAL(triggersChanged()), this, SLOT(onTriggersChanged()));
 	connect(tableViewTriggers->selectionModel(), SIGNAL(currentRowChanged(const QModelIndex&, const QModelIndex&)), this, SLOT(updateHits()));
+	connect(tableViewTriggers, &TriggerTableView::learnRequested, this, [this]() {on_pushButtonLearn_clicked();});
+	pushButtonLearn->setIcon(Icons::get(Icons::TRIGGER));
 	connect(widgetGraph, SIGNAL(hitClicked(int)), this, SLOT(onHitClicked(int)));
 
 	// Building the hit view, not updated for each hit
@@ -308,6 +311,7 @@ void SettingsDlg::updateHits()
 		pScrollBar->setValue(position);
 	}
 
+	pushButtonLearn->setEnabled(selectedTrigger>=0 && _pTriggerItemModel->getTriggers()[selectedTrigger].inputNotes.size()>0);
 	const bool bHits = !_pHitHistory->getHits().empty();
 	pushButtonSaveHits->setEnabled(bHits);
 	pushButtonClearHits->setEnabled(bHits);
@@ -404,6 +408,26 @@ void SettingsDlg::on_pushButtonClearNotes_clicked(bool)
 void SettingsDlg::on_checkBoxSelectedTrigger_toggled(bool)
 {
 	updateHits();
+}
+
+/**
+ * The user plays on the selected trigger: the correction of its double hits is computed.
+ */
+void SettingsDlg::on_pushButtonLearn_clicked(bool)
+{
+	const int row = tableViewTriggers->getSelectedRow();
+	if (row<0 || _pTriggerItemModel->getTriggers()[row].inputNotes.size()==0)
+	{
+		return;
+	}
+
+	DoubleHitLearnDlg dialog(_pTriggerItemModel->getTriggers(), row, this);
+	connect(this, &SettingsDlg::onMidiIn, &dialog, &DoubleHitLearnDlg::onMidiIn);
+	if (dialog.exec()==QDialog::Accepted && dialog.getResult().bFound)
+	{
+		const DoubleHitLearner::Result& result = dialog.getResult();
+		_pTriggerItemModel->setCorrection(row, result.maskTime, result.retrigWindow, result.retrigLevel);
+	}
 }
 
 void SettingsDlg::on_pushButtonLoadHits_clicked(bool)

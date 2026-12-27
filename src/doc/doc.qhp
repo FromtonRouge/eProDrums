@@ -15,7 +15,9 @@
 				<section title="Hardware" ref="hardware-requirements.html" />
 				<section title="Installation" ref="software-installation.html" />
 				<section title="Quick start" ref="quickstart.html" />
-				<section title="Triggers and double hits" ref="triggers.html" />
+				<section title="Triggers and double hits" ref="triggers.html">
+					<section title="Learn the double hits" ref="triggers.html#learn" />
+				</section>
 				<section title="Hi-hat" ref="hi-hat.html" />
 				<section title="Slots: one setup per game" ref="slots.html" />
 				<section title="Crashes, flams and ghost notes" ref="crashes-flams-ghosts.html">
