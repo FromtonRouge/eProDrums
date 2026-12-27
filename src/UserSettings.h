@@ -47,7 +47,7 @@
  */
 struct UserSettings
 {
-	typedef std::bitset<17>	CurveVisibility;
+	typedef std::bitset<18>	CurveVisibility;
 	typedef std::bitset<5>	LogActivation;
 
 	static CurveVisibility CURVE_HIHAT_CONTROL;
@@ -67,6 +67,7 @@ struct UserSettings
 	static CurveVisibility CURVE_OPEN_HIHAT;
 	static CurveVisibility CURVE_SIZZLE_HIHAT;
 	static CurveVisibility CURVE_IGNORED;
+	static CurveVisibility CURVE_BEATS;
 
 	static LogActivation LOG_ACTIVATED;
 
@@ -79,6 +80,7 @@ struct UserSettings
 		setCurveVisibility(CURVE_HIHAT_ACCELERATION, false);
 		setCurveVisibility(CURVE_LATENCY, false);
 		setCurveVisibility(CURVE_IGNORED, false);
+		setCurveVisibility(CURVE_BEATS, false);
    	}
 
 	/**
@@ -135,7 +137,13 @@ private:
 			// Old file: the ignored hits were never displayed
 			setCurveVisibility(CURVE_IGNORED, false);
 		}
+
+		if (version<4)
+		{
+			// Old file: the beats of the song did not exist
+			setCurveVisibility(CURVE_BEATS, false);
+		}
     }
 };
 
-BOOST_CLASS_VERSION(UserSettings, 3)
+BOOST_CLASS_VERSION(UserSettings, 4)

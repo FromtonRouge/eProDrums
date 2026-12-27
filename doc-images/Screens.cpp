@@ -24,6 +24,7 @@
 #include "Bench.h"
 #include "DialogFunction.h"
 #include "AddMidiNote.h"
+#include "BeatCurve.h"
 #include "EProPlot.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
@@ -39,6 +40,7 @@
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
 #include "UserSettings.h"
+#include "YargListener.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -55,6 +57,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QHeaderView>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
@@ -130,6 +133,13 @@ namespace
 			return *this;
 		}
 
+		/// Beat of the song sent by YARG
+		Performance& beat(int time, MidiSession::BeatType type)
+		{
+			_messages.push_back(FakePortMidi::Message{time, MidiSession::STATUS_BEAT, type, 0});
+			return *this;
+		}
+
 		const std::vector<FakePortMidi::Message>& getMessages()
 		{
 			std::stable_sort(_messages.begin(), _messages.end(), [](const FakePortMidi::Message& a, const FakePortMidi::Message& b) {return a.time<b.time;});
@@ -177,6 +187,41 @@ namespace
 		const int fill = begin + 14*EIGHTH;
 		song.hit(fill, SNARE, 104).hit(fill+125, TOM_1, 108).hit(fill+250, TOM_2, 110).hit(fill+375, FLOOR_TOM, 116);
 		song.hit(fill+500, RIGHT_CRASH, 120).hit(fill+508, SPLASH, 114).hit(fill+503, KICK, 118);
+		return song;
+	}
+
+	/// Two bars with the beats of the song, the hits are played a bit early or late
+	Performance createSongWithBeats()
+	{
+		Performance song;
+		const int EIGHTH = 250;
+		const int begin = 400;
+		const int delays[] = {4, -8, 6, 10, -5, 7, 5, 8, -4, 6, 55, -9, 5, 12, 65, 9};
+		song.movePedal(0, 40, 12, 4);
+		for (int i=0; i<18; ++i)
+		{
+			const int time = begin + i*EIGHTH;
+			if (i%2==0) // YARG only sends the quarter notes of a 4/4 measure
+			{
+				song.beat(time, i%8?MidiSession::BEAT_STRONG:MidiSession::BEAT_MEASURE);
+			}
+			if (i<16)
+			{
+				const int hitTime = time+delays[i];
+				if (i%4==2)
+				{
+					song.hit(hitTime, SNARE, 112);
+				}
+				else if (i%4==0)
+				{
+					song.hit(hitTime, KICK, 108);
+				}
+				else
+				{
+					song.hit(hitTime, HIHAT_BOW, 70);
+				}
+			}
+		}
 		return song;
 	}
 
@@ -287,6 +332,8 @@ namespace
 
 			QSettings().setValue("DrumKitConfigFile", "");
 			QSettings().setValue("TriggersConfigFile", "");
+			QSettings().setValue("YargDir", "");
+			QSettings().setValue("BeatOffset", 0);
 			_pSettings.reset(new Settings());
 			_pSettings->setDrumKitMidiMap(kit);
 			saveTriggers();
@@ -631,6 +678,20 @@ namespace
 			dialog.resize(880, 330);
 			wait(150);
 			writer.save("screen-settings-slots.png", dialog.grab().toImage());
+
+			// A folder that does not exist: the result is replaced by an example
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
+			QLineEdit* pYargDir = dialog.findChild<QLineEdit*>("lineEditYargDir");
+			pYargDir->setText("Z:\\missing");
+			wait(600);
+			pYargDir->blockSignals(true);
+			QSpinBox* pOffset = dialog.findChild<QSpinBox*>("spinBoxBeatOffset");
+			pOffset->blockSignals(true);
+			pOffset->setValue(-15);
+			pYargDir->setText("\\\\GAME-PC\\YARG");
+			dialog.findChild<QLabel*>("labelYargDirResult")->setText("YARG found, current song: My Song - My Band\n\\\\GAME-PC\\YARG");
+			wait(100);
+			writer.save("screen-settings-yarg.png", dialog.grab().toImage());
 		}), "settings dialog");
 
 		// The same hits with the retrig
@@ -710,6 +771,28 @@ namespace
 		bench.setTimeRange(600, 3000);
 		bench.hover(1645, 15);
 		writer.save("screen-ignored.png", pPlot->grab().toImage());
+
+		// Beats of the song. Nothing is received from the network
+		YargListener::listenAddress = QHostAddress::LocalHost;
+		YargListener::listenPort = 0;
+		for (QwtPlotItem* pItem : pPlot->itemList(QwtPlotItem::Rtti_PlotCurve))
+		{
+			if (pItem->title().text().startsWith("Songs and beats"))
+			{
+				pItem->setVisible(true);
+				bench.replay(createSongWithBeats());
+				static_cast<BeatCurve*>(pItem)->addSong(2650, "My Song - My Band");
+				bench.setTimeRange(2500, 5000);
+				QEvent leaveEvent(QEvent::Leave);
+				QApplication::sendEvent(pPlot->canvas(), &leaveEvent);
+				wait(50);
+				writer.save("screen-beats.png", pPlot->grab().toImage());
+				pItem->setVisible(false);
+			}
+		}
+		bench.replay(performance);
+		bench.setTimeRange(600, 3000);
+		bench.hover(1645, 15);
 
 		// Menu of the graph
 		writer.save("screen-graph-menu.png", grabMenu(nullptr, [&]()

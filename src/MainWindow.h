@@ -41,6 +41,7 @@ class ParamItemProxyModel;
 class Settings;
 class HitHistory;
 class MidiSession;
+class YargListener;
 class GlobalShortcuts;
 class SlotOverlay;
 class TimeBar;
@@ -124,6 +125,7 @@ private:
 	MidiDevicesWidget*		_pMidiDevicesWidget;
 	HitHistory*				_pHitHistory;
 	MidiSession*			_pSession;
+	YargListener*			_pYargListener;
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;
 	QTimer*					_pTimerReplay;

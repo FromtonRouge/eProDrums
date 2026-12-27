@@ -54,6 +54,7 @@ size_t MidiSession::getHitCount() const
 
 void MidiSession::onStarted()
 {
+	_waitingSong.clear();
 	_bNewSession = true;
 }
 
@@ -61,13 +62,41 @@ void MidiSession::onMidiIn(const MidiMessage& msg)
 {
 	if (_bNewSession)
 	{
-		_messages.clear();
+		_messages.swap(_waitingSong);
+		_waitingSong.clear();
 		_bNewSession = false;
 	}
 
+	const Message message = {msg.getTimestamp(), msg.getStatus(), msg.getOriginalNote(), msg.getValue()};
+	add(message);
+}
+
+void MidiSession::onBeat(int time, int type)
+{
+	if (!_bNewSession)
+	{
+		const Message message = {time, STATUS_BEAT, type, 0};
+		add(message);
+	}
+}
+
+void MidiSession::onSong(int time, const QString& name)
+{
+	const Message message = {time, STATUS_SONG, 0, 0, name.simplified()};
+	if (_bNewSession)
+	{
+		_waitingSong.assign(1, message);
+	}
+	else
+	{
+		add(message);
+	}
+}
+
+void MidiSession::add(const Message& message)
+{
 	if (_messages.size()<MAX_MESSAGES)
 	{
-		const Message message = {msg.getTimestamp(), msg.getStatus(), msg.getOriginalNote(), msg.getValue()};
 		_messages.push_back(message);
 		_bModified = true;
 	}
@@ -85,7 +114,12 @@ QString MidiSession::save(const QString& filePath)
 	stream << CSV_HEADER << '\n';
 	for (const Message& message : _messages)
 	{
-		stream << message.time << ',' << message.status << ',' << message.data1 << ',' << message.data2 << '\n';
+		stream << message.time << ',' << message.status << ',' << message.data1 << ',' << message.data2;
+		if (message.status==STATUS_SONG)
+		{
+			stream << ',' << message.text; // Last field: it can contain a comma
+		}
+		stream << '\n';
 	}
 	stream.flush();
 
@@ -124,7 +158,8 @@ QString MidiSession::load(const QString& filePath)
 
 		const QStringList fields = text.split(',');
 		int values[4] = {0, 0, 0, 0};
-		bool bOk = fields.size()==4;
+		const bool bSong = !bHits && fields.size()>=5 && fields[1].trimmed().toInt()==STATUS_SONG;
+		bool bOk = fields.size()==4 || bSong;
 		for (int i=0; bOk && i<4; ++i)
 		{
 			values[i] = fields[i].trimmed().toInt(&bOk);
@@ -136,7 +171,7 @@ QString MidiSession::load(const QString& filePath)
 			values[1] += 0x90-1;
 		}
 
-		const Message message = {values[0], values[1], values[2], values[3]};
+		const Message message = {values[0], values[1], values[2], values[3], bSong ? text.section(',', 4) : QString()};
 		bOk = bOk && message.time>=0 && message.status>=0x80 && message.status<=0xFF
 			&& message.data1>=0 && message.data1<=127 && message.data2>=0 && message.data2<=127;
 		if (!bOk || (!messages.empty() && message.time<messages.back().time) || messages.size()>=MAX_MESSAGES)

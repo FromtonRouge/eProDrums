@@ -42,7 +42,35 @@
 <tr><td>foot splash cancel, foot splash cancel after a pedal hit, cancel while open</td><td><a href="hi-hat.html">Foot Splash Cancel</a>, in Pad Settings</td></tr>
 </table>
 
-<h2>Record a song and replay it with other settings</h2>
+<h2><a name="beats"></a>See the songs and their beats (YARG)</h2>
+<p>YARG can send the beats of the song to eProDrums. They are displayed behind your hits, so you see at once where you are in the measure, and if you play early or late. The beginning of each song is marked too.</p>
+<ol>
+<li>In the settings of YARG, page <b>Experimental</b>, check <b>Enable UDP data stream</b>.</li>
+<li>In eProDrums, right-click on the graph and check <b>Songs and beats (YARG)</b>, the first line of the menu. If Windows asks to allow eProDrums on the network, accept.</li>
+<li>Click on Start, then play a song.</li>
+</ol>
+<p align="center"><img src="images/screen-beats.png" alt="Beats of the song behind the hits" /></p>
+<p>The orange line is the beginning of a song, or a restart. The bright line is the first beat of a measure, the darker ones are the other beats. On this image the last two hits on the snare are late.</p>
+<ul>
+<li>The songs and beats are saved in the <a href="#sessions">session</a>, from your first hit or the first move of the pedal.</li>
+<li>YARG can be on <b>another computer</b> of the same network, there is nothing to set for the beats. For the name of the song, see below. If no line appears, check that the firewall of the computer with eProDrums allows it, and that both computers are on the same network (not a guest Wi-Fi).</li>
+<li>If several YARG are running on the network, only one is used, first the one on the same computer as eProDrums. The Logs window tells you which one.</li>
+<li>Rock Band does not send its beats.</li>
+<li>YARG sends its messages every 11 ms, and only checks the beats once per image: a line can be about 10 to 30 ms late. The offset also depends on the calibration of the game. Do not use the lines to calibrate the game.</li>
+<li>If the lines are always too late or too early, change the <b>Beat offset</b> in the settings, page YARG: a negative value moves them to the left. Play a simple rhythm on the beat, replay the session, then change the offset until most of the hits are on the lines. The session itself does not change.</li>
+</ul>
+
+<h3><a name="yarg-folder"></a>Name of the song</h3>
+<p>YARG does not send the name of the song with the beats: it writes it in the file <tt>currentSong.txt</tt>, in the folder of its saved data. If YARG is on the same computer, there is nothing to do. Otherwise the marker only shows "New song", until you share this folder:</p>
+<ol>
+<li>On the computer with YARG, open the folder <tt>%USERPROFILE%\AppData\LocalLow\YARC</tt> in the explorer.</li>
+<li>Right-click on the folder <b>YARG</b>, then Properties, page Sharing, <b>Share...</b>. The permission "Read" is enough.</li>
+<li>On the computer with eProDrums, open the settings, page <b>YARG</b>, and enter the path of the shared folder, for example <tt>\\GAME-PC\YARG</tt>. eProDrums tells you if it finds YARG.</li>
+</ol>
+<p align="center"><img src="images/screen-settings-yarg.png" alt="Page YARG of the settings" /></p>
+<p>Use this page too if you start YARG with another data folder on the same computer.</p>
+
+<h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>
 <ol>
 <li>Play your song.</li>

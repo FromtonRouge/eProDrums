@@ -77,6 +77,27 @@ void Settings::setSessionDir(const QString& dir)
 	_qSettings.setValue("SessionDir", dir);
 }
 
+QString Settings::getYargDir() const
+{
+	return _qSettings.value("YargDir").toString();
+}
+
+void Settings::setYargDir(const QString& dir)
+{
+	_qSettings.setValue("YargDir", dir);
+}
+
+int Settings::getBeatOffset() const
+{
+	return _qSettings.value("BeatOffset", 0).toInt();
+}
+
+void Settings::setBeatOffset(int offset)
+{
+	_qSettings.setValue("BeatOffset", offset);
+	signalBeatOffsetChanged(offset);
+}
+
 void Settings::setDrumKitConfigFile(const std::string& szDrumKitConfigFile)
 {
 	_qSettings.setValue("DrumKitConfigFile", szDrumKitConfigFile.c_str());

@@ -52,12 +52,14 @@ public:
 	typedef boost::signals2::signal<void (DrumKitMidiMap*, const boost::filesystem::path&)> SignalKitDefined;
 	typedef boost::signals2::signal<void (int)> SignalRedrawPeriodChanged;
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
+	typedef boost::signals2::signal<void (int)> SignalBeatOffsetChanged;
 	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
 public:	// public signals for convenience
 	SignalKitDefined				signalKitDefined;
 	SignalRedrawPeriodChanged		signalRedrawPeriodChanged;
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
+	SignalBeatOffsetChanged			signalBeatOffsetChanged;
 	SignalSlotShortcutChanged		signalSlotShortcutChanged;
 
 public:
@@ -81,6 +83,18 @@ public:
 	void setTriggersConfigFile(const QString& filePath);
 	QString getSessionDir() const;
 	void setSessionDir(const QString& dir);
+
+	/**
+	 * Folder of the saved data of YARG, empty to use the default one.
+	 */
+	QString getYargDir() const;
+	void setYargDir(const QString& dir);
+
+	/**
+	 * Added to the time of the beats of YARG in the graph, in ms.
+	 */
+	int getBeatOffset() const;
+	void setBeatOffset(int offset);
 
 public:
 	std::string getMidiIn() const;

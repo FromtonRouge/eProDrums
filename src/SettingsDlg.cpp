@@ -28,7 +28,10 @@
 #include "TriggerItemModel.h"
 #include "Settings.h"
 #include "MidiMessage.h"
+#include "YargListener.h"
 
+#include <QtConcurrent/QtConcurrentRun>
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMessageBox>
@@ -48,6 +51,8 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_pTriggerItemDelegate(new TriggerItemDelegate()),
 	_pHitHistoryItemModel(new HitHistoryItemModel()),
 	_pTimerHits(new QTimer(this)),
+	_pTimerYargDir(new QTimer(this)),
+	_yargDirCheck(0),
 	_bKitApplied(false)
 {
 	setupUi(this);
@@ -98,6 +103,11 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 			_pTimerHits->start();
 		}
 	});
+
+	spinBoxBeatOffset->installEventFilter(this);
+	_pTimerYargDir->setSingleShot(true);
+	_pTimerYargDir->setInterval(300);
+	connect(_pTimerYargDir, SIGNAL(timeout()), this, SLOT(checkYargDir()));
 
 	// The pads have the same color in both views
 	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, [this](const QModelIndex& topLeft)
@@ -169,11 +179,82 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 			keySequenceEditPreviousSlot->setKeySequence(_pSettings->getSlotShortcut(Settings::SHORTCUT_PREVIOUS_SLOT));
 			break;
 		}
+	case SETTING_YARG:
+		{
+			spinBoxBeatOffset->setValue(_pSettings->getBeatOffset());
+			lineEditYargDir->setText(QDir::toNativeSeparators(_pSettings->getYargDir()));
+			checkYargDir();
+			break;
+		}
 	default:
 		{
 			break;
 		}
 	}
+}
+
+void SettingsDlg::on_lineEditYargDir_textChanged(const QString& text)
+{
+	// "Copy as path" in the explorer adds quotes
+	_pSettings->setYargDir(QDir::fromNativeSeparators(text.trimmed().remove('"')));
+	++_yargDirCheck;
+	labelYargDirResult->setText(QString());
+	_pTimerYargDir->start();
+}
+
+void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
+{
+	_pSettings->setBeatOffset(value);
+}
+
+bool SettingsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
+{
+	if (pObject==spinBoxBeatOffset && pEvent->type()==QEvent::Wheel)
+	{
+		pEvent->ignore();
+		return true;
+	}
+	return QDialog::eventFilter(pObject, pEvent);
+}
+
+void SettingsDlg::on_pushButtonBrowseYargDir_clicked(bool)
+{
+	const QString& current = _pSettings->getYargDir();
+	const QString& dir = QFileDialog::getExistingDirectory(this, tr("Folder of YARG"), current.isEmpty() ? YargListener::defaultDirectory : current);
+	if (!dir.isEmpty())
+	{
+		lineEditYargDir->setText(QDir::toNativeSeparators(dir));
+	}
+}
+
+/**
+ * In another thread: a shared folder can be slow, or its computer can be off.
+ */
+void SettingsDlg::checkYargDir()
+{
+	_pTimerYargDir->stop();
+	const QString& dir = _pSettings->getYargDir();
+	const QString usedDir = dir.isEmpty() ? YargListener::defaultDirectory : dir;
+	const int check = ++_yargDirCheck;
+	labelYargDirResult->setText(tr("Checking %1...").arg(QDir::toNativeSeparators(usedDir)));
+	QtConcurrent::run(&YargListener::readSongFile, usedDir).then(this, [this, check, usedDir](const YargListener::SongFile& file)
+	{
+		if (check!=_yargDirCheck)
+		{
+			return;
+		}
+
+		QString result = tr("YARG found, no song is playing.");
+		if (!file.bFound)
+		{
+			result = tr("No file currentSong.txt found. YARG creates it when it starts.");
+		}
+		else if (!file.name.isEmpty())
+		{
+			result = tr("YARG found, current song: %1").arg(file.name);
+		}
+		labelYargDirResult->setText(result+"\n"+QDir::toNativeSeparators(usedDir));
+	});
 }
 
 void SettingsDlg::onTriggersChanged()

@@ -38,5 +38,6 @@ UserSettings::CurveVisibility UserSettings::CURVE_LATENCY				= 1<<13;
 UserSettings::CurveVisibility UserSettings::CURVE_LEFT_CRASH			= 1<<14;
 UserSettings::CurveVisibility UserSettings::CURVE_OPEN_HIHAT			= 1<<15;
 UserSettings::CurveVisibility UserSettings::CURVE_SIZZLE_HIHAT			= 1<<16;
+UserSettings::CurveVisibility UserSettings::CURVE_BEATS					= 1<<17;
 
 UserSettings::LogActivation UserSettings::LOG_ACTIVATED				= 1<<0;

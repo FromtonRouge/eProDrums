@@ -21,6 +21,7 @@
 
 #include "Test.h"
 #include "Bench.h"
+#include "BeatCurve.h"
 #include "EProPlot.h"
 #include "GlobalShortcuts.h"
 #include "HitHistoryItemModel.h"
@@ -35,18 +36,28 @@
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
 #include "UserSettings.h"
+#include "YargListener.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
+#include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
+#include <QtGui/QWheelEvent>
+#include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTreeWidget>
 
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
@@ -110,6 +121,8 @@ public:
 
 		QSettings().setValue("DrumKitConfigFile", ""); // The files of the previous test do not exist anymore
 		QSettings().setValue("TriggersConfigFile", "");
+		QSettings().setValue("YargDir", "");
+		QSettings().setValue("BeatOffset", 0);
 		Settings settings;
 		settings.setTriggersConfigFile(triggersPath);
 		settings.setDrumKitMidiMap(kit);
@@ -295,6 +308,136 @@ TEST(window, "replay the last session, again when a setting changes")
 	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 2);
 	CHECK(FakePortMidi::output.empty());
+}
+
+TEST(window, "offset of the beats in the graph")
+{
+	QwtPlot plot;
+	BeatCurve* pBeats = new BeatCurve(&plot);
+	pBeats->addBeat(100, 0);
+	QwtScaleMap map;
+	map.setScaleInterval(0, 200);
+	map.setPaintInterval(0, 200);
+	for (int offset : {0, -30, 45})
+	{
+		pBeats->setOffset(offset);
+		QImage image(200, 20, QImage::Format_RGB32);
+		image.fill(Qt::black);
+		QPainter painter(&image);
+		pBeats->draw(&painter, map, map, QRectF(0, 0, 200, 20));
+		painter.end();
+		int lit = -1;
+		for (int x=0; x<image.width(); ++x)
+		{
+			lit = image.pixelColor(x, 10).value()>100?x:lit;
+		}
+		CHECK(std::abs(lit-(100+offset))<=1);
+	}
+	CHECK_EQUAL(pBeats->sample(0).x(), 100.);
+}
+
+TEST(window, "the songs and beats of YARG in the graph, also in a replay")
+{
+	const QTemporaryDir dir;
+	CHECK(QDir(dir.path()).mkdir("release"));
+	QFile songFile(dir.filePath("release/currentSong.txt"));
+	CHECK(songFile.open(QIODevice::WriteOnly));
+	songFile.write("My Song\nMy Band\nAlbum");
+	songFile.close();
+	YargListener::defaultDirectory = dir.filePath("missing");
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	const QString BEATS = "Songs and beats (YARG)";
+	WindowBench bench;
+	const YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	QUdpSocket yarg;
+	const auto sendBeat = [&](int type)
+	{
+		QByteArray datagram(66, 0);
+		datagram.replace(0, 4, "GRAY");
+		datagram[4] = 5;
+		datagram[6] = 2;
+		datagram[7] = 1;
+		datagram[40] = char(type);
+		yarg.writeDatagram(datagram, QHostAddress::LocalHost, pListener->getPort());
+		bench.wait(70);
+	};
+
+	// The folder is not the default one
+	Test::isDialogExpected() = true;
+	std::string result;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&]()
+	{
+		if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
+			CHECK(pDialog->findChild<QWidget*>("pageYarg")->isVisible());
+			const QLabel* pResult = pDialog->findChild<QLabel*>("labelYargDirResult");
+			bench.wait(100);
+			CHECK(pResult->text().startsWith("No file"));
+			pDialog->findChild<QLineEdit*>("lineEditYargDir")->setText("\"" + QDir::toNativeSeparators(dir.path()) + "\" ");
+			bench.wait(450);
+			result = pResult->text().section('\n', 0, 0).toStdString();
+			QSpinBox* pOffset = pDialog->findChild<QSpinBox*>("spinBoxBeatOffset");
+			pOffset->setValue(-30);
+			QWheelEvent wheelEvent(QPointF(5, 5), pOffset->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+			QApplication::sendEvent(pOffset, &wheelEvent);
+			pDialog->reject();
+		}
+	});
+	timer.start(5);
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(result, std::string("YARG found, current song: My Song - My Band"));
+
+	CHECK(!bench.getCurve(BEATS)->isVisible());
+	CHECK(!pListener->isListening());
+	bench.getCurve(BEATS)->setVisible(true);
+	CHECK(pListener->isListening());
+
+	sendBeat(3); // The song starts before the first hit
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	sendBeat(0);
+	sendBeat(3);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	sendBeat(1);
+	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
+	const double first = bench.getCurve(BEATS)->sample(0).x();
+	const double second = bench.getCurve(BEATS)->sample(1).x();
+	CHECK(first>=bench.getCurve("Snare")->sample(0).x() && first<bench.getCurve("Snare")->sample(1).x());
+
+	const BeatCurve* pBeats = static_cast<BeatCurve*>(bench.getCurve(BEATS));
+	CHECK_EQUAL(pBeats->getSongCount(), 1);
+	CHECK_EQUAL(pBeats->getOffset(), -30); // The recorded times do not change
+	CHECK_EQUAL(QSettings().value("BeatOffset").toInt(), -30);
+
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(pBeats->getSongCount(), 1);
+	CHECK_EQUAL(pBeats->getSongName(0).toStdString(), std::string("My Song - My Band"));
+	CHECK_EQUAL(bench.getCurveSize("Snare"), 2);
+	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
+	CHECK_EQUAL(bench.getCurve(BEATS)->sample(0).x(), first);
+	CHECK_EQUAL(bench.getCurve(BEATS)->sample(1).x(), second);
+
+	sendBeat(1); // The engine is stopped
+	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
+
+	// Start again in the middle of the song
+	for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
+	{
+		if (pButton->text()=="Start")
+		{
+			pButton->click();
+		}
+	}
+	bench.wait(100);
+	CHECK_EQUAL(bench.getCurveSize(BEATS), 0);
+	CHECK_EQUAL(pBeats->getSongCount(), 1);
+	bench.getCurve(BEATS)->setVisible(false);
+	CHECK(!pListener->isListening());
 }
 
 /**

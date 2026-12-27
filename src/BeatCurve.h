@@ -1,0 +1,62 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "EProPlotCurve.h"
+
+#include <functional>
+
+/**
+ * Songs played in YARG: the beats are vertical lines behind the hits, the beginning of a song is a marker with its name.
+ */
+class BeatCurve : public EProPlotCurve
+{
+public:
+	BeatCurve(QwtPlot* pPlot);
+	virtual ~BeatCurve();
+
+	/// @param type See MidiSession::BeatType
+	void addBeat(int time, int type);
+
+	/// Added to the times of the beats when they are drawn, in ms
+	void setOffset(int offset) {_offset = offset;}
+	int getOffset() const {return _offset;}
+
+	/// @param name Empty if it is not known
+	void addSong(int time, const QString& name);
+	int getSongCount() const;
+	QString getSongName(int index) const;
+
+	virtual void clear();
+	virtual void setVisible(bool state);
+
+	/// Called when the curve is shown or hidden
+	void setVisibilityListener(const std::function<void(bool)>& listener) {_visibilityListener = listener;}
+
+protected:
+	virtual void drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const;
+
+private:
+	class SongLayer;
+	SongLayer* _pSongLayer;
+	int _offset;
+	std::function<void(bool)> _visibilityListener;
+};

@@ -2,7 +2,7 @@
 #   cmake --build --preset doc-images
 #   build\release\doc-images\Release\eProDrumsDocImages.exe src\doc\images
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSupport Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSupport Concurrent Network)
 find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono program_options iostreams)
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)

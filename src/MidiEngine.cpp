@@ -269,6 +269,17 @@ void MidiEngine::replay(const MidiSession::List& messages)
 		for (; next<messages.size() && messages[next].time<=time; ++next)
 		{
 			const MidiSession::Message& message = messages[next];
+			if (message.status==MidiSession::STATUS_BEAT)
+			{
+				emit signalBeat(message.time, message.data1);
+				continue;
+			}
+			if (message.status==MidiSession::STATUS_SONG)
+			{
+				emit signalSong(message.time, message.text);
+				continue;
+			}
+
 			MidiMessage midiMessage(time, static_cast<MidiMessage::Status>(message.status), message.data1, message.data2);
 			if (midiMessage.isNoteOnMsg() && midiMessage.getValue()==0)
 			{
@@ -367,6 +378,22 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 	_pollTimer.start();
 	_running = true;
 	emit signalStarted();
+}
+
+void MidiEngine::onBeat(int type)
+{
+	if (_running)
+	{
+		emit signalBeat(getCurrentTime(), type);
+	}
+}
+
+void MidiEngine::onSong(const QString& name)
+{
+	if (_running)
+	{
+		emit signalSong(getCurrentTime(), name);
+	}
 }
 
 void MidiEngine::pollMidi()

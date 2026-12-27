@@ -2,7 +2,7 @@
 #   cmake --build --preset tests
 #   ctest --preset tests
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSupport Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSupport Concurrent Network)
 find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono program_options iostreams)
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
@@ -42,7 +42,7 @@ function(eprodrums_add_program NAME)
     target_include_directories(${NAME} PRIVATE ${PORTMIDI_INCLUDE_DIRS})
 
     target_link_libraries(${NAME} PRIVATE
-        Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg Qt6::PrintSupport Qt6::Concurrent
+        Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg Qt6::PrintSupport Qt6::Concurrent Qt6::Network
         Boost::filesystem Boost::serialization Boost::thread Boost::chrono Boost::program_options Boost::iostreams
         unofficial::qwt::qwt
     )
@@ -59,9 +59,10 @@ eprodrums_add_program(eProDrumsTests
     testSlots.cpp
     testTriggers.cpp
     testWindow.cpp
+    testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon hihat ignored replay slotchange slots triggers window)
+foreach(TEST_NAME chameleon hihat ignored replay slotchange slots triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

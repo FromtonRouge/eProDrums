@@ -43,10 +43,25 @@ public:
 		int status;
 		int data1;
 		int data2;
+		QString text;	///< Only for a song
 	};
 	typedef std::vector<Message> List;
 
+	/// Beat of the song sent by YARG
+	enum BeatType
+	{
+		BEAT_MEASURE,	///< First beat of a measure
+		BEAT_STRONG,
+		BEAT_WEAK
+	};
+
 	static const size_t MAX_MESSAGES = 1000000;
+
+	/// Status of a beat of the song, data1 is its BeatType. This status is not defined in the midi norm: a drum kit does not send it
+	static const int STATUS_BEAT = 0xFD;
+
+	/// Beginning of a song, text is its name. Not defined in the midi norm either
+	static const int STATUS_SONG = 0xF9;
 
 public:
 	MidiSession(QObject* pParent=NULL);
@@ -74,8 +89,18 @@ public slots:
 	void onStarted();
 	void onMidiIn(const MidiMessage&);
 
+	/// The beats before the first message of the drum kit are not recorded: the current session is kept
+	void onBeat(int time, int type);
+
+	/// The song which starts just before the first message is recorded with it
+	void onSong(int time, const QString& name);
+
+private:
+	void add(const Message& message);
+
 private:
 	List	_messages;
+	List	_waitingSong;	///< Last song started before the first message, empty if there is none
 	bool	_bNewSession;
 	bool	_bModified;
 };

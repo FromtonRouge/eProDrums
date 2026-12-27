@@ -1,0 +1,107 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include <QtCore/QByteArray>
+#include <QtCore/QHash>
+#include <QtCore/QObject>
+#include <QtNetwork/QHostAddress>
+
+class QUdpSocket;
+
+/**
+ * Receives the beats of the song from YARG. The name of the song is in a file written by YARG.
+ * YARG broadcasts its state about 88 times per second when "Enable UDP data stream" is checked in its settings (Experimental).
+ * It can be on another computer of the same network.
+ */
+class YargListener : public QObject
+{
+	Q_OBJECT
+
+signals:
+	/// @param type See MidiSession::BeatType
+	void signalBeat(int type);
+
+	/// A song starts
+	/// @param name Empty if it is not known
+	void signalSong(const QString& name);
+
+public:
+	/// Where to listen, only changed by the tests
+	static QHostAddress	listenAddress;
+	static quint16		listenPort;
+
+	/// Folder of the saved data of YARG on this computer, also changed by the tests
+	static QString		defaultDirectory;
+
+	struct SongFile
+	{
+		bool	bFound;	///< The file exists, it is empty in the menus of YARG
+		QString	name;	///< "Name - Artist" of the current song, empty if there is none
+	};
+
+	/// Can be slow with a shared folder of another computer
+	static SongFile readSongFile(const QString& directory);
+
+public:
+	YargListener(QObject* pParent=NULL);
+	virtual ~YargListener();
+
+	bool isListening() const {return _pSocket!=NULL;}
+
+	/**
+	 * @param directory Folder of the saved data of YARG if it is not the default one, for example a shared folder of another computer
+	 */
+	void setDirectory(const QString& directory) {_directory = directory;}
+
+	/// Port really used, 0 if not listening
+	quint16 getPort() const;
+
+	/**
+	 * @param time In ms, used to ignore the beats sent all at once when a song does not start at the beginning
+	 */
+	void processDatagram(const QByteArray& datagram, const QHostAddress& sender, qint64 time);
+
+public slots:
+	void setEnabled(bool state);
+
+	/// Signal the current song again, if any
+	void repeatSong();
+
+private slots:
+	void onReadyRead();
+
+private:
+	bool isLocal(const QHostAddress& sender);
+	bool isSource(const QHostAddress& sender, qint64 time);
+	void finishSong(int request, const QString& name);
+
+private:
+	QUdpSocket*					_pSocket;
+	QHash<QHostAddress, bool>	_senders;		///< true for the addresses of this computer
+	QHostAddress				_source;		///< The only YARG used, null if there is none
+	qint64						_sourceTime;	///< Time of its last datagram
+	qint64						_lastBeatTime;	///< -1 if there is no previous beat
+	QString						_directory;
+	int							_songRequest;	///< Number of the last name to read, the older ones are ignored
+	bool						_bSong;			///< A song is playing or paused
+	bool						_bVersionLogged;
+};

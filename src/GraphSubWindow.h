@@ -30,6 +30,7 @@
 
 #include <boost/filesystem.hpp>
 
+class BeatCurve;
 class EProPlot;
 class EProPlotZoomer;
 class HiHatPositionCurve;
@@ -50,6 +51,9 @@ signals:
 
 	/// The user has clicked on the cross of an ignored hit
 	void signalIgnoredHitClicked(const MidiMessage&);
+
+	/// The songs and beats are shown or hidden
+	void signalBeatsVisible(bool);
 
 public:
 	GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent = NULL);
@@ -73,6 +77,7 @@ public:
 
 	void onCurveWindowLengthChanged(int value);
 	void onRedrawPeriodChanged(int value);
+	void onBeatOffsetChanged(int value);
 	void onFootCancelActivated(bool state);
 	void onFootCancelMaskTime(int value);
 	void onFootCancelVelocity(int value);
@@ -85,6 +90,8 @@ public Q_SLOTS:
 	void onTimeChange(int ms);
 	void onUpdatePlot(const MidiMessage&);
 	void onHitIgnored(const MidiMessage&);
+	void onBeat(int time, int type);
+	void onSong(int time, const QString& name);
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();
@@ -98,6 +105,7 @@ private:
 	int findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const;
 	int findCross(const QPoint& pointInPixel) const;
 	void showTime(int time);
+	void showLastTime(int time);
 
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
@@ -122,6 +130,7 @@ private:
 	EProPlotCurve*		_curveHiHatAcceleration;
 	EProPlotCurve*		_curveLatency;
 	EProPlotCurve*		_curveIgnored;	///< Hits not sent, hidden by default
+	BeatCurve*			_curveBeats;	///< Songs and beats, hidden by default
 	EProPlotCurve::Dict	_curves;
 
 	QwtPlotMarker*		_pPlotMarker;

@@ -56,7 +56,8 @@ public:
 		SETTING_TRIGGERS,
 		SETTING_DRUM_KIT,
 		SETTING_CURVE,
-		SETTING_SLOTS
+		SETTING_SLOTS,
+		SETTING_YARG
 	};
 
 signals:
@@ -73,6 +74,9 @@ public:
 
 	virtual void accept();
 	virtual void reject();
+
+	/// The wheel never changes the offset of the beats
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
 
 public slots:
 	void forwardMidiIn(const MidiMessage& msg);
@@ -98,6 +102,10 @@ private Q_SLOTS:
 	void on_spinBoxCurveWindowLength_valueChanged(int value);
 	void on_keySequenceEditNextSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySequence& shortcut);
+	void on_lineEditYargDir_textChanged(const QString& text);
+	void on_pushButtonBrowseYargDir_clicked(bool checked=false);
+	void on_spinBoxBeatOffset_valueChanged(int value);
+	void checkYargDir();
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);
 	void on_radioButtonCustom_toggled(bool checked);
@@ -124,6 +132,8 @@ private:
 	boost::scoped_ptr<TriggerItemDelegate>	_pTriggerItemDelegate;
 	boost::scoped_ptr<HitHistoryItemModel>	_pHitHistoryItemModel;
 	QTimer*									_pTimerHits;
+	QTimer*									_pTimerYargDir;
+	int										_yargDirCheck;	///< Number of the last check, the older ones are ignored
 	QString									_triggersFile;		///< Used by the engine only after accept()
 	QByteArray								_savedTriggers;		///< To know if the triggers are modified
 	bool									_bKitApplied;		///< Some changes are already used by the engine

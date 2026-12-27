@@ -527,6 +527,98 @@ You can also use your drum kit: in the page Triggers, choose Next slot or Previo
            </item>
           </layout>
          </widget>
+         <widget class="QWidget" name="pageYarg">
+          <layout class="QGridLayout" name="gridLayoutYarg">
+           <item row="0" column="0" colspan="3">
+            <widget class="QLabel" name="labelYarg">
+             <property name="text">
+              <string>eProDrums reads the name of the current song in the folder where YARG saves its data. It is displayed in the graph with &quot;Songs and beats (YARG)&quot;.
+
+Leave this field empty if YARG is on this computer. If it is on another computer, share its folder on the network and enter the path here.</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="labelYargDir">
+             <property name="text">
+              <string>Folder of YARG</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QLineEdit" name="lineEditYargDir">
+             <property name="placeholderText">
+              <string>Automatic. Other computer: \\GAME-PC\YARG</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="2">
+            <widget class="QPushButton" name="pushButtonBrowseYargDir">
+             <property name="text">
+              <string>Browse...</string>
+             </property>
+             <property name="autoDefault">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1" colspan="2">
+            <widget class="QLabel" name="labelYargDirResult">
+             <property name="text">
+              <string/>
+             </property>
+             <property name="textFormat">
+              <enum>Qt::PlainText</enum>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="labelBeatOffset">
+             <property name="text">
+              <string>Beat offset</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QSpinBox" name="spinBoxBeatOffset">
+             <property name="toolTip">
+              <string>Moves the beats in the graph: a negative value if they are displayed too late. The hits and the saved sessions do not change.</string>
+             </property>
+             <property name="suffix">
+              <string> ms</string>
+             </property>
+             <property name="minimum">
+              <number>-500</number>
+             </property>
+             <property name="maximum">
+              <number>500</number>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="0">
+            <spacer name="verticalSpacerYarg">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>20</width>
+               <height>40</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
         </widget>
        </item>
       </layout>
@@ -564,6 +656,11 @@ You can also use your drum kit: in the page Triggers, choose Next slot or Previo
      <item>
       <property name="text">
        <string>Slots</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>YARG</string>
       </property>
      </item>
     </widget>

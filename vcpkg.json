@@ -10,6 +10,7 @@
         "gui",
         "opengl",
         "concurrent",
+        "network",
         "windeployqt",
         "png",
         "harfbuzz"

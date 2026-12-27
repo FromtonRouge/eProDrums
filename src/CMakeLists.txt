@@ -12,6 +12,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Svg
     PrintSupport
     Concurrent
+    Network
 )
 
 find_package(Boost REQUIRED COMPONENTS
@@ -30,6 +31,7 @@ set(EPRODRUMS_HEADERS
     AbstractItemModel.h
     AddMidiNote.h
     AnyProperty.h
+    BeatCurve.h
     CmdInsertRows.h
     CmdRemoveRows.h
     CmdMoveSlot.h
@@ -98,11 +100,13 @@ set(EPRODRUMS_HEADERS
     UndoCommand.h
     UniqueName.h
     UserSettings.h
+    YargListener.h
 )
 
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    BeatCurve.cpp
     CmdInsertRows.cpp
     CmdRemoveRows.cpp
     CmdMoveSlot.cpp
@@ -161,6 +165,7 @@ set(EPRODRUMS_SOURCES
     TriggerTableView.cpp
     UniqueName.cpp
     UserSettings.cpp
+    YargListener.cpp
 )
 
 set(EPRODRUMS_FORMS
@@ -213,6 +218,7 @@ target_link_libraries(eProDrums PRIVATE
     Qt6::Svg
     Qt6::PrintSupport
     Qt6::Concurrent
+    Qt6::Network
     Boost::filesystem
     Boost::serialization
     Boost::thread

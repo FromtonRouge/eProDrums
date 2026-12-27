@@ -41,6 +41,7 @@
 #include "HiHatPedalElement.h"
 #include "HiHatPositionCurve.h"
 #include "HiHatDiagram.h"
+#include "YargListener.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -206,6 +207,30 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)));
 	connect(&_midiEngine, SIGNAL(signalHitIgnored(const MidiMessage&)), _pGrapSubWindow, SLOT(onHitIgnored(const MidiMessage&)));
 
+	// The network is only used when the beats are displayed
+	_pYargListener = new YargListener(this);
+	_pYargListener->setDirectory(_pSettings->getYargDir());
+	connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
+	connect(_pYargListener, SIGNAL(signalBeat(int)), &_midiEngine, SLOT(onBeat(int)));
+	connect(&_midiEngine, SIGNAL(signalBeat(int, int)), _pGrapSubWindow, SLOT(onBeat(int, int)));
+	connect(_pYargListener, SIGNAL(signalSong(const QString&)), &_midiEngine, SLOT(onSong(const QString&)));
+	connect(&_midiEngine, SIGNAL(signalSong(int, const QString&)), _pGrapSubWindow, SLOT(onSong(int, const QString&)));
+	connect(&_midiEngine, SIGNAL(signalStarted()), _pYargListener, SLOT(repeatSong()), Qt::QueuedConnection); // After the graph is cleared
+	connect(&_midiEngine, &MidiEngine::signalSong, _pSession, [this](int time, const QString& name)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onSong(time, name);
+		}
+	});
+	connect(&_midiEngine, &MidiEngine::signalBeat, _pSession, [this](int time, int type)
+	{
+		if (_midiEngine.isRunning()) // Not during a replay
+		{
+			_pSession->onBeat(time, type);
+		}
+	});
+
 	// A dialog can be opened: the graph must have finished to process the click
 	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
 	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
@@ -264,7 +289,9 @@ MainWindow::MainWindow():
 	// Settings connections
 	_pSettings->signalRedrawPeriodChanged.connect(boost::bind(&GraphSubWindow::onRedrawPeriodChanged, _pGrapSubWindow, _1));
 	_pSettings->signalCurveWindowLengthChanged.connect(boost::bind(&GraphSubWindow::onCurveWindowLengthChanged, _pGrapSubWindow, _1));
+	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
 	_pGrapSubWindow->onRedrawPeriodChanged(_pSettings->getRedrawPeriod());
+	_pGrapSubWindow->onBeatOffsetChanged(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onCurveWindowLengthChanged(_pSettings->getCurveWindowLength());
 
 	// Restore saved docks, toolbars, geometry etc.
@@ -792,6 +819,7 @@ void MainWindow::openSettings(const MidiMessage* pHit)
 		QTimer::singleShot(0, &settings, [&settings, hit]() {settings.showHit(hit);});
 	}
 	settings.exec();
+	_pYargListener->setDirectory(_pSettings->getYargDir());
 }
 
 Slot::Ptr MainWindow::getCurrentSlot() const

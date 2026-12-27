@@ -51,6 +51,8 @@ signals:
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
+	void signalBeat(int time, int type); ///< Beat of the song, see MidiSession::BeatType
+	void signalSong(int time, const QString& name); ///< Beginning of a song, the name is empty if it is not known
 	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
 	void signalStarted();
@@ -80,6 +82,8 @@ public:
 public slots:
 	void onSlotChanged(const Slot::Ptr&);
 	void onInputBufferChanged(int);
+	void onBeat(int type); ///< The song is on a beat now
+	void onSong(const QString& name); ///< A song starts now
 	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
 

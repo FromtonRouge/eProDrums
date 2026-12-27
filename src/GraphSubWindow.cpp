@@ -23,6 +23,7 @@
 
 #include "DrumKitMidiMap.h"
 #include "EProPlot.h"
+#include "BeatCurve.h"
 #include "HiHatPositionCurve.h"
 #include "EProPlotZoomer.h"
 #include "EProPlotMarker.h"
@@ -178,12 +179,16 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curveIgnored = new EProPlotCurve("Ignored hits", QColor(130, 130, 130), 2, _pPlot);
 	_curveIgnored->setSymbol(new QwtSymbol(QwtSymbol::XCross, QBrush(Qt::NoBrush), QPen(QColor(255, 70, 70), 2), QSize(8,8)));
 
+	_curveBeats = new BeatCurve(_pPlot);
+
     _pPlot->showAll();
 
 	// By default we hide accels and latency
 	setCurveVisibility(_curveHiHatAcceleration, _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
 	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
+	setCurveVisibility(_curveBeats, _pUserSettings->isCurveVisible(UserSettings::CURVE_BEATS));
+	_curveBeats->setVisibilityListener([this](bool state) {emit signalBeatsVisible(state);});
 
 	QColor inColor(255, 0, 0);
 	QColor outColor(255, 255, 255);
@@ -445,12 +450,38 @@ void GraphSubWindow::onHitIgnored(const MidiMessage& midiMessage)
 
 	if (_curveIgnored->isVisible())
 	{
-		showTime(time);
-		_pPlot->setLastTime(time);
-		if (_bRedrawState)
-		{
-			_pRedrawTimer->start(_redrawPeriod);
-		}
+		showLastTime(time);
+	}
+}
+
+void GraphSubWindow::onBeat(int time, int type)
+{
+	_curveBeats->addBeat(time, type);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
+void GraphSubWindow::onSong(int time, const QString& name)
+{
+	_curveBeats->addSong(time, name);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
+/**
+ * Something visible was added at this time.
+ */
+void GraphSubWindow::showLastTime(int time)
+{
+	showTime(time);
+	_pPlot->setLastTime(time);
+	if (_bRedrawState)
+	{
+		_pRedrawTimer->start(_redrawPeriod);
 	}
 }
 
@@ -525,6 +556,12 @@ void GraphSubWindow::hideEvent(QHideEvent* pEvent)
 	QWidget::hideEvent(pEvent);
 }
 
+void GraphSubWindow::onBeatOffsetChanged(int value)
+{
+	_curveBeats->setOffset(value);
+	replot();
+}
+
 void GraphSubWindow::onRedrawPeriodChanged(int value)
 {
 	_redrawPeriod = value;
@@ -555,6 +592,7 @@ void GraphSubWindow::loadCurveVisibility()
 	setCurveVisibility(_curves[Pad::UNKNOWN], _pUserSettings->isCurveVisible(UserSettings::CURVE_UNKNOWN));
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
 	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
+	setCurveVisibility(_curveBeats, _pUserSettings->isCurveVisible(UserSettings::CURVE_BEATS));
 }
 
 void GraphSubWindow::saveCurveVisibility()
@@ -576,7 +614,7 @@ void GraphSubWindow::saveCurveVisibility()
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_UNKNOWN, _curves[Pad::UNKNOWN]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_LATENCY, _curveLatency->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_IGNORED, _curveIgnored->isVisible());
-
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_BEATS, _curveBeats->isVisible());
 }
 
 void GraphSubWindow::onFootCancelAfterPedalHitActivated(bool state)
