@@ -26,6 +26,8 @@
 #include "AddMidiNote.h"
 #include "BeatCurve.h"
 #include "EProPlot.h"
+#include "FakeAudioOutput.h"
+#include "FlamLearnDlg.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "MainWindow.h"
@@ -58,6 +60,7 @@
 #include <QtGui/QContextMenuEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QStyleHints>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDockWidget>
@@ -623,6 +626,16 @@ namespace
 			_bOk = image.save(_dir.filePath(name)) && _bOk;
 		}
 
+		/// For the README: dark theme, without numbers
+		void saveDark(const QString& name, const std::function<QImage()>& grab)
+		{
+			QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+			wait(200);
+			save(name, grab());
+			QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+			wait(200);
+		}
+
 		void check(bool bOk, const char* szText)
 		{
 			if (!bOk)
@@ -675,6 +688,12 @@ namespace
 			pBuffer = p->toolTip().startsWith("Midi input buffer")?p:pBuffer;
 		}
 		const QImage image = window.grab().toImage();
+		writer.saveDark("readme-main.png", [&]()
+		{
+			bench.play(createSong()); // The pads light up again
+			bench.setTimeRange(0, 5000);
+			return window.grab().toImage();
+		});
 		writer.save("screen-main.png", image, {
 			QPoint(bench.getRect(pDevices).center().x(), bench.getRect(pToolBar).top()+2),
 			QPoint(bench.getRect(window.findChild<SlotListView*>("listViewSlots")).center()),
@@ -803,7 +822,9 @@ namespace
 			dialog.resize(1060, 740);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
-			writer.save("screen-double-hits-after.png", dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage());
+			const auto grab = [&]() {return dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage();};
+			writer.save("screen-double-hits-after.png", grab());
+			writer.saveDark("readme-double-hits.png", grab);
 		}), "settings dialog with the retrig");
 	}
 
@@ -848,6 +869,52 @@ namespace
 		return image.copy(0, 0, image.width(), std::min(height, image.height()));
 	}
 
+	/// Same thing as a user: 12 flams, then a roll
+	void createFlamLearnImage(Bench& bench, Writer& writer)
+	{
+		FakeAudioOutput::Installer installer; // No sound
+		FlamLearnDlg dialog(bench.pWindow->findChild<Metronome*>(), Pad::SNARE, Pad::DICT_NAMES[Pad::SNARE], 100, bench.pWindow.get());
+		dialog.resize(560, 520);
+		dialog.show();
+		std::mt19937 random(8); // Always the same hits
+		const auto vary = [&random](int value, int deviation) {return value-deviation+int(random()%(2*deviation+1));};
+		int time = 0;
+		const auto beats = [&](int count)
+		{
+			for (int i=0; i<count; ++i)
+			{
+				time += 857;
+				dialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+			}
+			time += 800;
+		};
+		const auto hit = [&](int hitTime, int velocity)
+		{
+			MidiMessage message(hitTime, 0x99, SNARE, velocity);
+			message.padType = Pad::SNARE;
+			message.inputPadType = Pad::SNARE;
+			dialog.onHit(message);
+		};
+
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		beats(FlamLearnDlg::BEAT_COUNT);
+		for (int i=0; i<FlamLearnDlg::FLAM_COUNT; ++i, time+=857)
+		{
+			hit(time, vary(52, 8));
+			hit(time+vary(34, 12), vary(98, 14));
+		}
+		wait(400); // End of the last flam
+		beats(2*FlamLearnDlg::BEAT_COUNT);
+		for (int i=0; i<FlamLearnDlg::ROLL_COUNT; ++i, time+=vary(94, 12))
+		{
+			hit(time, vary(88, 12));
+		}
+		wait(100);
+		writer.check(dialog.getStep()==FlamLearnDlg::STEP_RESULT && dialog.getResult().recognizedCount>=11, "learning of the flams");
+		writer.save("screen-flam-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
 	void createHiHatImages(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -864,6 +931,11 @@ namespace
 		bench.setTimeRange(500, 5000);
 		bench.hover(3950, 70, "Hi Hat Position");
 		writer.save("screen-hi-hat-rock-band.png", pPlot->grab().toImage());
+		writer.saveDark("readme-hi-hat.png", [&]()
+		{
+			bench.hover(3950, 70, "Hi Hat Position");
+			return pPlot->grab().toImage();
+		});
 
 		// The same with all the pads on one scale
 		window.findChild<QPushButton*>("buttonClassic")->click();
@@ -923,16 +995,21 @@ namespace
 			TimingWidget* pWidget = bench.pWindow->findChild<TimingWidget*>();
 			pWidget->updateReport();
 			writer.check(bench.pWindow->findChild<QLabel*>("labelTimingAverage")->text().contains("ms"), "timing of the exercise");
-			const QImage image = pWidget->grab().toImage();
-			const QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeTiming");
-			const int bottom = pTree->mapTo(pWidget, QPoint(0, pTree->header()->height()+pTree->visualItemRect(pTree->topLevelItem(pTree->topLevelItemCount()-1)).bottom())).y()+10;
-			const int details = pWidget->findChild<QLabel*>("labelTimingDetails")->geometry().top()-6;
-			QImage result(image.width(), bottom+image.height()-details, QImage::Format_RGB32); // Without the empty rows
-			QPainter painter(&result);
-			painter.drawImage(0, 0, image);
-			painter.drawImage(0, bottom, image, 0, details);
-			painter.end();
-			writer.save("screen-timing.png", result);
+			const auto grab = [pWidget]()
+			{
+				const QImage image = pWidget->grab().toImage();
+				const QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeTiming");
+				const int bottom = pTree->mapTo(pWidget, QPoint(0, pTree->header()->height()+pTree->visualItemRect(pTree->topLevelItem(pTree->topLevelItemCount()-1)).bottom())).y()+10;
+				const int details = pWidget->findChild<QLabel*>("labelTimingDetails")->geometry().top()-6;
+				QImage result(image.width(), bottom+image.height()-details, QImage::Format_RGB32); // Without the empty rows
+				QPainter painter(&result);
+				painter.drawImage(0, 0, image);
+				painter.drawImage(0, bottom, image, 0, details);
+				painter.end();
+				return result;
+			};
+			writer.save("screen-timing.png", grab());
+			writer.saveDark("readme-timing.png", grab);
 		}
 		pPadSettings->show();
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();
@@ -966,7 +1043,7 @@ namespace
 		QPushButton* pEdit = nullptr;
 		for (QPushButton* p : window.findChild<TreeViewParameters*>("treeViewPadSettings")->findChildren<QPushButton*>())
 		{
-			if (p->text()=="Edit parameters..." && (!pEdit || bench.getRect(p).top()<bench.getRect(pEdit).top()))
+			if (p->text()=="Edit..." && (!pEdit || bench.getRect(p).top()<bench.getRect(pEdit).top()))
 			{
 				pEdit = p;
 			}
@@ -977,6 +1054,8 @@ namespace
 			wait(100);
 			writer.save("screen-flam-function.png", dialog.grab().toImage());
 		}), "function dialog");
+
+		createFlamLearnImage(bench, writer);
 
 		window.resize(size);
 		window.findChild<QAction*>("actionDefaultLayout")->trigger();

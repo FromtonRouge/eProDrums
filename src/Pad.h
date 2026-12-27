@@ -242,6 +242,13 @@ public:
 	 */
 	void applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory& lastMsgSent, MidiMessage* pCurrent, MidiMessage* pNext, MidiMessage::List& rResult);
 
+	/**
+	 * @param curve See funcFlams
+	 * @param time Between the two hits, in ms
+	 * @return true if the second hit is near and strong enough, the roll is not tested here
+	 */
+	static bool isFlam(const QPolygonF& curve, int time, int firstVelocity, int secondVelocity);
+
 private:
 	bool isFlamAllowed(const MidiMessage& beforeFlamHit, const MidiMessage& flamHit) const;
 	void resetChameleon();

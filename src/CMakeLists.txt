@@ -40,6 +40,8 @@ set(EPRODRUMS_HEADERS
     CmdSetData.h
     DialogAbout.h
     DialogFunction.h
+    FlamLearner.h
+    FlamLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
@@ -134,6 +136,8 @@ set(EPRODRUMS_SOURCES
     CmdSetData.cpp
     DialogAbout.cpp
     DialogFunction.cpp
+    FlamLearner.cpp
+    FlamLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp

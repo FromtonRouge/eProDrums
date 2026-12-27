@@ -48,6 +48,7 @@ ParamItemEditor::ParamItemEditor(QWidget* pParent)
 	, _pLineEdit(NULL)
 	, _pComboBox(NULL)
 	, _pPushButton(NULL)
+	, _pButtonLearn(NULL)
 {
 	_pLayout = new QHBoxLayout;
 	_pLayout->setContentsMargins(0,0,0,0);	// Note: without this setting, widgets are not visible
@@ -316,6 +317,15 @@ void ParamItemEditor::setData(const Parameter& data)
 			_pPushButton->setText(tr("Edit parameters..."));
 			_pLayout->addWidget(_pPushButton);
 			connect(_pPushButton, SIGNAL(clicked(bool)), this, SLOT(onPushButtonClicked()));
+
+			if (_data.getFunctionDescription() && _data.getFunctionDescription()->bLearn)
+			{
+				_pButtonLearn = new QPushButton(Icons::get(Icons::METRONOME), tr("Learn..."), this);
+				_pButtonLearn->setToolTip(tr("Play some flams with the metronome: eProDrums finds the settings"));
+				_pLayout->addWidget(_pButtonLearn);
+				_pPushButton->setText(tr("Edit...")); // Enough place for both in a narrow dock
+				connect(_pButtonLearn, &QPushButton::clicked, this, &ParamItemEditor::signalLearn);
+			}
 		}
 	}
 }

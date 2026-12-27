@@ -47,6 +47,8 @@
 #include "MetronomeWidget.h"
 #include "TimingWidget.h"
 #include "MidiClockInput.h"
+#include "FlamLearnDlg.h"
+#include "ParamItemDelegate.h"
 #include "YargListener.h"
 
 #include <QtWidgets/QToolButton>
@@ -348,6 +350,11 @@ MainWindow::MainWindow():
 	connect(_pMetronome, &Metronome::signalRunning, this, &MainWindow::updateMetronomeButtons);
 	connect(_pMetronome, &Metronome::signalTempo, this, &MainWindow::updateMetronomeButtons);
 	updateMetronomeButtons();
+	connect(static_cast<ParamItemDelegate*>(treeViewPadSettings->itemDelegate()), &ParamItemDelegate::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
+	{
+		// The editor can be deleted while the dialog is opened, for example if the slot changes
+		QTimer::singleShot(0, this, [this, pProperty]() {learnFlams(pProperty);});
+	});
 	connect(_pMetronomeWidget, &MetronomeWidget::signalSoundsChanged, this, [this](const MetronomeSounds& sounds) {_pSettings->setMetronomeSounds(sounds);});
 	connect(_pMetronomeWidget, &MetronomeWidget::signalPatternsChanged, this, [this](const QVariantMap& patterns) {_pSettings->setMetronomePatterns(patterns);});
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pMetronomeWidget, [this](const MidiMessage& message)
@@ -986,6 +993,72 @@ void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pPr
 	treeViewPadSettings->setFocus();
 }
 
+/// @return false if the property is not in this model
+static bool setParameter(ParamItemModel& rModel, const AnyProperty::Ptr& pProperty, const AnyProperty::Value& value, const QModelIndex& parent=QModelIndex())
+{
+	for (int i=0; i<rModel.rowCount(parent); ++i)
+	{
+		const QModelIndex& index = rModel.index(i, 1, parent);
+		Parameter parameter = index.data(Qt::EditRole).value<Parameter>();
+		if (parameter.getProperty()==pProperty)
+		{
+			parameter.setValue(value);
+			return rModel.setData(index, QVariant::fromValue(parameter), Qt::EditRole);
+		}
+		if (setParameter(rModel, pProperty, value, rModel.index(i, 0, parent)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Find the settings of the flams from what the user plays.
+ * @param pProperty Function of the flams of a pad of the selected slot
+ */
+void MainWindow::learnFlams(const AnyProperty::Ptr& pProperty)
+{
+	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
+	if (!pSlot || !pSlot->model)
+	{
+		return;
+	}
+	const Pad::List& pads = pSlot->getPads();
+	const Pad::List::const_iterator it = std::find_if(pads.begin(), pads.end(), [&](const Pad::Ptr& p) {return p->funcFlams==pProperty;});
+	if (it==pads.end())
+	{
+		return;
+	}
+	if (!_midiEngine.isRunning())
+	{
+		QMessageBox::information(this, tr("Learn the flams"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+
+	const Pad::Ptr pPad = *it;
+	bool bAccepted = false;
+	FlamLearner::Result result;
+	{
+		FlamLearnDlg dialog(_pMetronome, pPad->type->get(), pPad->getName(), pPad->flamCancelDuringRoll->get(), this);
+		connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &FlamLearnDlg::onHit);
+		connect(&_midiEngine, &MidiEngine::signalHitIgnored, &dialog, &FlamLearnDlg::onHit);
+		connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &FlamLearnDlg::onBeat);
+		bAccepted = dialog.exec()==QDialog::Accepted;
+		result = dialog.getResult();
+	}
+	updateMetronomeButtons(); // The tempo has been restored
+
+	if (bAccepted && !result.curve.isEmpty())
+	{
+		pSlot->model->beginUndoMacro(tr("Flams learned: %1").arg(pPad->getName()));
+		setParameter(*pSlot->model, pPad->isFlamActivated, true);
+		setParameter(*pSlot->model, pPad->funcFlams, result.curve);
+		setParameter(*pSlot->model, pPad->flamCancelDuringRoll, result.roll);
+		pSlot->model->endUndoMacro();
+	}
+}
+
 /**
  * @param pHit Hit to show, optional
  */
@@ -1429,6 +1502,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pFuncDesc->aStep = 0.001f;
 			pFuncDesc->bStep = 0.01f;
 			pFuncDesc->aDecimals = 3;
+			pFuncDesc->bLearn = true;
 
 			pGroup->addChild(new ParameterData(new Parameter(	tr("Parameters"),
 																tr("List of linear functions used to determine when to convert a flam in 2 different colors"),

@@ -7,23 +7,29 @@ eProDrums sits between your electronic drum kit and the game. It receives what y
 
 ![The drum kit sends midi notes to eProDrums, which sends corrected notes to the game](src/doc/images/diagram-flow.png)
 
-![Main window of eProDrums](src/doc/images/screen-main.png)
+![Main window of eProDrums](src/doc/images/readme-main.png)
 
 Features
 --------
 
-- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. You see your hits and the effect of the settings at once.
+- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
 
-  ![Hits of a snare, the false ones have a red cross](src/doc/images/screen-double-hits-after.png)
+  ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 
 - **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal.
 
-  ![Hi-hat opened quickly, then slowly](src/doc/images/screen-hi-hat-rock-band.png)
+  ![Hi-hat opened quickly, then slowly](src/doc/images/readme-hi-hat.png)
 
 - **One slot per game**: ready-to-use settings for Rock Band and for YARG Elite Drums. Change the slot without leaving the game, with the keyboard or with the drum kit.
-- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo.
+- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo. eProDrums can find the settings of your flams while you play them with the metronome.
 - **Sessions**: record a song and replay it with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it.
 - **Metronome**: tempo, time signature, tap tempo, pattern of clicks with your own sounds, silent measures to practice your timing, or the midi clock of another device. Its clicks are displayed behind your hits.
+- **Timing**: are you early or late? The average and the regularity of your hits, for each pad.
+
+  ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
+
+- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, even if YARG is on another computer.
+- **Light and dark themes**, or the same as your system.
 
 Documentation
 -------------

@@ -69,6 +69,7 @@ class ParamItemEditor : public QWidget
 
 signals:
 	void editFinished(QWidget*);
+	void signalLearn(); ///< Click on the button Learn, see LinearFunction::Description
 
 public:
 	ParamItemEditor(QWidget* pParent=NULL);
@@ -107,4 +108,5 @@ private:
 	QLineEdit*			_pLineEdit;
 	QComboBox*			_pComboBox;
 	QPushButton*		_pPushButton;
+	QPushButton*		_pButtonLearn;
 };

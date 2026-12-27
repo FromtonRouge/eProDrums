@@ -119,6 +119,7 @@ private:
 	void		resetLayout();
 	void		restoreLayout();
 	void		openSettings(const MidiMessage* pHit = nullptr);
+	void		learnFlams(const AnyProperty::Ptr& pProperty);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
 private:

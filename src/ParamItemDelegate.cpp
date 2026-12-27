@@ -232,6 +232,7 @@ QWidget* ParamItemDelegate::createEditor(QWidget* parent, const QStyleOptionView
 	{
 		ParamItemEditor* pEditor = new ParamItemEditor(parent);
 		connect(pEditor, SIGNAL(editFinished(QWidget*)), this, SIGNAL(commitData(QWidget*)));
+		connect(pEditor, &ParamItemEditor::signalLearn, this, [this, pEditor]() {emit signalLearn(pEditor->getData().getProperty());});
 		return pEditor;
 	}
 

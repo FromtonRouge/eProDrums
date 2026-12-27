@@ -21,7 +21,12 @@
 #include "Test.h"
 #include "Bench.h"
 #include "DialogFunction.h"
+#include "FakeAudioOutput.h"
+#include "FakePortMidi.h"
+#include "FlamLearnDlg.h"
 #include "MainWindow.h"
+#include "Metronome.h"
+#include "PortMidiLibrary.h"
 #include "ParamItemProxyModel.h"
 #include "Settings.h"
 #include "SlotItemModel.h"
@@ -40,6 +45,8 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
@@ -487,4 +494,160 @@ TEST(flams, "points of the curve")
 	check(QPointF(80, 1.2), QPointF(170, 2.5), QPolygonF({QPointF(0, 1), QPointF(45, 1), QPointF(45, 1.15), QPointF(150, 2)}));
 	check(QPointF(20, 1), QPointF(20, 1.4), QPolygonF({QPointF(0, 1.4), QPointF(45, 1.4), QPointF(45, 1.15), QPointF(80, 1.2)}));
 	check(QPointF(45, 1.075), QPointF(20, 1.075), QPolygonF({QPointF(0, 1), QPointF(20, 1), QPointF(20, 1.15), QPointF(80, 1.2)}));
+}
+
+/**
+ * Click on Learn, then use the dialog.
+ */
+static bool learn(const FlamWindow& bench, const std::function<void(FlamLearnDlg&)>& use)
+{
+	bool bUsed = false;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&]()
+	{
+		if (FlamLearnDlg* pDialog = qobject_cast<FlamLearnDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			use(*pDialog);
+			bUsed = true;
+			if (pDialog->isVisible()) // Not accepted
+			{
+				pDialog->reject();
+			}
+		}
+	});
+	timer.start(5);
+	Test::isDialogExpected() = true;
+	for (QPushButton* pButton : bench.getEditor(Pad::SNARE, 1)->findChildren<QPushButton*>())
+	{
+		if (pButton->text()=="Learn...")
+		{
+			pButton->click();
+			waitGui(50); // The dialog is opened here
+			break;
+		}
+	}
+	Test::isDialogExpected() = false;
+	return bUsed;
+}
+
+TEST(flams, "learn the settings with the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	FlamWindow bench;
+	bench.selectSlot(0);
+	bench.selectTab(ParamItemProxyModel::TYPE_FLAMS);
+	Pad& snare = bench.getPad(0, Pad::SNARE);
+	snare.ghostVelocityLimit->set(50); // The first hits are ignored, then sent
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	Rhythm rhythm;
+	rhythm.bpm = 133;
+	rhythm.beatCount = 3;
+	pMetronome->setRhythm(rhythm);
+	const QPolygonF before = snare.funcFlams->get();
+	const auto hit = [](int padType, int velocity, int duration)
+	{
+		FakePortMidi::input.push_back(FakePortMidi::Message{0, 0x99, inputNote(padType), velocity});
+		waitGui(duration);
+	};
+	const auto click = [](FlamLearnDlg& dialog, const char* szName) {dialog.findChild<QPushButton*>(szName)->click();};
+	const auto play = [](double beats) // The clicks are not in real time, except their hour
+	{
+		FakeAudioOutput::pInstance.load()->play(int(48000*beats/2), PortMidiLibrary::now()-(long long)(beats/2*1e9)); // 120 bpm
+		waitGui(200);
+	};
+
+	// Closed in the middle: nothing changes
+	CHECK(learn(bench, [&](FlamLearnDlg& dialog)
+	{
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_READY));
+		click(dialog, "pushButtonStart");
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_FLAMS));
+		CHECK(pMetronome->isRunning());
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 70.);
+	}));
+	CHECK(!pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 133.);
+	CHECK_EQUAL(pMetronome->getRhythm().beatCount, 3);
+	CHECK(snare.funcFlams->get()==before);
+
+	// The flams of the pad are off: its group is collapsed, but it can still be opened
+	bench.getEditor(Pad::SNARE, -1)->findChild<QCheckBox*>()->click();
+	waitGui(50);
+	CHECK(!snare.isFlamActivated->get());
+	const auto isLearnUsable = [&]()
+	{
+		const QList<QPushButton*>& buttons = bench.getEditor(Pad::SNARE, 1)->findChildren<QPushButton*>();
+		return std::any_of(buttons.begin(), buttons.end(), [](QPushButton* p) {return p->text()=="Learn..." && p->isVisible() && p->isEnabled();});
+	};
+	TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
+	CHECK(!isLearnUsable());
+	for (int i=0; i<pTree->model()->rowCount(); ++i)
+	{
+		pTree->setExpanded(pTree->model()->index(i, 0), true);
+	}
+	waitGui(50);
+	CHECK(isLearnUsable());
+	CHECK(!snare.isFlamActivated->get());
+
+	pMetronome->setRunning(true); // It goes on after the dialog
+	FlamLearner::Result result;
+	CHECK(learn(bench, [&](FlamLearnDlg& dialog)
+	{
+		dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->setValue(120);
+		click(dialog, "pushButtonStart");
+		hit(Pad::SNARE, 100, 20); // During the count
+		play(1.8);
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_FLAMS));
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready: 2"));
+		play(2);
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
+
+		hit(Pad::TOM1, 100, 20);
+		CHECK_EQUAL(dialog.findChild<QLabel*>("labelHint")->text().toStdString(), std::string("You hit Tom 1, play on Snare."));
+		for (int i=0; i<FlamLearnDlg::FLAM_COUNT; ++i)
+		{
+			CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
+			hit(Pad::SNARE, 40, 25);
+			hit(Pad::SNARE, 100, i==FlamLearnDlg::FLAM_COUNT-1 ? 380 : 180);
+		}
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_ROLL));
+		play(7.8);
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_ROLL));
+		for (int i=0; i<FlamLearnDlg::ROLL_COUNT; ++i)
+		{
+			hit(Pad::SNARE, 90, 60);
+		}
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_RESULT));
+		CHECK(!pMetronome->isRunning());
+		result = dialog.getResult();
+		CHECK_EQUAL(result.flamCount, FlamLearnDlg::FLAM_COUNT);
+		CHECK(result.recognizedCount>=11);
+		CHECK_EQUAL(result.rollCount, FlamLearnDlg::ROLL_COUNT);
+		CHECK(result.convertedCount<=1);
+		CHECK(snare.funcFlams->get()==before);
+		click(dialog, "pushButtonApply");
+	}));
+	CHECK(pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 133.);
+	CHECK(snare.isFlamActivated->get());
+	CHECK(snare.funcFlams->get()==result.curve);
+	CHECK_EQUAL(snare.flamCancelDuringRoll->get(), result.roll);
+	CHECK_EQUAL(bench.getEditor(Pad::SNARE, 2)->findChild<QSpinBox*>()->value(), result.roll);
+	CHECK(bench.editCurve(Pad::SNARE, [&](DialogFunction& dialog) {CHECK(dialog.getCurveSamples()==result.curve);}, false));
+
+	// Only one command
+	bench.pWindow->findChild<QUndoStack*>()->undo();
+	CHECK(snare.funcFlams->get()==before);
+	CHECK_EQUAL(snare.flamCancelDuringRoll->get(), 100);
+	pMetronome->setRunning(false);
+
+	// Without the sound there is no count, and the roll can be skipped
+	CHECK(learn(bench, [&](FlamLearnDlg& dialog)
+	{
+		click(dialog, "pushButtonStart");
+		pMetronome->setRunning(false);
+		waitGui(10);
+		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
+	}));
 }

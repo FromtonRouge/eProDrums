@@ -278,10 +278,7 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 			{
 				if (history.empty() || isFlamAllowed(history[0], *pCurrent))
 				{
-					float y = 0.f;
-					int timeDiff = pCurrent->getAbsTimeDiff(*pNext);
-					int nextValue = pNext->getValue();
-					if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (nextValue==127 || nextValue >= int(pCurrent->getValue()*y)))
+					if (isFlam(funcFlams->get(), pCurrent->getAbsTimeDiff(*pNext), pCurrent->getValue(), pNext->getValue()))
 					{
 						pNext->changeNoteTo(pFlamElement.get());
 						bDoGhostNoteTest = false;
@@ -305,10 +302,7 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 			{
 				if (history.size()<2 || isFlamAllowed(history[1], history[0]))
 				{
-					float y = 0.f;
-					int timeDiff = rLast.getAbsTimeDiff(*pCurrent);
-					int currentValue = pCurrent->getValue();
-					if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (currentValue==127 || currentValue >= int(rLast.getValue()*y)))
+					if (isFlam(funcFlams->get(), rLast.getAbsTimeDiff(*pCurrent), rLast.getValue(), pCurrent->getValue()))
 					{
 						pCurrent->changeNoteTo(pFlamElement.get());
 						if (rLast.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_GHOST)
@@ -357,6 +351,12 @@ void Pad::addMissingChameleonTriggers()
 			}
 		}
 	}
+}
+
+bool Pad::isFlam(const QPolygonF& curve, int time, int firstVelocity, int secondVelocity)
+{
+	float factor = 0.f;
+	return LinearFunction::apply(curve, time, factor) && (secondVelocity==127 || secondVelocity >= int(firstVelocity*factor));
 }
 
 bool Pad::isFlamAllowed(const MidiMessage& beforeFlamHit, const MidiMessage& flamHit) const

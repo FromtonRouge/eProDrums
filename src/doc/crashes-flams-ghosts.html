@@ -39,10 +39,26 @@
 <ul>
 <li><b>Second hit becomes</b>: the pad sent for the second hit, Tom 1 for the snare.</li>
 <li><b>Cancel in a roll (ms)</b>: if there is another hit less than this time before the flam, you are playing a roll and nothing is converted.</li>
-<li><b>Parameters</b>: how much stronger the second hit must be.</li>
+<li><b>Parameters</b>: how much stronger the second hit must be. <b>Learn...</b> finds it <a href="#learn">from what you play</a>, <b>Edit...</b> opens the function below.</li>
 </ul>
 <p align="center"><img src="images/screen-flam-function.png" alt="Minimum strength of the second hit" /></p>
 <p>In this example the second hit must be at least as strong as the first one (factor 1) if it arrives within 45 ms, and 1.15 to 1.2 times stronger between 45 and 80 ms. After 80 ms it is not a flam. Drag a point to move it, right-click to add or remove one.</p>
+
+<h3><a name="learn"></a>Learn the settings by playing</h3>
+<p>You don't need to understand the function: eProDrums can find it from your own flams. Click on Start in the main window, open the group of the pad with its arrow (its flams can be off), then click on <b>Learn...</b> in <b>Parameters</b>.</p>
+<ol>
+<li>Click on <b>Start</b>. After 4 clicks of the metronome, play <b>one flam on each click</b>, 12 times, like in your songs.</li>
+<li>eProDrums counts again, then you play a <b>fast roll</b> until the bar is full. It shows what must <i>not</i> be converted. To do without it, click on <b>Skip the roll</b>.</li>
+<li>Look at the result, then click on <b>Apply</b>, or on <b>Again</b> if it is not good. Nothing changes before Apply.</li>
+</ol>
+<p align="center"><img src="images/screen-flam-learn.png" alt="Result of the learning: the flams are in the green zone" /></p>
+<p>Each circle is one of your flams, each cross is two hits of your roll. The hits in the green zone are converted. A cross can be in this zone: <b>Cancel in a roll</b> is then adjusted to keep the roll on its pad.</p>
+<ul>
+<li>The steps follow each other: keep your sticks in your hands. The tempo can be changed, it is only used to leave enough time between the flams.</li>
+<li>Apply changes <b>Parameters</b> and <b>Cancel in a roll</b>, and turns on the flams of this pad, in the selected slot only. Choose <b>Second hit becomes</b> yourself.</li>
+<li>If only one hit is received for each flam, the first one is too soft for your drum module, or it is removed by the settings of the <a href="triggers.html">trigger</a>. If more than two are received, remove the double hits of this trigger first.</li>
+<li>The metronome comes back to your own tempo at the end, and Edit &gt; Undo restores the previous settings.</li>
+</ul>
 
 <h2>Ghost notes</h2>
 <p>Ghost notes are very soft hits between the main notes. They make a rhythm sound better, but they are rarely in the chart. eProDrums can keep them for you and hide them from the game.</p>

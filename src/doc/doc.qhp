@@ -18,7 +18,9 @@
 				<section title="Triggers and double hits" ref="triggers.html" />
 				<section title="Hi-hat" ref="hi-hat.html" />
 				<section title="Slots: one setup per game" ref="slots.html" />
-				<section title="Crashes, flams and ghost notes" ref="crashes-flams-ghosts.html" />
+				<section title="Crashes, flams and ghost notes" ref="crashes-flams-ghosts.html">
+					<section title="Learn the flams" ref="crashes-flams-ghosts.html#learn" />
+				</section>
 				<section title="Graph and sessions" ref="graph-sessions.html" />
 				<section title="Metronome" ref="graph-sessions.html#metronome" />
 				<section title="Timing" ref="graph-sessions.html#timing" />

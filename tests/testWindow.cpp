@@ -709,11 +709,14 @@ TEST(window, "timing of the hits")
 	Metronome* pMetronome = window.findChild<Metronome*>();
 	pMetronome->setRunning(true);
 	FakeAudioOutput::pInstance.load()->play(48000*2, PortMidiLibrary::now()); // The next 2 seconds
+	QElapsedTimer clock;
+	clock.start();
 	for (int i=0; i<4; ++i)
 	{
+		bench.wait(std::max(0, 100+i*500-int(clock.elapsed()))); // On the clicks, without drifting
 		bench.send(0x99, inputNote(Pad::SNARE), 100);
-		bench.wait(485);
 	}
+	bench.wait(485);
 	CHECK(pAverage->text().contains("ms") || pAverage->text()=="On the beat");
 	CHECK(getTimingRows(bench).join("|").startsWith("Snare: 4, "));
 	pMetronome->setRunning(false);
