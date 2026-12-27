@@ -40,7 +40,69 @@
 #include <QtCore/QTimer>
 
 #include <boost/format.hpp>
+#include <algorithm>
+#include <cstdlib>
 #include <iostream>
+
+namespace
+{
+	/// State of the hi-hat and the setting that decided it, saved with the points of the curves
+	struct HiHatInfo
+	{
+		float	speed;
+		float	acceleration;
+		int		state;
+		int		reason;
+	};
+
+	QString getHiHatStateText(const HiHatInfo& info)
+	{
+		QString szState;
+		switch (info.state)
+		{
+		case HiHatPositionCurve::HHS_OPEN: szState = QObject::tr("open"); break;
+		case HiHatPositionCurve::HHS_HALF_OPEN: szState = QObject::tr("half-open"); break;
+		default: szState = QObject::tr("closed"); break;
+		}
+
+		QString szReason;
+		switch (info.reason)
+		{
+		case HiHatPedalElement::REASON_SECURED: szReason = QObject::tr("secured position"); break;
+		case HiHatPedalElement::REASON_POSITION: szReason = info.state==HiHatPositionCurve::HHS_OPEN ? QObject::tr("position") : QObject::tr("under the position threshold"); break;
+		case HiHatPedalElement::REASON_POSITION_DELAY: szReason = QObject::tr("position, waiting for the delay"); break;
+		case HiHatPedalElement::REASON_SPEED: szReason = QObject::tr("speed"); break;
+		case HiHatPedalElement::REASON_ACCELERATION: szReason = QObject::tr("acceleration"); break;
+		case HiHatPedalElement::REASON_HALF_OPEN: szReason = QObject::tr("half-open mode"); break;
+		case HiHatPedalElement::REASON_ABOVE_HALF_OPEN: szReason = QObject::tr("above the half-open maximum position"); break;
+		case HiHatPedalElement::REASON_ACCENT: szReason = QObject::tr("edge accent"); break;
+		case HiHatPedalElement::REASON_BOW: szReason = QObject::tr("bow always closed"); break;
+		default: szReason = QObject::tr("nothing detected"); break;
+		}
+		return QObject::tr("%1 (%2)").arg(szState, szReason);
+	}
+
+	/// First point of a curve whose time is after t, the points are sorted by time
+	int upperPoint(const EProPlotCurve* pCurve, double t)
+	{
+		int first = 0;
+		int count = int(pCurve->dataSize());
+		while (count>0)
+		{
+			const int step = count/2;
+			if (pCurve->x(first+step)<=t)
+			{
+				first += step+1;
+				count -= step+1;
+			}
+			else
+			{
+				count = step;
+			}
+		}
+		return first;
+	}
+}
 
 GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QMdiSubWindow(pParent),
 	_pUserSettings(pUserSettings),
@@ -61,6 +123,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	connect(_pPlotZoomer, SIGNAL(inRectSelection(bool)), this, SLOT(onRectSelection(bool)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseClicked(const QPoint&)), this, SLOT(onLeftMouseClicked(const QPoint&)));
 	_pPlotZoomer->setEnabled(true);
+	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getHiHatInfo(point, pointInPixel);});
 
     // Curve CC#4
 	QColor colorAccel(245, 0, 150);
@@ -135,6 +198,58 @@ void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
 void GraphSubWindow::replot()
 {
 	_pPlot->replot();
+	_pPlotZoomer->refreshTracker(); // The curves may have moved under the mouse
+}
+
+/**
+ * State of the hi-hat under the mouse, and the hi-hat hit if there is one close to the mouse.
+ */
+QString GraphSubWindow::getHiHatInfo(const QPointF& point, const QPoint& pointInPixel) const
+{
+	QStringList lines;
+
+	// The state is valid until the next point
+	const int next = upperPoint(_curveHiHatPosition, point.x());
+	if (_curveHiHatPosition->isVisible() && next>0 && next<int(_curveHiHatPosition->dataSize()))
+	{
+		const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&_curveHiHatPosition->getUserData(next-1));
+		if (pInfo && pInfo->state>=0)
+		{
+			lines << tr("Pedal: %1").arg(getHiHatStateText(*pInfo));
+		}
+	}
+
+	// A hit can be in any curve because its pad may have changed
+	const int MAX_DISTANCE = 6;
+	int minDistance = MAX_DISTANCE+1;
+	QString szHit;
+	for (const EProPlotCurve::Dict::value_type& v : _curves)
+	{
+		const EProPlotCurve* pCurve = v.second;
+		if (!pCurve->isVisible())
+		{
+			continue;
+		}
+
+		const int after = upperPoint(pCurve, point.x());
+		for (int i=std::max(0, after-1); i<=after && i<int(pCurve->dataSize()); ++i)
+		{
+			const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&pCurve->getUserData(i));
+			const int distance = std::abs(int(_pPlot->transform(QwtPlot::xBottom, pCurve->x(i)))-pointInPixel.x());
+			const bool bUnderTop = pointInPixel.y()>=_pPlot->transform(QwtPlot::yLeft, pCurve->y(i))-MAX_DISTANCE;
+			if (pInfo && distance<minDistance && bUnderTop)
+			{
+				minDistance = distance;
+				szHit = tr("Hit: %1, velocity %2").arg(getHiHatStateText(*pInfo)).arg(int(pCurve->y(i)));
+			}
+		}
+	}
+
+	if (!szHit.isEmpty())
+	{
+		lines << szHit;
+	}
+	return lines.join("\n");
 }
 
 void GraphSubWindow::onCurveWindowLengthChanged(int value)
@@ -174,7 +289,7 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
     if (msgType == 11)
     {
 		int hiHatLevel(127-msgVelocity);
-		boost::any userData(std::make_pair(hiHatControlSpeed, hiHatAcceleration));
+		boost::any userData(HiHatInfo{hiHatControlSpeed, hiHatAcceleration, midiMessage.hiHatState, midiMessage.hiHatReason});
 		_curveHiHatPosition->add(QPointF(sentTime, hiHatLevel), userData);
 		_curveHiHatAcceleration->add(QPointF(sentTime, hiHatAcceleration*(127.f/HiHatPedalElement::MAX_ALLOWED_ACCELERATION)));
     }
@@ -183,7 +298,12 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 		EProPlotCurve::Dict::iterator it = _curves.find(midiMessage.padType);
 		if (it!=_curves.end())
 		{
-			it->second->add(QPointF(sentTime, msgVelocity));
+			boost::any userData;
+			if (midiMessage.hiHatState>=0)
+			{
+				userData = HiHatInfo{hiHatControlSpeed, hiHatAcceleration, midiMessage.hiHatState, midiMessage.hiHatReason};
+			}
+			it->second->add(QPointF(sentTime, msgVelocity), userData);
 		}
     }
 
@@ -206,17 +326,17 @@ void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)
 	if (index>=0)
 	{
 		int position(_curveHiHatPosition->y(index));
-		std::pair<float, float> speedAndAccel = boost::any_cast< std::pair<float, float> >(_curveHiHatPosition->getUserData(index));
+		const HiHatInfo info = boost::any_cast<HiHatInfo>(_curveHiHatPosition->getUserData(index));
 
-		boost::format fmtControl("%d (unit), %.3f (unit/s), %.3f (unit/s²)");
-		_curveHiHatPosition->setMarkerInformationLabel((fmtControl%position%speedAndAccel.first%speedAndAccel.second).str());
+		boost::format fmtControl("%d (unit), %.3f (unit/s), %.3f (unit/s\xC2\xB2)");
+		_curveHiHatPosition->setMarkerInformationLabel((fmtControl%position%info.speed%info.acceleration).str());
 	}
 
 	index = _curveHiHatAcceleration->updateMarkers(pos);
 	if (index>=0)
 	{
 		float accel = _curveHiHatAcceleration->y(index)*float(HiHatPedalElement::MAX_ALLOWED_ACCELERATION)/127;
-		boost::format fmtAccel("%.3f (unit/s²)");
+		boost::format fmtAccel("%.3f (unit/s\xC2\xB2)");
 		_curveHiHatAcceleration->setMarkerInformationLabel((fmtAccel%accel).str());
 	}
 

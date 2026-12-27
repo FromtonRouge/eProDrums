@@ -135,11 +135,6 @@ MainWindow::MainWindow():
 	pBufferWidget->setLayout(pLayout);
 	toolBar->addWidget(pBufferWidget);
 
-	// Live state of the hi-hat
-	_pLabelHiHat = new QLabel(tr("Hi-hat: -"), this);
-	_pLabelHiHat->setToolTip(tr("State of the hi-hat and the setting that decided it, updated when the hi-hat is hit and when the pedal opens or closes it"));
-	statusbar->addPermanentWidget(_pLabelHiHat);
-
 	// The hits are always recorded
 	_pHitHistory = new HitHistory(this);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), _pHitHistory, SLOT(onMidiIn(const MidiMessage&)));
@@ -162,7 +157,6 @@ MainWindow::MainWindow():
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
 	connect(&_midiEngine, SIGNAL(signalHiHatStartMoving(int, int, int)), _pGrapSubWindow, SLOT(onHiHatStartMoving(int, int, int)));
 	connect(&_midiEngine, SIGNAL(signalHiHatState(int)), _pGrapSubWindow, SLOT(onHiHatState(int)));
-	connect(&_midiEngine, SIGNAL(signalHiHatReason(int, int)), this, SLOT(onHiHatReason(int, int)));
 	connect(&_midiEngine, SIGNAL(signalFootCancelStarted(int, int, int)), _pGrapSubWindow, SLOT(onFootCancelStarted(int, int, int)));
 	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)));
 	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
@@ -568,38 +562,8 @@ void MainWindow::closeEvent(QCloseEvent* pEvent)
     QMainWindow::closeEvent(pEvent);
 }
 
-void MainWindow::onHiHatReason(int state, int reason)
-{
-	QString szState;
-	switch (state)
-	{
-	case HiHatPositionCurve::HHS_OPEN: szState = tr("open"); break;
-	case HiHatPositionCurve::HHS_HALF_OPEN: szState = tr("half-open"); break;
-	default: szState = tr("closed"); break;
-	}
-
-	QString szReason;
-	switch (reason)
-	{
-	case HiHatPedalElement::REASON_SECURED: szReason = tr("secured position"); break;
-	case HiHatPedalElement::REASON_POSITION: szReason = state==HiHatPositionCurve::HHS_OPEN ? tr("position") : tr("under the position threshold"); break;
-	case HiHatPedalElement::REASON_POSITION_DELAY: szReason = tr("position, waiting for the delay"); break;
-	case HiHatPedalElement::REASON_SPEED: szReason = tr("speed"); break;
-	case HiHatPedalElement::REASON_ACCELERATION: szReason = tr("acceleration"); break;
-	case HiHatPedalElement::REASON_HALF_OPEN: szReason = tr("half-open mode"); break;
-	case HiHatPedalElement::REASON_ABOVE_HALF_OPEN: szReason = tr("above the half-open maximum position"); break;
-	case HiHatPedalElement::REASON_ACCENT: szReason = tr("edge accent"); break;
-	case HiHatPedalElement::REASON_BOW: szReason = tr("bow always closed"); break;
-	default: szReason = tr("nothing detected"); break;
-	}
-
-	_pLabelHiHat->setText(tr("Hi-hat: %1 (%2)").arg(szState, szReason));
-}
-
 void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 {
-	_pLabelHiHat->setText(tr("Hi-hat: -"));
-
 	// Save last selected slot
 	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
 	if (pSelectionModel)

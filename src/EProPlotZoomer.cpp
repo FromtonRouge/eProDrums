@@ -178,7 +178,22 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 	{
 		if (_rect.first==0 && _rect.second==0)
 		{
-			return QwtText((fmtMsg%point.x()%point.y()).str().c_str());
+			const QString szPosition((fmtMsg%point.x()%point.y()).str().c_str());
+			const QString szInfo = _infoProvider ? _infoProvider(point, pointInPixel) : QString();
+			if (szInfo.isEmpty())
+			{
+				return QwtText(szPosition);
+			}
+
+			// Displayed like a tooltip, otherwise the text is not readable over the curves
+			const QString szMargin(QChar::Nbsp);
+			const QString szText = szMargin + (szPosition + "\n" + szInfo).replace("\n", szMargin + "\n" + szMargin) + szMargin;
+			QwtText text(szText, QwtText::PlainText);
+			text.setRenderFlags(Qt::AlignLeft | Qt::AlignVCenter);
+			text.setBorderRadius(3);
+			text.setBorderPen(QPen(QColor(120, 120, 120)));
+			text.setBackgroundBrush(QColor(30, 30, 30));
+			return text;
 		}
 		else
 		{

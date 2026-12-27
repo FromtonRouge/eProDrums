@@ -333,6 +333,8 @@ void MidiEngine::sendMidiMessage(MidiMessage& midiMessage, bool bForce)
 				if (_currentHiHatMsgControl.isControllerMsg() && _currentHiHatMsgControl.getOutputNote() == DEFAULT_NOTE_MSG_CTRL)
 				{
 					// Update hi-hat curves
+					_currentHiHatMsgControl.hiHatState = _hiHatState;
+					_currentHiHatMsgControl.hiHatReason = _hiHatReason;
 					emit signalMidiOut(_currentHiHatMsgControl);
 				}
 			}
@@ -835,14 +837,15 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 		}
 		emit signalHiHatState(state);
 
-		// Send the reason to the GUI, only if there is something new to display
+		// The reason is kept until the state changes
 		const bool bNewReason = state==HiHatPositionCurve::HHS_CLOSED && reason!=HiHatPedalElement::REASON_NONE && reason!=_hiHatReason;
 		if (state!=_hiHatState || bNewReason)
 		{
 			_hiHatState = state;
 			_hiHatReason = reason;
-			emit signalHiHatReason(_hiHatState, _hiHatReason);
 		}
+		currentMsg.hiHatState = _hiHatState;
+		currentMsg.hiHatReason = _hiHatReason;
 
 		if (pElHihatPedal->isFootCancel->get())
 		{
@@ -979,10 +982,12 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					}
 				}
 
+				currentMsg.hiHatState = hitState;
+				currentMsg.hiHatReason = hitReason;
+
 				// Flam and ghost
 				if (!currentMsg.isIgnored())
 				{
-					emit signalHiHatReason(hitState, hitReason);
 					pElHihat->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElHihat), messagesToSend);
 					sendMidiMessages(messagesToSend, true);
 				}

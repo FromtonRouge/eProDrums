@@ -78,7 +78,6 @@ private slots:
 	void onMidiEngineStarted();
 	void onMidiEngineStopped();
 	void onSlotChanged(const Slot::Ptr&);
-	void onHiHatReason(int state, int reason);
 
 protected:
 	void closeEvent(QCloseEvent*);
@@ -110,7 +109,6 @@ private:
 	HitHistory*				_pHitHistory;
 	QSpinBox*				_pSpinBoxInputBuffer;
 	QDoubleSpinBox*			_pAverageLatency;
-	QLabel*					_pLabelHiHat;	///< State of the hi-hat and the setting that decided it
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
 };

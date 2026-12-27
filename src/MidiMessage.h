@@ -56,6 +56,8 @@ public:
 	   	hiHatSpeed(0),
 	   	hiHatAcceleration(0),
 	   	hiHatJerk(0),
+		hiHatState(-1),
+		hiHatReason(0),
 		padType(-1),
 		_timestamp(timestamp),
 		_sentTimestamp(_timestamp),
@@ -107,6 +109,8 @@ public:
 	float	hiHatSpeed;
 	float	hiHatAcceleration;
 	float	hiHatJerk;
+	int		hiHatState;		///< State of the hi-hat for this message (HiHatPositionCurve::HiHatState), -1 if not used
+	int		hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)
 	int		padType;
 
 private:

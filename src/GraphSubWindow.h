@@ -82,6 +82,8 @@ public Q_SLOTS:
 	void onRectSelection(bool);
 
 private:
+	QString getHiHatInfo(const QPointF& point, const QPoint& pointInPixel) const;
+
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
 	virtual void closeEvent(QCloseEvent* pEvent);

@@ -49,7 +49,6 @@ signals:
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
-	void signalHiHatReason(int state, int reason); ///< Only when the hi-hat is hit or when its state changes
 	void signalAverageLatency(double);
 	void signalStarted();
 	void signalStartFailed();

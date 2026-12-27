@@ -22,7 +22,9 @@
 #pragma once
 
 #include "qwt_plot_zoomer.h"
+#include <QtCore/QString>
 #include <QtGui/QPolygon>
+#include <functional>
 #include <vector>
 
 class QwtPlotCanvas;
@@ -36,6 +38,13 @@ class EProPlotZoomer : public QwtPlotZoomer
 public:
     EProPlotZoomer(QwtPlotCanvas* pCanvas);
     virtual ~EProPlotZoomer();
+
+	/// Text displayed under the coordinates for a position in plot coordinates and in pixels (empty if nothing to display)
+	typedef std::function<QString (const QPointF&, const QPoint&)> InfoProvider;
+	void setInfoProvider(const InfoProvider& provider) {_infoProvider = provider;}
+
+	/// To call when the plot changes under the mouse
+	void refreshTracker() {updateDisplay();}
 
 signals:
 	void inRectSelection(bool);
@@ -57,6 +66,7 @@ private:
     mutable bool			_bModifierPressed;
     std::vector<QPointF>	_plotSelectionPoints;
 	std::pair<int, int>		_rect;
+	InfoProvider			_infoProvider;
 	QwtPlotPanner*			_plotPanner;
 	QwtPlotMagnifier*		_pPlotMagnifier;
 };
