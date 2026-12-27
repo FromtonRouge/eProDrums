@@ -39,6 +39,7 @@
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
+#include "TimingWidget.h"
 #include "PortMidiLibrary.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
@@ -639,6 +640,129 @@ TEST(window, "layout and top bar")
 	CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pSlots)), int(Qt::RightDockWidgetArea));
 	CHECK(!pPads->isHidden());
 	CHECK(!pSlots->visibleRegion().isEmpty());
+}
+
+/// The hits are read from the table of the dock
+static QStringList getTimingRows(WindowBench& bench)
+{
+	bench.pWindow->findChild<TimingWidget*>()->updateReport();
+	QStringList rows;
+	const QTreeWidget* pTree = bench.pWindow->findChild<QTreeWidget*>("treeTiming");
+	for (int i=0; i<pTree->topLevelItemCount(); ++i)
+	{
+		const QTreeWidgetItem* pItem = pTree->topLevelItem(i);
+		rows << QString("%1: %2, %3").arg(pItem->text(0), pItem->text(1), pItem->text(2));
+	}
+	return rows;
+}
+
+TEST(window, "timing of the hits")
+{
+	WindowBench bench;
+	MainWindow& window = *bench.pWindow;
+	QLabel* pAverage = window.findChild<QLabel*>("labelTimingAverage");
+	QLabel* pDetails = window.findChild<QLabel*>("labelTimingDetails");
+	CHECK(pAverage->text()=="No result yet");
+	CHECK(pDetails->text().contains("Ctrl+M"));
+
+	// Session with a silent measure. The open hi-hat becomes a ride for the game, but it is still the hi-hat which is late
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("session.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QTextStream stream(&file);
+		stream << "time_ms,status,data1,data2\n";
+		stream << "900,185,4,0\n"; // Open
+		for (int i=0; i<8; ++i)
+		{
+			const int time = 1000+i*500;
+			stream << time-20 << ",153," << inputNote(Pad::BASS_DRUM) << ",100\n";
+			stream << time << ",253," << (i%4 ? 1 : 0)+(i>=4 ? 16 : 0)+(i==0 ? 32 : 0) << ",1\n";
+			stream << time+30 << ",153," << NOTE_HIHAT_EDGE << ",100\n";
+		}
+	}
+	MidiSession* pSession = window.findChild<MidiSession*>();
+	CHECK_EQUAL(pSession->load(path).toStdString(), std::string());
+	window.findChild<QAction*>("actionReplay_Session")->trigger();
+	const QString expected = "With the sound: 8, 5 ms late|Silent measures: 8, 5 ms late|Hi-hat: 8, 30 ms late|Bass Drum: 8, 20 ms early";
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), expected.toStdString());
+	CHECK(pAverage->text()=="5 ms late");
+	CHECK(pDetails->text()=="Compared with each click of the metronome.");
+
+	// A setting changes: same result, nothing is counted twice
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
+	bench.wait(200);
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), expected.toStdString());
+
+	window.findChild<QPushButton*>("pushButtonTimingClear")->click();
+	CHECK(getTimingRows(bench).isEmpty());
+
+	// Real hits with the metronome, refreshed while playing if the dock is visible
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	FakeAudioOutput::Installer installer;
+	QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetTiming");
+	pDock->raise();
+	bench.wait(20);
+	CHECK(!pDock->visibleRegion().isEmpty());
+	Metronome* pMetronome = window.findChild<Metronome*>();
+	pMetronome->setRunning(true);
+	FakeAudioOutput::pInstance.load()->play(48000*2, PortMidiLibrary::now()); // The next 2 seconds
+	for (int i=0; i<4; ++i)
+	{
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(485);
+	}
+	CHECK(pAverage->text().contains("ms") || pAverage->text()=="On the beat");
+	CHECK(getTimingRows(bench).join("|").startsWith("Snare: 4, "));
+	pMetronome->setRunning(false);
+
+	// New start of the engine
+	bench.clickOnRun("Running");
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	CHECK(getTimingRows(bench).isEmpty());
+}
+
+TEST(window, "the timing dock is added to the previous layout")
+{
+	struct Closer
+	{
+		~Closer() {QSettings().remove("windowState"); QSettings().remove("windowDocks");}
+	} closer;
+	for (const char* szCurrent : {"dockWidgetSlots", "dockWidgetMetronome"})
+	{
+		QSettings().remove("windowState");
+		QSettings().remove("windowDocks");
+		{
+			// Same layout without this dock, on the left
+			WindowBench bench;
+			MainWindow& window = *bench.pWindow;
+			QDockWidget* pSlots = window.findChild<QDockWidget*>("dockWidgetSlots");
+			QDockWidget* pMetronome = window.findChild<QDockWidget*>("dockWidgetMetronome");
+			delete window.findChild<QDockWidget*>("dockWidgetTiming");
+			window.addDockWidget(Qt::LeftDockWidgetArea, pSlots);
+			window.tabifyDockWidget(pSlots, pMetronome);
+			window.findChild<QDockWidget*>(szCurrent)->raise();
+			bench.wait(20);
+			QSettings().setValue("windowState", window.saveState(1));
+			QSettings().sync();
+		}
+		{
+			WindowBench bench;
+			MainWindow& window = *bench.pWindow;
+			QDockWidget* pTiming = window.findChild<QDockWidget*>("dockWidgetTiming");
+			CHECK_EQUAL(int(window.dockWidgetArea(pTiming)), int(Qt::LeftDockWidgetArea));
+			CHECK(window.tabifiedDockWidgets(window.findChild<QDockWidget*>("dockWidgetSlots")).contains(pTiming));
+			CHECK(!window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty()); // The same tab is still selected
+			pTiming->close();
+			window.close();
+		}
+		WindowBench bench; // Closed by the user
+		CHECK(bench.pWindow->findChild<QDockWidget*>("dockWidgetTiming")->isHidden());
+		CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots"))), int(Qt::LeftDockWidgetArea));
+	}
 }
 
 TEST(window, "geometry of the first start")

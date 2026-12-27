@@ -45,6 +45,7 @@
 #include "HiHatDiagram.h"
 #include "Metronome.h"
 #include "MetronomeWidget.h"
+#include "TimingWidget.h"
 #include "MidiClockInput.h"
 #include "YargListener.h"
 
@@ -316,6 +317,23 @@ MainWindow::MainWindow():
 	pScrollArea->setMinimumWidth(_pMetronomeWidget->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
 	dockWidgetMetronome->setWidget(pScrollArea);
 
+	// Timing of the hits, live or in a replay
+	_pTimingWidget = new TimingWidget(this);
+	delete dockWidgetTiming->widget();
+	dockWidgetTiming->setWidget(_pTimingWidget);
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pTimingWidget, &TimingWidget::onHit);
+	connect(&_midiEngine, &MidiEngine::signalBeat, _pTimingWidget, &TimingWidget::onBeat);
+	connect(&_midiEngine, &MidiEngine::signalSong, _pTimingWidget, &TimingWidget::onSong);
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap* pKit, const fs::path&)
+	{
+		std::map<int, QColor> colors;
+		for (const Pad::MidiDescription& description : pKit->getDescription().pads)
+		{
+			colors[description.type] = QColor(description.color);
+		}
+		_pTimingWidget->setPadColors(colors);
+	});
+
 	// Not the shortcut of the button: it must work when the dock is behind another one
 	QAction* pActionMetronome = new QAction(tr("Metronome"), this);
 	pActionMetronome->setObjectName("actionMetronome");
@@ -421,6 +439,8 @@ MainWindow::MainWindow():
 	_pSettings->signalRedrawPeriodChanged.connect(boost::bind(&GraphSubWindow::onRedrawPeriodChanged, _pGrapSubWindow, _1));
 	_pSettings->signalCurveWindowLengthChanged.connect(boost::bind(&GraphSubWindow::onCurveWindowLengthChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
+	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&TimingWidget::setSongOffset, _pTimingWidget, _1));
+	_pTimingWidget->setSongOffset(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onRedrawPeriodChanged(_pSettings->getRedrawPeriod());
 	_pGrapSubWindow->onBeatOffsetChanged(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onCurveWindowLengthChanged(_pSettings->getCurveWindowLength());
@@ -434,7 +454,7 @@ MainWindow::MainWindow():
 		move(geometry.topLeft());
 	}
 	resetLayout();
-	restoreState(pSettings->value("windowState").toByteArray(), LAYOUT_VERSION); // Does nothing with the layout of an older version
+	restoreLayout();
 	updateMetronomeClock();
 
 	// Create redo/undo actions and add them to the main menu
@@ -503,6 +523,7 @@ void MainWindow::onMidiEngineStarted()
 
 	_pGrapSubWindow->clearPlots();
 	_pGrapSubWindow->replot();
+	_pTimingWidget->clear();
 }
 
 void MainWindow::onMidiEngineStopped()
@@ -713,6 +734,7 @@ void MainWindow::showSession(const QString& szName)
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
 	_pGrapSubWindow->beginReplay();
+	_pTimingWidget->clear();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
 }
@@ -749,6 +771,7 @@ void MainWindow::scheduleReplay()
 void MainWindow::onReplayTimeout()
 {
 	_pGrapSubWindow->beginReplay();
+	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
 	_pGrapSubWindow->endReplay(-1);
 }
@@ -1053,7 +1076,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -1061,13 +1084,15 @@ void MainWindow::resetLayout()
 	addDockWidget(Qt::RightDockWidgetArea, dockWidgetPadSettings);
 	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
 	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
-	tabifyDockWidget(dockWidgetMetronome, dockWidgetUndo);
+	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
+	tabifyDockWidget(dockWidgetTiming, dockWidgetUndo);
 	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
 	addToolBar(Qt::TopToolBarArea, toolBar);
 
 	toolBar->show();
 	dockWidgetSlots->show();
 	dockWidgetMetronome->show();
+	dockWidgetTiming->show();
 	dockWidgetPadSettings->show();
 	dockWidgetUndo->hide();
 	dockWidgetLogs->hide();
@@ -1076,11 +1101,72 @@ void MainWindow::resetLayout()
 	resizeDocks({dockWidgetPadSettings}, {400}, Qt::Horizontal);
 }
 
+/**
+ * Layout of the last time. A dock which did not exist yet is added next to the others.
+ */
+void MainWindow::restoreLayout()
+{
+	QSettings* pSettings = _pSettings->getQSettings();
+	const QByteArray& state = pSettings->value("windowState").toByteArray();
+	if (pSettings->value("windowDocks").toStringList().contains(dockWidgetTiming->objectName()))
+	{
+		restoreState(state, LAYOUT_VERSION); // Does nothing with the layout of an older version
+		return;
+	}
+
+	// Removed before: Qt keeps a deleted item for a dock which is not in the state
+	removeDockWidget(dockWidgetTiming);
+	if (!restoreState(state, LAYOUT_VERSION))
+	{
+		resetLayout();
+		return;
+	}
+
+	QDockWidget* pNeighbor = nullptr;
+	for (QDockWidget* pDock : {dockWidgetMetronome, dockWidgetSlots, dockWidgetPadSettings})
+	{
+		if (!pNeighbor && !pDock->isHidden() && !pDock->isFloating())
+		{
+			pNeighbor = pDock;
+		}
+	}
+	if (!pNeighbor)
+	{
+		addDockWidget(Qt::RightDockWidgetArea, dockWidgetTiming);
+		dockWidgetTiming->show();
+		return;
+	}
+
+	// The same tab stays selected. The tabs of the default layout are not deleted yet: the last ones are the right ones
+	QDockWidget* pSelected = pNeighbor;
+	QList<QDockWidget*> tabs = tabifiedDockWidgets(pNeighbor);
+	tabs << pNeighbor;
+	for (const QTabBar* pTabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		for (QDockWidget* pTab : tabs)
+		{
+			if (pTab->windowTitle()==pTabBar->tabText(pTabBar->currentIndex()))
+			{
+				pSelected = pTab;
+			}
+		}
+	}
+	tabifyDockWidget(pNeighbor, dockWidgetTiming);
+	dockWidgetTiming->show();
+	pSelected->raise();
+}
+
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
 	QSettings* pSettings = _pSettings->getQSettings();
     pSettings->setValue("geometry", saveGeometry());
     pSettings->setValue("windowState", saveState(LAYOUT_VERSION));
+	QStringList docks;
+	for (const QDockWidget* pDock : findChildren<QDockWidget*>())
+	{
+		docks << pDock->objectName();
+	}
+	pSettings->setValue("windowDocks", docks);
     QMainWindow::closeEvent(pEvent);
 }
 

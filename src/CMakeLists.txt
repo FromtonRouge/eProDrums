@@ -75,6 +75,8 @@ set(EPRODRUMS_HEADERS
     MetronomeSoundsDlg.h
     MetronomeWidget.h
     TapTempo.h
+    TimingStats.h
+    TimingWidget.h
     Theme.h
     MidiClock.h
     MidiClockInput.h
@@ -161,6 +163,8 @@ set(EPRODRUMS_SOURCES
     MetronomeSounds.cpp
     MetronomeSoundsDlg.cpp
     MetronomeWidget.cpp
+    TimingStats.cpp
+    TimingWidget.cpp
     MidiClock.cpp
     MidiClockInput.cpp
     MidiDevicesWidget.cpp

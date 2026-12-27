@@ -40,6 +40,7 @@
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
+class TimingWidget;
 class MidiClockInput;
 class Settings;
 class HitHistory;
@@ -116,6 +117,7 @@ private:
 	void		updateMetronomeClock();
 	void		updateMetronomeButtons();
 	void		resetLayout();
+	void		restoreLayout();
 	void		openSettings(const MidiMessage* pHit = nullptr);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
@@ -137,6 +139,7 @@ private:
 	YargListener*			_pYargListener;
 	Metronome*				_pMetronome;
 	MetronomeWidget*		_pMetronomeWidget;
+	TimingWidget*			_pTimingWidget;
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;

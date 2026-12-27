@@ -96,7 +96,7 @@
 </ul>
 <p>Click also on Start to see the clicks in the graph, behind your hits: you see if you play early or late. They are saved in the session. To hide them, right-click on the graph and uncheck <b>Metronome</b>.</p>
 <p align="center"><img src="images/screen-metronome-graph.png" alt="Clicks of the metronome behind the hits" /></p>
-<p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones.</p>
+<p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones. To have the numbers, see <a href="#timing">Are you early or late?</a></p>
 <h3><a name="tap-tempo"></a>Find the tempo of a song</h3>
 <p>Listen to the song and click on <b>Tap</b> on each beat. After the first click, you can also use any key of the keyboard, or hit a pad of your drum kit.</p>
 <p align="center"><img src="images/screen-metronome-tap.png" alt="Tempo found with the taps" /></p>
@@ -139,6 +139,24 @@
 </ul>
 
 <p>The metronome does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
+
+<h2><a name="timing"></a>Are you early or late?</h2>
+<p>The dock <b>Timing</b>, behind the slots and the metronome, compares your hits with the clicks of the metronome. Click on Start, play the metronome and hit your pads: the result is updated while you play.</p>
+<p align="center"><img src="images/screen-timing.png" alt="Dock Timing after an exercise" /></p>
+<ul>
+<li>The big text is your <b>average</b>. Here the player is a bit early.</li>
+<li>The <b>regularity</b> says if your hits are always at the same place: about two thirds of them are within this distance of your average. The smaller it is, the better. Work on it first: a drummer who is always 10 ms late sounds good, a drummer who is sometimes early and sometimes late does not.</li>
+<li>The <b>drawing</b> shows all the hits around the beat: early on the left, late on the right, less than about 10 ms in green. The dashed line is the average.</li>
+<li>The <b>table</b> gives the result of each pad. Here the snare is late and the bass drum is early. The pad is always the one that you hit, even if a setting changes its note.</li>
+<li>With <a href="#silent-measures">silent measures</a>, two more lines compare your hits with and without the sound: here the player goes too fast when nothing is heard.</li>
+</ul>
+<p>You can play eighth notes, triplets or sixteenth notes: eProDrums finds it from your hits, and the text under the table says how many notes are used for each click. A hit too far from all the notes is a mistake or an ornament, it is not counted. The first note of a flam is a normal hit: it makes the average a bit earlier.</p>
+<ul>
+<li>Each start of the metronome is a new exercise: the previous hits are forgotten. <b>Clear</b> does the same.</li>
+<li>With a <a href="#sessions">session</a>, the result is the one of the last exercise. The ignored hits are not counted.</li>
+<li>The drum kit and the computer need a few milliseconds to send a hit: do not look for 0, compare your results with the previous ones.</li>
+<li>It also works with a song of YARG, if its <a href="#beats">beats</a> are displayed in the graph. The result is less precise: the beats arrive some milliseconds late, and not always the same. Adjust the offset of the beats first.</li>
+</ul>
 
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>

@@ -63,6 +63,7 @@ public:
 		hiHatState(-1),
 		hiHatReason(0),
 		padType(-1),
+		inputPadType(-1),
 		_timestamp(timestamp),
 		_sentTimestamp(_timestamp),
 		_status(status),
@@ -116,6 +117,7 @@ public:
 	int		hiHatState;		///< State of the hi-hat for this message (HiHatPositionCurve::HiHatState), -1 if not used
 	int		hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)
 	int		padType;
+	int		inputPadType;	///< Pad which was really hit: padType changes with the conversions (hi-hat, chameleon, flams)
 
 private:
 

@@ -39,6 +39,7 @@
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
 #include "TimeBar.h"
+#include "TimingWidget.h"
 #include "TreeViewParameters.h"
 #include "ParamItemProxyModel.h"
 #include "TriggerConfig.h"
@@ -81,6 +82,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <random>
 
 namespace
 {
@@ -210,6 +212,33 @@ namespace
 			const int time = 400+i*500;
 			exercise.beat(time, (i%4 ? int(MidiSession::BEAT_STRONG) : int(MidiSession::BEAT_MEASURE))+(bSilent && i>=4 ? MidiSession::BEAT_SILENT : 0), MidiSession::SOURCE_METRONOME);
 			exercise.hit(time+delays[i], SNARE, 104+i%3*4);
+		}
+		return exercise;
+	}
+
+	/// 16 bars with the metronome, 2 of 4 are silent: the snare is late, and everything is early without the sound
+	Performance createTimingExercise()
+	{
+		Performance exercise;
+		std::mt19937 random(3); // Always the same hits
+		const auto delay = [&random](double average, double deviation)
+		{
+			double sum = 0; // Same values with all the compilers, unlike std::normal_distribution
+			for (int i=0; i<12; ++i)
+			{
+				sum += random()/4294967296.;
+			}
+			return int(average+deviation*(sum-6)+0.5);
+		};
+		exercise.movePedal(0, 40, 12, 4);
+		for (int beat=0; beat<64; ++beat)
+		{
+			const int time = 400+beat*500;
+			const bool bSilent = beat/4%4>=2;
+			const int early = bSilent ? -14 : 0;
+			exercise.beat(time, (beat%4 ? int(MidiSession::BEAT_STRONG) : int(MidiSession::BEAT_MEASURE))+(bSilent ? MidiSession::BEAT_SILENT : 0), MidiSession::SOURCE_METRONOME);
+			exercise.hit(time+delay(2+early, 7), HIHAT_BOW, 84).hit(time+250+delay(-3+early, 9), HIHAT_BOW, 62);
+			exercise.hit(time+(beat%2 ? delay(17+early, 9) : delay(-5+early, 8)), beat%2 ? SNARE : KICK, 108);
 		}
 		return exercise;
 	}
@@ -882,6 +911,32 @@ namespace
 		bench.setTimeRange(700, 4700);
 		wait(50);
 		writer.save("screen-metronome-silent.png", pPlot->grab().toImage());
+
+		// Timing of an exercise
+		QDockWidget* pTiming = bench.pWindow->findChild<QDockWidget*>("dockWidgetTiming");
+		pTiming->raise();
+		bench.replay(createTimingExercise());
+		QDockWidget* pPadSettings = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+		pPadSettings->hide(); // Enough space for all the pads
+		wait(400);
+		{
+			TimingWidget* pWidget = bench.pWindow->findChild<TimingWidget*>();
+			pWidget->updateReport();
+			writer.check(bench.pWindow->findChild<QLabel*>("labelTimingAverage")->text().contains("ms"), "timing of the exercise");
+			const QImage image = pWidget->grab().toImage();
+			const QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeTiming");
+			const int bottom = pTree->mapTo(pWidget, QPoint(0, pTree->header()->height()+pTree->visualItemRect(pTree->topLevelItem(pTree->topLevelItemCount()-1)).bottom())).y()+10;
+			const int details = pWidget->findChild<QLabel*>("labelTimingDetails")->geometry().top()-6;
+			QImage result(image.width(), bottom+image.height()-details, QImage::Format_RGB32); // Without the empty rows
+			QPainter painter(&result);
+			painter.drawImage(0, 0, image);
+			painter.drawImage(0, bottom, image, 0, details);
+			painter.end();
+			writer.save("screen-timing.png", result);
+		}
+		pPadSettings->show();
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();
+		wait(50);
 
 		bench.replay(performance);
 		bench.setTimeRange(600, 3000);

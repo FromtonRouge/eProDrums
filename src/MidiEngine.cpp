@@ -768,6 +768,7 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 			{
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
+				midiMessage.inputPadType = midiMessage.padType;
 				bAccepted = true;
 				break;
 			}
@@ -783,6 +784,7 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 			{
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
+				midiMessage.inputPadType = midiMessage.padType;
 				bAccepted = true;
 				break;
 			}
