@@ -205,6 +205,9 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, SIGNAL(signalFootCancelStarted(int, int, int)), _pGrapSubWindow, SLOT(onFootCancelStarted(int, int, int)));
 	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)));
 	connect(&_midiEngine, SIGNAL(signalHitIgnored(const MidiMessage&)), _pGrapSubWindow, SLOT(onHitIgnored(const MidiMessage&)));
+
+	// A dialog can be opened: the graph must have finished to process the click
+	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
 	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), this, SLOT(onMidiEngineStarted()));
 	connect(&_midiEngine, SIGNAL(signalStopped()), this, SLOT(onMidiEngineStopped()));
@@ -706,8 +709,88 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 
 void MainWindow::on_actionSettings_triggered()
 {
+	openSettings();
+}
+
+/**
+ * Show the setting that ignored this hit: a trigger in the settings, or a pad setting of the current slot.
+ */
+void MainWindow::onIgnoredHitClicked(const MidiMessage& midiMessage)
+{
+	const MidiMessage::IgnoreReason reason = midiMessage.getIgnoreReason();
+	if (reason==MidiMessage::IGNORED_BECAUSE_MASK_TIME || reason==MidiMessage::IGNORED_BECAUSE_RETRIG)
+	{
+		openSettings(&midiMessage);
+		return;
+	}
+
+	const Slot::Ptr& pSlot = getCurrentSlot();
+	if (!pSlot.get())
+	{
+		return;
+	}
+
+	const Pad::List& pads = pSlot->getPads();
+	const HiHatPedalElement::Ptr& pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pads[Pad::HIHAT_PEDAL]);
+	switch (reason)
+	{
+	case MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL:
+		{
+			showPadSetting(ParamItemProxyModel::TYPE_FOOT_CANCEL, pPedal->isFootCancel);
+			break;
+		}
+	case MidiMessage::IGNORED_BECAUSE_PEDAL_HIT:
+		{
+			showPadSetting(ParamItemProxyModel::TYPE_FOOT_CANCEL, pPedal->isFootCancelAfterPedalHit);
+			break;
+		}
+	case MidiMessage::IGNORED_BECAUSE_OPEN:
+		{
+			showPadSetting(ParamItemProxyModel::TYPE_FOOT_CANCEL, pPedal->isCancelHitWhileOpen);
+			break;
+		}
+	case MidiMessage::IGNORED_BECAUSE_GHOST:
+		{
+			// The pad that was hit, the hit may have been converted to another one
+			for (const Pad::Ptr& pPad : pads)
+			{
+				if (pPad->isA(midiMessage.getOriginalNote()))
+				{
+					showPadSetting(ParamItemProxyModel::TYPE_GHOST_NOTES, pPad->ghostVelocityLimit);
+					break;
+				}
+			}
+			break;
+		}
+	default:
+		{
+			break;
+		}
+	}
+}
+
+void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty)
+{
+	dockWidgetPadSettings->show();
+	dockWidgetPadSettings->raise();
+	comboBoxPadSettingsType->setCurrentIndex(padSettingsType);
+	treeViewPadSettings->selectProperty(pProperty);
+	treeViewPadSettings->setFocus();
+}
+
+/**
+ * @param pHit Hit to show, optional
+ */
+void MainWindow::openSettings(const MidiMessage* pHit)
+{
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
+	if (pHit)
+	{
+		// When the dialog is visible, otherwise the lists can't scroll
+		const HitHistory::Hit hit = _pHitHistory->createHit(*pHit);
+		QTimer::singleShot(0, &settings, [&settings, hit]() {settings.showHit(hit);});
+	}
 	settings.exec();
 }
 

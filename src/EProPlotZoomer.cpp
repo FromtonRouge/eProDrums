@@ -65,6 +65,7 @@ void EProPlotZoomer::widgetMousePressEvent(QMouseEvent*	pMouseEvent)
 	{
 	case Qt::LeftButton:
 		{
+			_pressPosition = pMouseEvent->pos();
 			_bModifierPressed = false;
 			setRubberBandPen(QPen(QColor(Qt::white)));
 			setTrackerPen(QPen(QColor(Qt::white)));
@@ -119,6 +120,12 @@ void EProPlotZoomer::widgetMouseReleaseEvent(QMouseEvent* pMouseEvent)
 			}
 			emit inRectSelection(false);
 			QwtPlotZoomer::widgetMouseReleaseEvent(pNewMouseEvent);
+
+			const int MAX_MOVE = 3; // The user is not measuring a zone
+			if (kbModifiers==Qt::NoModifier && (pMouseEvent->pos()-_pressPosition).manhattanLength()<=MAX_MOVE)
+			{
+				emit leftMouseReleased(pMouseEvent->pos());
+			}
 			break;
 		}
 	case Qt::RightButton:

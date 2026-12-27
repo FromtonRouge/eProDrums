@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "AnyProperty.h"
+
 #include <QtWidgets/QTreeView>
 
 class TreeNode;
@@ -41,6 +43,12 @@ public:
 	 * Must be called when the rows change: the editors are deleted with the rows.
 	 */
 	void openEditors();
+
+	/**
+	 * Select the parameter or the group having this property.
+	 * @return false if it is not displayed
+	 */
+	bool selectProperty(const AnyProperty::Ptr& pProperty, const QModelIndex& parent=QModelIndex());
 
 private:
 	void openEditors(const QModelIndex& parent);

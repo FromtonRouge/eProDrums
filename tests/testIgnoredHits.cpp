@@ -113,7 +113,7 @@ TEST(ignored, "every reason, without and with the buffer")
 		rPlayer.wait(5100);
 		rPlayer.hit(5200, Pad::HIHAT_PEDAL, 90);
 		rPlayer.hitHiHat(5230, 30);
-		bench.checkLast(Pad::HIHAT, 30, MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL, 5230);
+		bench.checkLast(Pad::HIHAT, 30, MidiMessage::IGNORED_BECAUSE_PEDAL_HIT, 5230);
 	}
 }
 

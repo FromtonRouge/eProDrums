@@ -28,6 +28,15 @@ class ParamItemProxyModel : public QSortFilterProxyModel
 	Q_OBJECT
 
 public:
+	enum PadSettingsType
+	{
+		TYPE_CYMBALS,
+		TYPE_FOOT_CANCEL,
+		TYPE_FLAMS,
+		TYPE_GHOST_NOTES
+	};
+
+public:
 	ParamItemProxyModel(QObject* pParent=NULL);
 	virtual ~ParamItemProxyModel() {}
 

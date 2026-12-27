@@ -56,7 +56,8 @@ int main(int argc, char** argv)
 	QTimer dialogTimer;
 	QObject::connect(&dialogTimer, &QTimer::timeout, []()
 	{
-		if (QWidget* pDialog = QApplication::activeModalWidget())
+		QWidget* pDialog = QApplication::activeModalWidget();
+		if (pDialog && !Test::isDialogExpected())
 		{
 			const QMessageBox* pMessageBox = qobject_cast<QMessageBox*>(pDialog);
 			Test::fail(__FILE__, __LINE__, "Unexpected dialog: " + (pMessageBox?pMessageBox->text():pDialog->windowTitle()).toStdString());

@@ -23,24 +23,33 @@
 #include "Bench.h"
 #include "EProPlot.h"
 #include "GlobalShortcuts.h"
+#include "HitHistoryItemModel.h"
 #include "MainWindow.h"
 #include "Settings.h"
+#include "SettingsDlg.h"
 #include "SlotItemModel.h"
 #include "SlotListView.h"
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
+#include "TreeViewParameters.h"
 #include "TriggerConfig.h"
+#include "TriggerTableView.h"
 #include "UserSettings.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QTimer>
 #include <QtGui/QAction>
+#include <QtGui/QMouseEvent>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QComboBox>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 
 #include <qwt_plot_curve.h>
+#include <qwt_scale_map.h>
 #include <qwt_text.h>
 
 #include <fstream>
@@ -71,6 +80,14 @@ public:
 		Trigger next("Rim", Pad::NEXT_SLOT);
 		next.inputNotes.insert(DrumNote(NOTE_NEXT));
 		triggers.push_back(next);
+		for (Trigger& rTrigger : triggers)
+		{
+			if (rTrigger.padType==Pad::TOM2)
+			{
+				rTrigger.retrigWindow = 300;
+				rTrigger.retrigLevel = 90;
+			}
+		}
 		kit.setTriggers(triggers);
 
 		const QString triggersPath = _dir.filePath("test.triggers");
@@ -149,20 +166,55 @@ public:
 		return selected.isEmpty()?-1:selected.front().row();
 	}
 
-	int getCurveSize(const QString& title) const
+	QwtPlotCurve* getCurve(const QString& title) const
 	{
-		for (const QwtPlotItem* pItem : pWindow->findChild<EProPlot*>()->itemList(QwtPlotItem::Rtti_PlotCurve))
+		for (QwtPlotItem* pItem : pWindow->findChild<EProPlot*>()->itemList(QwtPlotItem::Rtti_PlotCurve))
 		{
 			if (pItem->title().text()==title)
 			{
-				return static_cast<int>(static_cast<const QwtPlotCurve*>(pItem)->dataSize());
+				return static_cast<QwtPlotCurve*>(pItem);
 			}
 		}
-		return -1;
+		return nullptr;
+	}
+
+	int getCurveSize(const QString& title) const
+	{
+		const QwtPlotCurve* pCurve = getCurve(title);
+		return pCurve?static_cast<int>(pCurve->dataSize()):-1;
+	}
+
+	/**
+	 * Click on the cross of the last ignored hit.
+	 * @param offset Distance to the center of the cross in pixels
+	 * @param move Distance between the press and the release
+	 */
+	void clickOnLastCross(const QPoint& offset=QPoint(), const QPoint& move=QPoint())
+	{
+		EProPlot* pPlot = pWindow->findChild<EProPlot*>();
+		wait(50);
+		const QPointF hit = getCurve("Ignored hits")->sample(getCurveSize("Ignored hits")-1);
+		const QPoint position = offset+QPoint(int(pPlot->transform(QwtPlot::xBottom, hit.x())), int(pPlot->transform(QwtPlot::yLeft, hit.y())));
+		sendMouse(QEvent::MouseButtonPress, position);
+		sendMouse(QEvent::MouseButtonRelease, position+move);
+		wait(30);
+	}
+
+	QString getSelectedPadSetting() const
+	{
+		return pWindow->findChild<TreeViewParameters*>("treeViewPadSettings")->currentIndex().data().toString();
 	}
 
 	std::unique_ptr<MainWindow>	pWindow;
 	SlotListView*				pSlots;
+
+private:
+	void sendMouse(QEvent::Type type, const QPoint& position)
+	{
+		QWidget* pCanvas = pWindow->findChild<EProPlot*>()->canvas();
+		QMouseEvent event(type, position, pCanvas->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(pCanvas, &event);
+	}
 
 private:
 	QTemporaryDir _dir;
@@ -243,6 +295,151 @@ TEST(window, "replay the last session, again when a setting changes")
 	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 2);
 	CHECK(FakePortMidi::output.empty());
+}
+
+/**
+ * What the settings show, read while the dialog is opened.
+ */
+struct SettingsBench
+{
+	SettingsBench(): count(0)
+	{
+		Test::isDialogExpected() = true;
+		QObject::connect(&_timer, &QTimer::timeout, [this]()
+		{
+			if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+			{
+				++count;
+				WindowBench::wait(30);
+				trigger = pDialog->findChild<TriggerTableView*>()->currentIndex().siblingAtColumn(0).data().toString().toStdString();
+				const QModelIndex& hit = pDialog->findChild<QTableView*>("tableViewHits")->currentIndex();
+				velocity = hit.siblingAtColumn(HitHistoryItemModel::COLUMN_VELOCITY).data().toInt();
+				result = hit.siblingAtColumn(HitHistoryItemModel::COLUMN_RESULT).data().toString().toStdString();
+				pDialog->reject();
+			}
+		});
+		_timer.start(5);
+	}
+
+	~SettingsBench() {Test::isDialogExpected() = false;}
+
+	int			count;
+	std::string	trigger;
+	int			velocity;
+	std::string	result;
+
+private:
+	QTimer _timer;
+};
+
+TEST(window, "a click on a cross shows the trigger that ignored the hit")
+{
+	WindowBench bench;
+	bench.getCurve("Ignored hits")->setVisible(true);
+	const std::string triggerName = Trigger::getDefaultName(Pad::TOM2).toStdString();
+
+	SettingsBench settings;
+	bench.send(0x99, inputNote(Pad::TOM2), 110);
+	bench.send(0x99, inputNote(Pad::TOM2), 20);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 1);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(settings.count, 1);
+	CHECK_EQUAL(settings.trigger, triggerName);
+	CHECK_EQUAL(settings.velocity, 20);
+	const std::string ignored = settings.result;
+	CHECK(!ignored.empty());
+
+	// Beside the cross, or to measure a zone
+	bench.clickOnLastCross(QPoint(0, -20));
+	bench.clickOnLastCross(QPoint(), QPoint(15, 0));
+	CHECK_EQUAL(settings.count, 1);
+
+	// The clock starts again at 0, but the history of the hits goes on
+	for (const char* text : {"Stop", "Start"})
+	{
+		for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
+		{
+			if (pButton->text()==text)
+			{
+				pButton->click();
+			}
+		}
+		bench.wait(20);
+	}
+	bench.send(0x99, inputNote(Pad::TOM2), 110);
+	bench.send(0x99, inputNote(Pad::TOM2), 25);
+	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 1);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(settings.count, 2);
+	CHECK_EQUAL(settings.velocity, 25);
+	CHECK_EQUAL(settings.result, ignored);
+
+	// In a replayed session
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	bench.clickOnLastCross();
+	CHECK_EQUAL(settings.count, 3);
+	CHECK_EQUAL(settings.trigger, triggerName);
+	CHECK_EQUAL(settings.velocity, 25);
+
+	// A hidden cross does nothing
+	bench.getCurve("Ignored hits")->setVisible(false);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(settings.count, 3);
+}
+
+TEST(window, "a click on a cross shows the pad setting that ignored the hit")
+{
+	WindowBench bench;
+	bench.getCurve("Ignored hits")->setVisible(true);
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	HiHatPedalElement& rPedal = getPedal(pSlot);
+	const QComboBox* pType = bench.pWindow->findChild<QComboBox*>("comboBoxPadSettingsType");
+
+	for (int padType : {Pad::RIDE, Pad::HIHAT})
+	{
+		// The open hi-hat is converted to a ride: its own setting must be shown
+		bench.send(0xB9, 4, padType==Pad::HIHAT?0:127);
+		pSlot->getPads()[padType]->ghostVelocityLimit->set(20);
+		bench.send(0x99, inputNote(padType), 10);
+		bench.clickOnLastCross();
+		CHECK_EQUAL(pType->currentText().toStdString(), std::string("Ghost Notes"));
+		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::Type(padType)).toStdString());
+	}
+
+	rPedal.isCancelHitWhileOpen->set(true);
+	rPedal.cancelOpenHitThreshold->set(80);
+	rPedal.cancelOpenHitVelocity->set(50);
+	bench.send(0x99, NOTE_HIHAT_EDGE, 40);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(pType->currentText().toStdString(), std::string("Foot Splash Cancel"));
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel while open"));
+
+	bench.send(0xB9, 4, 127);
+	rPedal.isFootCancelAfterPedalHit->set(true);
+	rPedal.footCancelAfterPedalHitMaskTime->set(200);
+	rPedal.footCancelAfterPedalHitVelocity->set(60);
+	bench.send(0x99, inputNote(Pad::HIHAT_PEDAL), 90);
+	bench.send(0x99, NOTE_HIHAT_EDGE, 45);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel after a pedal hit"));
+
+	rPedal.isFootCancelAfterPedalHit->set(false);
+	rPedal.isFootCancel->set(true);
+	rPedal.footCancelClosingSpeed->set(-1);
+	rPedal.footCancelPos->set(127);
+	rPedal.footCancelPosDiff->set(0);
+	rPedal.footCancelMaskTime->set(200);
+	rPedal.footCancelVelocity->set(100);
+	for (int position=100; position>=0; position-=20)
+	{
+		bench.send(0xB9, 4, 127-position);
+	}
+	const int count = bench.getCurveSize("Ignored hits");
+	bench.send(0x99, NOTE_HIHAT_EDGE, 35);
+	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), count+1);
+	bench.clickOnLastCross();
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel from control speed"));
 }
 
 #ifdef _WIN32

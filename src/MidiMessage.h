@@ -43,7 +43,8 @@ public:
 	{
 		NOT_IGNORED=0,
 		IGNORED_BECAUSE_GHOST,
-		IGNORED_BECAUSE_FOOT_CANCEL,
+		IGNORED_BECAUSE_FOOT_CANCEL,	///< Foot splash cancel from the speed of the pedal
+		IGNORED_BECAUSE_PEDAL_HIT,		///< Foot splash cancel after a pedal hit
 		IGNORED_BECAUSE_OPEN,		///< Cancel while open
 		IGNORED_BECAUSE_MASK_TIME,	///< False hit
 		IGNORED_BECAUSE_RETRIG,		///< False hit

@@ -43,6 +43,9 @@ struct Test
 	static Groups& getGroups() {static Groups groups; return groups;}
 	static int& getFailures() {static int failures = 0; return failures;}
 
+	/// Set by a test that opens a dialog and closes it
+	static bool& isDialogExpected() {static bool bExpected = false; return bExpected;}
+
 	Test(const char* group, const char* name, Function function) {getGroups()[group].push_back(Item{name, function});}
 
 	static void fail(const char* file, int line, const std::string& text)

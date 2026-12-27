@@ -1059,7 +1059,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					if (	pNextHiHat && currentMsg.isInTimeWindow(*pNextHiHat, pElHihatPedal->footCancelAfterPedalHitMaskTime->get()) &&
 							pNextHiHat->getValue() < pElHihatPedal->footCancelAfterPedalHitVelocity->get())
 					{
-						pNextHiHat->ignore(MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL);
+						pNextHiHat->ignore(MidiMessage::IGNORED_BECAUSE_PEDAL_HIT);
 					}
 				}
 				break;
@@ -1156,7 +1156,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 						if (	currentMsg.isInTimeWindow(rLastHiHatPedal, pElHihatPedal->footCancelAfterPedalHitMaskTime->get()) &&
 								currentMsg.getValue() < pElHihatPedal->footCancelAfterPedalHitVelocity->get())
 						{
-							currentMsg.ignore(MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL);
+							currentMsg.ignore(MidiMessage::IGNORED_BECAUSE_PEDAL_HIT);
 						}
 					}
 				}

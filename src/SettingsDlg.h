@@ -28,6 +28,7 @@
 #include <boost/filesystem.hpp>
 #include <boost/scoped_ptr.hpp>
 
+#include "HitHistory.h"
 #include "TriggerConfig.h"
 
 #include <vector>
@@ -35,7 +36,6 @@
 // Forward declarations
 class DrumKitItemModel;
 class DrumKitItemDelegate;
-class HitHistory;
 class HitHistoryItemModel;
 class TriggerItemDelegate;
 class TriggerItemModel;
@@ -65,6 +65,11 @@ signals:
 public:
 	SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent=NULL);
 	virtual ~SettingsDlg();
+
+	/**
+	 * Select the trigger of a hit and show this hit. The dialog must be visible.
+	 */
+	void showHit(const HitHistory::Hit& hit);
 
 	virtual void accept();
 	virtual void reject();

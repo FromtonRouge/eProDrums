@@ -496,6 +496,12 @@ void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemMo
 	_pPlotRetrig->replot();
 }
 
+void HitGraphWidget::showHit(int time)
+{
+	const double LENGTH = 1000;
+	setTimeRange(time-LENGTH/2, LENGTH);
+}
+
 void HitGraphWidget::setTimeRange(double start, double length)
 {
 	const double total = std::max(_lastTime-_firstTime, DEFAULT_LENGTH);

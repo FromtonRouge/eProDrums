@@ -53,6 +53,11 @@ public:
 	HitGraphWidget(QWidget* pParent=NULL);
 	virtual ~HitGraphWidget();
 
+	/**
+	 * Zoom around a hit, enough to see the double hits.
+	 */
+	void showHit(int time);
+
 	void update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger);
 
 protected:

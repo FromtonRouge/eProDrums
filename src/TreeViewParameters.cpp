@@ -39,6 +39,26 @@ void TreeViewParameters::openEditors()
 	openEditors(QModelIndex());
 }
 
+bool TreeViewParameters::selectProperty(const AnyProperty::Ptr& pProperty, const QModelIndex& parent)
+{
+	for (int i=0; i<model()->rowCount(parent); ++i)
+	{
+		const QModelIndex& index = model()->index(i, 0, parent);
+		if (index.sibling(i, 1).data(Qt::EditRole).value<Parameter>().getProperty()==pProperty)
+		{
+			setCurrentIndex(index);
+			scrollTo(index, PositionAtCenter);
+			return true;
+		}
+
+		if (selectProperty(pProperty, index))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void TreeViewParameters::openEditors(const QModelIndex& parent)
 {
 	for (int i=0; i<model()->rowCount(parent); ++i)

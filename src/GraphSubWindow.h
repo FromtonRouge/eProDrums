@@ -48,6 +48,9 @@ class GraphSubWindow : public QMdiSubWindow
 signals:
 	void signalTimeOffset(int offset);
 
+	/// The user has clicked on the cross of an ignored hit
+	void signalIgnoredHitClicked(const MidiMessage&);
+
 public:
 	GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent = NULL);
 	virtual ~GraphSubWindow();
@@ -83,6 +86,7 @@ public Q_SLOTS:
 	void onUpdatePlot(const MidiMessage&);
 	void onHitIgnored(const MidiMessage&);
 	void onLeftMouseClicked(const QPoint&);
+	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();
 	void onHiHatStartMoving(int movingState, int pos, int timestamp);
 	void onHiHatState(int state);
@@ -92,6 +96,7 @@ public Q_SLOTS:
 private:
 	QString getInfo(const QPointF& point, const QPoint& pointInPixel) const;
 	int findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const;
+	int findCross(const QPoint& pointInPixel) const;
 	void showTime(int time);
 
 	virtual void showEvent(QShowEvent* pEvent);

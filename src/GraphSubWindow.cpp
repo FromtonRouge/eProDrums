@@ -55,19 +55,13 @@ namespace
 		int		reason;
 	};
 
-	/// Saved with the points of the ignored hits
-	struct IgnoredInfo
-	{
-		int padType;
-		int reason;	///< MidiMessage::IgnoreReason
-	};
-
 	QString getIgnoreReasonText(int reason)
 	{
 		switch (reason)
 		{
 		case MidiMessage::IGNORED_BECAUSE_GHOST: return QObject::tr("ghost note");
 		case MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL: return QObject::tr("foot splash cancel");
+		case MidiMessage::IGNORED_BECAUSE_PEDAL_HIT: return QObject::tr("foot splash cancel after a pedal hit");
 		case MidiMessage::IGNORED_BECAUSE_OPEN: return QObject::tr("cancel while open");
 		case MidiMessage::IGNORED_BECAUSE_MASK_TIME: return QObject::tr("mask time");
 		case MidiMessage::IGNORED_BECAUSE_RETRIG: return QObject::tr("retrig");
@@ -144,6 +138,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
     _pPlotZoomer = new EProPlotZoomer(static_cast<QwtPlotCanvas*>(_pPlot->canvas()));
 	connect(_pPlotZoomer, SIGNAL(inRectSelection(bool)), this, SLOT(onRectSelection(bool)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseClicked(const QPoint&)), this, SLOT(onLeftMouseClicked(const QPoint&)));
+	connect(_pPlotZoomer, SIGNAL(leftMouseReleased(const QPoint&)), this, SLOT(onLeftMouseReleased(const QPoint&)));
 	_pPlotZoomer->setEnabled(true);
 	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getInfo(point, pointInPixel);});
 
@@ -285,6 +280,34 @@ int GraphSubWindow::findHit(const EProPlotCurve* pCurve, const QPointF& point, c
 }
 
 /**
+ * @return Index of the ignored hit whose cross is under the mouse, -1 if there is none
+ */
+int GraphSubWindow::findCross(const QPoint& pointInPixel) const
+{
+	const int MAX_DISTANCE = 8;
+
+	int result = -1;
+	if (_curveIgnored->isVisible())
+	{
+		int minDistance = MAX_DISTANCE+1;
+		const double end = _pPlot->invTransform(QwtPlot::xBottom, pointInPixel.x()+MAX_DISTANCE);
+		for (int i=upperPoint(_curveIgnored, _pPlot->invTransform(QwtPlot::xBottom, pointInPixel.x()-MAX_DISTANCE));
+			i<int(_curveIgnored->dataSize()) && _curveIgnored->x(i)<=end; ++i)
+		{
+			const int x = int(_pPlot->transform(QwtPlot::xBottom, _curveIgnored->x(i)));
+			const int y = int(_pPlot->transform(QwtPlot::yLeft, _curveIgnored->y(i)));
+			const int distance = std::max(std::abs(x-pointInPixel.x()), std::abs(y-pointInPixel.y()));
+			if (distance<minDistance)
+			{
+				minDistance = distance;
+				result = i;
+			}
+		}
+	}
+	return result;
+}
+
+/**
  * State of the hi-hat under the mouse, and the hi-hat hit and the ignored hit if they are close to the mouse.
  */
 QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel) const
@@ -323,11 +346,13 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 	}
 
 	minDistance = MAX_DISTANCE;
-	const int ignored = findHit(_curveIgnored, point, pointInPixel, minDistance);
+	const int cross = findCross(pointInPixel); // The hit used by a click
+	const int ignored = cross>=0 ? cross : findHit(_curveIgnored, point, pointInPixel, minDistance);
 	if (ignored>=0)
 	{
-		const IgnoredInfo info = boost::any_cast<IgnoredInfo>(_curveIgnored->getUserData(ignored));
-		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(info.padType)), getIgnoreReasonText(info.reason)).arg(int(_curveIgnored->y(ignored)));
+		const MidiMessage& rMessage = boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(ignored));
+		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(rMessage.padType)), getIgnoreReasonText(rMessage.getIgnoreReason())).arg(rMessage.getValue());
+		lines << tr("Click on the cross to see its setting");
 	}
 	return lines.join("\n");
 }
@@ -416,7 +441,7 @@ void GraphSubWindow::showTime(int time)
 void GraphSubWindow::onHitIgnored(const MidiMessage& midiMessage)
 {
 	const int time = midiMessage.getSentTimestamp();
-	_curveIgnored->add(QPointF(time, midiMessage.getValue()), IgnoredInfo{midiMessage.padType, midiMessage.getIgnoreReason()});
+	_curveIgnored->add(QPointF(time, midiMessage.getValue()), midiMessage);
 
 	if (_curveIgnored->isVisible())
 	{
@@ -476,6 +501,15 @@ void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)
 	}
 
 	replot();
+}
+
+void GraphSubWindow::onLeftMouseReleased(const QPoint& pos)
+{
+	const int cross = findCross(pos);
+	if (cross>=0)
+	{
+		emit signalIgnoredHitClicked(boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(cross)));
+	}
 }
 
 void GraphSubWindow::showEvent(QShowEvent* pEvent)

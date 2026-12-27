@@ -68,6 +68,7 @@ struct Parameter
 	const QColor&	getColor() const {return _color;}
 	void			setColor(const QColor& color) {_color=color;}
 
+	const AnyProperty::Ptr&		getProperty() const {return _pProperty;}
 	const AnyProperty::Value&	getValue() const {return _value;}
 	void						setValue(const AnyProperty::Value& value);
 	const AnyProperty::Value&	getMinimum() const {return _minimum;}

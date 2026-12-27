@@ -60,6 +60,11 @@ public:
 	void clear();
 
 	/**
+	 * @return hit of a message, with its time in the history
+	 */
+	Hit createHit(const MidiMessage& msg) const;
+
+	/**
 	 * Replace the hits by the ones of a session.
 	 */
 	void setHits(const MidiSession& session);

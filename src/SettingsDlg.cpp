@@ -23,7 +23,6 @@
 #include "DrumKitItemModel.h"
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
-#include "HitHistory.h"
 #include "HitHistoryItemModel.h"
 #include "TriggerItemDelegate.h"
 #include "TriggerItemModel.h"
@@ -222,6 +221,34 @@ void SettingsDlg::onHitClicked(int row)
 		tableViewTriggers->selectRow(trigger); // The hits are updated
 	}
 	tableViewHits->selectRow(row);
+}
+
+void SettingsDlg::showHit(const HitHistory::Hit& hit)
+{
+	// Like the engine: the first trigger having this note
+	const Trigger::List& triggers = _pTriggerItemModel->getTriggers();
+	for (size_t i=0; i<triggers.size(); ++i)
+	{
+		if (triggers[i].inputNotes.findMidiNote(hit.note)!=triggers[i].inputNotes.endMidiNote())
+		{
+			tableViewTriggers->selectRow(static_cast<int>(i)); // The hits are updated
+			break;
+		}
+	}
+
+	// The hit can be too old to be still in the history
+	const HitHistoryItemModel::Rows& rows = _pHitHistoryItemModel->getRows();
+	for (int row=static_cast<int>(rows.size())-1; row>=0; --row)
+	{
+		const HitHistory::Hit& other = rows[row].hit;
+		if (other.time==hit.time && other.channel==hit.channel && other.note==hit.note && other.velocity==hit.velocity)
+		{
+			tableViewHits->selectRow(row);
+			tableViewHits->scrollTo(_pHitHistoryItemModel->index(row, 0), QAbstractItemView::PositionAtCenter);
+			widgetGraph->showHit(hit.time);
+			break;
+		}
+	}
 }
 
 void SettingsDlg::on_pushButtonSetupNotes_clicked(bool)

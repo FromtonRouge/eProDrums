@@ -87,6 +87,7 @@ private slots:
 	void onMidiEngineStopped();
 	void onReplayTimeout();
 	void onSlotRequested(int offset);
+	void onIgnoredHitClicked(const MidiMessage& midiMessage);
 	void onSlotChanged(const Slot::Ptr&);
 
 protected:
@@ -104,6 +105,8 @@ private:
 	void		showSession(const QString& szName);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
+	void		openSettings(const MidiMessage* pHit = nullptr);
+	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
 private:
 	boost::iostreams::stream_buffer<StreamSink> _streamBuffer;

@@ -47,6 +47,16 @@ void HitHistory::clear()
 	emit changed();
 }
 
+HitHistory::Hit HitHistory::createHit(const MidiMessage& msg) const
+{
+	Hit hit;
+	hit.time = msg.getTimestamp()+_timeOffset;
+	hit.channel = msg.getChannel();
+	hit.note = msg.getOriginalNote();
+	hit.velocity = msg.getValue();
+	return hit;
+}
+
 void HitHistory::onMidiIn(const MidiMessage& msg)
 {
 	if (!msg.isNoteOnMsg() || msg.getValue()<=0)
@@ -60,12 +70,7 @@ void HitHistory::onMidiIn(const MidiMessage& msg)
 		_hits.erase(_hits.begin(), _hits.begin()+MAX_HITS/10);
 	}
 
-	Hit hit;
-	hit.time = msg.getTimestamp()+_timeOffset;
-	hit.channel = msg.getChannel();
-	hit.note = msg.getOriginalNote();
-	hit.velocity = msg.getValue();
-
+	Hit hit = createHit(msg);
 	if (!_hits.empty() && hit.time<_hits.back().time)
 	{
 		// The midi clock restarts from 0 each time the user clicks on "Start"

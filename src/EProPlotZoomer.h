@@ -50,6 +50,9 @@ signals:
 	void inRectSelection(bool);
 	void leftMouseClicked(const QPoint&);
 
+	/// The left button is released where it was pressed, without modifier
+	void leftMouseReleased(const QPoint&);
+
 protected slots:
 	void onPlotSelectionMoved(const QPoint& point);
 	void onPlotSelectionAppended(const QPoint& point);
@@ -66,6 +69,7 @@ private:
     mutable bool			_bModifierPressed;
     std::vector<QPointF>	_plotSelectionPoints;
 	std::pair<int, int>		_rect;
+	QPoint					_pressPosition;
 	InfoProvider			_infoProvider;
 	QwtPlotPanner*			_plotPanner;
 	QwtPlotMagnifier*		_pPlotMagnifier;
