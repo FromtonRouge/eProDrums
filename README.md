@@ -16,7 +16,7 @@ Features
 
   ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 
-- **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal.
+- **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal. eProDrums can find the settings of your pedal and of your foot while you play with the metronome.
 
   ![Hi-hat opened quickly, then slowly](src/doc/images/readme-hi-hat.png)
 

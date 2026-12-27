@@ -23,6 +23,7 @@
 #include "Bench.h"
 #include "BeatCurve.h"
 #include "DoubleHitLearnDlg.h"
+#include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
@@ -36,6 +37,7 @@
 #include "BeatCurve.h"
 #include "HiHatPositionCurve.h"
 #include "PadMonitor.h"
+#include "ParamItemProxyModel.h"
 #include "TimeSpinBox.h"
 #include "TimeBar.h"
 #include "TimeIndex.h"
@@ -1574,7 +1576,7 @@ private:
 	QTimer _timer;
 };
 
-TEST(window, "graph with one lane for each pad")
+TEST(graphwindow, "graph with one lane for each pad")
 {
 	{
 		WindowBench bench;
@@ -1644,7 +1646,7 @@ TEST(window, "graph with one lane for each pad")
 	CHECK(pPlot->isLanesVisible());
 }
 
-TEST(window, "order of the lanes")
+TEST(graphwindow, "order of the lanes")
 {
 	const auto dragLane = [](EProPlot* pPlot, int from, int to, bool bRelease=true)
 	{
@@ -1711,7 +1713,7 @@ TEST(window, "order of the lanes")
 	CHECK_EQUAL(getPad(bench, 0), std::string("Left Crash"));
 }
 
-TEST(window, "numbers of the measures")
+TEST(graphwindow, "numbers of the measures")
 {
 	WindowBench bench;
 	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Metronome"));
@@ -1775,7 +1777,7 @@ static std::string getLabels(const BeatCurve& curve, double begin, double end)
 	return result.join(", ").toStdString();
 }
 
-TEST(window, "tempo and time signature of the song in the graph")
+TEST(graphwindow, "tempo and time signature of the song in the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -1880,7 +1882,7 @@ TEST(window, "tempo and time signature of the song in the graph")
 	pCurve->setVisible(false);
 }
 
-TEST(window, "verses and choruses in the graph")
+TEST(graphwindow, "verses and choruses in the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -1945,7 +1947,7 @@ TEST(window, "verses and choruses in the graph")
 	pCurve->setVisible(false);
 }
 
-TEST(window, "options of the songs in the graph")
+TEST(graphwindow, "options of the songs in the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2055,7 +2057,7 @@ struct DoubleHitPlayer
 	QPushButton* getButton(const char* szName) const {return pDialog->findChild<QPushButton*>(szName);}
 };
 
-TEST(window, "learning of the double hits")
+TEST(graphwindow, "learning of the double hits")
 {
 	const Trigger::List triggers = createKit().getTriggers(); // Copy, the kit is temporary
 	DoubleHitLearnDlg dialog(triggers, 0, nullptr, nullptr); // Snare, without metronome
@@ -2110,7 +2112,7 @@ TEST(window, "learning of the double hits")
 	CHECK_EQUAL(dialog.getResult().rollCount, 0);
 }
 
-TEST(window, "learning of the double hits with the metronome")
+TEST(graphwindow, "learning of the double hits with the metronome")
 {
 	FakeAudioOutput::Installer installer;
 	Metronome metronome;
@@ -2234,7 +2236,7 @@ TEST(window, "learning of the double hits with the metronome")
 	CHECK(!metronome.isRunning());
 }
 
-TEST(window, "the learned double hits change the selected trigger")
+TEST(graphwindow, "the learned double hits change the selected trigger")
 {
 	FakeAudioOutput::Installer installer;
 	WindowBench bench;
@@ -2330,7 +2332,7 @@ TEST(window, "the learned double hits change the selected trigger")
 	CHECK_EQUAL(pMetronome->getRhythm().bpm, tempo);
 }
 
-TEST(window, "points displayed in the graph")
+TEST(graphwindow, "points displayed in the graph")
 {
 	TimeIndex index;
 	CHECK(index.getRange(0, 100).isEmpty());
@@ -2365,7 +2367,7 @@ TEST(window, "points displayed in the graph")
 	CHECK(index.getRange(0, 100).isEmpty());
 }
 
-TEST(window, "a long session is drawn like a short one")
+TEST(graphwindow, "a long session is drawn like a short one")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2404,7 +2406,7 @@ TEST(window, "a long session is drawn like a short one")
 	}
 }
 
-TEST(window, "scrolling of the graph")
+TEST(graphwindow, "scrolling of the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2522,7 +2524,7 @@ TEST(window, "scrolling of the graph")
 	CHECK(!QSettings().value("ContinuousScrolling").toBool());
 }
 
-TEST(window, "times of a long session")
+TEST(graphwindow, "times of a long session")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2550,7 +2552,7 @@ TEST(window, "times of a long session")
 	}
 }
 
-TEST(window, "zoom of the graph")
+TEST(graphwindow, "zoom of the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2666,7 +2668,7 @@ TEST(window, "zoom of the graph")
 	CHECK_EQUAL(getWidth(QwtPlot::yLeft), 127.);
 }
 
-TEST(window, "grid of the graph")
+TEST(graphwindow, "grid of the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
@@ -2702,7 +2704,7 @@ TEST(window, "grid of the graph")
 	CHECK(!loadFile(false));
 }
 
-TEST(window, "the displayed curves are kept without saving the configuration")
+TEST(graphwindow, "the displayed curves are kept without saving the configuration")
 {
 	const QString BEATS = "Songs and beats (YARG)";
 	YargListener::listenAddress = QHostAddress::LocalHost;
@@ -3011,3 +3013,180 @@ TEST(window, "a global shortcut changes the slot")
 	}
 }
 #endif
+
+/**
+ * Click on Learn Hi-Hat, then use the dialog.
+ */
+static bool learnHiHat(const WindowBench& bench, const std::function<void(HiHatLearnDlg&)>& use)
+{
+	bool bUsed = false;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&]()
+	{
+		if (HiHatLearnDlg* pDialog = qobject_cast<HiHatLearnDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			use(*pDialog);
+			bUsed = true;
+			if (pDialog->isVisible())
+			{
+				pDialog->reject();
+			}
+		}
+	});
+	timer.start(5);
+	Test::isDialogExpected() = true;
+	bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat")->click();
+	Test::isDialogExpected() = false;
+	return bUsed;
+}
+
+TEST(hihatwindow, "learn the hi-hat with the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	const auto getSlot = [&](int row) {return bench.pSlots->model()->index(row, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();};
+	HiHatPedalElement& rockBand = getPedal(getSlot(0));
+	HiHatPedalElement& elite = getPedal(getSlot(1));
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	QUndoStack* pUndoStack = bench.pWindow->findChild<QUndoStack*>();
+	const auto getTopTempo = [&]()
+	{
+		for (QAbstractButton* p : bench.pWindow->findChildren<QAbstractButton*>())
+		{
+			if (p->text().contains("bpm")) {return p->text().toStdString();}
+		}
+		return std::string("not found");
+	};
+	bench.pWindow->findChild<QDoubleSpinBox*>("spinBoxBpm")->setValue(133);
+	const double bpm = pMetronome->getRhythm().bpm;
+	CHECK_EQUAL(bpm, 133.);
+	const std::string topTempo = getTopTempo();
+	CHECK(topTempo.find("133 bpm")==0);
+
+	// Only in its tab
+	QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat");
+	QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
+	pTabs->setCurrentIndex(ParamItemProxyModel::TYPE_FLAMS);
+	CHECK(!pButton->isVisible());
+	pTabs->setCurrentIndex(ParamItemProxyModel::TYPE_HIHAT);
+	CHECK(pButton->isVisible());
+
+	const auto click = [](HiHatLearnDlg& dialog, const char* szName) {dialog.findChild<QPushButton*>(szName)->click();};
+	const auto getText = [](HiHatLearnDlg& dialog, const char* szName) {return dialog.findChild<QLabel*>(szName)->text().toStdString();};
+	const Foot foot = {"high closed position", 24, 88, 90, 50, 85, 8, 1, 1, 6};
+	std::mt19937 generator(5);
+
+	// The hits and the pedal of the drum kit
+	bench.send(0xB9, 4, 127-20);
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_READY));
+		CHECK_EQUAL(dialog.getLearner().getPosition(0), 20);
+		CHECK(!dialog.findChild<QPushButton*>("pushButtonApply")->isVisible());
+		click(dialog, "pushButtonStart");
+		CHECK(pMetronome->isRunning());
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 120.);
+		CHECK_EQUAL(getText(dialog, "labelTitle"), std::string("Get ready..."));
+		for (int i=0; i<8; ++i)
+		{
+			dialog.onBeat(PortMidiLibrary::now()/1000000, i%4==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+			CHECK_EQUAL(getText(dialog, "labelTitle"), i<4 ? "Get ready..." : "Closed hi-hat: "+std::to_string(8-i)); // The sticks first
+		}
+		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Too early
+		QElapsedTimer timer;
+		timer.start();
+		while (dialog.getStep()==HiHatLearnDlg::STEP_COUNT_CLOSED && timer.elapsed()<2000) {bench.wait(10);}
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_CLOSED));
+		CHECK(timer.elapsed()<600); // Half a beat, the first hit can be a bit early
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 0);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		CHECK_EQUAL(getText(dialog, "labelHint"), std::string("You hit Snare, play on the hi-hat."));
+		const auto play = [&]()
+		{
+			for (int i=0; i<HiHatLearnDlg::STILL_COUNT; ++i)
+			{
+				bench.send(0x99, inputNote(Pad::HIHAT), 100);
+				bench.wait(170);
+			}
+		};
+		play();
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 8);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_OPEN));
+		QMetaObject::invokeMethod(&dialog, "onCountEnd");
+		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Still closed
+		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 0);
+		CHECK(getText(dialog, "labelHint").find("The pedal is not higher than before")==0);
+		bench.wait(170);
+		bench.send(0xB9, 4, 127-90);
+		play();
+		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 8);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_RHYTHM));
+
+		// The metronome is stopped from the main window
+		pMetronome->setRunning(false);
+		bench.wait(20);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_READY));
+		CHECK(getText(dialog, "labelHint").find("The metronome is stopped")==0);
+	}));
+	CHECK(!pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, bpm);
+	CHECK_EQUAL(getTopTempo(), topTempo);
+	CHECK_EQUAL(pUndoStack->count(), 0);
+
+	// A mistake in the rhythm, then the result
+	HiHatLearner::Result result;
+	const int securityPosition = rockBand.securityPosition->get();
+	const int openSpeed = elite.openSpeed->get();
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		click(dialog, "pushButtonStart");
+		playHiHatLearning(dialog, foot, "xxxoxxx.", generator);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RHYTHM));
+		CHECK_EQUAL(dialog.getLearner().getMeasureCount(), 1);
+		CHECK(getText(dialog, "labelHint").find("This measure is not counted, a hit is missing")==0);
+		click(dialog, "pushButtonStart"); // Retry
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 0);
+		playHiHatLearning(dialog, foot, "xxxoxxxoxxxoxxxoxxxoxxxoxxxoxxxo", generator);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RESULT));
+		CHECK(!pMetronome->isRunning());
+		result = dialog.getResult();
+		CHECK(result.bFound && !result.bUnchanged);
+		CHECK_EQUAL(result.hitCount, 32);
+		CHECK(result.rightCount>=31);
+		CHECK(result.previousRightCount<result.rightCount); // Closed above the secured position
+		CHECK_EQUAL(rockBand.securityPosition->get(), securityPosition);
+		dialog.findChild<QCheckBox*>("checkBoxAllSlots")->setChecked(true);
+		click(dialog, "pushButtonApply");
+	}));
+	CHECK_EQUAL(rockBand.securityPosition->get(), result.settings.securityPosition);
+	CHECK_EQUAL(rockBand.openSpeed->get(), result.settings.openSpeed);
+	CHECK_EQUAL(rockBand.closeSpeed->get(), result.settings.closeSpeed);
+	CHECK(!rockBand.isBlueDetectionByPosition->get());
+	CHECK(rockBand.isHalfOpenModeEnabled->get());
+	CHECK(elite.securityPosition->get()>24 && elite.securityPosition->get()<45);
+	CHECK(elite.controlPosThreshold->get()>elite.securityPosition->get());
+	CHECK(!elite.isHalfOpenModeEnabled->get());
+
+	// Only one command for all the slots
+	CHECK_EQUAL(pUndoStack->count(), 1);
+	pUndoStack->undo();
+	CHECK_EQUAL(rockBand.securityPosition->get(), securityPosition);
+	CHECK_EQUAL(elite.securityPosition->get(), securityPosition);
+	CHECK_EQUAL(elite.openSpeed->get(), openSpeed);
+	pUndoStack->redo();
+
+	// The settings are now right
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		click(dialog, "pushButtonStart");
+		playHiHatLearning(dialog, foot, "xxxoxxxoxxxoxxxo", generator);
+		QPushButton* pFinish = dialog.findChild<QPushButton*>("pushButtonNext");
+		CHECK(pFinish->isVisible()); // 4 measures are enough
+		pFinish->click();
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RESULT));
+		CHECK_EQUAL(dialog.getResult().hitCount, 16);
+		CHECK(dialog.getResult().rightCount>=15);
+		CHECK_EQUAL(dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled(), !dialog.getResult().bUnchanged);
+	}));
+}

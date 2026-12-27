@@ -48,6 +48,7 @@
 #include "TimingWidget.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
+#include "HiHatLearnDlg.h"
 #include "ParamItemDelegate.h"
 #include "YargListener.h"
 
@@ -110,6 +111,8 @@ MainWindow::MainWindow():
 	// Proxy model for Pad Settings
 	_pProxyModel = new ParamItemProxyModel(this);
 	treeViewPadSettings->setModel(_pProxyModel);
+	pushButtonLearnHiHat->setIcon(Icons::get(Icons::METRONOME));
+	connect(pushButtonLearnHiHat, &QPushButton::clicked, this, &MainWindow::learnHiHat);
 	tabBarPadSettings->setDrawBase(false);
 	tabBarPadSettings->setExpanding(false);
 	{
@@ -955,6 +958,7 @@ void MainWindow::on_tabBarPadSettings_currentChanged(int index)
 		}
 	}
 
+	pushButtonLearnHiHat->setVisible(index==ParamItemProxyModel::TYPE_HIHAT);
 	_pProxyModel->setPadSettingsType(index);
 	_pProxyModel->invalidate();
 	treeViewPadSettings->openEditors();
@@ -1095,6 +1099,76 @@ void MainWindow::learnFlams(const AnyProperty::Ptr& pProperty)
 		setParameter(*pSlot->model, pPad->flamCancelDuringRoll, result.roll);
 		pSlot->model->endUndoMacro();
 	}
+}
+
+/**
+ * Find the settings of the hi-hat pedal from what the user plays.
+ */
+void MainWindow::learnHiHat()
+{
+	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
+	if (!pSlot || !pSlot->model)
+	{
+		return;
+	}
+	if (!_midiEngine.isRunning())
+	{
+		QMessageBox::information(this, tr("Learn the hi-hat"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+
+	const HiHatPedalElement& pedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	const QAbstractItemModel* pSlots = listViewSlots->model();
+	HiHatLearnDlg dialog(pSlot, _pMetronome, pedal.getCurrentControlPos(), pSlots->rowCount()>1, this);
+	connect(&dialog, &QObject::destroyed, this, [this]() {updateMetronomeButtons();}); // The tempo has been restored
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &HiHatLearnDlg::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &dialog, &HiHatLearnDlg::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &HiHatLearnDlg::onBeat);
+	if (dialog.exec()!=QDialog::Accepted || !dialog.getResult().bFound)
+	{
+		return;
+	}
+
+	// The detections are not the same ones in each slot
+	QApplication::setOverrideCursor(Qt::WaitCursor);
+	std::vector<std::pair<Slot::Ptr, HiHatLearner::Result>> changes(1, std::make_pair(pSlot, dialog.getResult()));
+	for (int i=0; i<pSlots->rowCount() && dialog.isForAllSlots(); ++i)
+	{
+		const Slot::Ptr pOther = pSlots->index(i, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+		if (pOther && pOther!=pSlot)
+		{
+			changes.push_back(std::make_pair(pOther, dialog.getLearner().compute(*pOther)));
+			createSlotModel(pOther); // It does not exist if the slot was never selected
+		}
+	}
+	changes.erase(std::remove_if(changes.begin(), changes.end(), [](const std::pair<Slot::Ptr, HiHatLearner::Result>& change)
+	{
+		return !change.second.bFound || change.second.bUnchanged || !change.first->model;
+	}), changes.end());
+
+	if (!changes.empty())
+	{
+		_pUndoStack->beginMacro(tr("Hi-hat learned"));
+		for (const std::pair<Slot::Ptr, HiHatLearner::Result>& change : changes)
+		{
+			const HiHatLearner::Result& result = change.second;
+			const HiHatPedalElement& changedPedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(change.first->getPads()[Pad::HIHAT_PEDAL]);
+			ParamItemModel& rModel = *change.first->model;
+			setParameter(rModel, changedPedal.securityPosition, result.settings.securityPosition);
+			if (result.bPositionUsed)
+			{
+				setParameter(rModel, changedPedal.controlPosThreshold, result.settings.controlPosition);
+			}
+			if (result.bSpeedUsed)
+			{
+				setParameter(rModel, changedPedal.isBlueDetectionBySpeed, true);
+				setParameter(rModel, changedPedal.openSpeed, result.settings.openSpeed);
+				setParameter(rModel, changedPedal.closeSpeed, result.settings.closeSpeed);
+			}
+		}
+		_pUndoStack->endMacro();
+	}
+	QApplication::restoreOverrideCursor();
 }
 
 /**
@@ -1285,22 +1359,11 @@ void MainWindow::closeEvent(QCloseEvent* pEvent)
     QMainWindow::closeEvent(pEvent);
 }
 
-void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
+/**
+ * Parameters of the slot displayed in Pad Settings.
+ */
+void MainWindow::createSlotModel(const Slot::Ptr& pSlot)
 {
-	// Save last selected slot
-	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
-	if (pSelectionModel)
-	{
-		const int row = getSelectedSlotRow();
-		if (row>=0)
-		{
-			_pSettings->setLastSelectedSlotIndex(row);
-
-			// Hi Hat Curve default states
-			on_tabBarPadSettings_currentChanged(tabBarPadSettings->currentIndex());
-		}
-	}
-
 	// If the ParamItemModel does not exist we create it
 	if (!pSlot->model && !pSlot->getPads().empty())
 	{
@@ -1569,7 +1632,25 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pGroup11->addChild(new ParameterData(pParameter));
 		}
 	}
+}
 
+void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
+{
+	// Save last selected slot
+	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
+	if (pSelectionModel)
+	{
+		const int row = getSelectedSlotRow();
+		if (row>=0)
+		{
+			_pSettings->setLastSelectedSlotIndex(row);
+
+			// Hi Hat Curve default states
+			on_tabBarPadSettings_currentChanged(tabBarPadSettings->currentIndex());
+		}
+	}
+
+	createSlotModel(pSlot);
 	_pProxyModel->setSourceModel(pSlot->model.get());
 
 	_pProxyModel->setPadSettingsType(tabBarPadSettings->currentIndex());

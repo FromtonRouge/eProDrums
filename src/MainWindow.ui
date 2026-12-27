@@ -161,6 +161,16 @@
       <widget class="QTabBar" name="tabBarPadSettings"/>
      </item>
      <item row="1" column="0">
+      <widget class="QPushButton" name="pushButtonLearnHiHat">
+       <property name="toolTip">
+        <string>Play the hi-hat with the metronome, closed then open: eProDrums finds the settings of the pedal</string>
+       </property>
+       <property name="text">
+        <string>Learn Hi-Hat...</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
       <widget class="TreeViewParameters" name="treeViewPadSettings"/>
      </item>
     </layout>

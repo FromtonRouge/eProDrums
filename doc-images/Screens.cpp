@@ -29,6 +29,7 @@
 #include "FakeAudioOutput.h"
 #include "DoubleHitLearnDlg.h"
 #include "FlamLearnDlg.h"
+#include "HiHatLearnDrummer.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "MainWindow.h"
@@ -976,6 +977,24 @@ namespace
 		dialog.reject();
 	}
 
+	/// A drummer who does not press the pedal much, the other steps are the ones of the assistant
+	void createHiHatLearnImage(Bench& bench, Writer& writer)
+	{
+		FakeAudioOutput::Installer installer; // No sound
+		const Slot::Ptr pSlot = createSlot();
+		pSlot->setName(SlotTemplate::getName(SlotTemplate::YARG_ELITE));
+		SlotTemplate::apply(SlotTemplate::YARG_ELITE, *pSlot);
+		HiHatLearnDlg dialog(pSlot, bench.pWindow->findChild<Metronome*>(), 0, true, bench.pWindow.get());
+		dialog.show();
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		std::mt19937 random(8); // Always the same hits
+		playHiHatLearning(dialog, Foot{"", 18, 85, 90, 50, 85, 8, 1, 2, 8}, "xxxoxxxoxxxoxxxoxxxoxxxoxxxoxxxo", random);
+		wait(100);
+		writer.check(dialog.getStep()==HiHatLearnDlg::STEP_RESULT && dialog.getResult().rightCount>=31, "learning of the hi-hat");
+		writer.save("screen-hi-hat-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
 	void createHiHatImages(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1119,6 +1138,7 @@ namespace
 		}), "function dialog");
 
 		createFlamLearnImage(bench, writer);
+		createHiHatLearnImage(bench, writer);
 
 		window.resize(size);
 		window.findChild<QAction*>("actionDefaultLayout")->trigger();

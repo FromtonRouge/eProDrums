@@ -43,6 +43,8 @@ set(EPRODRUMS_HEADERS
     DoubleHitLearner.h
     DoubleHitLearnDlg.h
     FlamLearner.h
+    HiHatLearnDlg.h
+    HiHatLearner.h
     LearnMetronome.h
     FlamLearnDlg.h
     GlobalShortcuts.h
@@ -145,6 +147,8 @@ set(EPRODRUMS_SOURCES
     DoubleHitLearner.cpp
     DoubleHitLearnDlg.cpp
     FlamLearner.cpp
+    HiHatLearnDlg.cpp
+    HiHatLearner.cpp
     LearnMetronome.cpp
     FlamLearnDlg.cpp
     GlobalShortcuts.cpp
