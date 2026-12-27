@@ -25,6 +25,7 @@
 #include "EProPlot.h"
 #include "BeatCurve.h"
 #include "HiHatPositionCurve.h"
+#include "MidiSession.h"
 #include "EProPlotZoomer.h"
 #include "EProPlotMarker.h"
 #include "HiHatPedalCurve.h"
@@ -179,7 +180,8 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curveIgnored = new EProPlotCurve("Ignored hits", QColor(130, 130, 130), 2, _pPlot);
 	_curveIgnored->setSymbol(new QwtSymbol(QwtSymbol::XCross, QBrush(Qt::NoBrush), QPen(QColor(255, 70, 70), 2), QSize(8,8)));
 
-	_curveBeats = new BeatCurve(_pPlot);
+	_curveBeats = new BeatCurve("Songs and beats (YARG)", QColor(225, 225, 225), _pPlot);
+	_curveMetronome = new BeatCurve("Metronome", QColor(120, 235, 235), _pPlot);
 
     _pPlot->showAll();
 
@@ -188,6 +190,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
 	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
 	setCurveVisibility(_curveBeats, _pUserSettings->isCurveVisible(UserSettings::CURVE_BEATS));
+	setCurveVisibility(_curveMetronome, _pUserSettings->isCurveVisible(UserSettings::CURVE_METRONOME));
 	_curveBeats->setVisibilityListener([this](bool state) {emit signalBeatsVisible(state);});
 
 	QColor inColor(255, 0, 0);
@@ -454,10 +457,11 @@ void GraphSubWindow::onHitIgnored(const MidiMessage& midiMessage)
 	}
 }
 
-void GraphSubWindow::onBeat(int time, int type)
+void GraphSubWindow::onBeat(int time, int type, int source)
 {
-	_curveBeats->addBeat(time, type);
-	if (_curveBeats->isVisible())
+	BeatCurve* pCurve = source==MidiSession::SOURCE_METRONOME ? _curveMetronome : _curveBeats;
+	pCurve->addBeat(time, type);
+	if (pCurve->isVisible())
 	{
 		showLastTime(time);
 	}
@@ -593,6 +597,8 @@ void GraphSubWindow::loadCurveVisibility()
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
 	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
 	setCurveVisibility(_curveBeats, _pUserSettings->isCurveVisible(UserSettings::CURVE_BEATS));
+	setCurveVisibility(_curveMetronome, _pUserSettings->isCurveVisible(UserSettings::CURVE_METRONOME));
+	_pPlot->setGridVisible(_pUserSettings->isCurveVisible(UserSettings::CURVE_GRID));
 }
 
 void GraphSubWindow::saveCurveVisibility()
@@ -615,6 +621,8 @@ void GraphSubWindow::saveCurveVisibility()
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_LATENCY, _curveLatency->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_IGNORED, _curveIgnored->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_BEATS, _curveBeats->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_METRONOME, _curveMetronome->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_GRID, _pPlot->isGridVisible());
 }
 
 void GraphSubWindow::onFootCancelAfterPedalHitActivated(bool state)

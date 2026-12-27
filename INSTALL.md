@@ -106,8 +106,10 @@ Install system packages:
 
 ```bash
 sudo apt-get install cmake g++ libportmidi-dev libboost-all-dev \
-    qt6-base-dev qt6-svg-dev libqwt-qt6-dev
+    qt6-base-dev qt6-svg-dev libqwt-qt6-dev libminiaudio-dev
 ```
+
+If your distribution has no `libminiaudio-dev`, copy `miniaudio.h` from https://github.com/mackron/miniaudio to `/usr/local/include`: it is the only file needed. It uses PulseAudio, PipeWire (through PulseAudio), ALSA or JACK, nothing else has to be installed.
 
 Configure and build (without vcpkg; adjust `VCPKG_TARGET_TRIPLET` or use a Linux preset if added):
 

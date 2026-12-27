@@ -24,6 +24,8 @@
 #include <portmidi.h>
 
 std::deque<FakePortMidi::Message> FakePortMidi::input;
+std::deque<FakePortMidi::Message> FakePortMidi::clockInput;
+int FakePortMidi::openedCount = 0;
 std::vector<FakePortMidi::Message> FakePortMidi::output;
 int FakePortMidi::now = 0;
 
@@ -38,8 +40,41 @@ static PmDeviceInfo createDevice(const char* name, int input, int output)
 	return info;
 }
 
-static PmDeviceInfo devices[] = {createDevice("in", 1, 0), createDevice("out", 0, 1)};
-static int streams[2];
+static PmDeviceInfo devices[] = {createDevice("in", 1, 0), createDevice("out", 0, 1), createDevice("clock", 1, 0)};
+
+struct Stream
+{
+	std::deque<FakePortMidi::Message>* pMessages;
+	int32_t filters;
+	PmTimeProcPtr getTime;
+	bool bOpened;
+};
+static Stream streams[] = {{&FakePortMidi::input}, {nullptr}, {&FakePortMidi::clockInput}};
+
+static PmError open(PortMidiStream** ppStream, PmDeviceID id, PmTimeProcPtr getTime)
+{
+	if (streams[id].bOpened) // Same rule as the real library
+	{
+		return pmInvalidDeviceId;
+	}
+	streams[id].filters = 0;
+	streams[id].getTime = getTime;
+	streams[id].bOpened = true;
+	*ppStream = &streams[id];
+	++FakePortMidi::openedCount;
+	return pmNoError;
+}
+
+/// Removes the filtered messages
+static bool hasMessage(Stream& rStream)
+{
+	std::deque<FakePortMidi::Message>& rMessages = *rStream.pMessages;
+	while (!rMessages.empty() && rMessages.front().status>=0xF0 && (rStream.filters & (1<<(rMessages.front().status & 0x0F))))
+	{
+		rMessages.pop_front();
+	}
+	return !rMessages.empty();
+}
 
 void FakePortMidi::setDeviceNames(const char* inputName, const char* outputName)
 {
@@ -52,35 +87,40 @@ extern "C"
 
 PmError Pm_Initialize(void) {return pmNoError;}
 PmError Pm_Terminate(void) {return pmNoError;}
-int Pm_CountDevices(void) {return 2;}
-const PmDeviceInfo* Pm_GetDeviceInfo(PmDeviceID id) {return id>=0 && id<2?&devices[id]:nullptr;}
+int Pm_CountDevices(void) {return 3;}
+const PmDeviceInfo* Pm_GetDeviceInfo(PmDeviceID id) {return id>=0 && id<3?&devices[id]:nullptr;}
 const char* Pm_GetErrorText(PmError) {return "";}
-PmError Pm_SetFilter(PortMidiStream*, int32_t) {return pmNoError;}
-PmError Pm_Close(PortMidiStream*) {return pmNoError;}
+PmError Pm_SetFilter(PortMidiStream* pStream, int32_t filters) {static_cast<Stream*>(pStream)->filters = filters; return pmNoError;}
 
-PmError Pm_OpenInput(PortMidiStream** ppStream, PmDeviceID, void*, int32_t, PmTimeProcPtr, void*)
+PmError Pm_Close(PortMidiStream* pStream)
 {
-	*ppStream = &streams[0];
+	static_cast<Stream*>(pStream)->bOpened = false;
+	--FakePortMidi::openedCount;
 	return pmNoError;
 }
 
-PmError Pm_OpenOutput(PortMidiStream** ppStream, PmDeviceID, void*, int32_t, PmTimeProcPtr, void*, int32_t)
+PmError Pm_OpenInput(PortMidiStream** ppStream, PmDeviceID id, void*, int32_t, PmTimeProcPtr getTime, void*)
 {
-	*ppStream = &streams[1];
-	return pmNoError;
+	return open(ppStream, id, getTime);
 }
 
-PmError Pm_Poll(PortMidiStream*) {return FakePortMidi::input.empty()?pmNoData:pmGotData;}
-
-int Pm_Read(PortMidiStream*, PmEvent* pBuffer, int32_t length)
+PmError Pm_OpenOutput(PortMidiStream** ppStream, PmDeviceID id, void*, int32_t, PmTimeProcPtr getTime, void*, int32_t)
 {
+	return open(ppStream, id, getTime);
+}
+
+PmError Pm_Poll(PortMidiStream* pStream) {return hasMessage(*static_cast<Stream*>(pStream))?pmGotData:pmNoData;}
+
+int Pm_Read(PortMidiStream* pStream, PmEvent* pBuffer, int32_t length)
+{
+	Stream& rStream = *static_cast<Stream*>(pStream);
 	int count = 0;
-	while (count<length && !FakePortMidi::input.empty())
+	while (count<length && hasMessage(rStream))
 	{
-		const FakePortMidi::Message& message = FakePortMidi::input.front();
+		const FakePortMidi::Message& message = rStream.pMessages->front();
 		pBuffer[count].message = Pm_Message(message.status, message.data1, message.data2);
-		pBuffer[count].timestamp = 0;
-		FakePortMidi::input.pop_front();
+		pBuffer[count].timestamp = rStream.getTime?rStream.getTime(nullptr):0;
+		rStream.pMessages->pop_front();
 		++count;
 	}
 	return count;

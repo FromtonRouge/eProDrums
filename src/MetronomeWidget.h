@@ -1,0 +1,157 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
+#include <QtCore/QStringList>
+#include <QtCore/QTimer>
+#include <QtCore/QVariantMap>
+#include <QtWidgets/QWidget>
+
+#include "TapTempo.h"
+
+struct ClickPattern;
+class ClickPatternWidget;
+class Metronome;
+class MetronomeSoundsDlg;
+struct MetronomeSounds;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QDoubleSpinBox;
+class QLineEdit;
+class QScrollArea;
+class QSlider;
+class QSpinBox;
+struct Rhythm;
+
+/**
+ * Controls of the metronome.
+ */
+class MetronomeWidget : public QWidget
+{
+	Q_OBJECT
+
+signals:
+	void signalRhythmChanged(const Rhythm&);
+	void signalSoundsChanged(const MetronomeSounds&);
+	void signalPatternsChanged(const QVariantMap&);
+	void signalTapOptionsChanged(bool bExact, int pause);
+	void signalClockChanged(const QString& deviceName); ///< Empty if the midi clock is not used
+
+public:
+	MetronomeWidget(Metronome* pMetronome, QWidget* pParent);
+	virtual ~MetronomeWidget();
+
+	/// Patterns changed by the user, for each time signature. No signal is emitted
+	void setPatterns(const QVariantMap& patterns);
+
+	/// No signal is emitted
+	void setClockDevices(const QStringList& deviceNames, const QString& current);
+
+	/// Why the clock can't be received, empty if there is no error
+	void setClockError(const QString& error);
+
+	/// @param state false if the hits on the drum kit are not received
+	void setPadsAvailable(bool state);
+
+	/**
+	 * The pads are only used after a click on Tap, until the end of the taps: playing does not change the tempo.
+	 * @param time In ms, not the same clock as the other taps
+	 */
+	void onPadHit(int time);
+
+	/// The wheel never changes a value
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
+
+	/// @param bExact true to use the average, false to use the nearest whole number. No signal is emitted
+	void setTapOptions(bool bExact, int pause);
+
+private slots:
+	void onChanged();
+	void onTap();
+	void onTapReset();
+	void onTapOptions();
+	void onRunning(bool state);
+	void onTempo(double tempo);
+	void updateClockState();
+	void onSignatureChanged();
+	void onPatternChanged();
+	void onPatternText();
+	void onDivision();
+	void onDefaultPattern();
+	void onSounds();
+
+private:
+	Rhythm readRhythm() const;
+	void showPattern();
+	void showTempo();
+	void showMuting();
+	void updatePatternHeight();
+	void addTap(double time, bool bPad);
+	void showTaps();
+	void useTaps();
+	void setPattern(const ClickPattern& pattern);
+
+private:
+	Metronome*			_pMetronome;
+	QPushButton*		_pButtonPlay;
+	QDoubleSpinBox*		_pSpinBoxBpm;
+	QSlider*			_pSliderBpm;	///< Only the usual tempos
+	QPushButton*		_pButtonSlower;
+	QPushButton*		_pButtonFaster;
+	QComboBox*			_pComboBoxBasis;
+	QSpinBox*			_pSpinBoxBeatCount;
+	QComboBox*			_pComboBoxBeatUnit;
+	QComboBox*			_pComboBoxDivision;	///< Of all the beats
+	QLineEdit*			_pLineEditPattern;
+	QScrollArea*		_pPatternArea;
+	ClickPatternWidget*	_pPattern;
+	QVariantMap			_patterns;
+	bool				_bCompound;		///< Last time signature
+	QCheckBox*			_pCheckBoxSound;
+	QLabel*				_pLabelVolume;
+	QComboBox*			_pComboBoxMuting;
+	QSpinBox*			_pSpinBoxPlayed;
+	QSpinBox*			_pSpinBoxMuted;
+	QSpinBox*			_pSpinBoxPercent;
+	QPointer<MetronomeSoundsDlg> _pSoundsDlg;
+	QSlider*			_pSliderVolume;
+	QPushButton*		_pButtonTap;
+	QComboBox*			_pComboBoxClock;
+	QLabel*				_pLabelClock;
+	QString				_clockError;
+	double				_tempo;			///< Of the midi clock, 0 if nothing is received
+	QElapsedTimer		_tapTimer;
+	TapTempo			_tapTempo;
+	bool				_bPadsAvailable;
+	bool				_bPadTaps;		///< The current taps are hits on the drum kit
+	QTimer				_padTimer;		///< End of the taps
+	bool				_bListeningPads;
+	QLabel*				_pLabelTapHint;	///< Before the second tap
+	QWidget*			_pTapPanel;		///< Only visible after a tap
+	QLabel*				_pLabelTaps;
+	QPushButton*		_pButtonAverage;
+	QPushButton*		_pButtonWhole;
+	QComboBox*			_pComboBoxPause;
+};

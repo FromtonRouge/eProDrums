@@ -38,6 +38,9 @@
 #include <memory>
 
 class ParamItemProxyModel;
+class Metronome;
+class MetronomeWidget;
+class MidiClockInput;
 class Settings;
 class HitHistory;
 class MidiSession;
@@ -106,6 +109,7 @@ private:
 	void		showSession(const QString& szName);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
+	void		updateMetronomeClock();
 	void		openSettings(const MidiMessage* pHit = nullptr);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
@@ -126,6 +130,9 @@ private:
 	HitHistory*				_pHitHistory;
 	MidiSession*			_pSession;
 	YargListener*			_pYargListener;
+	Metronome*				_pMetronome;
+	MetronomeWidget*		_pMetronomeWidget;
+	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;
 	QTimer*					_pTimerReplay;

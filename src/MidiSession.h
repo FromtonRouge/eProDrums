@@ -47,7 +47,7 @@ public:
 	};
 	typedef std::vector<Message> List;
 
-	/// Beat of the song sent by YARG
+	/// Beat of the song or of the metronome
 	enum BeatType
 	{
 		BEAT_MEASURE,	///< First beat of a measure
@@ -55,9 +55,18 @@ public:
 		BEAT_WEAK
 	};
 
+	/// Added to the type of a beat of the metronome in a silent measure
+	static const int BEAT_SILENT = 0x10;
+
+	enum BeatSource
+	{
+		SOURCE_YARG,
+		SOURCE_METRONOME
+	};
+
 	static const size_t MAX_MESSAGES = 1000000;
 
-	/// Status of a beat of the song, data1 is its BeatType. This status is not defined in the midi norm: a drum kit does not send it
+	/// Status of a beat of the song, data1 is its BeatType, data2 its BeatSource. This status is not defined in the midi norm: a drum kit does not send it
 	static const int STATUS_BEAT = 0xFD;
 
 	/// Beginning of a song, text is its name. Not defined in the midi norm either
@@ -90,12 +99,13 @@ public slots:
 	void onMidiIn(const MidiMessage&);
 
 	/// The beats before the first message of the drum kit are not recorded: the current session is kept
-	void onBeat(int time, int type);
+	void onBeat(int time, int type, int source=SOURCE_YARG);
 
 	/// The song which starts just before the first message is recorded with it
 	void onSong(int time, const QString& name);
 
 private:
+	/// The messages stay sorted by time: a click of the metronome is known before it is heard
 	void add(const Message& message);
 
 private:

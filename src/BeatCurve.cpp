@@ -81,7 +81,7 @@ public:
 	std::vector<Song> songs;
 };
 
-BeatCurve::BeatCurve(QwtPlot* pPlot): EProPlotCurve("Songs and beats (YARG)", QColor(225, 225, 225), 1, pPlot),
+BeatCurve::BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot): EProPlotCurve(szName, color, 1, pPlot),
 	_offset(0)
 {
 	setZ(15); // Between the grid and the hits
@@ -150,12 +150,19 @@ void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const Qw
 			continue;
 		}
 
-		const int type = boost::any_cast<int>(getUserData(i));
+		const int userData = boost::any_cast<int>(getUserData(i));
+		const int type = userData&~MidiSession::BEAT_SILENT;
 		QPen linePen(pen());
 		QColor color = linePen.color();
 		color.setAlpha(type==MidiSession::BEAT_MEASURE ? 255 : type==MidiSession::BEAT_STRONG ? 150 : 90);
 		linePen.setColor(color);
 		linePen.setWidth(type==MidiSession::BEAT_MEASURE ? 2 : 1);
+		if (userData&MidiSession::BEAT_SILENT)
+		{
+			const qreal dash = 10./linePen.width(); // Longer than the dots of the grid
+			linePen.setDashPattern({dash, dash});
+			linePen.setCapStyle(Qt::FlatCap);
+		}
 		pPainter->setPen(linePen);
 		pPainter->drawLine(QPointF(x, canvasRect.top()), QPointF(x, canvasRect.bottom()));
 	}

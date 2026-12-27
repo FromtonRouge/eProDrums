@@ -23,6 +23,7 @@
     "qtsvg",
     "qwt",
     "portmidi",
+    "miniaudio",
     "boost-filesystem",
     "boost-serialization",
     "boost-thread",

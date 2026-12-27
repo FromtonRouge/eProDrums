@@ -45,15 +45,19 @@ function(eprodrums_add_program NAME)
         Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg Qt6::PrintSupport Qt6::Concurrent Qt6::Network
         Boost::filesystem Boost::serialization Boost::thread Boost::chrono Boost::program_options Boost::iostreams
         unofficial::qwt::qwt
+        eProDrumsAudio
     )
 endfunction()
 
 eprodrums_add_program(eProDrumsTests
+    FakeAudioOutput.h
     Test.h
     main.cpp
     testChameleon.cpp
     testHiHat.cpp
     testIgnoredHits.cpp
+    testMetronome.cpp
+    testMidiClock.cpp
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
@@ -62,7 +66,7 @@ eprodrums_add_program(eProDrumsTests
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon hihat ignored replay slotchange slots triggers window yarg)
+foreach(TEST_NAME chameleon clock hihat ignored metronome replay slotchange slots triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

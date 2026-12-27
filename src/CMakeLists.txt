@@ -31,6 +31,7 @@ set(EPRODRUMS_HEADERS
     AbstractItemModel.h
     AddMidiNote.h
     AnyProperty.h
+    AudioOutput.h
     BeatCurve.h
     CmdInsertRows.h
     CmdRemoveRows.h
@@ -64,11 +65,22 @@ set(EPRODRUMS_HEADERS
     HiHatPedalElement.h
     HiHatPositionCurve.h
     MainWindow.h
+    ClickPattern.h
+    ClickPatternWidget.h
+    MeasureMuting.h
+    Metronome.h
+    MetronomeSounds.h
+    MetronomeSoundsDlg.h
+    MetronomeWidget.h
+    TapTempo.h
+    MidiClock.h
+    MidiClockInput.h
     MidiDevicesWidget.h
     MidiEngine.h
     MidiMessage.h
     MidiSession.h
     ModelIndex.h
+    PortMidiLibrary.h
     Pad.h
     PadHandler.h
     PadNotesWidget.h
@@ -106,6 +118,7 @@ set(EPRODRUMS_HEADERS
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    AudioOutput.cpp
     BeatCurve.cpp
     CmdInsertRows.cpp
     CmdRemoveRows.cpp
@@ -134,6 +147,15 @@ set(EPRODRUMS_SOURCES
     LinearFunction.cpp
     main.cpp
     MainWindow.cpp
+    ClickPattern.cpp
+    ClickPatternWidget.cpp
+    MeasureMuting.cpp
+    Metronome.cpp
+    MetronomeSounds.cpp
+    MetronomeSoundsDlg.cpp
+    MetronomeWidget.cpp
+    MidiClock.cpp
+    MidiClockInput.cpp
     MidiDevicesWidget.cpp
     MidiEngine.cpp
     MidiMessage.cpp
@@ -227,6 +249,7 @@ target_link_libraries(eProDrums PRIVATE
     Boost::iostreams
     PortMidi::portmidi
     unofficial::qwt::qwt
+    eProDrumsAudio
 )
 
 install(TARGETS eProDrums RUNTIME DESTINATION bin)

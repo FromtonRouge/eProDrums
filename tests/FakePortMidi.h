@@ -38,6 +38,8 @@ namespace FakePortMidi
 	};
 
 	extern std::deque<Message> input;	///< Read by the engine at the next processMidi()
+	extern std::deque<Message> clockInput;	///< Other device, named "clock"
+	extern int openedCount;				///< Streams
 	extern std::vector<Message> output;	///< Everything sent by the engine
 	extern int now;						///< Time given to the output messages
 

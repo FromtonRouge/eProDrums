@@ -25,15 +25,15 @@
 #include <functional>
 
 /**
- * Songs played in YARG: the beats are vertical lines behind the hits, the beginning of a song is a marker with its name.
+ * Beats of the metronome, or songs played in YARG: the beats are vertical lines behind the hits, the beginning of a song is a marker with its name.
  */
 class BeatCurve : public EProPlotCurve
 {
 public:
-	BeatCurve(QwtPlot* pPlot);
+	BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot);
 	virtual ~BeatCurve();
 
-	/// @param type See MidiSession::BeatType
+	/// @param type See MidiSession::BeatType and BEAT_SILENT
 	void addBeat(int time, int type);
 
 	/// Added to the times of the beats when they are drawn, in ms

@@ -98,6 +98,108 @@ void Settings::setBeatOffset(int offset)
 	signalBeatOffsetChanged(offset);
 }
 
+Rhythm Settings::getMetronomeRhythm() const
+{
+	const Rhythm defaults;
+	Rhythm rhythm;
+	rhythm.bpm = qBound(double(Rhythm::MIN_BPM), _qSettings.value("Metronome/Bpm", defaults.bpm).toDouble(), double(Rhythm::MAX_BPM));
+	rhythm.beatCount = qBound(1, _qSettings.value("Metronome/BeatCount", defaults.beatCount).toInt(), int(ClickPattern::MAX_BEATS));
+	rhythm.beatUnit = _qSettings.value("Metronome/BeatUnit", defaults.beatUnit).toInt();
+	if (rhythm.beatUnit<1 || rhythm.beatUnit>32 || (rhythm.beatUnit&(rhythm.beatUnit-1))!=0) // Power of 2
+	{
+		rhythm.beatUnit = defaults.beatUnit;
+	}
+	rhythm.basis = qBound(0.5, _qSettings.value("Metronome/Basis", rhythm.getDefaultBasis()).toDouble(), 3.);
+	rhythm.volume = qBound(int(Rhythm::MIN_VOLUME), _qSettings.value("Metronome/VolumeDb", defaults.volume).toInt(), 0);
+	rhythm.bSound = _qSettings.value("Metronome/Sound", defaults.bSound).toBool();
+	MeasureMuting& rMuting = rhythm.muting;
+	rMuting.mode = qBound(int(MeasureMuting::NEVER), _qSettings.value("Metronome/MuteMode", rMuting.mode).toInt(), int(MeasureMuting::RANDOM));
+	rMuting.playedCount = qBound(1, _qSettings.value("Metronome/PlayedMeasures", rMuting.playedCount).toInt(), int(MeasureMuting::MAX_MEASURES));
+	rMuting.mutedCount = qBound(1, _qSettings.value("Metronome/MutedMeasures", rMuting.mutedCount).toInt(), int(MeasureMuting::MAX_MEASURES));
+	rMuting.percent = qBound(int(MeasureMuting::MIN_PERCENT), _qSettings.value("Metronome/MutedPercent", rMuting.percent).toInt(), int(MeasureMuting::MAX_PERCENT));
+	return rhythm;
+}
+
+void Settings::setMetronomeRhythm(const Rhythm& rhythm)
+{
+	_qSettings.setValue("Metronome/Bpm", rhythm.bpm);
+	_qSettings.setValue("Metronome/BeatCount", rhythm.beatCount);
+	_qSettings.setValue("Metronome/BeatUnit", rhythm.beatUnit);
+	_qSettings.setValue("Metronome/Basis", rhythm.basis);
+	_qSettings.setValue("Metronome/VolumeDb", rhythm.volume);
+	_qSettings.setValue("Metronome/Sound", rhythm.bSound);
+	_qSettings.setValue("Metronome/MuteMode", rhythm.muting.mode);
+	_qSettings.setValue("Metronome/PlayedMeasures", rhythm.muting.playedCount);
+	_qSettings.setValue("Metronome/MutedMeasures", rhythm.muting.mutedCount);
+	_qSettings.setValue("Metronome/MutedPercent", rhythm.muting.percent);
+}
+
+MetronomeSounds Settings::getMetronomeSounds() const
+{
+	MetronomeSounds sounds;
+	for (int i=0; i<MetronomeSounds::COUNT; ++i)
+	{
+		ClickSound& rClick = sounds.clicks[i];
+		const QString key = QString("Metronome/Sound%1/").arg(QChar('A'+i));
+		rClick.gain = qBound(int(ClickSound::MIN_GAIN), _qSettings.value(key+"Gain", rClick.gain).toInt(), int(ClickSound::MAX_GAIN));
+		rClick.frequency = qBound(int(ClickSound::MIN_FREQUENCY), _qSettings.value(key+"Frequency", rClick.frequency).toInt(), int(ClickSound::MAX_FREQUENCY));
+		rClick.setFile(_qSettings.value(key+"File").toString());
+	}
+	sounds.shape = qBound(0, _qSettings.value("Metronome/Shape", sounds.shape).toInt(), int(MetronomeSounds::SHAPE_COUNT)-1);
+	sounds.length = qBound(int(MetronomeSounds::MIN_LENGTH), _qSettings.value("Metronome/Length", sounds.length).toInt(), int(MetronomeSounds::MAX_LENGTH));
+	return sounds;
+}
+
+void Settings::setMetronomeSounds(const MetronomeSounds& sounds)
+{
+	for (int i=0; i<MetronomeSounds::COUNT; ++i)
+	{
+		const ClickSound& click = sounds.clicks[i];
+		const QString key = QString("Metronome/Sound%1/").arg(QChar('A'+i));
+		_qSettings.setValue(key+"Gain", click.gain);
+		_qSettings.setValue(key+"Frequency", click.frequency);
+		_qSettings.setValue(key+"File", click.path);
+	}
+	_qSettings.setValue("Metronome/Shape", sounds.shape);
+	_qSettings.setValue("Metronome/Length", sounds.length);
+}
+
+QVariantMap Settings::getMetronomePatterns() const
+{
+	return _qSettings.value("Metronome/Patterns").toMap();
+}
+
+void Settings::setMetronomePatterns(const QVariantMap& patterns)
+{
+	_qSettings.setValue("Metronome/Patterns", patterns);
+}
+
+bool Settings::isMetronomeTapExact() const
+{
+	return _qSettings.value("Metronome/TapExact", false).toBool();
+}
+
+int Settings::getMetronomeTapPause() const
+{
+	return _qSettings.value("Metronome/TapPause", 2).toInt();
+}
+
+void Settings::setMetronomeTapOptions(bool bExact, int pause)
+{
+	_qSettings.setValue("Metronome/TapExact", bExact);
+	_qSettings.setValue("Metronome/TapPause", pause);
+}
+
+QString Settings::getMetronomeClock() const
+{
+	return _qSettings.value("Metronome/Clock").toString();
+}
+
+void Settings::setMetronomeClock(const QString& deviceName)
+{
+	_qSettings.setValue("Metronome/Clock", deviceName);
+}
+
 void Settings::setDrumKitConfigFile(const std::string& szDrumKitConfigFile)
 {
 	_qSettings.setValue("DrumKitConfigFile", szDrumKitConfigFile.c_str());

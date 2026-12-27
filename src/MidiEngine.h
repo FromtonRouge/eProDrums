@@ -51,7 +51,8 @@ signals:
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
-	void signalBeat(int time, int type); ///< Beat of the song, see MidiSession::BeatType
+	void signalBeat(int time, int type, int source); ///< See MidiSession::BeatType and BeatSource
+	void signalClock(int status, int data1, int data2, qint64 time); ///< See MidiClockInput, only if it is enabled
 	void signalSong(int time, const QString& name); ///< Beginning of a song, the name is empty if it is not known
 	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
@@ -71,6 +72,9 @@ public:
 
 	bool isRunning() const {return _running;}
 
+	/// The drum kit is also the master clock of the metronome
+	void setClockEnabled(bool state);
+
 	/**
 	 * Process a whole session at once with the current settings, the engine must be stopped.
 	 * The same signals as in real time are emitted (except signalMidiIn and signalAverageLatency) but nothing is sent to the midi out.
@@ -83,6 +87,7 @@ public slots:
 	void onSlotChanged(const Slot::Ptr&);
 	void onInputBufferChanged(int);
 	void onBeat(int type); ///< The song is on a beat now
+	void onMetronomeBeat(int type, int delay); ///< @param delay Time before the click is heard, in ms
 	void onSong(const QString& name); ///< A song starts now
 	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
@@ -112,6 +117,7 @@ private:
 	void resolveNoteOff(MidiMessage& msg);
 	void clearActiveNotes();
 	void abortStart();
+	void updateFilter();
 
 	typedef std::pair<unsigned char, MidiMessage::Data> ActiveNoteKey;
 	typedef std::map<ActiveNoteKey, std::deque<MidiMessage::Data>> ActiveNoteStack;
@@ -139,6 +145,7 @@ private:
 	QTimer						_pollTimer;
 	QElapsedTimer				_midiClock;
 	bool						_running;
+	bool						_bClockEnabled;
 	bool						_bReplay;
 	bool						_bSlotRequested;
 	int							_slotRequestTime;

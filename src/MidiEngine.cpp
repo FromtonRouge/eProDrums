@@ -25,6 +25,8 @@
 #include "HiHatPositionCurve.h"
 #include "DrumKitMidiMap.h"
 #include "LinearFunction.h"
+#include "MidiClock.h"
+#include "PortMidiLibrary.h"
 
 #include <algorithm>
 #include <limits>
@@ -138,6 +140,7 @@ MidiEngine::MidiEngine():
 	_hiHatState(-1),
 	_hiHatReason(HiHatPedalElement::REASON_NONE),
 	_running(false),
+	_bClockEnabled(false),
 	_bReplay(false),
 	_bSlotRequested(false),
 	_slotRequestTime(0),
@@ -150,7 +153,7 @@ MidiEngine::MidiEngine():
 	_pollTimer.setInterval(1);
 	connect(&_pollTimer, SIGNAL(timeout()), this, SLOT(pollMidi()));
 
-	Pm_Initialize();
+	PortMidiLibrary::acquire();
 	int nbDevices = Pm_CountDevices();
 	for (int deviceId=0; deviceId<nbDevices; ++deviceId)
 	{
@@ -168,7 +171,7 @@ MidiEngine::MidiEngine():
 			}
 		}
 	}
-	Pm_Terminate();
+	PortMidiLibrary::release();
 }
 
 MidiEngine::~MidiEngine()
@@ -193,7 +196,7 @@ void MidiEngine::abortStart()
 		_pMidiIn = NULL;
 	}
 
-	Pm_Terminate();
+	PortMidiLibrary::release();
 }
 
 /**
@@ -271,7 +274,7 @@ void MidiEngine::replay(const MidiSession::List& messages)
 			const MidiSession::Message& message = messages[next];
 			if (message.status==MidiSession::STATUS_BEAT)
 			{
-				emit signalBeat(message.time, message.data1);
+				emit signalBeat(message.time, message.data1, message.data2);
 				continue;
 			}
 			if (message.status==MidiSession::STATUS_SONG)
@@ -300,7 +303,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 {
 	reset();
 
-	Pm_Initialize();
+	PortMidiLibrary::acquire();
 
 #define INPUT_BUFFER_SIZE 0 // if INPUT_BUFFER_SIZE is 0, PortMidi uses a default value
 #define OUTPUT_BUFFER_SIZE 100
@@ -328,7 +331,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 			midiInId,
 			DRIVER_INFO,
 			INPUT_BUFFER_SIZE,
-			TIME_PROC,
+			&PortMidiLibrary::getTime,
 			TIME_INFO);
 	if (error!=pmNoError)
 	{
@@ -339,8 +342,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 		return;
 	}
 
-	// Ignoring sysex, tick, song position etc...
-	Pm_SetFilter(_pMidiIn, PM_FILT_REALTIME | PM_FILT_SYSTEMCOMMON);
+	updateFilter();
 
 	const int midiOutId = resolveDeviceId(midiOutHintId, midiOutName, false);
 	if (midiOutId < 0)
@@ -380,11 +382,36 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 	emit signalStarted();
 }
 
+void MidiEngine::setClockEnabled(bool state)
+{
+	_bClockEnabled = state;
+	if (_pMidiIn)
+	{
+		updateFilter();
+	}
+}
+
+void MidiEngine::updateFilter()
+{
+	// Ignoring sysex, tick, song position etc...
+	const int CLOCK_FILTERS = PM_FILT_CLOCK | PM_FILT_PLAY | PM_FILT_SONG_POSITION;
+	const int filters = PM_FILT_REALTIME | PM_FILT_SYSTEMCOMMON;
+	Pm_SetFilter(_pMidiIn, _bClockEnabled ? filters & ~CLOCK_FILTERS : filters);
+}
+
 void MidiEngine::onBeat(int type)
 {
 	if (_running)
 	{
-		emit signalBeat(getCurrentTime(), type);
+		emit signalBeat(getCurrentTime(), type, MidiSession::SOURCE_YARG);
+	}
+}
+
+void MidiEngine::onMetronomeBeat(int type, int delay)
+{
+	if (_running)
+	{
+		emit signalBeat(std::max(0, int(getCurrentTime())+delay), type, MidiSession::SOURCE_METRONOME);
 	}
 }
 
@@ -425,7 +452,7 @@ void MidiEngine::stop()
 		_pMidiIn = NULL;
 	}
 
-	Pm_Terminate();
+	PortMidiLibrary::release();
 	emit signalStopped();
 }
 
@@ -506,6 +533,13 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			status = Pm_MessageStatus(buffer[i].message);
 			data1 = Pm_MessageData1(buffer[i].message);
 			data2 = Pm_MessageData2(buffer[i].message);
+
+			if (MidiClock::isClockMessage(status))
+			{
+				// Only for the metronome
+				emit signalClock(status, data1, data2, PortMidiLibrary::toNanoseconds(buffer[i].timestamp));
+				continue;
+			}
 
 			MidiMessage midiMessage(timestamp, status, data1, data2);
 

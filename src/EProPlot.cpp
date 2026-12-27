@@ -48,13 +48,25 @@ EProPlot::EProPlot(QWidget* pParent, int plotTimeWindow)
 
     setCanvasBackground(QColor(Qt::black));
 
-    QwtPlotGrid* pGrid = new QwtPlotGrid;
-	pGrid->setMajorPen(QPen(Qt::gray, 0, Qt::DotLine));
-    pGrid->attach(this);
+	_pGrid = new QwtPlotGrid;
+	_pGrid->setMajorPen(QPen(Qt::gray, 0, Qt::DotLine));
+	_pGrid->setVisible(false);
+	_pGrid->attach(this);
 }
 
 EProPlot::~EProPlot()
 {
+}
+
+bool EProPlot::isGridVisible() const
+{
+	return _pGrid->isVisible();
+}
+
+void EProPlot::setGridVisible(bool bVisible)
+{
+	_pGrid->setVisible(bVisible);
+	replot();
 }
 
 void EProPlot::showCurve(const QVariant& itemInfo, bool bChecked, int)
@@ -122,6 +134,9 @@ void EProPlot::mousePressEvent(QMouseEvent* pEvent)
 	{
 		QMenu menu(this);
 		menu.addAction(QIcon(":/icons/magnifier-zoom-fit.png"), tr("Reset Zoom"), this, SLOT(onResetZoom()));
+		QAction* pActionGrid = menu.addAction(tr("Grid"), this, &EProPlot::setGridVisible);
+		pActionGrid->setCheckable(true);
+		pActionGrid->setChecked(isGridVisible());
 		menu.addSeparator();
 		
 		// Build the menu used to control curve visibility

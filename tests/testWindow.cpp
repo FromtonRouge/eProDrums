@@ -23,9 +23,16 @@
 #include "Bench.h"
 #include "BeatCurve.h"
 #include "EProPlot.h"
+#include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
 #include "HitHistoryItemModel.h"
 #include "MainWindow.h"
+#include "Metronome.h"
+#include "ClickPatternWidget.h"
+#include "EProPlotCurve.h"
+#include "MetronomeSoundsDlg.h"
+#include "MetronomeWidget.h"
+#include "PortMidiLibrary.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -46,23 +53,31 @@
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtGui/QImage>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QWheelEvent>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QCheckBox>
+#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
 #include <qwt_text.h>
 
+#include <chrono>
 #include <fstream>
 #include <memory>
 
@@ -83,8 +98,11 @@ static const int NOTE_NEXT = 60;
 class WindowBench
 {
 public:
-	/// @param nextSlotShortcut Taken from the whole computer while the window exists
-	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence())
+	/**
+	 * @param nextSlotShortcut Taken from the whole computer while the window exists
+	 * @param bKeepMetronome Settings of the previous window
+	 */
+	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false)
 	{
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -123,6 +141,10 @@ public:
 		QSettings().setValue("TriggersConfigFile", "");
 		QSettings().setValue("YargDir", "");
 		QSettings().setValue("BeatOffset", 0);
+		if (!bKeepMetronome)
+		{
+			QSettings().remove("Metronome");
+		}
 		Settings settings;
 		settings.setTriggersConfigFile(triggersPath);
 		settings.setDrumKitMidiMap(kit);
@@ -313,7 +335,7 @@ TEST(window, "replay the last session, again when a setting changes")
 TEST(window, "offset of the beats in the graph")
 {
 	QwtPlot plot;
-	BeatCurve* pBeats = new BeatCurve(&plot);
+	BeatCurve* pBeats = new BeatCurve("Beats", QColor(Qt::white), &plot);
 	pBeats->addBeat(100, 0);
 	QwtScaleMap map;
 	map.setScaleInterval(0, 200);
@@ -440,6 +462,614 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 	CHECK(!pListener->isListening());
 }
 
+TEST(window, "position of the metronome dock")
+{
+	struct Closer // The layout is saved when the window is closed
+	{
+		~Closer() {QSettings().remove("windowState");}
+	} closer;
+	QSettings().remove("windowState");
+	{
+		// First start: behind the slots
+		WindowBench bench;
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+		QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
+		CHECK(!pDock->isHidden());
+		CHECK(bench.pWindow->tabifiedDockWidgets(pSlots).contains(pDock));
+		CHECK(!pSlots->visibleRegion().isEmpty());
+		CHECK(pDock->visibleRegion().isEmpty());
+	}
+	{
+		// Layout of an older version, without this dock
+		QMainWindow window;
+		for (const char* szName : {"toolBar", "toolBarTime"})
+		{
+			window.addToolBar(szName)->setObjectName(szName);
+		}
+		QDockWidget* pPrevious = nullptr;
+		for (const char* szName : {"dockWidgetUndo", "dockWidgetSlots", "dockWidgetPadSettings"})
+		{
+			QDockWidget* pDock = new QDockWidget(&window);
+			pDock->setObjectName(szName);
+			window.addDockWidget(Qt::LeftDockWidgetArea, pDock);
+			if (QString(szName)=="dockWidgetSlots")
+			{
+				window.tabifyDockWidget(pPrevious, pDock);
+			}
+			pPrevious = pDock;
+		}
+		QSettings().setValue("windowState", window.saveState());
+	}
+	{
+		WindowBench bench;
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+		CHECK(!pDock->isHidden());
+		CHECK(bench.pWindow->tabifiedDockWidgets(bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")).contains(pDock));
+		CHECK(!bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->visibleRegion().isEmpty());
+		bench.pWindow->addDockWidget(Qt::RightDockWidgetArea, pDock);
+		bench.wait(20);
+		bench.pWindow->close();
+	}
+	{
+		WindowBench bench;
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+		CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pDock)), int(Qt::RightDockWidgetArea));
+		CHECK(!pDock->visibleRegion().isEmpty());
+		pDock->close();
+		bench.pWindow->close();
+	}
+	WindowBench bench;
+	CHECK(bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->isHidden());
+}
+
+TEST(window, "metronome")
+{
+	FakeAudioOutput::Installer installer;
+	const auto now = []() {return (long long)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();};
+	WindowBench bench;
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+	pDock->raise();
+	bench.wait(20);
+	CHECK(pWidget->isVisible());
+	QPushButton* pButton = pWidget->findChild<QPushButton*>("pushButtonMetronome");
+	QDoubleSpinBox* pBpm = pWidget->findChild<QDoubleSpinBox*>("spinBoxBpm");
+	CHECK_EQUAL(pBpm->value(), 120.);
+
+	// The wheel does not change a value
+	QWheelEvent wheelEvent(QPointF(5, 5), pBpm->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+	QApplication::sendEvent(pBpm, &wheelEvent);
+	CHECK_EQUAL(pBpm->value(), 120.);
+
+	// Slider and buttons
+	QSlider* pTempo = pWidget->findChild<QSlider*>("sliderBpm");
+	QPushButton* pSlower = pWidget->findChild<QPushButton*>("pushButtonSlower");
+	QPushButton* pFaster = pWidget->findChild<QPushButton*>("pushButtonFaster");
+	CHECK_EQUAL(pTempo->value(), 120);
+	pTempo->setValue(90);
+	CHECK_EQUAL(pBpm->value(), 90.);
+	pBpm->setValue(97.5); // Not rounded
+	CHECK_EQUAL(pTempo->value(), 98);
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 97.5);
+	pSlower->click();
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 92.5);
+	pFaster->click();
+	pFaster->click();
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 102.5);
+	pBpm->setValue(300); // Out of the slider
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 300.);
+	pFaster->click();
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 305.);
+	pBpm->setValue(22);
+	pSlower->click();
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, double(Rhythm::MIN_BPM));
+	QApplication::sendEvent(pTempo, &wheelEvent);
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, double(Rhythm::MIN_BPM));
+	pBpm->setValue(150);
+	CHECK_EQUAL(pTempo->value(), 150);
+	CHECK_EQUAL(pBpm->text().toStdString(), std::string("150 bpm"));
+	pWidget->findChild<QSpinBox*>("spinBoxBeatCount")->setValue(3);
+	QComboBox* pDivision = pWidget->findChild<QComboBox*>("comboBoxDivision");
+	pDivision->setCurrentIndex(1);
+	emit pDivision->activated(1);
+	pWidget->findChild<QSlider*>("sliderVolume")->setValue(-20);
+	CHECK_EQUAL(pMetronome->getRhythm().getClicks().size(), size_t(6));
+	CHECK_EQUAL(pMetronome->getRhythm().volume, -20);
+	QCheckBox* pSound = pWidget->findChild<QCheckBox*>("checkBoxSound");
+	CHECK(pSound->isChecked());
+	pSound->click(); // The beats are still displayed in the graph
+	CHECK(!pMetronome->getRhythm().bSound);
+	CHECK(!pWidget->findChild<QSlider*>("sliderVolume")->isEnabled());
+
+	pButton->click();
+	CHECK(pMetronome->isRunning());
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	FakeAudioOutput::pInstance.load()->play(48000, now()); // Clicks after 100, 300, 500, 700 and 900 ms
+	bench.wait(20);
+	CHECK_EQUAL(bench.getCurveSize("Metronome"), 5);
+	CHECK(bench.getCurve("Metronome")->isVisible());
+	const double first = bench.getCurve("Metronome")->sample(0).x();
+	CHECK(std::abs(first-bench.getCurve("Snare")->sample(0).x()-115)<=20);
+	CHECK(std::abs(bench.getCurve("Metronome")->sample(4).x()-first-800)<=1);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	CHECK_EQUAL(bench.getCurveSize("Songs and beats (YARG)"), 0);
+
+	pButton->click();
+	CHECK(!pMetronome->isRunning());
+	bench.wait(50); // Closed in another thread
+	CHECK(!FakeAudioOutput::pInstance);
+
+	// Behind another dock or minimized: it goes on, and the shortcut works
+	QAction* pAction = bench.pWindow->findChild<QAction*>("actionMetronome");
+	CHECK_EQUAL(pAction->shortcut().toString().toStdString(), std::string("Ctrl+M"));
+	pAction->trigger();
+	CHECK(pButton->isChecked());
+	CHECK_EQUAL(pButton->text().toStdString(), std::string("Stop"));
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();
+	bench.wait(30);
+	CHECK(pMetronome->isRunning());
+	bench.pWindow->showMinimized();
+	bench.wait(50);
+	CHECK(pMetronome->isRunning());
+	bench.pWindow->showNormal();
+	bench.wait(50);
+	pDock->close();
+	CHECK(!pMetronome->isRunning());
+	CHECK(!pButton->isChecked());
+
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(bench.getCurveSize("Metronome"), 5);
+	CHECK_EQUAL(bench.getCurve("Metronome")->sample(0).x(), first);
+	CHECK_EQUAL(bench.getCurveSize("Snare"), 2);
+
+	const Rhythm rhythm = Settings().getMetronomeRhythm(); // Next start
+	CHECK_EQUAL(rhythm.bpm, 150.);
+	CHECK_EQUAL(rhythm.basis, 1.);
+	CHECK_EQUAL(rhythm.beatCount, 3);
+	CHECK_EQUAL(rhythm.beatUnit, 4);
+	CHECK_EQUAL(Settings().getMetronomePatterns().value("3/4").toString().toStdString(), std::string("(AC)(BC)(BC)"));
+	CHECK_EQUAL(rhythm.volume, -20);
+	CHECK(!rhythm.bSound);
+}
+
+TEST(window, "pattern and sounds of the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	const QTemporaryDir dir;
+	QFile text(dir.filePath("text.wav"));
+	text.open(QIODevice::WriteOnly);
+	text.write("This is not a sound");
+	text.close();
+	{
+		WindowBench bench;
+		Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+		MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+		bench.wait(20);
+		ClickPatternWidget* pPattern = pWidget->findChild<ClickPatternWidget*>("clickPattern");
+		QSpinBox* pBeatCount = pWidget->findChild<QSpinBox*>("spinBoxBeatCount");
+		QComboBox* pBeatUnit = pWidget->findChild<QComboBox*>("comboBoxBeatUnit");
+		QComboBox* pBasis = pWidget->findChild<QComboBox*>("comboBoxBasis");
+		QComboBox* pDivision = pWidget->findChild<QComboBox*>("comboBoxDivision");
+		QLineEdit* pText = pWidget->findChild<QLineEdit*>("lineEditPattern");
+		const auto getPattern = [&]() // The grid, the text and the metronome always say the same thing
+		{
+			const std::string pattern = pPattern->getPattern().toString();
+			CHECK_EQUAL(pText->text().toStdString(), pattern);
+			CHECK_EQUAL(pMetronome->getRhythm().getPattern().toString(), pattern);
+			return pattern;
+		};
+		const auto sendMouse = [&](QEvent::Type type, const QPointF& position)
+		{
+			const Qt::MouseButton button = type==QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+			QMouseEvent event(type, position, pPattern->mapToGlobal(position), button, type==QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(pPattern, &event);
+		};
+		const auto click = [&](const QRect& rect)
+		{
+			sendMouse(QEvent::MouseButtonPress, QRectF(rect).center());
+			sendMouse(QEvent::MouseButtonRelease, QRectF(rect).center());
+		};
+		CHECK_EQUAL(getPattern(), std::string("ABBB"));
+		click(pPattern->getCellRect(1, 0, 2)); // C
+		click(pPattern->getCellRect(3, 0, 1)); // The dot of the B: silent
+		CHECK_EQUAL(getPattern(), std::string("ACB."));
+		click(pPattern->getDivisionRect(2));
+		click(pPattern->getDivisionRect(2));
+		CHECK_EQUAL(getPattern(), std::string("AC(BCC)."));
+		CHECK_EQUAL(pDivision->currentIndex(), -1);
+		click(pPattern->getCellRect(2, 2, 3));
+		CHECK_EQUAL(getPattern(), std::string("AC(BCD)."));
+		click(pPattern->getDivisionRect(2)); // 4
+		click(pPattern->getDivisionRect(2)); // 1
+		CHECK_EQUAL(getPattern(), std::string("ACB."));
+		CHECK_EQUAL(pDivision->currentIndex(), 0);
+
+		// Several cells with the button down
+		sendMouse(QEvent::MouseButtonPress, QRectF(pPattern->getCellRect(0, 0, 3)).center());
+		for (int beat=1; beat<4; ++beat)
+		{
+			sendMouse(QEvent::MouseMove, QRectF(pPattern->getCellRect(beat, 0, 3)).center());
+		}
+		sendMouse(QEvent::MouseButtonRelease, QRectF(pPattern->getCellRect(3, 0, 3)).center());
+		sendMouse(QEvent::MouseMove, QRectF(pPattern->getCellRect(0, 0, 0)).center());
+		CHECK_EQUAL(getPattern(), std::string("DDDD"));
+
+		// Text
+		const auto type = [&](const char* szText)
+		{
+			pText->setText(szText);
+			emit pText->editingFinished();
+		};
+		type("ab(xy)");
+		CHECK_EQUAL(getPattern(), std::string("DDDD"));
+		type("ac");
+		CHECK_EQUAL(getPattern(), std::string("ACBB"));
+		type("acb.aaa");
+		CHECK_EQUAL(getPattern(), std::string("ACB."));
+
+		// Each time signature keeps its own pattern
+		pBeatCount->setValue(3);
+		CHECK_EQUAL(getPattern(), std::string("ABB"));
+		pBeatCount->setValue(4);
+		CHECK_EQUAL(getPattern(), std::string("ACB."));
+
+		// The basis follows the compound time signatures, but it can be changed
+		CHECK_EQUAL(pBasis->currentText().toStdString(), std::string("1/4"));
+		pBeatCount->setValue(6);
+		CHECK_EQUAL(pBasis->currentText().toStdString(), std::string("1/4"));
+		pBeatUnit->setCurrentText("8");
+		CHECK_EQUAL(pBasis->currentText().toStdString(), std::string("1/4 dotted"));
+		CHECK_EQUAL(pMetronome->getRhythm().getBeatLength(), 60./120/3);
+		pBasis->setCurrentText("1/8");
+		pBeatCount->setValue(9);
+		CHECK_EQUAL(pBasis->currentText().toStdString(), std::string("1/8"));
+		CHECK_EQUAL(pMetronome->getRhythm().getBeatLength(), 60./120);
+
+		// Long measure: with a scroll bar, always inside the dock
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+		const int width = pDock->width();
+		pBeatUnit->setCurrentText("4");
+		pBeatCount->setValue(31);
+		CHECK_EQUAL(pBasis->currentText().toStdString(), std::string("1/4"));
+		bench.wait(50);
+		CHECK_EQUAL(getPattern(), "A"+std::string(30, 'B'));
+		CHECK_EQUAL(pDock->width(), width);
+		const QWidget* pViewport = pPattern->parentWidget();
+		pBeatCount->setValue(64);
+		bench.wait(50);
+		CHECK_EQUAL(pDock->width(), width);
+		CHECK(pPattern->width()>pViewport->width());
+		CHECK(pViewport->height()>=pPattern->minimumSizeHint().height());
+		CHECK(pPattern->rect().contains(pPattern->getDivisionRect(63)));
+		pBeatCount->setValue(31);
+		bench.wait(50);
+		CHECK(pViewport->height()>=pPattern->minimumSizeHint().height());
+		CHECK(pPattern->rect().contains(pPattern->getDivisionRect(30)));
+		click(pPattern->getCellRect(9, 0, 0));
+		CHECK_EQUAL(getPattern(), "A"+std::string(8, 'B')+"A"+std::string(21, 'B'));
+		emit pPattern->signalDefault();
+		CHECK_EQUAL(getPattern(), "A"+std::string(30, 'B'));
+		pBeatCount->setValue(4);
+
+		// Sounds
+		pWidget->findChild<QPushButton*>("pushButtonSounds")->click();
+		MetronomeSoundsDlg* pDlg = bench.pWindow->findChild<MetronomeSoundsDlg*>();
+		CHECK(pDlg->isVisible() && !pDlg->isModal());
+		pDlg->findChild<QSpinBox*>("spinBoxGainB")->setValue(-12);
+		pDlg->findChild<QSpinBox*>("spinBoxFrequencyD")->setValue(440);
+		pDlg->findChild<QComboBox*>("comboBoxShape")->setCurrentIndex(MetronomeSounds::SHAPE_SQUARE);
+		pDlg->findChild<QSpinBox*>("spinBoxLength")->setValue(80);
+		CHECK_EQUAL(pMetronome->getSounds().clicks[1].gain, -12);
+		pDlg->setFile(0, text.fileName()); // Wrong file: nothing changes
+		CHECK(pDlg->findChild<QLabel*>("labelError")->text().startsWith("text.wav: "));
+		CHECK(pMetronome->getSounds().clicks[0].path.isEmpty());
+		pDlg->close();
+	}
+	{
+		WindowBench bench(QKeySequence(), true); // Next start
+		const Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+		CHECK_EQUAL(pMetronome->getRhythm().pattern, std::string("ACB."));
+		const MetronomeSounds& sounds = pMetronome->getSounds();
+		CHECK_EQUAL(sounds.clicks[1].gain, -12);
+		CHECK_EQUAL(sounds.clicks[3].frequency, 440);
+		CHECK_EQUAL(sounds.shape, int(MetronomeSounds::SHAPE_SQUARE));
+		CHECK_EQUAL(sounds.length, 80);
+		bench.pWindow->findChild<MetronomeWidget*>()->findChild<QPushButton*>("pushButtonSounds")->click();
+		QDialogButtonBox* pButtons = bench.pWindow->findChild<MetronomeSoundsDlg*>()->findChild<QDialogButtonBox*>();
+		pButtons->button(QDialogButtonBox::RestoreDefaults)->click();
+		CHECK_EQUAL(pMetronome->getSounds().clicks[1].gain, -3);
+		CHECK_EQUAL(Settings().getMetronomeSounds().clicks[1].gain, -3);
+	}
+}
+
+TEST(window, "silent measures of the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	{
+		WindowBench bench;
+		Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+		MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+		bench.wait(20);
+		QComboBox* pMode = pWidget->findChild<QComboBox*>("comboBoxMuting");
+		QSpinBox* pPlayed = pWidget->findChild<QSpinBox*>("spinBoxPlayed");
+		QSpinBox* pMuted = pWidget->findChild<QSpinBox*>("spinBoxMuted");
+		QSpinBox* pPercent = pWidget->findChild<QSpinBox*>("spinBoxPercent");
+		CHECK_EQUAL(pMetronome->getRhythm().muting.mode, int(MeasureMuting::NEVER));
+		CHECK(pPlayed->isHidden() && pMuted->isHidden() && pPercent->isHidden());
+		pMode->setCurrentText("Randomly");
+		CHECK(pPlayed->isHidden() && pMuted->isHidden() && !pPercent->isHidden());
+		pPercent->setValue(45);
+		CHECK_EQUAL(pMetronome->getRhythm().muting.percent, 45);
+		pMode->setCurrentText("Regularly");
+		CHECK(!pPlayed->isHidden() && !pMuted->isHidden() && pPercent->isHidden());
+		pPlayed->setValue(1);
+		pMuted->setValue(3);
+		pWidget->findChild<QSpinBox*>("spinBoxBeatCount")->setValue(2);
+		pWidget->findChild<QDoubleSpinBox*>("spinBoxBpm")->setValue(400);
+
+		// In the graph and in the session
+		pMetronome->setRunning(true);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		FakeAudioOutput::pInstance.load()->play(48000, PortMidiLibrary::now());
+		bench.wait(20);
+		const auto getTypes = [&]()
+		{
+			std::vector<int> types;
+			const EProPlotCurve* pCurve = dynamic_cast<const EProPlotCurve*>(bench.getCurve("Metronome"));
+			for (int i=0; i<4; ++i)
+			{
+				types.push_back(boost::any_cast<int>(pCurve->getUserData(i)));
+			}
+			return types;
+		};
+		const std::vector<int> expected = {0, 1, MidiSession::BEAT_SILENT, MidiSession::BEAT_SILENT+1};
+		CHECK_EQUAL(getTypes(), expected);
+		pMetronome->setRunning(false);
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->close(); // Stops nothing else
+		bench.wait(20);
+		for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
+		{
+			if (p->text()=="Stop")
+			{
+				p->click();
+			}
+		}
+		bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+		CHECK_EQUAL(getTypes(), expected);
+	}
+	WindowBench bench(QKeySequence(), true); // Next start
+	const MeasureMuting& muting = bench.pWindow->findChild<Metronome*>()->getRhythm().muting;
+	CHECK_EQUAL(muting.mode, int(MeasureMuting::REGULAR));
+	CHECK_EQUAL(muting.playedCount, 1);
+	CHECK_EQUAL(muting.mutedCount, 3);
+	CHECK_EQUAL(muting.percent, 45);
+}
+
+TEST(window, "tempo of the taps on the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	{
+		WindowBench bench;
+		MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+		bench.wait(20);
+		QPushButton* pTap = pWidget->findChild<QPushButton*>("pushButtonTap");
+		QPushButton* pAverage = pWidget->findChild<QPushButton*>("pushButtonAverage");
+		QPushButton* pWhole = pWidget->findChild<QPushButton*>("pushButtonWhole");
+		QLabel* pCount = pWidget->findChild<QLabel*>("labelTaps");
+		QDoubleSpinBox* pBpm = pWidget->findChild<QDoubleSpinBox*>("spinBoxBpm");
+		const auto press = [&](int key, bool bRepeat=false, Qt::KeyboardModifiers modifiers=Qt::NoModifier)
+		{
+			QKeyEvent shortcut(QEvent::ShortcutOverride, key, modifiers, QString(), bRepeat);
+			shortcut.ignore();
+			QApplication::sendEvent(pTap, &shortcut);
+			QKeyEvent event(QEvent::KeyPress, key, modifiers, QString(), bRepeat);
+			QApplication::sendEvent(pTap, &event);
+			return shortcut.isAccepted(); // Otherwise it can be a shortcut
+		};
+		CHECK(!pCount->isVisible());
+
+		// The mouse, then any key
+		pTap->click();
+		CHECK(pCount->isVisible());
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("First tap"));
+		CHECK_EQUAL(pBpm->value(), 120.);
+		for (int key : {Qt::Key_Space, Qt::Key_A, Qt::Key_Delete, Qt::Key_Return})
+		{
+			bench.wait(200);
+			CHECK(press(key));
+			CHECK(press(key, true)); // Key held down
+		}
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("5 taps"));
+		CHECK(!press(Qt::Key_Tab));
+		CHECK(!press(Qt::Key_Shift));
+		CHECK(!press(Qt::Key_L, false, Qt::ControlModifier));
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("5 taps"));
+		const double average = QLocale().toDouble(pAverage->text());
+		CHECK(average>200 && average<=300);
+		CHECK_EQUAL(pBpm->value(), double(qRound(average)));
+		CHECK_EQUAL(pWhole->text().toInt(), qRound(average));
+		pAverage->click();
+		CHECK_EQUAL(pBpm->value(), average);
+		CHECK_EQUAL(pWidget->findChild<QComboBox*>("comboBoxPause")->currentData().toInt(), 2);
+
+		press(Qt::Key_Escape);
+		CHECK(!pCount->isVisible());
+		CHECK_EQUAL(pBpm->value(), average); // Kept
+		pTap->click();
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("First tap"));
+		pWidget->findChild<QPushButton*>("pushButtonTapReset")->click();
+		CHECK(!pCount->isVisible());
+
+		// Pads: only after a click on Tap
+		QLabel* pHint = pWidget->findChild<QLabel*>("labelTapHint");
+		pWhole->click();
+		pBpm->setValue(77);
+		const auto hit = [&](const std::vector<int>& pads)
+		{
+			for (int pad : pads)
+			{
+				bench.send(0x99, inputNote(Pad::Type(pad)), 100);
+			}
+		};
+		hit({Pad::SNARE});
+		CHECK(!pCount->isVisible());
+		pTap->click();
+		CHECK_EQUAL(pHint->text().toStdString(), std::string("Click, press a key or hit a pad"));
+		CHECK(!pWhole->isVisible());
+		bench.wait(400); // The click is not on the beat of the hits
+		for (int i=0; i<6; ++i)
+		{
+			hit(i%2 ? std::vector<int>{Pad::SNARE} : std::vector<int>{Pad::BASS_DRUM, Pad::SNARE}); // Together: only one tap
+			CHECK_EQUAL(pCount->text().toStdString(), i==0 ? std::string("First tap") : std::to_string(i+1)+" taps");
+			bench.wait(250);
+		}
+		CHECK(pWhole->isVisible() && !pHint->isVisible());
+		CHECK(pBpm->value()>170 && pBpm->value()<=240);
+		CHECK_EQUAL(pBpm->value(), pWhole->text().toDouble());
+
+		// End of the taps: the user can play
+		const double tempo = pBpm->value();
+		bench.wait(2100);
+		hit({Pad::SNARE});
+		bench.wait(200);
+		hit({Pad::SNARE});
+		CHECK_EQUAL(pBpm->value(), tempo);
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("6 taps"));
+
+		// Play: the hits are not taps anymore
+		pTap->click();
+		CHECK_EQUAL(pCount->text().toStdString(), std::string("First tap"));
+		pWidget->findChild<QPushButton*>("pushButtonMetronome")->click();
+		hit({Pad::SNARE});
+		CHECK(!pCount->isVisible());
+		CHECK_EQUAL(pBpm->value(), tempo);
+		pWidget->findChild<QPushButton*>("pushButtonMetronome")->click();
+		pAverage->click();
+		QComboBox* pPause = pWidget->findChild<QComboBox*>("comboBoxPause");
+		pPause->setCurrentIndex(pPause->findData(5));
+		emit pPause->activated(pPause->currentIndex());
+	}
+	WindowBench bench(QKeySequence(), true); // Next start
+	CHECK(bench.pWindow->findChild<QPushButton*>("pushButtonAverage")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QComboBox*>("comboBoxPause")->currentData().toInt(), 5);
+}
+
+TEST(window, "metronome with the midi clock of a device")
+{
+	FakeAudioOutput::Installer installer;
+	FakePortMidi::clockInput.clear();
+	const int openedCount = FakePortMidi::openedCount;
+	{
+		WindowBench bench;
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2); // Drum kit and game
+		Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+		MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+		QComboBox* pClock = pWidget->findChild<QComboBox*>("comboBoxClock");
+		QLabel* pLabel = pWidget->findChild<QLabel*>("labelClock");
+		QPushButton* pButton = pWidget->findChild<QPushButton*>("pushButtonMetronome");
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome");
+		QStringList names;
+		for (int i=0; i<pClock->count(); ++i)
+		{
+			names << pClock->itemText(i);
+		}
+		CHECK_EQUAL(names.join(",").toStdString(), std::string("Off,in,clock"));
+		CHECK(pLabel->isHidden());
+		const auto play = [&](std::deque<FakePortMidi::Message>& rInput, int tickCount)
+		{
+			rInput.push_back({0, 0xFA, 0, 0});
+			QElapsedTimer timer;
+			timer.start();
+			for (int i=0; i<tickCount; ++i) // 125 bpm
+			{
+				rInput.push_back({0, 0xF8, 0, 0});
+				while (timer.elapsed()<(i+1)*20)
+				{
+					QApplication::processEvents(QEventLoop::AllEvents, 2);
+				}
+			}
+		};
+
+		// Other device
+		pClock->setCurrentText("clock");
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 3);
+		CHECK_EQUAL(pLabel->text().toStdString(), std::string("No clock received"));
+		CHECK(!pWidget->findChild<QDoubleSpinBox*>("spinBoxBpm")->isEnabled());
+		CHECK(!pWidget->findChild<QSlider*>("sliderBpm")->isEnabled());
+		CHECK(!pWidget->findChild<QPushButton*>("pushButtonFaster")->isEnabled());
+		CHECK(!pButton->isEnabled());
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		play(FakePortMidi::clockInput, 20);
+		CHECK(pMetronome->isRunning());
+		CHECK_EQUAL(pButton->text().toStdString(), std::string("Stop"));
+		CHECK(std::abs(pLabel->text().section(' ', 0, 0).toDouble()-125)<8);
+		FakeAudioOutput::pInstance.load()->play(48000, PortMidiLibrary::now());
+		bench.wait(20);
+		CHECK(bench.getCurveSize("Metronome")>=1);
+		FakePortMidi::clockInput.push_back({0, 0xFC, 0, 0});
+		bench.wait(30);
+		CHECK(!pMetronome->isRunning());
+		play(FakePortMidi::input, 5); // Not the selected device
+		CHECK(!pMetronome->isRunning());
+
+		// Drum kit: the clock is not a hit
+		pClock->setCurrentText("in");
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2);
+		const int hitCount = bench.getCurveSize("Snare");
+		bench.takeNotes();
+		play(FakePortMidi::input, 10);
+		CHECK(pMetronome->isRunning());
+		CHECK(bench.takeNotes().empty());
+		CHECK_EQUAL(bench.getCurveSize("Snare"), hitCount);
+		CHECK_EQUAL(bench.getCurveSize("Unknown"), 0);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		CHECK_EQUAL(bench.getCurveSize("Snare"), hitCount+1);
+
+		// Also when the engine is stopped, and after a new start
+		const auto clickOn = [&](const char* szText)
+		{
+			for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
+			{
+				if (p->text()==szText)
+				{
+					p->click();
+				}
+			}
+			bench.wait(30);
+		};
+		clickOn("Stop");
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 1);
+		play(FakePortMidi::input, 5);
+		CHECK(pMetronome->isRunning());
+		clickOn("Start");
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2);
+		CHECK(pLabel->text()=="No clock received");
+		play(FakePortMidi::input, 5);
+		CHECK(pMetronome->isRunning());
+
+		// Closed dock
+		pDock->close();
+		CHECK(!pMetronome->isRunning());
+		play(FakePortMidi::input, 5);
+		CHECK(!pMetronome->isRunning());
+		pDock->show();
+		play(FakePortMidi::input, 5);
+		CHECK(pMetronome->isRunning());
+
+		pClock->setCurrentIndex(0);
+		CHECK(!pMetronome->isRunning());
+		CHECK(pButton->isEnabled());
+		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2);
+		pClock->setCurrentText("clock");
+		CHECK_EQUAL(Settings().getMetronomeClock().toStdString(), std::string("clock"));
+	}
+	CHECK_EQUAL(FakePortMidi::openedCount, openedCount);
+}
+
 /**
  * What the settings show, read while the dialog is opened.
  */
@@ -474,6 +1104,66 @@ struct SettingsBench
 private:
 	QTimer _timer;
 };
+
+TEST(window, "grid of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto clickOnGrid = [&](bool bExpected) // In the menu of the graph
+	{
+		bool bFound = false;
+		QTimer::singleShot(50, [&]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+			{
+				if (pAction->text()=="Grid")
+				{
+					bFound = true;
+					CHECK_EQUAL(pAction->isChecked(), bExpected);
+					pAction->trigger();
+				}
+			}
+			if (pMenu)
+			{
+				pMenu->close();
+			}
+		});
+		const QPoint position(300, 60);
+		QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QApplication::sendEvent(pPlot, &event);
+		CHECK(bFound);
+	};
+	const auto loadFile = [&](bool bOldFile)
+	{
+		std::ifstream ifs(QSettings().value("UserSettingsFile").toString().toStdString().c_str());
+		std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+		if (bOldFile) // Without the bit of the grid
+		{
+			const std::string tag = "<bits>";
+			const size_t position = content.find(tag, content.find("<curveVisibility"));
+			CHECK(position!=std::string::npos);
+			content.erase(position+tag.size(), 1);
+		}
+		std::istringstream iss(content);
+		boost::archive::xml_iarchive ia(iss);
+		UserSettings _userSettings;
+		ia >> BOOST_SERIALIZATION_NVP(_userSettings);
+		CHECK(_userSettings.isCurveVisible(UserSettings::CURVE_METRONOME));
+		return _userSettings.isCurveVisible(UserSettings::CURVE_GRID);
+	};
+
+	CHECK(!pPlot->isGridVisible());
+	clickOnGrid(false);
+	CHECK(pPlot->isGridVisible());
+	bench.pWindow->findChild<QAction*>("actionSave")->trigger();
+	CHECK(loadFile(false));
+	CHECK(!loadFile(true));
+	clickOnGrid(true);
+	CHECK(!pPlot->isGridVisible());
+	bench.pWindow->findChild<QAction*>("actionSave")->trigger();
+	CHECK(!loadFile(false));
+}
 
 TEST(window, "a click on a cross shows the trigger that ignored the hit")
 {

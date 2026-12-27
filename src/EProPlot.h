@@ -24,6 +24,7 @@
 #include "qwt_plot.h"
 
 class QWidget;
+class QwtPlotGrid;
 
 class EProPlot : public QwtPlot
 {
@@ -39,6 +40,10 @@ public:
 	int getDefaultScaleLength() const {return _defaultScaleLength;}
 	void setLastTime(int t) {_lastTime = t;}
 
+	/// Hidden by default, it can be confused with the beats
+	bool isGridVisible() const;
+	void setGridVisible(bool bVisible);
+
 protected:
 	virtual void mousePressEvent(QMouseEvent* pEvent);
 
@@ -50,4 +55,5 @@ private slots:
 private:
 	int	_defaultScaleLength;
 	int	_lastTime;
+	QwtPlotGrid*	_pGrid;
 };

@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "Metronome.h"
 #include "DrumKitMidiMap.h"
 
 #include <QtCore/QSettings>
@@ -95,6 +96,25 @@ public:
 	 */
 	int getBeatOffset() const;
 	void setBeatOffset(int offset);
+
+	Rhythm getMetronomeRhythm() const;
+	void setMetronomeRhythm(const Rhythm& rhythm);
+
+	MetronomeSounds getMetronomeSounds() const;
+	void setMetronomeSounds(const MetronomeSounds& sounds);
+
+	/// Patterns changed by the user, see MetronomeWidget::getPatternKey()
+	QVariantMap getMetronomePatterns() const;
+	void setMetronomePatterns(const QVariantMap& patterns);
+
+	/// See MetronomeWidget::setTapOptions()
+	bool isMetronomeTapExact() const;
+	int getMetronomeTapPause() const;
+	void setMetronomeTapOptions(bool bExact, int pause);
+
+	/// Midi device that gives the tempo, empty if the metronome uses its own one
+	QString getMetronomeClock() const;
+	void setMetronomeClock(const QString& deviceName);
 
 public:
 	std::string getMidiIn() const;

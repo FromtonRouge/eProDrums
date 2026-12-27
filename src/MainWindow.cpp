@@ -41,10 +41,14 @@
 #include "HiHatPedalElement.h"
 #include "HiHatPositionCurve.h"
 #include "HiHatDiagram.h"
+#include "Metronome.h"
+#include "MetronomeWidget.h"
+#include "MidiClockInput.h"
 #include "YargListener.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSpinBox>
@@ -55,6 +59,8 @@
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QTimer>
+
+#include <chrono>
 
 #include <boost/filesystem.hpp>
 #include <boost/bind.hpp>
@@ -92,7 +98,8 @@ MainWindow::MainWindow():
 
 	// Docks
 	dockWidgetLogs->hide();
-	tabifyDockWidget(dockWidgetUndo, dockWidgetSlots);
+	tabifyDockWidget(dockWidgetUndo, dockWidgetMetronome);
+	tabifyDockWidget(dockWidgetMetronome, dockWidgetSlots);
 	tabifyDockWidget(dockWidgetLogs, dockWidgetPadSettings);
 
 	// Undo stack creation
@@ -112,6 +119,8 @@ MainWindow::MainWindow():
 	toolBar->addAction(actionSettings);
 	toolBar->addSeparator();
 	_pMidiDevicesWidget = new MidiDevicesWidget(this);
+	_pClockInput = new MidiClockInput(this);
+	connect(_pMidiDevicesWidget, SIGNAL(signalStart(QString,QString,int,int)), _pClockInput, SLOT(close())); // First: it can be the same device, and the list of the devices must be updated
 	connect(_pMidiDevicesWidget, SIGNAL(signalStart(QString,QString,int,int)), &_midiEngine, SLOT(start(QString,QString,int,int)));
 	connect(_pMidiDevicesWidget, SIGNAL(signalStop()), &_midiEngine, SLOT(stop()));
 	connect(&_midiEngine, SIGNAL(signalStarted()), _pMidiDevicesWidget, SLOT(onEngineStarted()));
@@ -212,7 +221,7 @@ MainWindow::MainWindow():
 	_pYargListener->setDirectory(_pSettings->getYargDir());
 	connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
 	connect(_pYargListener, SIGNAL(signalBeat(int)), &_midiEngine, SLOT(onBeat(int)));
-	connect(&_midiEngine, SIGNAL(signalBeat(int, int)), _pGrapSubWindow, SLOT(onBeat(int, int)));
+	connect(&_midiEngine, SIGNAL(signalBeat(int, int, int)), _pGrapSubWindow, SLOT(onBeat(int, int, int)));
 	connect(_pYargListener, SIGNAL(signalSong(const QString&)), &_midiEngine, SLOT(onSong(const QString&)));
 	connect(&_midiEngine, SIGNAL(signalSong(int, const QString&)), _pGrapSubWindow, SLOT(onSong(int, const QString&)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), _pYargListener, SLOT(repeatSong()), Qt::QueuedConnection); // After the graph is cleared
@@ -223,13 +232,74 @@ MainWindow::MainWindow():
 			_pSession->onSong(time, name);
 		}
 	});
-	connect(&_midiEngine, &MidiEngine::signalBeat, _pSession, [this](int time, int type)
+	connect(&_midiEngine, &MidiEngine::signalBeat, _pSession, [this](int time, int type, int source)
 	{
 		if (_midiEngine.isRunning()) // Not during a replay
 		{
-			_pSession->onBeat(time, type);
+			_pSession->onBeat(time, type, source);
 		}
 	});
+
+	// Metronome
+	_pMetronome = new Metronome(this);
+	_pMetronome->setRhythm(_pSettings->getMetronomeRhythm());
+	_pMetronome->setSounds(_pSettings->getMetronomeSounds());
+	_pMetronomeWidget = new MetronomeWidget(_pMetronome, this);
+	delete dockWidgetMetronome->widget();
+	_pMetronomeWidget->setPatterns(_pSettings->getMetronomePatterns());
+	_pMetronomeWidget->setTapOptions(_pSettings->isMetronomeTapExact(), _pSettings->getMetronomeTapPause());
+	QScrollArea* pScrollArea = new QScrollArea(dockWidgetMetronome); // The docks on the same side stay small
+	pScrollArea->setFrameShape(QFrame::NoFrame);
+	pScrollArea->setWidgetResizable(true);
+	pScrollArea->setWidget(_pMetronomeWidget);
+	pScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	pScrollArea->setMinimumWidth(_pMetronomeWidget->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+	dockWidgetMetronome->setWidget(pScrollArea);
+	connect(dockWidgetMetronome->toggleViewAction(), &QAction::toggled, _pMetronome, [this]()
+	{
+		// Closed, not only behind another tab or minimized: a sound without its button is annoying
+		if (dockWidgetMetronome->isHidden())
+		{
+			_pMetronome->setRunning(false);
+		}
+		updateMetronomeClock();
+	});
+
+	// Not the shortcut of the button: it must work when the dock is behind another one
+	QAction* pActionMetronome = new QAction(tr("Metronome"), this);
+	pActionMetronome->setObjectName("actionMetronome");
+	pActionMetronome->setShortcut(tr("Ctrl+M"));
+	connect(pActionMetronome, &QAction::triggered, _pMetronome, [this]() {_pMetronome->setRunning(!_pMetronome->isRunning());});
+	addAction(pActionMetronome);
+	connect(_pMetronomeWidget, &MetronomeWidget::signalRhythmChanged, this, [this](const Rhythm& rhythm) {_pSettings->setMetronomeRhythm(rhythm);});
+	connect(_pMetronomeWidget, &MetronomeWidget::signalSoundsChanged, this, [this](const MetronomeSounds& sounds) {_pSettings->setMetronomeSounds(sounds);});
+	connect(_pMetronomeWidget, &MetronomeWidget::signalPatternsChanged, this, [this](const QVariantMap& patterns) {_pSettings->setMetronomePatterns(patterns);});
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pMetronomeWidget, [this](const MidiMessage& message)
+	{
+		if (_midiEngine.isRunning() && message.isNoteOnMsg() && message.getValue()>0) // Not during a replay
+		{
+			_pMetronomeWidget->onPadHit(int(message.getTimestamp()));
+		}
+	});
+	connect(&_midiEngine, &MidiEngine::signalStarted, _pMetronomeWidget, [this]() {_pMetronomeWidget->setPadsAvailable(true);});
+	connect(&_midiEngine, &MidiEngine::signalStopped, _pMetronomeWidget, [this]() {_pMetronomeWidget->setPadsAvailable(false);});
+	connect(_pMetronomeWidget, &MetronomeWidget::signalTapOptionsChanged, this, [this](bool bExact, int pause) {_pSettings->setMetronomeTapOptions(bExact, pause);});
+	connect(_pMetronome, &Metronome::signalError, this, [this](const QString& error) {QMessageBox::critical(this, tr("Metronome"), error);});
+	connect(_pMetronome, &Metronome::signalBeat, &_midiEngine, [this](qint64 time, int type)
+	{
+		const qint64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		_midiEngine.onMetronomeBeat(type, qRound((time-now)/1e6));
+	});
+	connect(_pClockInput, SIGNAL(signalClock(int, int, int, qint64)), _pMetronome, SLOT(onClock(int, int, int, qint64)));
+	connect(&_midiEngine, SIGNAL(signalClock(int, int, int, qint64)), _pMetronome, SLOT(onClock(int, int, int, qint64)));
+	connect(_pMetronomeWidget, &MetronomeWidget::signalClockChanged, this, [this](const QString& deviceName)
+	{
+		_pSettings->setMetronomeClock(deviceName);
+		updateMetronomeClock();
+	});
+	connect(&_midiEngine, &MidiEngine::signalStarted, this, &MainWindow::updateMetronomeClock);
+	connect(&_midiEngine, &MidiEngine::signalStartFailed, this, &MainWindow::updateMetronomeClock);
+	connect(&_midiEngine, &MidiEngine::signalStopped, this, &MainWindow::updateMetronomeClock);
 
 	// A dialog can be opened: the graph must have finished to process the click
 	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
@@ -280,6 +350,12 @@ MainWindow::MainWindow():
 
 	// Filling midi devices
 	_pMidiDevicesWidget->setMidiInDevices(_midiEngine.getMidiInDevices());
+	QStringList clockDevices;
+	for (const MidiDevice& device : _midiEngine.getMidiInDevices())
+	{
+		clockDevices << QString::fromUtf8(device.szName.c_str());
+	}
+	_pMetronomeWidget->setClockDevices(clockDevices, _pSettings->getMetronomeClock());
 	_pMidiDevicesWidget->setMidiOutDevices(_midiEngine.getMidiOutDevices());
 	if (_pMidiDevicesWidget->setMidiIn(_pSettings->getMidiIn()) && _pMidiDevicesWidget->setMidiOut(_pSettings->getMidiOut()))
 	{
@@ -297,7 +373,16 @@ MainWindow::MainWindow():
 	// Restore saved docks, toolbars, geometry etc.
 	QSettings* pSettings = _pSettings->getQSettings();
 	restoreGeometry(pSettings->value("geometry").toByteArray());
+	removeDockWidget(dockWidgetMetronome);
 	restoreState(pSettings->value("windowState").toByteArray());
+	if (!restoreDockWidget(dockWidgetMetronome))
+	{
+		// First start, or settings of an older version
+		tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
+		dockWidgetMetronome->show();
+		dockWidgetSlots->raise();
+	}
+	updateMetronomeClock();
 
 	// Create redo/undo actions and add them to the main menu
 	QAction* pUndoAction = _pUndoStack->createUndoAction(this);
@@ -321,6 +406,10 @@ MainWindow::MainWindow():
 
 MainWindow::~MainWindow()
 {
+	// Not during the destruction, some members are already deleted
+	_midiEngine.disconnect(this);
+	dockWidgetMetronome->toggleViewAction()->disconnect(_pMetronome);
+
 	// Restoring the std::cout streambuf
 	std::cout.rdbuf(_pOldStreambuf);
 }
@@ -833,6 +922,31 @@ Slot::Ptr MainWindow::getCurrentSlot() const
 	{
 		return Slot::Ptr();
 	}
+}
+
+/**
+ * Listen to the midi clock selected in the metronome. The drum kit is already opened by the engine.
+ */
+void MainWindow::updateMetronomeClock()
+{
+	const QString& deviceName = _pSettings->getMetronomeClock();
+	const bool bClock = !deviceName.isEmpty() && !dockWidgetMetronome->isHidden();
+	const bool bDrumKit = bClock && _midiEngine.isRunning() && deviceName==QString::fromStdString(_pMidiDevicesWidget->getMidiInString());
+	_midiEngine.setClockEnabled(bDrumKit);
+
+	QString error;
+	if (!bClock || bDrumKit)
+	{
+		_pClockInput->close();
+		_pMetronome->resetClock();
+	}
+	else if (!_pClockInput->isOpened() || _pClockInput->getDeviceName()!=deviceName)
+	{
+		error = _pClockInput->open(deviceName);
+		_pMetronome->resetClock(); // Some messages are lost: wait for the next start
+	}
+	_pMetronome->setClockMode(bClock);
+	_pMetronomeWidget->setClockError(error);
 }
 
 void MainWindow::closeEvent(QCloseEvent* pEvent)

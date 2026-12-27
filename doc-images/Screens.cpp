@@ -29,6 +29,9 @@
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "MainWindow.h"
+#include "Metronome.h"
+#include "MetronomeSoundsDlg.h"
+#include "MetronomeWidget.h"
 #include "MidiSession.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
@@ -56,6 +59,7 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDockWidget>
+#include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
@@ -134,9 +138,9 @@ namespace
 		}
 
 		/// Beat of the song sent by YARG
-		Performance& beat(int time, MidiSession::BeatType type)
+		Performance& beat(int time, int type, MidiSession::BeatSource source=MidiSession::SOURCE_YARG)
 		{
-			_messages.push_back(FakePortMidi::Message{time, MidiSession::STATUS_BEAT, type, 0});
+			_messages.push_back(FakePortMidi::Message{time, MidiSession::STATUS_BEAT, type, source});
 			return *this;
 		}
 
@@ -188,6 +192,22 @@ namespace
 		song.hit(fill, SNARE, 104).hit(fill+125, TOM_1, 108).hit(fill+250, TOM_2, 110).hit(fill+375, FLOOR_TOM, 116);
 		song.hit(fill+500, RIGHT_CRASH, 120).hit(fill+508, SPLASH, 114).hit(fill+503, KICK, 118);
 		return song;
+	}
+
+	/// Two bars with the clicks of the metronome: late at the beginning, on the beat at the end
+	/// @param bSilent The second measure is silent, and the hits are more and more early
+	Performance createMetronomeExercise(bool bSilent=false)
+	{
+		Performance exercise;
+		const std::vector<int> delays = bSilent ? std::vector<int>{4, -3, 5, 2, -14, -30, -47, -66} : std::vector<int>{62, 48, 40, 31, 22, 12, 6, 2};
+		exercise.movePedal(0, 40, 12, 4);
+		for (int i=0; i<8; ++i)
+		{
+			const int time = 400+i*500;
+			exercise.beat(time, (i%4 ? int(MidiSession::BEAT_STRONG) : int(MidiSession::BEAT_MEASURE))+(bSilent && i>=4 ? MidiSession::BEAT_SILENT : 0), MidiSession::SOURCE_METRONOME);
+			exercise.hit(time+delays[i], SNARE, 104+i%3*4);
+		}
+		return exercise;
 	}
 
 	/// Two bars with the beats of the song, the hits are played a bit early or late
@@ -334,6 +354,7 @@ namespace
 			QSettings().setValue("TriggersConfigFile", "");
 			QSettings().setValue("YargDir", "");
 			QSettings().setValue("BeatOffset", 0);
+			QSettings().remove("Metronome");
 			_pSettings.reset(new Settings());
 			_pSettings->setDrumKitMidiMap(kit);
 			saveTriggers();
@@ -638,6 +659,44 @@ namespace
 		const int y = bar.height()+14;
 		auto x = [&](const QWidget* p) {return bench.getRect(p).center().x()-toolBar.left();};
 		writer.save("screen-toolbar.png", toolBarImage, {QPoint(x(devices[0]), y), QPoint(x(devices[1]), y), QPoint(x(pStart), y), QPoint(x(pBuffer), y)});
+
+		QDockWidget* pMetronome = window.findChild<QDockWidget*>("dockWidgetMetronome");
+		pMetronome->raise();
+		wait(100);
+		writer.save("screen-metronome.png", window.findChild<MetronomeWidget*>()->grab().toImage());
+		{
+			Metronome metronome;
+			MetronomeWidget widget(&metronome, nullptr);
+			widget.setClockDevices({"loopMIDI Port"}, "loopMIDI Port");
+			QMetaObject::invokeMethod(&widget, "onTempo", Q_ARG(double, 132));
+			widget.resize(pMetronome->widget()->size());
+			widget.show();
+			wait(100);
+			writer.save("screen-metronome-clock.png", widget.grab().toImage());
+		}
+		{
+			Metronome metronome;
+			MetronomeWidget widget(&metronome, nullptr);
+			widget.show();
+			QPushButton* pTap = widget.findChild<QPushButton*>("pushButtonTap");
+			for (int i=0; i<9; ++i)
+			{
+				pTap->click();
+				wait(i<8 ? 468 : 50);
+			}
+			widget.adjustSize();
+			wait(50);
+			const QImage image = widget.grab().toImage();
+			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), widget.findChild<QDoubleSpinBox*>("spinBoxBpm")->geometry().bottom()+8));
+		}
+		{
+			MetronomeSoundsDlg dlg(MetronomeSounds(), nullptr);
+			dlg.show();
+			wait(100);
+			writer.save("screen-metronome-sounds.png", dlg.grab().toImage());
+		}
+		window.findChild<QDockWidget*>("dockWidgetSlots")->raise();
+		wait(100);
 	}
 
 	void createSettingsImages(Bench& bench, Writer& writer)
@@ -790,6 +849,18 @@ namespace
 				pItem->setVisible(false);
 			}
 		}
+
+		bench.replay(createMetronomeExercise());
+		bench.setTimeRange(200, 4300);
+		QEvent leaveEvent(QEvent::Leave);
+		QApplication::sendEvent(pPlot->canvas(), &leaveEvent);
+		wait(50);
+		writer.save("screen-metronome-graph.png", pPlot->grab().toImage());
+		bench.replay(createMetronomeExercise(true));
+		bench.setTimeRange(700, 4700);
+		wait(50);
+		writer.save("screen-metronome-silent.png", pPlot->grab().toImage());
+
 		bench.replay(performance);
 		bench.setTimeRange(600, 3000);
 		bench.hover(1645, 15);

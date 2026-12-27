@@ -71,11 +71,11 @@ void MidiSession::onMidiIn(const MidiMessage& msg)
 	add(message);
 }
 
-void MidiSession::onBeat(int time, int type)
+void MidiSession::onBeat(int time, int type, int source)
 {
 	if (!_bNewSession)
 	{
-		const Message message = {time, STATUS_BEAT, type, 0};
+		const Message message = {time, STATUS_BEAT, type, source};
 		add(message);
 	}
 }
@@ -97,7 +97,12 @@ void MidiSession::add(const Message& message)
 {
 	if (_messages.size()<MAX_MESSAGES)
 	{
-		_messages.push_back(message);
+		List::iterator it = _messages.end();
+		while (it!=_messages.begin() && message.time<(it-1)->time)
+		{
+			--it;
+		}
+		_messages.insert(it, message);
 		_bModified = true;
 	}
 }

@@ -23,6 +23,7 @@ Features
 - **One slot per game**: ready-to-use settings for Rock Band and for YARG Elite Drums. Change the slot without leaving the game, with the keyboard or with the drum kit.
 - **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo.
 - **Sessions**: record a song and replay it with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it.
+- **Metronome**: tempo, time signature, tap tempo, pattern of clicks with your own sounds, silent measures to practice your timing, or the midi clock of another device. Its clicks are displayed behind your hits.
 
 Documentation
 -------------

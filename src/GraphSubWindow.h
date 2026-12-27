@@ -90,7 +90,7 @@ public Q_SLOTS:
 	void onTimeChange(int ms);
 	void onUpdatePlot(const MidiMessage&);
 	void onHitIgnored(const MidiMessage&);
-	void onBeat(int time, int type);
+	void onBeat(int time, int type, int source);
 	void onSong(int time, const QString& name);
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
@@ -130,6 +130,7 @@ private:
 	EProPlotCurve*		_curveHiHatAcceleration;
 	EProPlotCurve*		_curveLatency;
 	EProPlotCurve*		_curveIgnored;	///< Hits not sent, hidden by default
+	BeatCurve*			_curveMetronome;
 	BeatCurve*			_curveBeats;	///< Songs and beats, hidden by default
 	EProPlotCurve::Dict	_curves;
 

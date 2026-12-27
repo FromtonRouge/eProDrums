@@ -47,7 +47,7 @@
  */
 struct UserSettings
 {
-	typedef std::bitset<18>	CurveVisibility;
+	typedef std::bitset<20>	CurveVisibility;
 	typedef std::bitset<5>	LogActivation;
 
 	static CurveVisibility CURVE_HIHAT_CONTROL;
@@ -68,6 +68,8 @@ struct UserSettings
 	static CurveVisibility CURVE_SIZZLE_HIHAT;
 	static CurveVisibility CURVE_IGNORED;
 	static CurveVisibility CURVE_BEATS;
+	static CurveVisibility CURVE_METRONOME;
+	static CurveVisibility CURVE_GRID; ///< Not a curve. Hidden with the old files, they do not have this bit
 
 	static LogActivation LOG_ACTIVATED;
 
@@ -81,6 +83,7 @@ struct UserSettings
 		setCurveVisibility(CURVE_LATENCY, false);
 		setCurveVisibility(CURVE_IGNORED, false);
 		setCurveVisibility(CURVE_BEATS, false);
+		setCurveVisibility(CURVE_GRID, false);
    	}
 
 	/**
@@ -143,7 +146,13 @@ private:
 			// Old file: the beats of the song did not exist
 			setCurveVisibility(CURVE_BEATS, false);
 		}
+
+		if (version<5)
+		{
+			// Old file: the metronome did not exist
+			setCurveVisibility(CURVE_METRONOME, true);
+		}
     }
 };
 
-BOOST_CLASS_VERSION(UserSettings, 4)
+BOOST_CLASS_VERSION(UserSettings, 5)

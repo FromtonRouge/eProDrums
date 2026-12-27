@@ -25,7 +25,7 @@
 <tr><td>Middle button + drag</td><td>Move</td></tr>
 <tr><td>Drag</td><td>Measure the time between two points</td></tr>
 <tr><td>Click on the pedal curve</td><td>Position, speed and acceleration of the pedal at this point, useful to set the <a href="hi-hat.html">hi-hat</a></td></tr>
-<tr><td>Right-click</td><td>Menu: reset the zoom, show or hide a curve</td></tr>
+<tr><td>Right-click</td><td>Menu: reset the zoom, show the grid (hidden by default), show or hide a curve</td></tr>
 <tr><td>Time bar</td><td>Go back to an older moment</td></tr>
 </table>
 
@@ -46,7 +46,7 @@
 <p>YARG can send the beats of the song to eProDrums. They are displayed behind your hits, so you see at once where you are in the measure, and if you play early or late. The beginning of each song is marked too.</p>
 <ol>
 <li>In the settings of YARG, page <b>Experimental</b>, check <b>Enable UDP data stream</b>.</li>
-<li>In eProDrums, right-click on the graph and check <b>Songs and beats (YARG)</b>, the first line of the menu. If Windows asks to allow eProDrums on the network, accept.</li>
+<li>In eProDrums, right-click on the graph and check <b>Songs and beats (YARG)</b>, the first curve of the menu. If Windows asks to allow eProDrums on the network, accept.</li>
 <li>Click on Start, then play a song.</li>
 </ol>
 <p align="center"><img src="images/screen-beats.png" alt="Beats of the song behind the hits" /></p>
@@ -69,6 +69,68 @@
 </ol>
 <p align="center"><img src="images/screen-settings-yarg.png" alt="Page YARG of the settings" /></p>
 <p>Use this page too if you start YARG with another data folder on the same computer.</p>
+
+<h2><a name="metronome"></a>Practice with the metronome</h2>
+<p>The metronome has its own dock, behind the slots: click on the tab <b>Metronome</b>. You can move it with the mouse, for example next to the graph, so that it stays visible. If you closed it, it is in the menu Windows, then Docks and Toolbars.</p>
+<p align="center"><img src="images/screen-metronome.png" alt="Dock of the metronome" /></p>
+<ul>
+<li><b>Play</b> starts it and <b>Stop</b> stops it. Ctrl+M does the same, even if the dock is behind another one. The sound comes out of the default sound device of the computer.</li>
+<li>Change the <b>tempo</b> with its value, the slider, or the buttons <b>-5</b> and <b>+5</b>: useful to play an exercise faster and faster. The slider goes from 40 to 240, type the other tempos.</li>
+<li>If you do not know the tempo, use <b>Tap</b>: see below.</li>
+<li>The <b>time signature</b> can be 4/4, 7/8, 31/4... The first number is the count of beats in a measure, the second one the note of a beat.</li>
+<li>The list next to the tempo is the <b>BPM basis</b>: the note counted by the tempo. It becomes a dotted quarter note in 6/8, 9/8 or 12/8, and a quarter note again in the other time signatures. You can select another one afterwards.</li>
+<li>The <b>grid</b> has one column per beat and one row per sound: <b>A</b>, <b>B</b>, <b>C</b> and <b>D</b>. Click in a row to select the sound of a beat, click on its dot to make it silent. By default A is the first beat of a measure.</li>
+<li>The <b>+</b> below a beat divides it: 2, 3 or 4 clicks. To divide all the beats, use the list next to the pattern: for example <b>Beats x2</b> for the eighth notes in 4/4, <b>Beats x3</b> for triplets.</li>
+<li>The <b>pattern</b> is the same thing as a text: a letter per beat, a dot for a silent beat, and brackets for a divided beat. For example <code>AB(BC).</code></li>
+<li>Each time signature keeps its own pattern. Right-click on the grid to go back to the default one. The silent clicks are still in the graph: mute some of them to check that you keep the tempo alone.</li>
+<li><b>Sounds...</b> changes the sounds, see below.</li>
+<li>Uncheck <b>Sound</b> to only have the lines in the graph, without any sound: for example if your drum module already has its own click.</li>
+</ul>
+<p>Click also on Start to see the clicks in the graph, behind your hits: you see if you play early or late. They are saved in the session. To hide them, right-click on the graph and uncheck <b>Metronome</b>.</p>
+<p align="center"><img src="images/screen-metronome-graph.png" alt="Clicks of the metronome behind the hits" /></p>
+<p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones.</p>
+<h3><a name="tap-tempo"></a>Find the tempo of a song</h3>
+<p>Listen to the song and click on <b>Tap</b> on each beat. After the first click, you can also use any key of the keyboard, or hit a pad of your drum kit.</p>
+<p align="center"><img src="images/screen-metronome-tap.png" alt="Tempo found with the taps" /></p>
+<ul>
+<li>The dock displays the number of taps, their average and the nearest whole number. The more you tap, the more precise it is.</li>
+<li>The metronome uses the whole number: most of the songs have one. Click on the average to use it instead.</li>
+<li>To begin again, wait for the time of <b>Pause</b>, or click on <b>Reset</b>, or press Escape. If you tap very slowly, select a longer pause.</li>
+<li>With the drum kit, click once on Tap, take your sticks, then hit any pad on each beat, or use the pedal of the kick. The first hit begins a new count. The hits ignored by your settings are not used, and two pads hit together are only one tap. eProDrums must be started.</li>
+<li>When you stop for the time of the pause, the hits do not change the tempo anymore: you can play. Click on Tap to use the pads again.</li>
+<li>In 6/8, tap on the dotted quarter notes: the tempo has the same basis as the taps.</li>
+</ul>
+
+<h3><a name="silent-measures"></a>Practice your timing with silent measures</h3>
+<p>With <b>Mute measures</b>, the metronome plays some whole measures without any sound: you keep the tempo alone, and you hear if you are still on the beat when the sound comes back.</p>
+<ul>
+<li><b>Regularly</b>: select how many measures are <b>played</b>, then how many are <b>silent</b>. Begin with 2 and 2, then increase the silent ones.</li>
+<li><b>Randomly</b>: select the average part of silent measures. You never know which one is next, but there are never more than 4 in a row.</li>
+</ul>
+<p>The first measure is always played. The silent measures have dashed lines in the graph: here, the hits are more and more early in the second measure.</p>
+<p align="center"><img src="images/screen-metronome-silent.png" alt="Silent measure behind the hits" /></p>
+
+<h3><a name="metronome-sounds"></a>Change the sounds</h3>
+<p align="center"><img src="images/screen-metronome-sounds.png" alt="Sounds of the metronome" /></p>
+<ul>
+<li>Each letter of the pattern has its volume, and its frequency: a higher sound is easier to hear behind the drums.</li>
+<li>To use your own sound, for example a cowbell, click on <b>Browse...</b> and select a wav, flac or mp3 file. Only its first 2 seconds are played. The red cross goes back to the frequency.</li>
+<li>Without a sound file, you can also change the shape and the length of the sound.</li>
+</ul>
+<p>The changes are heard at once if the metronome is playing.</p>
+
+<h3><a name="midi-clock"></a>Follow the tempo of another device</h3>
+<p>A sequencer, a drum module or a music software can send its tempo with the <b>midi clock</b>. Select its midi device in <b>Midi clock</b>, below Play: it gives the tempo to the metronome, starts it and stops it. The tempo and Tap cannot be used until you select <b>Off</b> again.</p>
+<p align="center"><img src="images/screen-metronome-clock.png" alt="Metronome with a midi clock" /></p>
+<ul>
+<li>The device must send its midi clock: look for "MIDI clock" or "sync" in its settings. For a software on the same computer, send the clock to a loopMIDI port, and select this port in the metronome. Do not use the port of the game.</li>
+<li>The dock displays the received tempo, or "No clock received". The volume and the clicks between the beats are still yours. The midi clock does not contain the <b>time signature</b>: select the same one as your device.</li>
+<li>The first beat has no click: when eProDrums receives the start, this beat is already past. The next ones are on the beat.</li>
+<li>If the device sends its tempo but does not start the metronome, click on <b>Play</b> on the first beat of a measure.</li>
+<li>The metronome stops if the clock stops, for example if the cable is unplugged, or if you close the dock.</li>
+</ul>
+
+<p>The metronome does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
 
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>
