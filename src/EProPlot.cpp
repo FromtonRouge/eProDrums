@@ -493,6 +493,7 @@ void EProPlot::onCurveVisibilityTriggered()
 	EProPlotCurve* p = pAction->data().value<EProPlotCurve*>();
 	p->setVisible(!p->isVisible());
 	replot();
+	emit signalVisibilityChanged();
 }
 
 void EProPlot::mousePressEvent(QMouseEvent* pEvent)
@@ -502,7 +503,11 @@ void EProPlot::mousePressEvent(QMouseEvent* pEvent)
 	{
 		QMenu menu(this);
 		menu.addAction(Icons::get(Icons::ZOOM_RESET), tr("Reset Zoom"), this, SLOT(onResetZoom()));
-		QAction* pActionGrid = menu.addAction(tr("Grid"), this, &EProPlot::setGridVisible);
+		QAction* pActionGrid = menu.addAction(tr("Grid"), this, [this](bool bVisible)
+		{
+			setGridVisible(bVisible);
+			emit signalVisibilityChanged();
+		});
 		pActionGrid->setCheckable(true);
 		pActionGrid->setChecked(isGridVisible());
 		emit signalMenu(&menu);

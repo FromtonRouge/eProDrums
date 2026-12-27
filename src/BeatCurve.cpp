@@ -54,8 +54,14 @@ public:
 		const int MARGIN = 4;
 
 		pPainter->save();
-		drawSections(pPainter, xMap, canvasRect);
-		drawRhythms(pPainter, xMap, canvasRect);
+		if (_curve._bSectionsVisible)
+		{
+			drawSections(pPainter, xMap, canvasRect);
+		}
+		if (_curve._bRhythmsVisible)
+		{
+			drawRhythms(pPainter, xMap, canvasRect);
+		}
 		for (const Song& song : songs)
 		{
 			const double x = qRound(xMap.transform(song.time));
@@ -155,6 +161,8 @@ private:
 
 BeatCurve::BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot): EProPlotCurve(szName, color, 1, pPlot),
 	_offset(0),
+	_bRhythmsVisible(true),
+	_bSectionsVisible(true),
 	_bNumbersVisible(true),
 	_bNewSong(false),
 	_lastMeasure(-1),

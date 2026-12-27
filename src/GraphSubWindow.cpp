@@ -298,6 +298,11 @@ void GraphSubWindow::createLanes()
 		updatePads();
 		emit signalLaneOrderChanged(_pPlot->getLaneOrder());
 	});
+	connect(_pPlot, &EProPlot::signalVisibilityChanged, this, [this]()
+	{
+		saveCurveVisibility();
+		emit signalCurveVisibilityChanged();
+	});
 }
 
 void GraphSubWindow::updatePads()
@@ -793,6 +798,18 @@ void GraphSubWindow::hideEvent(QHideEvent* pEvent)
 void GraphSubWindow::onBeatOffsetChanged(int value)
 {
 	_curveBeats->setOffset(value);
+	replot();
+}
+
+void GraphSubWindow::onSongRhythmsChanged(bool state)
+{
+	_curveBeats->setRhythmsVisible(state);
+	replot();
+}
+
+void GraphSubWindow::onSongSectionsChanged(bool state)
+{
+	_curveBeats->setSectionsVisible(state);
 	replot();
 }
 

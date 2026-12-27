@@ -59,6 +59,10 @@ public:
 	/// @return Time without the offset and type
 	const std::vector<std::pair<int, int>>& getSections() const {return _sections;}
 
+	/// They are still recorded when they are hidden
+	void setRhythmsVisible(bool state) {_bRhythmsVisible = state;}
+	void setSectionsVisible(bool state) {_bSectionsVisible = state;}
+
 	struct Label
 	{
 		int		time;	///< With the offset
@@ -88,6 +92,8 @@ private:
 	class SongLayer;
 	SongLayer* _pSongLayer;
 	int _offset;
+	bool _bRhythmsVisible;
+	bool _bSectionsVisible;
 	bool _bNumbersVisible;
 	bool _bNewSong; ///< The numbers start again
 	int _lastMeasure; ///< Index of the first beat of the measure not finished yet, -1 if there is none

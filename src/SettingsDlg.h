@@ -106,6 +106,8 @@ private Q_SLOTS:
 	void on_lineEditYargDir_textChanged(const QString& text);
 	void on_pushButtonBrowseYargDir_clicked(bool checked=false);
 	void on_spinBoxBeatOffset_valueChanged(int value);
+	void on_checkBoxSongRhythms_clicked(bool state);
+	void on_checkBoxSongSections_clicked(bool state);
 	void checkYargDir();
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);

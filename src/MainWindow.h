@@ -106,6 +106,7 @@ private:
 
 	void saveUserSettings(const std::string& szFilePath);
 	void loadUserSettings(const std::string& szFilePath);
+	void saveGraphCurves();
 
 	Slot::Ptr	createDefaultSlot(const QString& szSlotName = QString("default"));
 	Slot::Ptr	getSelectedSlot() const;

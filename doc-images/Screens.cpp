@@ -390,6 +390,8 @@ namespace
 			QSettings().setValue("TriggersConfigFile", "");
 			QSettings().setValue("YargDir", "");
 			QSettings().setValue("BeatOffset", 0);
+			QSettings().remove("SongRhythms");
+			QSettings().remove("SongSections");
 			QSettings().remove("Metronome");
 			_pSettings.reset(new Settings());
 			_pSettings->setDrumKitMidiMap(kit);

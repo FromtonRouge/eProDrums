@@ -192,6 +192,8 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 	case SETTING_YARG:
 		{
 			spinBoxBeatOffset->setValue(_pSettings->getBeatOffset());
+			checkBoxSongRhythms->setChecked(_pSettings->isSongRhythms());
+			checkBoxSongSections->setChecked(_pSettings->isSongSections());
 			lineEditYargDir->setText(QDir::toNativeSeparators(_pSettings->getYargDir()));
 			checkYargDir();
 			break;
@@ -210,6 +212,16 @@ void SettingsDlg::on_lineEditYargDir_textChanged(const QString& text)
 	++_yargDirCheck;
 	labelYargDirResult->setText(QString());
 	_pTimerYargDir->start();
+}
+
+void SettingsDlg::on_checkBoxSongRhythms_clicked(bool state)
+{
+	_pSettings->setSongRhythms(state);
+}
+
+void SettingsDlg::on_checkBoxSongSections_clicked(bool state)
+{
+	_pSettings->setSongSections(state);
 }
 
 void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)

@@ -116,8 +116,9 @@ public:
 	/**
 	 * @param nextSlotShortcut Taken from the whole computer while the window exists
 	 * @param bKeepMetronome Settings of the previous window
+	 * @param bKeepCurves Curves displayed in the previous window
 	 */
-	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false)
+	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false, bool bKeepCurves=false)
 	{
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -157,9 +158,15 @@ public:
 		QSettings().setValue("YargDir", "");
 		QSettings().setValue("BeatOffset", 0);
 		QSettings().remove("ContinuousScrolling");
+		QSettings().remove("SongRhythms");
+		QSettings().remove("SongSections");
 		if (!bKeepMetronome)
 		{
 			QSettings().remove("Metronome");
+		}
+		if (!bKeepCurves)
+		{
+			QSettings().remove("GraphCurves");
 		}
 		Settings settings;
 		settings.setTriggersConfigFile(triggersPath);
@@ -190,6 +197,35 @@ public:
 		{
 			QApplication::processEvents(QEventLoop::AllEvents, 5);
 		}
+	}
+
+	/**
+	 * @return State of the action before the click, -1 if it does not exist
+	 */
+	int clickInGraphMenu(const QString& text)
+	{
+		int state = -1;
+		QTimer::singleShot(50, [&]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+			{
+				if (pAction->text()==text)
+				{
+					state = pAction->isChecked();
+					pAction->trigger();
+				}
+			}
+			if (pMenu)
+			{
+				pMenu->close();
+			}
+		});
+		EProPlot* pPlot = pWindow->findChild<EProPlot*>();
+		const QPoint position(300, 60);
+		QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QApplication::sendEvent(pPlot, &event);
+		return state;
 	}
 
 	void send(int status, int data1, int data2)
@@ -875,6 +911,9 @@ TEST(window, "metronome")
 	CHECK_EQUAL(pTempo->value(), 120);
 	pTempo->setValue(90);
 	CHECK_EQUAL(pBpm->value(), 90.);
+	pBpm->setValue(300); // Faster than the slider
+	CHECK_EQUAL(pTempo->value(), pTempo->maximum());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 300.);
 	pBpm->setValue(97.5); // Not rounded
 	CHECK_EQUAL(pTempo->value(), 98);
 	CHECK_EQUAL(pMetronome->getRhythm().bpm, 97.5);
@@ -1901,6 +1940,76 @@ TEST(window, "verses and choruses in the graph")
 	pCurve->setVisible(false);
 }
 
+TEST(window, "options of the songs in the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	for (int i=0; i<9; ++i)
+	{
+		pCurve->addBeat(1000+i*500, i%4 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE);
+	}
+	pCurve->addRhythm(1000, SongRhythm(120, 4, 4));
+	pCurve->addSection(3000, MidiSession::SECTION_CHORUS);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 5000);
+
+	const auto getDisplay = [&]() // "R" for the tempo, "S" for the chorus
+	{
+		pPlot->replot();
+		pPlot->updateLayout();
+		const QImage image = pPlot->canvas()->grab().toImage();
+		const QPoint label(int(pPlot->transform(QwtPlot::xBottom, 1000))+3, QFontMetrics(pPlot->canvas()->font()).height()+11);
+		const QColor background = image.pixelColor(label*image.devicePixelRatio());
+		std::string result;
+		if (std::abs(background.red()-40)<=4 && std::abs(background.green()-40)<=4 && std::abs(background.blue()-40)<=4)
+		{
+			result += "R";
+		}
+		const int x = qRound(pPlot->transform(QwtPlot::xBottom, 3000));
+		for (int i=x-1; i<=x+1; ++i)
+		{
+			if (image.pixelColor(i, image.height()/2+3)==QColor(255, 120, 200))
+			{
+				return result+"S";
+			}
+		}
+		return result;
+	};
+	std::vector<std::string> displays(1, getDisplay());
+
+	QTimer timer;
+	Test::isDialogExpected() = true;
+	QObject::connect(&timer, &QTimer::timeout, &timer, [&]()
+	{
+		if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
+			QCheckBox* pRhythms = pDialog->findChild<QCheckBox*>("checkBoxSongRhythms");
+			QCheckBox* pSections = pDialog->findChild<QCheckBox*>("checkBoxSongSections");
+			CHECK(pRhythms->isChecked() && pSections->isChecked());
+			for (QCheckBox* pBox : {pRhythms, pSections, pRhythms})
+			{
+				pBox->click();
+				displays.push_back(getDisplay());
+			}
+			pDialog->accept();
+		}
+	});
+	timer.start(5);
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(displays, (std::vector<std::string>{"RS", "S", "", "R"}));
+	CHECK(QSettings().value("SongRhythms").toBool());
+	CHECK(!QSettings().value("SongSections").toBool());
+	CHECK_EQUAL(int(pCurve->getSections().size()), 1); // Only hidden
+	pCurve->setVisible(false);
+}
+
 TEST(window, "scrolling of the graph")
 {
 	WindowBench bench;
@@ -2167,31 +2276,7 @@ TEST(window, "grid of the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
-	const auto clickOnGrid = [&](bool bExpected) // In the menu of the graph
-	{
-		bool bFound = false;
-		QTimer::singleShot(50, [&]()
-		{
-			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
-			{
-				if (pAction->text()=="Grid")
-				{
-					bFound = true;
-					CHECK_EQUAL(pAction->isChecked(), bExpected);
-					pAction->trigger();
-				}
-			}
-			if (pMenu)
-			{
-				pMenu->close();
-			}
-		});
-		const QPoint position(300, 60);
-		QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
-		QApplication::sendEvent(pPlot, &event);
-		CHECK(bFound);
-	};
+	const auto clickOnGrid = [&](bool bExpected) {CHECK_EQUAL(bench.clickInGraphMenu("Grid"), int(bExpected));};
 	const auto loadFile = [&](bool bOldFile)
 	{
 		std::ifstream ifs(QSettings().value("UserSettingsFile").toString().toStdString().c_str());
@@ -2221,6 +2306,44 @@ TEST(window, "grid of the graph")
 	CHECK(!pPlot->isGridVisible());
 	bench.pWindow->findChild<QAction*>("actionSave")->trigger();
 	CHECK(!loadFile(false));
+}
+
+TEST(window, "the displayed curves are kept without saving the configuration")
+{
+	const QString BEATS = "Songs and beats (YARG)";
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	{
+		WindowBench bench;
+		CHECK_EQUAL(bench.clickInGraphMenu(BEATS), 0);
+		CHECK_EQUAL(bench.clickInGraphMenu("Snare"), 1);
+		CHECK_EQUAL(bench.clickInGraphMenu("Grid"), 0);
+	}
+	{
+		// This file is new and has the default curves
+		WindowBench bench(QKeySequence(), false, true);
+		CHECK(bench.getCurve(BEATS)->isVisible());
+		CHECK(!bench.getCurve("Snare")->isVisible());
+		CHECK(bench.getCurve("Ride")->isVisible());
+		CHECK(bench.pWindow->findChild<EProPlot*>()->isGridVisible());
+		CHECK(bench.pWindow->findChild<YargListener*>()->isListening());
+		CHECK_EQUAL(bench.clickInGraphMenu(BEATS), 1);
+	}
+	{
+		WindowBench bench(QKeySequence(), false, true);
+		CHECK(!bench.getCurve(BEATS)->isVisible());
+		CHECK(!bench.getCurve("Snare")->isVisible());
+	}
+	WindowBench bench;
+	CHECK(bench.getCurve("Snare")->isVisible());
+
+	// Saved by a version with less curves: the new ones are not changed
+	UserSettings settings;
+	settings.restoreCurveVisibility("01");
+	CHECK(settings.isCurveVisible(UserSettings::CURVE_HIHAT_CONTROL));
+	CHECK(!settings.isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
+	CHECK(settings.isCurveVisible(UserSettings::CURVE_HIHAT));
+	CHECK(!settings.isCurveVisible(UserSettings::CURVE_BEATS));
 }
 
 TEST(window, "a click on a cross shows the trigger that ignored the hit")

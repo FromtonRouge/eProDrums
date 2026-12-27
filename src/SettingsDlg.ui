@@ -630,6 +630,33 @@ Leave this field empty if YARG is on this computer. If it is on another computer
             </widget>
            </item>
            <item row="4" column="0">
+            <widget class="QLabel" name="labelSongDisplay">
+             <property name="text">
+              <string>Show in the graph</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1" colspan="2">
+            <widget class="QCheckBox" name="checkBoxSongRhythms">
+             <property name="toolTip">
+              <string>At the top of the first beat of a measure, when they change. Only with the curve &quot;Songs and beats (YARG)&quot;.</string>
+             </property>
+             <property name="text">
+              <string>Tempo and time signature</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="1" colspan="2">
+            <widget class="QCheckBox" name="checkBoxSongSections">
+             <property name="toolTip">
+              <string>Colored lines, if the song has this information. Only with the curve &quot;Songs and beats (YARG)&quot;.</string>
+             </property>
+             <property name="text">
+              <string>Verses and choruses</string>
+             </property>
+            </widget>
+           </item>
+           <item row="6" column="0">
             <spacer name="verticalSpacerYarg">
              <property name="orientation">
               <enum>Qt::Vertical</enum>

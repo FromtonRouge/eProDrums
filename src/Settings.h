@@ -55,6 +55,7 @@ public:
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
 	typedef boost::signals2::signal<void (bool)> SignalContinuousScrollingChanged;
 	typedef boost::signals2::signal<void (int)> SignalBeatOffsetChanged;
+	typedef boost::signals2::signal<void (bool)> SignalSongDisplayChanged;
 	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
 public:	// public signals for convenience
@@ -63,6 +64,8 @@ public:	// public signals for convenience
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
 	SignalContinuousScrollingChanged	signalContinuousScrollingChanged;
 	SignalBeatOffsetChanged			signalBeatOffsetChanged;
+	SignalSongDisplayChanged		signalSongRhythmsChanged;
+	SignalSongDisplayChanged		signalSongSectionsChanged;
 	SignalSlotShortcutChanged		signalSlotShortcutChanged;
 
 public:
@@ -104,12 +107,25 @@ public:
 	QStringList getGraphLaneOrder() const;
 	void setGraphLaneOrder(const QStringList& keys);
 
+	/// Curves and grid displayed when eProDrums was closed, one character for each bit of UserSettings::CurveVisibility.
+	/// Empty if they were never changed
+	QString getGraphCurves() const;
+	void setGraphCurves(const QString& bits);
+
 	/// Pads over the graph
 	bool isGraphPads() const;
 	void setGraphPads(bool state);
 
 	int getBeatOffset() const;
 	void setBeatOffset(int offset);
+
+	/// Tempo and time signature of the song, displayed in the graph
+	bool isSongRhythms() const;
+	void setSongRhythms(bool state);
+
+	/// Verses and choruses of the song, displayed in the graph
+	bool isSongSections() const;
+	void setSongSections(bool state);
 
 	Rhythm getMetronomeRhythm() const;
 	void setMetronomeRhythm(const Rhythm& rhythm);

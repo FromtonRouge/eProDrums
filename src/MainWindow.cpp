@@ -439,6 +439,11 @@ MainWindow::MainWindow():
 	// Loading last user settings
 	loadUserSettings(_pSettings->getUserSettingsFile().generic_string());
 
+	// The last displayed curves, even if the configuration was not saved
+	_userSettings.restoreCurveVisibility(_pSettings->getGraphCurves().toStdString());
+	_pGrapSubWindow->loadCurveVisibility();
+	connect(_pGrapSubWindow, &GraphSubWindow::signalCurveVisibilityChanged, this, &MainWindow::saveGraphCurves);
+
 	// Building the default config if empty
 	if (_userSettings.configSlots.empty())
 	{
@@ -470,6 +475,10 @@ MainWindow::MainWindow():
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&TimingWidget::setSongOffset, _pTimingWidget, _1));
 	_pTimingWidget->setSongOffset(_pSettings->getBeatOffset());
+	_pSettings->signalSongRhythmsChanged.connect(boost::bind(&GraphSubWindow::onSongRhythmsChanged, _pGrapSubWindow, _1));
+	_pSettings->signalSongSectionsChanged.connect(boost::bind(&GraphSubWindow::onSongSectionsChanged, _pGrapSubWindow, _1));
+	_pGrapSubWindow->onSongRhythmsChanged(_pSettings->isSongRhythms());
+	_pGrapSubWindow->onSongSectionsChanged(_pSettings->isSongSections());
 	_pGrapSubWindow->onRedrawPeriodChanged(_pSettings->getRedrawPeriod());
 	_pGrapSubWindow->onBeatOffsetChanged(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onCurveWindowLengthChanged(_pSettings->getCurveWindowLength());
@@ -606,7 +615,13 @@ void MainWindow::on_actionOpen_triggered()
 	}
 
 	loadUserSettings(filePath.toStdString());
+	saveGraphCurves();
 	selectLastSlot();
+}
+
+void MainWindow::saveGraphCurves()
+{
+	_pSettings->setGraphCurves(QString::fromStdString(_userSettings.curveVisibility.to_string()));
 }
 
 void MainWindow::loadUserSettings(const std::string& szFilePath)

@@ -59,6 +59,8 @@ signals:
 	void signalBeatsVisible(bool);
 
 	/// The user has shown or hidden the pads with the menu
+	/// The user has shown or hidden a curve or the grid, the user settings are up to date
+	void signalCurveVisibilityChanged();
 	void signalPadsVisible(bool);
 
 	/// The user has moved a lane
@@ -97,6 +99,8 @@ public:
 	void onContinuousScrollingChanged(bool state);
 	void onRedrawPeriodChanged(int value);
 	void onBeatOffsetChanged(int value);
+	void onSongRhythmsChanged(bool state);
+	void onSongSectionsChanged(bool state);
 	void onFootCancelActivated(bool state);
 	void onFootCancelMaskTime(int value);
 	void onFootCancelVelocity(int value);

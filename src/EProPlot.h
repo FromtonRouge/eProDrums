@@ -106,6 +106,9 @@ signals:
 	/// The user has moved a lane, or has selected the default order
 	void signalLaneOrderChanged();
 
+	/// The user has shown or hidden a curve or the grid with the menu
+	void signalVisibilityChanged();
+
 protected:
 	virtual void drawItems(QPainter* pPainter, const QRectF& canvasRect, const QwtScaleMap maps[QwtAxis::AxisPositions]) const override;
 	virtual void mousePressEvent(QMouseEvent* pEvent);

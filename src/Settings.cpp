@@ -107,6 +107,16 @@ void Settings::setGraphLaneOrder(const QStringList& keys)
 	_qSettings.setValue("GraphLaneOrder", keys);
 }
 
+QString Settings::getGraphCurves() const
+{
+	return _qSettings.value("GraphCurves").toString();
+}
+
+void Settings::setGraphCurves(const QString& bits)
+{
+	_qSettings.setValue("GraphCurves", bits);
+}
+
 bool Settings::isGraphPads() const
 {
 	return _qSettings.value("GraphPads", true).toBool();
@@ -126,6 +136,28 @@ void Settings::setBeatOffset(int offset)
 {
 	_qSettings.setValue("BeatOffset", offset);
 	signalBeatOffsetChanged(offset);
+}
+
+bool Settings::isSongRhythms() const
+{
+	return _qSettings.value("SongRhythms", true).toBool();
+}
+
+void Settings::setSongRhythms(bool state)
+{
+	_qSettings.setValue("SongRhythms", state);
+	signalSongRhythmsChanged(state);
+}
+
+bool Settings::isSongSections() const
+{
+	return _qSettings.value("SongSections", true).toBool();
+}
+
+void Settings::setSongSections(bool state)
+{
+	_qSettings.setValue("SongSections", state);
+	signalSongSectionsChanged(state);
 }
 
 Rhythm Settings::getMetronomeRhythm() const
