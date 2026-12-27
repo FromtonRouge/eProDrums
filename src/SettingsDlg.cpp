@@ -164,6 +164,12 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 			spinBoxCurveWindowLength->setValue(_pSettings->getCurveWindowLength());
 			break;
 		}
+	case SETTING_SLOTS:
+		{
+			keySequenceEditNextSlot->setKeySequence(_pSettings->getSlotShortcut(Settings::SHORTCUT_NEXT_SLOT));
+			keySequenceEditPreviousSlot->setKeySequence(_pSettings->getSlotShortcut(Settings::SHORTCUT_PREVIOUS_SLOT));
+			break;
+		}
 	default:
 		{
 			break;
@@ -569,6 +575,16 @@ void SettingsDlg::reject()
 void SettingsDlg::on_spinBoxRefreshPeriod_valueChanged(int value)
 {
 	_pSettings->setRedrawPeriod(value);
+}
+
+void SettingsDlg::on_keySequenceEditNextSlot_keySequenceChanged(const QKeySequence& shortcut)
+{
+	labelErrorNextSlot->setText(_pSettings->setSlotShortcut(Settings::SHORTCUT_NEXT_SLOT, shortcut));
+}
+
+void SettingsDlg::on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySequence& shortcut)
+{
+	labelErrorPreviousSlot->setText(_pSettings->setSlotShortcut(Settings::SHORTCUT_PREVIOUS_SLOT, shortcut));
 }
 
 void SettingsDlg::on_spinBoxCurveWindowLength_valueChanged(int value)

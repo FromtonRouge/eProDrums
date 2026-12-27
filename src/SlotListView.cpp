@@ -35,6 +35,18 @@ SlotListView::SlotListView(QWidget* pParent)
 	setItemDelegate(new QStyledItemDelegate(this));
 
 	_pActionAdd = createAction(":/icons/blue-document--plus.png", tr("Add"), SLOT(onAddSlot()), QKeySequence(Qt::CTRL | Qt::Key_N));
+
+	_pMenuTemplates = new QMenu(tr("Add From Template"), this);
+	_pMenuTemplates->setIcon(QIcon(":/icons/blue-document-template.png"));
+	_pMenuTemplates->setToolTipsVisible(true);
+	for (int type=SlotTemplate::EMPTY+1; type<SlotTemplate::TYPE_COUNT; ++type)
+	{
+		QAction* pAction = _pMenuTemplates->addAction(SlotTemplate::getName(SlotTemplate::Type(type)));
+		pAction->setToolTip(SlotTemplate::getDescription(SlotTemplate::Type(type)));
+		pAction->setData(type);
+	}
+	connect(_pMenuTemplates, SIGNAL(triggered(QAction*)), this, SLOT(onAddSlotTemplate(QAction*)));
+
 	_pActionCopy = createAction(":/icons/blue-documents.png", tr("Copy"), SLOT(onCopySlot()), QKeySequence::Copy);
 	_pActionPaste = createAction(":/icons/clipboard-paste.png", tr("Paste"), SLOT(onPasteSlot()), QKeySequence::Paste);
 	_pActionMoveUp = createAction(":/icons/arrow-090.png", tr("Move Up"), SLOT(onMoveSlotUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
@@ -69,6 +81,7 @@ void SlotListView::contextMenuEvent(QContextMenuEvent* pEvent)
 
 	QMenu menu(this);
 	menu.addAction(_pActionAdd);
+	menu.addMenu(_pMenuTemplates);
 	menu.addSeparator();
 	menu.addAction(_pActionCopy);
 	menu.addAction(_pActionPaste);
@@ -95,8 +108,31 @@ void SlotListView::contextMenuEvent(QContextMenuEvent* pEvent)
 
 void SlotListView::onAddSlot()
 {
+	addSlot(SlotTemplate::EMPTY);
+}
+
+void SlotListView::onAddSlotTemplate(QAction* pAction)
+{
+	addSlot(static_cast<SlotTemplate::Type>(pAction->data().toInt()));
+}
+
+bool SlotListView::selectNextSlot(int offset)
+{
+	const int count = model()->rowCount();
+	const QModelIndexList& selected = selectedIndexes();
+	if (count<2 || selected.isEmpty())
+	{
+		return false;
+	}
+
+	setCurrentIndex(model()->index((selected.front().row()+offset+count)%count, 0));
+	return true;
+}
+
+void SlotListView::addSlot(SlotTemplate::Type type)
+{
 	SlotItemModel* pSlotItemModel = static_cast<SlotItemModel*>(model());
-	const QModelIndex& newIndex = pSlotItemModel->addSlot();
+	const QModelIndex& newIndex = pSlotItemModel->addSlot(type);
 	if (newIndex.isValid())
 	{
 		setCurrentIndex(newIndex);

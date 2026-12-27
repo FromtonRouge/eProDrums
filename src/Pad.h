@@ -131,7 +131,11 @@ public:
 		BASS_DRUM,
 		OPEN_HIHAT,
 		SIZZLE_HIHAT,
-		TYPE_COUNT // Types are saved in files: see fromOldType() if the order changes
+		TYPE_COUNT, // Types are saved in files: see fromOldType() if the order changes
+
+		// Not pads: a trigger can also control eProDrums, nothing is sent to the game
+		NEXT_SLOT=100,
+		PREVIOUS_SLOT
 	};
 
 	enum DefaultOutputNote
@@ -205,6 +209,7 @@ public:
 	 * @return explanation of the pad for a beginner
 	 */
 	static QString getDescription(Type type);
+	static bool isSlotChange(int type) {return type==NEXT_SLOT || type==PREVIOUS_SLOT;}
 	static bool isCrash(int type) {return type==LEFT_CHAMELEON_CRASH || type==LEFT_CRASH || type==RIGHT_CRASH || type==RIGHT_CHAMELEON_CRASH;}
 
 	/**

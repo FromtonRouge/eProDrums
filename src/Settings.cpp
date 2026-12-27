@@ -113,6 +113,20 @@ void Settings::setLastSelectedSlotIndex(int index)
 	_qSettings.setValue("LastSelectedSlotIndex", index);
 }
 
+static const char* SLOT_SHORTCUT_KEYS[Settings::SHORTCUT_COUNT] = {"ShortcutNextSlot", "ShortcutPreviousSlot"};
+static const char* SLOT_SHORTCUT_DEFAULTS[Settings::SHORTCUT_COUNT] = {"Ctrl+Alt+PgDown", "Ctrl+Alt+PgUp"};
+
+QKeySequence Settings::getSlotShortcut(SlotShortcut id) const
+{
+	return QKeySequence(_qSettings.value(SLOT_SHORTCUT_KEYS[id], SLOT_SHORTCUT_DEFAULTS[id]).toString(), QKeySequence::PortableText);
+}
+
+QString Settings::setSlotShortcut(SlotShortcut id, const QKeySequence& shortcut)
+{
+	_qSettings.setValue(SLOT_SHORTCUT_KEYS[id], shortcut.toString(QKeySequence::PortableText));
+	return signalSlotShortcutChanged(id).value_or(QString());
+}
+
 void Settings::saveDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 {
 	if (pathConfig.empty())

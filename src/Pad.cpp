@@ -114,12 +114,17 @@ Pad& Pad::operator=(const Pad& rOther)
 
 QString Pad::getName(Type t)
 {
-	return DICT_NAMES[t];
+	switch (t)
+	{
+	case NEXT_SLOT:		return QObject::tr("Next slot");
+	case PREVIOUS_SLOT:	return QObject::tr("Previous slot");
+	default:			return DICT_NAMES[t];
+	}
 }
 
 QString Pad::getDefaultColor(Type t)
 {
-	return DICT_COLORS[t];
+	return isSlotChange(t)?QString("#A0A0A0"):DICT_COLORS[t];
 }
 
 QString Pad::getDescription(Type t)
@@ -180,6 +185,11 @@ QString Pad::getDescription(Type t)
 			"The hi-hat hit half-open: the cymbals barely touch each other and sizzle.\n\n"
 			"This is not a pad to hit, leave its input notes empty. Your hi-hat hits are converted to it if [Half-open hi-hat becomes] is set to Sizzle Hi-hat in Pad Settings.\n\n"
 			"YARG Elite Drums accepts it, but its charts only have open and closed notes: usually you don't need it. Keep Hi-hat for Rock Band.");
+	case NEXT_SLOT:
+	case PREVIOUS_SLOT:
+		return QObject::tr(
+			"Not a pad: a hit selects another slot in eProDrums, without leaving the game. Nothing is sent to the game.\n\n"
+			"Use an element that you never hit while you play, for example the rim of a tom if it has its own note.");
 	default:
 		return QString();
 	}

@@ -139,6 +139,9 @@ MidiEngine::MidiEngine():
 	_hiHatReason(HiHatPedalElement::REASON_NONE),
 	_running(false),
 	_bReplay(false),
+	_bSlotRequested(false),
+	_slotRequestTime(0),
+	_processTime(0),
 	_replayTime(0)
 {
 	qRegisterMetaType<MidiMessage>();
@@ -203,6 +206,7 @@ void MidiEngine::reset()
 	_hitFilter.reset();
 	_inputBufferedMessages.clear();
 	_falseHits.clear();
+	_bSlotRequested = false;
 
 	if (_pCurrentSlot.get())
 	{
@@ -359,6 +363,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 	}
 
 	_midiClock.start();
+	_processTime = 0;
 	_pollTimer.start();
 	_running = true;
 	emit signalStarted();
@@ -454,6 +459,8 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 		return;
 	}
 
+	_processTime = timestamp;
+
 	PmEvent buffer[5];
 	MidiMessage::Status status = 0;
 	MidiMessage::Data data1 = 0;
@@ -491,6 +498,11 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 
 void MidiEngine::processMessage(MidiMessage& midiMessage)
 {
+	if (processSlotChange(midiMessage))
+	{
+		return;
+	}
+
 	// First filtering, we get note-on, note-off and controller messages
 	if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
 	{
@@ -508,6 +520,39 @@ void MidiEngine::processMessage(MidiMessage& midiMessage)
 			}
 		}
 	}
+}
+
+/**
+ * Some triggers select another slot instead of playing a pad.
+ * @return true if the message is a note of these triggers, it must not be sent
+ */
+bool MidiEngine::processSlotChange(const MidiMessage& midiMessage)
+{
+	const bool bNoteOn = midiMessage.isNoteOnMsg();
+	if (!bNoteOn && !midiMessage.isNoteOffMsg())
+	{
+		return false;
+	}
+
+	const Pad::Type type = _hitFilter.getPadType(midiMessage.getOriginalNote());
+	if (!Pad::isSlotChange(type))
+	{
+		return false;
+	}
+
+	if (bNoteOn && !_bReplay)
+	{
+		// One change per hit, even with double hits
+		const int SLOT_CHANGE_INTERVAL = 500;
+		const int time = midiMessage.getTimestamp();
+		if (!_bSlotRequested || time-_slotRequestTime>=SLOT_CHANGE_INTERVAL)
+		{
+			_bSlotRequested = true;
+			_slotRequestTime = time;
+			emit signalSlotRequested(type==Pad::NEXT_SLOT?1:-1);
+		}
+	}
+	return true;
 }
 
 void MidiEngine::transform(MidiMessage& currentMsg)
@@ -604,10 +649,26 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 
 void MidiEngine::onSlotChanged(const Slot::Ptr& pSlot)
 {
+	const Slot::Ptr pPreviousSlot = _pCurrentSlot;
 	_pCurrentSlot = pSlot;
 	_hiHatState = -1;
 	_hiHatReason = HiHatPedalElement::REASON_NONE;
 	clearActiveNotes();
+
+	if (_running && pSlot.get() && pPreviousSlot.get() && pPreviousSlot!=pSlot)
+	{
+		// The new slot does not know the pedal, or only its position when this slot was used
+		const HiHatPedalElement::Ptr& pPrevious = boost::dynamic_pointer_cast<HiHatPedalElement>(pPreviousSlot->getPads()[Pad::HIHAT_PEDAL]);
+		const HiHatPedalElement::Ptr& pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+		pPedal->resetState();
+		if (_lastHiHatMsgControl.isControllerMsg())
+		{
+			// A still pedal sends nothing: its last position is processed again with the settings of the new slot
+			pPedal->setBlue(pPrevious->isBlue(), HiHatPedalElement::INITIAL_STATE);
+			MidiMessage position(_processTime, _lastHiHatMsgControl.getStatus(), _hiHatControlCC, _lastHiHatMsgControl.getValue());
+			processMessage(position);
+		}
+	}
 }
 
 void MidiEngine::onInputBufferChanged(int value)

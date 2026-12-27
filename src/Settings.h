@@ -25,6 +25,7 @@
 
 #include <QtCore/QSettings>
 #include <QtCore/QString>
+#include <QtGui/QKeySequence>
 
 #include <boost/filesystem.hpp>
 #include <boost/signals2.hpp>
@@ -37,14 +38,27 @@
 class Settings
 {
 public:
+	/**
+	 * Shortcuts working inside the game.
+	 */
+	enum SlotShortcut
+	{
+		SHORTCUT_NEXT_SLOT,
+		SHORTCUT_PREVIOUS_SLOT,
+		SHORTCUT_COUNT
+	};
+
+public:
 	typedef boost::signals2::signal<void (DrumKitMidiMap*, const boost::filesystem::path&)> SignalKitDefined;
 	typedef boost::signals2::signal<void (int)> SignalRedrawPeriodChanged;
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
+	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
 public:	// public signals for convenience
 	SignalKitDefined				signalKitDefined;
 	SignalRedrawPeriodChanged		signalRedrawPeriodChanged;
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
+	SignalSlotShortcutChanged		signalSlotShortcutChanged;
 
 public:
 	Settings();
@@ -77,6 +91,13 @@ public:
 
 	int getLastSelectedSlotIndex() const;
 	void setLastSelectedSlotIndex(int index);
+
+	QKeySequence getSlotShortcut(SlotShortcut id) const;
+
+	/**
+	 * @return error message if the shortcut can't be used, it is saved anyway
+	 */
+	QString setSlotShortcut(SlotShortcut id, const QKeySequence& shortcut);
 
 	DrumKitMidiMap* getDrumKitMidiMap() {return &_drumKitMidiMap;}
 	void setDrumKitMidiMap(const DrumKitMidiMap& drumKitMidiMap) {_drumKitMidiMap = drumKitMidiMap;}

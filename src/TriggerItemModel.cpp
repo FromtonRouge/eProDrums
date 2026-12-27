@@ -54,7 +54,7 @@ QVariant TriggerItemModel::headerData(int section, Qt::Orientation orientation, 
 	case COLUMN_NAME:
 		return bName?tr("Trigger"):tr("Physical element of your drum kit: a cymbal, a drum, a pedal...");
 	case COLUMN_PAD:
-		return bName?tr("Pad"):tr("Pad played by this trigger. Several triggers can play the same pad");
+		return bName?tr("Pad"):tr("Pad played by this trigger. Several triggers can play the same pad.<br>A trigger can also select the next or the previous slot");
 	case COLUMN_NOTES:
 		return bName?tr("Input notes"):tr("Midi notes sent by this trigger, usually one per hit zone (bow, edge, bell...)");
 	case COLUMN_MASK_TIME:

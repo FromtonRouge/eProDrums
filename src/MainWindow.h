@@ -41,6 +41,8 @@ class ParamItemProxyModel;
 class Settings;
 class HitHistory;
 class MidiSession;
+class GlobalShortcuts;
+class SlotOverlay;
 class TimeBar;
 class QTimer;
 class MidiDevicesWidget;
@@ -84,6 +86,7 @@ private slots:
 	void onMidiEngineStarted();
 	void onMidiEngineStopped();
 	void onReplayTimeout();
+	void onSlotRequested(int offset);
 	void onSlotChanged(const Slot::Ptr&);
 
 protected:
@@ -100,6 +103,7 @@ private:
 	void		selectLastSlot();
 	void		showSession(const QString& szName);
 	void		scheduleReplay();
+	QString		updateSlotShortcut(int id);
 
 private:
 	boost::iostreams::stream_buffer<StreamSink> _streamBuffer;
@@ -121,6 +125,8 @@ private:
 	QLabel*					_pLabelSession;
 	QTimer*					_pTimerReplay;
 	TimeBar*				_pTimeBar;
+	GlobalShortcuts*		_pGlobalShortcuts;
+	std::unique_ptr<SlotOverlay> _pSlotOverlay;
 	QSpinBox*				_pSpinBoxInputBuffer;
 	QDoubleSpinBox*			_pAverageLatency;
 	QUndoStack*				_pUndoStack;

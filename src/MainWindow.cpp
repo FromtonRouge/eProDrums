@@ -26,6 +26,8 @@
 #include "SettingsDlg.h"
 #include "HitHistory.h"
 #include "MidiSession.h"
+#include "GlobalShortcuts.h"
+#include "SlotOverlay.h"
 #include "MidiDevicesWidget.h"
 #include "TreeViewParameters.h"
 #include "TreeNode.h"
@@ -160,6 +162,21 @@ MainWindow::MainWindow():
 	connect(_pSpinBoxInputBuffer, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() {scheduleReplay();});
 	connect(listViewSlots, &SlotListView::signalSlotChanged, this, [this]() {scheduleReplay();});
 	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const fs::path&) {scheduleReplay();});
+
+	// The slot can be changed from the game: the engine is not in the middle of a message when the slot changes
+	_pSlotOverlay.reset(new SlotOverlay());
+	connect(&_midiEngine, SIGNAL(signalSlotRequested(int)), this, SLOT(onSlotRequested(int)), Qt::QueuedConnection);
+	_pGlobalShortcuts = new GlobalShortcuts(this);
+	connect(_pGlobalShortcuts, &GlobalShortcuts::activated, this, [this](int id) {onSlotRequested(id==Settings::SHORTCUT_NEXT_SLOT?1:-1);});
+	_pSettings->signalSlotShortcutChanged.connect([this](Settings::SlotShortcut id) {return updateSlotShortcut(id);});
+	for (int id=0; id<Settings::SHORTCUT_COUNT; ++id)
+	{
+		const QString& error = updateSlotShortcut(id);
+		if (!error.isEmpty())
+		{
+			std::cout << QString("%1: %2").arg(_pSettings->getSlotShortcut(Settings::SlotShortcut(id)).toString(), error).toStdString() << std::endl;
+		}
+	}
 
 	// Building the time toolbar
 	_pTimeBar = new TimeBar(this);
@@ -509,6 +526,24 @@ void MainWindow::showSession(const QString& szName)
 	_pGrapSubWindow->beginReplay();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
+}
+
+QString MainWindow::updateSlotShortcut(int id)
+{
+	return _pGlobalShortcuts->setShortcut(id, _pSettings->getSlotShortcut(static_cast<Settings::SlotShortcut>(id)));
+}
+
+/**
+ * Change the slot without leaving the game.
+ * @param offset 1 for the next slot, -1 for the previous one
+ */
+void MainWindow::onSlotRequested(int offset)
+{
+	// The hits played while a dialog is opened are for this dialog
+	if (!QApplication::activeModalWidget() && listViewSlots->selectNextSlot(offset))
+	{
+		_pSlotOverlay->showText(listViewSlots->currentIndex().data().toString());
+	}
 }
 
 void MainWindow::scheduleReplay()

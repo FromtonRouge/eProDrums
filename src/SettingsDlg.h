@@ -55,7 +55,8 @@ public:
 	{
 		SETTING_TRIGGERS,
 		SETTING_DRUM_KIT,
-		SETTING_CURVE
+		SETTING_CURVE,
+		SETTING_SLOTS
 	};
 
 signals:
@@ -90,6 +91,8 @@ private Q_SLOTS:
 	void on_pushButtonSave_clicked(bool checked=false);
 	void on_spinBoxRefreshPeriod_valueChanged(int value);
 	void on_spinBoxCurveWindowLength_valueChanged(int value);
+	void on_keySequenceEditNextSlot_keySequenceChanged(const QKeySequence& shortcut);
+	void on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);
 	void on_radioButtonCustom_toggled(bool checked);

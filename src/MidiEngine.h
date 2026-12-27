@@ -51,6 +51,7 @@ signals:
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
+	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
 	void signalStarted();
 	void signalStartFailed();
@@ -87,6 +88,7 @@ private slots:
 
 private:
 	void processMessage(MidiMessage& midiMessage);
+	bool processSlotChange(const MidiMessage& midiMessage);
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
 	PtTimestamp getCurrentTime() const;
 	void reset();
@@ -134,5 +136,8 @@ private:
 	QElapsedTimer				_midiClock;
 	bool						_running;
 	bool						_bReplay;
+	bool						_bSlotRequested;
+	int							_slotRequestTime;
+	PtTimestamp					_processTime; ///< Time of the last processMidi()
 	PtTimestamp					_replayTime;
 };

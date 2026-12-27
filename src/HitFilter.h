@@ -61,6 +61,11 @@ public:
 	 */
 	void reset();
 
+	/**
+	 * @return pad played by the trigger of this note, Pad::UNKNOWN if there is no trigger
+	 */
+	Pad::Type getPadType(int note) const;
+
 	Hit onNoteOn(int channel, int note, int velocity, int time);
 
 	/**

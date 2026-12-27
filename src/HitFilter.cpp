@@ -44,6 +44,12 @@ void HitFilter::setTriggers(const Trigger::List& triggers)
 	}
 }
 
+Pad::Type HitFilter::getPadType(int note) const
+{
+	const std::map<int, int>::const_iterator it = _triggerOfNote.find(note);
+	return it==_triggerOfNote.end()?Pad::UNKNOWN:_triggers[it->second].padType;
+}
+
 void HitFilter::reset()
 {
 	_states.assign(_triggers.size(), State());

@@ -37,6 +37,7 @@ set(EPRODRUMS_HEADERS
     CmdSetData.h
     DialogAbout.h
     DialogFunction.h
+    GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
     DrumKitItemEditor.h
@@ -80,6 +81,8 @@ set(EPRODRUMS_HEADERS
     Slot.h
     SlotItemModel.h
     SlotListView.h
+    SlotOverlay.h
+    SlotTemplate.h
     TimeBar.h
     TimeSlider.h
     TimeSpinBox.h
@@ -107,6 +110,7 @@ set(EPRODRUMS_SOURCES
     CmdSetData.cpp
     DialogAbout.cpp
     DialogFunction.cpp
+    GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp
     EProPlotCurve.cpp
@@ -143,6 +147,8 @@ set(EPRODRUMS_SOURCES
     Slot.cpp
     SlotItemModel.cpp
     SlotListView.cpp
+    SlotOverlay.cpp
+    SlotTemplate.cpp
     TimeBar.cpp
     TimeSlider.cpp
     TimeSpinBox.cpp

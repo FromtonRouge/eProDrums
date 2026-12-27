@@ -22,6 +22,7 @@
 #pragma once
 
 #include "Slot.h"
+#include "SlotTemplate.h"
 #include "AbstractItemModel.h"
 
 #include <QtCore/QMimeData>
@@ -47,7 +48,7 @@ public:
 
 	void setSlots(Slot::List* pSlots);
 	void clear();
-	QModelIndex addSlot();
+	QModelIndex addSlot(SlotTemplate::Type type = SlotTemplate::EMPTY);
 	QModelIndex pasteSlot(const QMimeData* pMimeData, int row);
 	void moveSlot(int from, int to);
 	void moveSlotNoUndo(int from, int to);

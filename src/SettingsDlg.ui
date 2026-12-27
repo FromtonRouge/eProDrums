@@ -443,6 +443,90 @@
            </item>
           </layout>
          </widget>
+         <widget class="QWidget" name="pageSlots">
+          <layout class="QGridLayout" name="gridLayoutSlots">
+           <item row="0" column="0" colspan="2">
+            <widget class="QLabel" name="labelSlots">
+             <property name="text">
+              <string>These shortcuts select another slot, even when the game has the focus. The name of the slot is displayed on the screen for 2 seconds.
+
+You can also use your drum kit: in the page Triggers, choose Next slot or Previous slot as the pad of a trigger.
+</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="labelNextSlot">
+             <property name="text">
+              <string>Next slot</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QKeySequenceEdit" name="keySequenceEditNextSlot">
+             <property name="maximumSequenceLength">
+              <number>1</number>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QLabel" name="labelErrorNextSlot">
+             <property name="styleSheet">
+              <string notr="true">color: rgb(220, 60, 60);</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="labelPreviousSlot">
+             <property name="text">
+              <string>Previous slot</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QKeySequenceEdit" name="keySequenceEditPreviousSlot">
+             <property name="maximumSequenceLength">
+              <number>1</number>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <widget class="QLabel" name="labelErrorPreviousSlot">
+             <property name="styleSheet">
+              <string notr="true">color: rgb(220, 60, 60);</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="0">
+            <spacer name="verticalSpacerSlots">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>20</width>
+               <height>239</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
         </widget>
        </item>
       </layout>
@@ -475,6 +559,11 @@
      <item>
       <property name="text">
        <string>Curve</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>Slots</string>
       </property>
      </item>
     </widget>

@@ -173,17 +173,21 @@ void SlotItemModel::insertRowsNoUndo(int row, int count, const QModelIndex& pare
 }
 
 /**
- * Add a default slot at the end of the list.
+ * Add a slot at the end of the list.
  * @return index of the new slot
  */
-QModelIndex SlotItemModel::addSlot()
+QModelIndex SlotItemModel::addSlot(SlotTemplate::Type type)
 {
 	QModelIndex newIndex;
 	if (_pSlots) 
 	{
 		// Get a new slot name first
 		QString szSlotName("default");
-		if (rowCount())
+		if (type!=SlotTemplate::EMPTY)
+		{
+			szSlotName = createNewSlotName(SlotTemplate::getName(type));
+		}
+		else if (rowCount())
 		{
 			szSlotName = createNewSlotName();
 		}
@@ -193,8 +197,11 @@ QModelIndex SlotItemModel::addSlot()
 		{
 			newIndex = index(rowCount()-1, 0);
 
+			const Slot::Ptr pSlot = createSlot(szSlotName);
+			SlotTemplate::apply(type, *pSlot);
+
 			QVariant variant;
-			variant.setValue(createSlot(szSlotName));
+			variant.setValue(pSlot);
 			setData(newIndex, variant, SLOT_ROLE);
 
 			_pSettings->reloadDrumKitMidiMap();

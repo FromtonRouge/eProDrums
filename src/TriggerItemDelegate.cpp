@@ -53,6 +53,11 @@ QWidget* TriggerItemDelegate::createEditor(QWidget* pParent, const QStyleOptionV
 			{
 				pComboBox->addItem(Pad::getName(pad.type), static_cast<int>(pad.type));
 			}
+			pComboBox->insertSeparator(pComboBox->count());
+			for (int type : {Pad::NEXT_SLOT, Pad::PREVIOUS_SLOT})
+			{
+				pComboBox->addItem(Pad::getName(Pad::Type(type)), type);
+			}
 			connect(pComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), pThis, [pThis, pComboBox]() {emit pThis->commitData(pComboBox);});
 			return pComboBox;
 		}
@@ -113,6 +118,10 @@ void TriggerItemDelegate::setEditorData(QWidget* pEditor, const QModelIndex& ind
 			const QSignalBlocker blocker(pComboBox);
 			for (int i=0; i<pComboBox->count(); ++i)
 			{
+				if (!pComboBox->itemData(i).isValid())
+				{
+					continue; // Separator
+				}
 				pComboBox->setItemIcon(i, QIcon(TriggerItemModel::createColorIcon(pModel->getPadColor(pComboBox->itemData(i).toInt()))));
 			}
 			pComboBox->setCurrentIndex(pComboBox->findData(index.data(Qt::EditRole)));
