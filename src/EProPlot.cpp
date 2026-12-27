@@ -136,7 +136,8 @@ void EProPlot::mousePressEvent(QMouseEvent* pEvent)
 			{
 				QAction* p = new QAction(pCurve->title().text(), &menu);
 				connect(p, SIGNAL(triggered(bool)), this, SLOT(onCurveVisibilityTriggered()));
-				pixmap.fill(pCurve->pen().color());
+				const QwtSymbol* pSymbol = pCurve->symbol();
+				pixmap.fill(pSymbol && pSymbol->style()==QwtSymbol::XCross ? pSymbol->pen().color() : pCurve->pen().color());
 				p->setIcon(QIcon(pixmap));
 				p->setIconVisibleInMenu(true);
 				p->setCheckable(true);

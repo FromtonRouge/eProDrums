@@ -46,6 +46,7 @@ class MidiEngine : public QObject
 signals:
 	void signalMidiIn(const MidiMessage&);
 	void signalMidiOut(const MidiMessage&);
+	void signalHitIgnored(const MidiMessage&); ///< Hit not sent, see MidiMessage::getIgnoreReason()
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
@@ -78,7 +79,8 @@ private slots:
 private:
 	void sendMidiMessage(MidiMessage& midiMessage, bool bForce = false);
 	bool classify(MidiMessage& midiMessage);
-	bool isFalseHit(const MidiMessage& midiMessage);
+	bool isFalseHit(MidiMessage& midiMessage);
+	void notifyIgnoredHit(MidiMessage& midiMessage);
 	void computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
 	void convertHiHat(MidiMessage& currentMsg, int targetType);
 	bool applyChameleon(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent);
@@ -103,6 +105,7 @@ private:
 	size_t		_countLatency;
 	int			_inputBufferLength;
 	MidiMessage::List	_inputBufferedMessages;
+	MidiMessage::List	_falseHits;		///< Not processed, only waiting for the length of the buffer before being displayed
 	MidiMessage			_lastHiHatMsgControl;
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;

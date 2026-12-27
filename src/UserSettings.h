@@ -66,6 +66,7 @@ struct UserSettings
 	static CurveVisibility CURVE_LEFT_CRASH;
 	static CurveVisibility CURVE_OPEN_HIHAT;
 	static CurveVisibility CURVE_SIZZLE_HIHAT;
+	static CurveVisibility CURVE_IGNORED;
 
 	static LogActivation LOG_ACTIVATED;
 
@@ -77,6 +78,7 @@ struct UserSettings
 		curveVisibility.set();	// set all
 		setCurveVisibility(CURVE_HIHAT_ACCELERATION, false);
 		setCurveVisibility(CURVE_LATENCY, false);
+		setCurveVisibility(CURVE_IGNORED, false);
    	}
 
 	/**
@@ -127,7 +129,13 @@ private:
 			setCurveVisibility(CURVE_OPEN_HIHAT, true);
 			setCurveVisibility(CURVE_SIZZLE_HIHAT, true);
 		}
+
+		if (version<3)
+		{
+			// Old file: the ignored hits were never displayed
+			setCurveVisibility(CURVE_IGNORED, false);
+		}
     }
 };
 
-BOOST_CLASS_VERSION(UserSettings, 2)
+BOOST_CLASS_VERSION(UserSettings, 3)

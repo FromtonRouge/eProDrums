@@ -55,6 +55,26 @@ namespace
 		int		reason;
 	};
 
+	/// Saved with the points of the ignored hits
+	struct IgnoredInfo
+	{
+		int padType;
+		int reason;	///< MidiMessage::IgnoreReason
+	};
+
+	QString getIgnoreReasonText(int reason)
+	{
+		switch (reason)
+		{
+		case MidiMessage::IGNORED_BECAUSE_GHOST: return QObject::tr("ghost note");
+		case MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL: return QObject::tr("foot splash cancel");
+		case MidiMessage::IGNORED_BECAUSE_OPEN: return QObject::tr("cancel while open");
+		case MidiMessage::IGNORED_BECAUSE_MASK_TIME: return QObject::tr("mask time");
+		case MidiMessage::IGNORED_BECAUSE_RETRIG: return QObject::tr("retrig");
+		default: return QObject::tr("unknown reason");
+		}
+	}
+
 	QString getHiHatStateText(const HiHatInfo& info)
 	{
 		QString szState;
@@ -123,7 +143,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	connect(_pPlotZoomer, SIGNAL(inRectSelection(bool)), this, SLOT(onRectSelection(bool)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseClicked(const QPoint&)), this, SLOT(onLeftMouseClicked(const QPoint&)));
 	_pPlotZoomer->setEnabled(true);
-	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getHiHatInfo(point, pointInPixel);});
+	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getInfo(point, pointInPixel);});
 
     // Curve CC#4
 	QColor colorAccel(245, 0, 150);
@@ -157,11 +177,16 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curves[Pad::RIDE] = new EProPlotCurve("Ride", QColor(Pad::getDefaultColor(Pad::RIDE)), 2, _pPlot);
 	_curves[Pad::BASS_DRUM] = new EProPlotCurve("Bass Drum", QColor(Pad::getDefaultColor(Pad::BASS_DRUM)), 2, _pPlot);
 
+	// Last one: displayed over the other hits. Same look as the hits ignored in the settings of the triggers
+	_curveIgnored = new EProPlotCurve("Ignored hits", QColor(130, 130, 130), 2, _pPlot);
+	_curveIgnored->setSymbol(new QwtSymbol(QwtSymbol::XCross, QBrush(Qt::NoBrush), QPen(QColor(255, 70, 70), 2), QSize(8,8)));
+
     _pPlot->showAll();
 
 	// By default we hide accels and latency
 	setCurveVisibility(_curveHiHatAcceleration, _pUserSettings->isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
+	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
 
 	QColor inColor(255, 0, 0);
 	QColor outColor(255, 255, 255);
@@ -186,6 +211,7 @@ void GraphSubWindow::clearPlots()
 	_curveHiHatPosition->showMarkers(false);
 	_curveHiHatAcceleration->showMarkers(false);
 	_curveLatency->showMarkers(false);
+	_curveIgnored->showMarkers(false);
 
 	_pPlot->clear();
 }
@@ -202,10 +228,37 @@ void GraphSubWindow::replot()
 }
 
 /**
- * State of the hi-hat under the mouse, and the hi-hat hit if there is one close to the mouse.
+ * @param rMinDistance Maximum distance in pixels, then distance of the hit found
+ * @return Index of the hit under the mouse, -1 if there is no hit closer than rMinDistance
  */
-QString GraphSubWindow::getHiHatInfo(const QPointF& point, const QPoint& pointInPixel) const
+int GraphSubWindow::findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const
 {
+	const int TOP_MARGIN = 6;
+
+	int result = -1;
+	if (pCurve->isVisible())
+	{
+		const int after = upperPoint(pCurve, point.x());
+		for (int i=std::max(0, after-1); i<=after && i<int(pCurve->dataSize()); ++i)
+		{
+			const int distance = std::abs(int(_pPlot->transform(QwtPlot::xBottom, pCurve->x(i)))-pointInPixel.x());
+			const bool bUnderTop = pointInPixel.y()>=_pPlot->transform(QwtPlot::yLeft, pCurve->y(i))-TOP_MARGIN;
+			if (distance<rMinDistance && bUnderTop)
+			{
+				rMinDistance = distance;
+				result = i;
+			}
+		}
+	}
+	return result;
+}
+
+/**
+ * State of the hi-hat under the mouse, and the hi-hat hit and the ignored hit if they are close to the mouse.
+ */
+QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel) const
+{
+	const int MAX_DISTANCE = 7;
 	QStringList lines;
 
 	// The state is valid until the next point
@@ -219,35 +272,31 @@ QString GraphSubWindow::getHiHatInfo(const QPointF& point, const QPoint& pointIn
 		}
 	}
 
-	// A hit can be in any curve because its pad may have changed
-	const int MAX_DISTANCE = 6;
-	int minDistance = MAX_DISTANCE+1;
+	// A hi-hat hit can be in any curve because its pad may have changed
+	int minDistance = MAX_DISTANCE;
 	QString szHit;
 	for (const EProPlotCurve::Dict::value_type& v : _curves)
 	{
-		const EProPlotCurve* pCurve = v.second;
-		if (!pCurve->isVisible())
+		int distance = minDistance;
+		const int hit = findHit(v.second, point, pointInPixel, distance);
+		const HiHatInfo* pInfo = hit>=0 ? boost::any_cast<HiHatInfo>(&v.second->getUserData(hit)) : NULL;
+		if (pInfo)
 		{
-			continue;
-		}
-
-		const int after = upperPoint(pCurve, point.x());
-		for (int i=std::max(0, after-1); i<=after && i<int(pCurve->dataSize()); ++i)
-		{
-			const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&pCurve->getUserData(i));
-			const int distance = std::abs(int(_pPlot->transform(QwtPlot::xBottom, pCurve->x(i)))-pointInPixel.x());
-			const bool bUnderTop = pointInPixel.y()>=_pPlot->transform(QwtPlot::yLeft, pCurve->y(i))-MAX_DISTANCE;
-			if (pInfo && distance<minDistance && bUnderTop)
-			{
-				minDistance = distance;
-				szHit = tr("Hit: %1, velocity %2").arg(getHiHatStateText(*pInfo)).arg(int(pCurve->y(i)));
-			}
+			minDistance = distance;
+			szHit = tr("Hit: %1, velocity %2").arg(getHiHatStateText(*pInfo)).arg(int(v.second->y(hit)));
 		}
 	}
-
 	if (!szHit.isEmpty())
 	{
 		lines << szHit;
+	}
+
+	minDistance = MAX_DISTANCE;
+	const int ignored = findHit(_curveIgnored, point, pointInPixel, minDistance);
+	if (ignored>=0)
+	{
+		const IgnoredInfo info = boost::any_cast<IgnoredInfo>(_curveIgnored->getUserData(ignored));
+		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(info.padType)), getIgnoreReasonText(info.reason)).arg(int(_curveIgnored->y(ignored)));
 	}
 	return lines.join("\n");
 }
@@ -271,19 +320,7 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
    	float hiHatControlSpeed = midiMessage.hiHatSpeed;
 	float hiHatAcceleration = midiMessage.hiHatAcceleration;
 
-	// Auto pan if the time of the midi message is above the maximum axis value
-	// Note: Should be configurable
-	const QwtScaleDiv& scaleDiv = _pPlot->axisScaleDiv(QwtPlot::xBottom);
-	const int minValue = scaleDiv.interval().minValue();
-	const int maxValue = scaleDiv.interval().maxValue();
-	if (sentTime>=maxValue)
-	{
-		_pPlot->setAxisScale(QwtPlot::xBottom, sentTime, sentTime+(maxValue-minValue));
-	}
-	else if (sentTime<minValue)
-	{
-		_pPlot->setAxisScale(QwtPlot::xBottom, sentTime, sentTime+(maxValue-minValue));
-	}
+	showTime(sentTime);
 
     // CC#4
     if (msgType == 11)
@@ -320,6 +357,42 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 	_pPlot->setLastTime(sentTime);
 }
 
+void GraphSubWindow::showTime(int time)
+{
+	// Auto pan if the time of the midi message is above the maximum axis value
+	// Note: Should be configurable
+	const QwtScaleDiv& scaleDiv = _pPlot->axisScaleDiv(QwtPlot::xBottom);
+	const int minValue = scaleDiv.interval().minValue();
+	const int maxValue = scaleDiv.interval().maxValue();
+	if (time>=maxValue)
+	{
+		_pPlot->setAxisScale(QwtPlot::xBottom, time, time+(maxValue-minValue));
+	}
+	else if (time<minValue)
+	{
+		_pPlot->setAxisScale(QwtPlot::xBottom, time, time+(maxValue-minValue));
+	}
+}
+
+/**
+ * The hits are always saved: the ones already played are displayed when the curve becomes visible.
+ */
+void GraphSubWindow::onHitIgnored(const MidiMessage& midiMessage)
+{
+	const int time = midiMessage.getSentTimestamp();
+	_curveIgnored->add(QPointF(time, midiMessage.getValue()), IgnoredInfo{midiMessage.padType, midiMessage.getIgnoreReason()});
+
+	if (_curveIgnored->isVisible())
+	{
+		showTime(time);
+		_pPlot->setLastTime(time);
+		if (_bRedrawState)
+		{
+			_pRedrawTimer->start(_redrawPeriod);
+		}
+	}
+}
+
 void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)
 {
 	int index = _curveHiHatPosition->updateMarkers(pos);
@@ -346,6 +419,12 @@ void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)
 		float latency = _curveLatency->y(index);
 		boost::format fmtLatency("%d (ms)");
 		_curveLatency->setMarkerInformationLabel((fmtLatency%latency).str());
+	}
+
+	index = _curveIgnored->updateMarkers(pos);
+	if (index>=0)
+	{
+		_curveIgnored->setMarkerInformationLabel((boost::format("%d")%_curveIgnored->y(index)).str());
 	}
 
 	EProPlotCurve::Dict::iterator it = _curves.begin();
@@ -405,6 +484,7 @@ void GraphSubWindow::loadCurveVisibility()
 	setCurveVisibility(_curves[Pad::BASS_DRUM], _pUserSettings->isCurveVisible(UserSettings::CURVE_BASS_PEDAL));
 	setCurveVisibility(_curves[Pad::UNKNOWN], _pUserSettings->isCurveVisible(UserSettings::CURVE_UNKNOWN));
 	setCurveVisibility(_curveLatency, _pUserSettings->isCurveVisible(UserSettings::CURVE_LATENCY));
+	setCurveVisibility(_curveIgnored, _pUserSettings->isCurveVisible(UserSettings::CURVE_IGNORED));
 }
 
 void GraphSubWindow::saveCurveVisibility()
@@ -425,6 +505,7 @@ void GraphSubWindow::saveCurveVisibility()
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_BASS_PEDAL, _curves[Pad::BASS_DRUM]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_UNKNOWN, _curves[Pad::UNKNOWN]->isVisible());
 	_pUserSettings->setCurveVisibility(UserSettings::CURVE_LATENCY, _curveLatency->isVisible());
+	_pUserSettings->setCurveVisibility(UserSettings::CURVE_IGNORED, _curveIgnored->isVisible());
 
 }
 

@@ -195,6 +195,10 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 	clearActiveNotes();
 	_hitFilter.reset();
 
+	// The clock restarts at 0: an old message would block the buffer
+	_inputBufferedMessages.clear();
+	_falseHits.clear();
+
 	Pm_Initialize();
 
 #define INPUT_BUFFER_SIZE 0 // if INPUT_BUFFER_SIZE is 0, PortMidi uses a default value
@@ -476,6 +480,10 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 
 	// Send the message
 	sendMidiMessage(currentMsg);
+	if (currentMsg.isNoteOnMsg() && currentMsg.isIgnored())
+	{
+		notifyIgnoredHit(currentMsg);
+	}
 
 	// Saving the sended message
 	if (currentMsg.isNoteOnMsg())
@@ -582,11 +590,19 @@ void MidiEngine::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesyst
 /**
  * The false hits are removed before the input buffer: the other features (flams, chameleon...) only see the real hits.
  */
-bool MidiEngine::isFalseHit(const MidiMessage& midiMessage)
+bool MidiEngine::isFalseHit(MidiMessage& midiMessage)
 {
 	if (midiMessage.isNoteOnMsg())
 	{
-		return _hitFilter.onNoteOn(midiMessage.getChannel(), midiMessage.getOriginalNote(), midiMessage.getValue(), midiMessage.getTimestamp()).result!=HitFilter::KEPT;
+		const HitFilter::Result result = _hitFilter.onNoteOn(midiMessage.getChannel(), midiMessage.getOriginalNote(), midiMessage.getValue(), midiMessage.getTimestamp()).result;
+		if (result==HitFilter::KEPT)
+		{
+			return false;
+		}
+
+		midiMessage.ignore(result==HitFilter::IGNORED_MASK_TIME ? MidiMessage::IGNORED_BECAUSE_MASK_TIME : MidiMessage::IGNORED_BECAUSE_RETRIG);
+		_falseHits.push_back(midiMessage);
+		return true;
 	}
 
 	if (midiMessage.isNoteOffMsg())
@@ -594,6 +610,15 @@ bool MidiEngine::isFalseHit(const MidiMessage& midiMessage)
 		return !_hitFilter.onNoteOff(midiMessage.getChannel(), midiMessage.getOriginalNote());
 	}
 	return false;
+}
+
+/**
+ * The time is the one the hit would have been sent at, like the other hits.
+ */
+void MidiEngine::notifyIgnoredHit(MidiMessage& midiMessage)
+{
+	midiMessage.setSentTimestamp(static_cast<PtTimestamp>(_midiClock.elapsed()));
+	emit signalHitIgnored(midiMessage);
 }
 
 /**
@@ -893,7 +918,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 						&& currentControlPos >= pElHihatPedal->cancelOpenHitThreshold->get() 
 						&& currentMsg.getValue()<pElHihatPedal->cancelOpenHitVelocity->get())
 				{
-					currentMsg.ignore(MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL);
+					currentMsg.ignore(MidiMessage::IGNORED_BECAUSE_OPEN);
 				}
 				else if (currentMsg.getTimestamp() <= pElHihatPedal->getFootCancelTimeLimit() && currentMsg.getValue() < pElHihatPedal->footCancelVelocity->get())
 				{
@@ -1154,6 +1179,12 @@ void MidiEngine::popInputBuffer(PtTimestamp timestamp)
 				break;
 			}
 		}
+	}
+
+	while (!_falseHits.empty() && timestamp-_falseHits.front().getTimestamp()>=_inputBufferLength)
+	{
+		notifyIgnoredHit(_falseHits.front());
+		_falseHits.pop_front();
 	}
 }
 

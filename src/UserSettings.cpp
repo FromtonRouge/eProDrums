@@ -26,7 +26,7 @@ UserSettings::CurveVisibility UserSettings::CURVE_HIHAT_ACCELERATION	= 1<<1;
 UserSettings::CurveVisibility UserSettings::CURVE_HIHAT					= 1<<2;
 UserSettings::CurveVisibility UserSettings::CURVE_HIHAT_PEDAL			= 1<<3;
 UserSettings::CurveVisibility UserSettings::CURVE_CRASH					= 1<<4;
-// 1<<5 was the alternate crash
+UserSettings::CurveVisibility UserSettings::CURVE_IGNORED				= 1<<5; // Was the alternate crash before the version 1
 UserSettings::CurveVisibility UserSettings::CURVE_RIDE					= 1<<6;
 UserSettings::CurveVisibility UserSettings::CURVE_TOM1					= 1<<7;
 UserSettings::CurveVisibility UserSettings::CURVE_TOM2					= 1<<8;

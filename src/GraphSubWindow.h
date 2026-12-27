@@ -74,6 +74,7 @@ public:
 public Q_SLOTS:
 	void onTimeChange(int ms);
 	void onUpdatePlot(const MidiMessage&);
+	void onHitIgnored(const MidiMessage&);
 	void onLeftMouseClicked(const QPoint&);
 	void onRedrawCurves();
 	void onHiHatStartMoving(int movingState, int pos, int timestamp);
@@ -82,7 +83,9 @@ public Q_SLOTS:
 	void onRectSelection(bool);
 
 private:
-	QString getHiHatInfo(const QPointF& point, const QPoint& pointInPixel) const;
+	QString getInfo(const QPointF& point, const QPoint& pointInPixel) const;
+	int findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const;
+	void showTime(int time);
 
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
@@ -102,6 +105,7 @@ private:
 	HiHatPositionCurve*	_curveHiHatPosition;
 	EProPlotCurve*		_curveHiHatAcceleration;
 	EProPlotCurve*		_curveLatency;
+	EProPlotCurve*		_curveIgnored;	///< Hits not sent, hidden by default
 	EProPlotCurve::Dict	_curves;
 
 	QwtPlotMarker*		_pPlotMarker;
