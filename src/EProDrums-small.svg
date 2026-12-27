@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+	<!-- Icon of eProDrums below 32 pixels: less details -->
+	<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46566a"/><stop offset="1" stop-color="#232b36"/></linearGradient></defs>
+	<rect width="256" height="256" rx="52" fill="url(#tile)"/>
+	<path d="M20 128V188.0A108 46 0 0 0 74.6 228.0V128z" fill="#ff5a55"/>
+	<path d="M74 128V227.8A108 46 0 0 0 128.6 234.0V128z" fill="#ffd43b"/>
+	<path d="M128 128V234.0A108 46 0 0 0 182.6 227.7V128z" fill="#4d9bff"/>
+	<path d="M182 128V227.8A108 46 0 0 0 236 188.0V128z" fill="#4fd06b"/>
+	<ellipse cx="128" cy="128" rx="108" ry="46" fill="#ffffff"/>
+	<path d="M128 124L46 36M128 124L210 36" fill="none" stroke="#ffb84d" stroke-width="26" stroke-linecap="round"/>
+</svg>

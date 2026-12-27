@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+	<!-- Icon of eProDrums, from 32 pixels. EProDrums.png and EProDrums.ico are made from it -->
+	<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34404f"/><stop offset="1" stop-color="#161b22"/></linearGradient></defs>
+	<rect x="6" y="6" width="244" height="244" rx="56" fill="url(#tile)" stroke="#6b7a8d" stroke-width="5"/>
+	<g transform="translate(11 9) scale(0.914)">
+	<path d="M26 124V188.0A102 46 0 0 0 77.6 228.0V124z" fill="#ff5a55"/>
+	<path d="M77 124V227.8A102 46 0 0 0 128.6 234.0V124z" fill="#ffd43b"/>
+	<path d="M128 124V234.0A102 46 0 0 0 179.6 227.7V124z" fill="#4d9bff"/>
+	<path d="M179 124V227.8A102 46 0 0 0 230 188.0V124z" fill="#4fd06b"/>
+	<path d="M26 182c0 26 46 46 102 46s102-20 102-46v14c0 26-46 46-102 46s-102-20-102-46z" fill="#aab4c0"/>
+	<path d="M26 124c0 26 46 46 102 46s102-20 102-46v14c0 26-46 46-102 46s-102-20-102-46z" fill="#8b97a5"/>
+	<ellipse cx="128" cy="124" rx="102" ry="46" fill="#c5cdd6"/>
+	<ellipse cx="128" cy="123" rx="87" ry="36" fill="#ffffff"/>
+	<path d="M150 128L42 26M106 128L214 26" fill="none" stroke="#f2b04c" stroke-width="18" stroke-linecap="round"/>
+	<ellipse cx="151" cy="129" rx="17" ry="12.6" fill="#ffe0a3" transform="rotate(43 151 129)"/>
+	<ellipse cx="105" cy="129" rx="17" ry="12.6" fill="#ffe0a3" transform="rotate(-43 105 129)"/>
+	</g>
+</svg>

@@ -1,4 +1,2 @@
-Icons
-	Fugue Icons (C) 2013 Yusuke Kamiyamane. All rights reserved.
-	Aha-Soft : http://www.aha-soft.com
-
+eProDrums
+	https://github.com/FromtonRouge/eProDrums

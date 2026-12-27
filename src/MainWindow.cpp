@@ -105,6 +105,7 @@ MainWindow::MainWindow():
 
 	setupUi(this);
 	setWindowTitle(QApplication::applicationName());
+	setWindowIcon(Icons::getApplication());
 
 	// Proxy model for Pad Settings
 	_pProxyModel = new ParamItemProxyModel(this);

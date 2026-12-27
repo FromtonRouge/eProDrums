@@ -42,8 +42,3 @@ Installation
 There is no installer to download at the moment. [INSTALL.md](INSTALL.md) explains how to build the application and its Windows installer from the source code.
 
 For a game on the same computer, such as YARG, you also need a virtual midi cable: [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
-
-Icons
------
-
-Fugue Icons (C) 2013 Yusuke Kamiyamane, and [Aha-Soft](http://www.aha-soft.com). See [about.txt](src/doc/about.txt).

@@ -1865,6 +1865,17 @@ TEST(window, "theme and icons")
 		return count?sum/count:-1;
 	};
 
+	// Icon of the application: the drum is in the middle, the corners are transparent
+	const QIcon& icon = bench.pWindow->windowIcon();
+	CHECK_EQUAL(int(icon.availableSizes().size()), 9);
+	for (int size : {16, 32, 256})
+	{
+		const QImage image = icon.pixmap(QSize(size, size), 1.).toImage();
+		CHECK_EQUAL(image.width(), size);
+		CHECK(image.pixelColor(size/2, size/2).lightness()>150);
+		CHECK(image.pixelColor(0, 0).alpha()<50);
+	}
+
 	// In color, except when it is disabled
 	const auto getSaturation = [](QIcon::Mode mode)
 	{

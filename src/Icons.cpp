@@ -165,3 +165,18 @@ QIcon Icons::get(Type type)
 {
 	return QIcon(new Engine(type));
 }
+
+QIcon Icons::getApplication()
+{
+	QIcon icon;
+	for (int size : {16, 20, 24, 32, 40, 48, 64, 128, 256}) // Same as EProDrums.ico
+	{
+		QPixmap pixmap(size, size);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		QSvgRenderer(QString(size<32?":/EProDrums-small.svg":":/EProDrums.svg")).render(&painter);
+		painter.end();
+		icon.addPixmap(pixmap);
+	}
+	return icon;
+}

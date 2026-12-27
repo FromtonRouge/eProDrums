@@ -66,4 +66,7 @@ namespace Icons
 	};
 
 	QIcon get(Type type);
+
+	/// Icon of the application, with less details in the small sizes
+	QIcon getApplication();
 }

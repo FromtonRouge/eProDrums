@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/">
-    <file>EProDrums.png</file>
+    <file>EProDrums.svg</file>
+    <file>EProDrums-small.svg</file>
   </qresource>
 </RCC>

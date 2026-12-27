@@ -16,10 +16,6 @@
   <property name="windowTitle">
    <string>eProDrums</string>
   </property>
-  <property name="windowIcon">
-   <iconset resource="EProDrums.qrc">
-    <normaloff>:/EProDrums.png</normaloff>:/EProDrums.png</iconset>
-  </property>
   <widget class="QWidget" name="centralwidget">
    <layout class="QVBoxLayout" name="layoutGraph">
     <property name="spacing">
