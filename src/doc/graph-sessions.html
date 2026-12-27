@@ -29,10 +29,11 @@
 <p>The graph shows the last seconds that you played. Open the <b>Settings</b>, page <b>Curve</b>, to choose how it moves:</p>
 <p align="center"><img src="images/screen-settings-curve.png" alt="Page Curve of the settings" /></p>
 <ul>
-<li><b>Page by page</b>: the graph is filled from left to right. When it is full, it starts again with an empty page. This is the default mode.</li>
-<li><b>Continuous, the latest hit on the right</b>: the graph moves with your hits. The latest one is always on the right, and the previous ones stay visible on the left. At the start the graph is empty: it is filled from the left, then it begins to move.</li>
+<li><b>Page by page</b>: the graph is filled from left to right. When it is full, it starts again with an empty page. This is the default mode. The graph is drawn when nothing is received for a short time: while the hi-hat pedal moves, it can wait.</li>
+<li><b>Continuous, the latest hit on the right</b>: the graph moves with your hits. The latest one is always on the right, and the previous ones stay visible on the left. At the start the graph is empty: it is filled from the left, then it begins to move. It is the best mode if you move the hi-hat pedal all the time: the graph never waits.</li>
 </ul>
-<p>The change is immediate. If you zoom, the graph keeps your zoom while it moves. <b>Curve window length</b> is the number of seconds displayed without zoom: a new length is used after <b>Reset Zoom</b>, in the menu of the graph, or at the next start.</p>
+<p>The change is immediate. If you zoom, the graph keeps your zoom while it moves. <b>Curve window length</b> is the number of seconds displayed without zoom: a new length is used after <b>Reset Zoom</b>, in the menu of the graph, or at the next start. <b>Refresh period</b> is the time between two drawings, or the time to wait in the mode page by page: 25 ms is right for most computers.</p>
+<p>The duration of the session does not change the speed of the graph: you can play for several hours. When the window is minimized, the graph is not drawn, but your hits are still corrected, sent to the game and recorded.</p>
 <h3>Mouse</h3>
 <p>Only the time can be zoomed or moved: the full height of the graph is always visible.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
@@ -198,7 +199,7 @@
 <li>When you are satisfied, click on <b>Start</b> to go back to the drum kit.</li>
 </ol>
 <p>Menu File, then <b>Save Session...</b> writes the session in a file, and <b>Open Session...</b> displays it later, without the drum kit. So you can record at your drum kit and work on the settings somewhere else. Nothing is sent to the game during a replay.</p>
-<p>A new session begins with the first message received after a click on Start: save the previous one before if you want to keep it.</p>
+<p>A new session begins with the first message received after a click on Start: save the previous one before if you want to keep it. A session keeps up to 1 million messages, several hours if the pedal does not move all the time. After that you can still play, but the end is not recorded: for a very long evening, click on Stop, then on Start from time to time.</p>
 <hr />
 <p>Previous: <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a> | <a href="index.html">Contents</a></p>
 </body>
