@@ -207,3 +207,93 @@ TEST(hihat, "bow always closed, accent on the edge")
 	player.hitHiHat(2000, 30, NOTE_HIHAT_BOW);
 	CHECK_EQUAL(player.takeNotes(), Notes{OPEN, CLOSED, CLOSED, OPEN, CLOSED});
 }
+
+/// Slot with the detection by speed only
+static Slot::Ptr createSpeedSlot()
+{
+	const Slot::Ptr pSlot = createHiHatSlot();
+	Pedal& rPedal = getPedal(pSlot);
+	rPedal.isBlueDetectionBySpeed->set(true);
+	rPedal.openSpeed->set(330);
+	rPedal.closeSpeed->set(-330);
+	return pSlot;
+}
+
+/// Regular movement of 5 measures, one every 20 ms, with a hit at any time between the measures. The last hit gives the state
+static int playMovement(const Slot::Ptr& pSlot, int from, int step, int hitTime, int padType)
+{
+	Player player(pSlot);
+	player.movePedal(1000, 0); // The slot keeps the state of the previous movement
+	bool bHit = false;
+	for (int i=0; i<5; ++i)
+	{
+		const int time = 2000+20*i;
+		if (!bHit && hitTime<=time)
+		{
+			player.hit(hitTime, padType);
+			bHit = true;
+		}
+		player.movePedal(time, from+step*i);
+	}
+	player.hitHiHat(2300);
+	return player.takeNotes().back();
+}
+
+TEST(hihat, "a hit does not change the speed of the pedal")
+{
+	const Slot::Ptr pSlot = createSpeedSlot();
+	for (int padType : {Pad::HIHAT, Pad::SNARE})
+	{
+		for (int hitTime=2021; hitTime<=2060; ++hitTime)
+		{
+			CHECK_EQUAL(playMovement(pSlot, 12, 4, hitTime, padType), CLOSED);	// 200 unit/s
+			CHECK_EQUAL(playMovement(pSlot, 12, 8, hitTime, padType), OPEN);	// 400 unit/s
+		}
+	}
+}
+
+TEST(hihat, "a hit does not change the speed of the pedal when it closes")
+{
+	const Slot::Ptr pSlot = createSpeedSlot();
+	for (int hitTime : {2041, 2050, 2055, 2059, 2060})
+	{
+		for (int step : {-4, -8})
+		{
+			Player player(pSlot);
+			player.movePedal(1000, 12);
+			player.movePedal(1010, 60); // Open
+			player.movePedal(2000, 60);
+			player.movePedal(2020, 60+step);
+			player.movePedal(2040, 60+2*step);
+			player.hit(hitTime, Pad::SNARE);
+			player.movePedal(2060, 60+3*step);
+			player.hitHiHat(2300);
+			CHECK_EQUAL(player.takeNotes().back(), step==-4?OPEN:CLOSED);
+		}
+	}
+}
+
+TEST(hihat, "a hit does not change the acceleration of the pedal")
+{
+	const Slot::Ptr pSlot = createHiHatSlot();
+	Pedal& rPedal = getPedal(pSlot);
+	rPedal.isBlueDetectionByAcceleration->set(true);
+	rPedal.openAcceleration->set(20000);
+	rPedal.closeAcceleration->set(-20000);
+	for (int hitTime=2021; hitTime<=2060; ++hitTime)
+	{
+		CHECK_EQUAL(playMovement(pSlot, 12, 4, hitTime, Pad::SNARE), CLOSED);
+	}
+}
+
+TEST(hihat, "a hit in the same millisecond does not hide the position of the pedal")
+{
+	const Slot::Ptr pSlot = createHiHatSlot();
+	getPedal(pSlot).isBlueDetectionByPosition->set(true);
+	Player player(pSlot);
+	player.movePedal(1000, 0);
+	player.hit(1200, Pad::SNARE);
+	player.movePedal(1200, 90);
+	player.hitHiHat(1300);
+	CHECK_EQUAL(player.takeNotes().back(), OPEN);
+}

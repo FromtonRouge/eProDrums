@@ -585,17 +585,18 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 		pHiHatPedal->setCurrentControlAcceleration(currentMsg.hiHatAcceleration);
 		pHiHatPedal->setCurrentJerk(currentMsg.hiHatJerk);
 
-		// Moving state
+		// Moving state, a hit after the last measure shows that the pedal was still there
+		const int startTime = _currentHiHatMsgControl.getTimestamp();
 		switch (movingState)
 		{
 		case HiHatPedalElement::MS_START_CLOSE:
 			{
-				emit signalHiHatStartMoving(movingState, pHiHatPedal->getPositionOnCloseBegin(), _lastHiHatMsgControl.getTimestamp());
+				emit signalHiHatStartMoving(movingState, pHiHatPedal->getPositionOnCloseBegin(), startTime);
 				break;
 			}
 		case HiHatPedalElement::MS_START_OPEN:
 			{
-				emit signalHiHatStartMoving(movingState, pHiHatPedal->getPositionOnOpenBegin(), _lastHiHatMsgControl.getTimestamp());
+				emit signalHiHatStartMoving(movingState, pHiHatPedal->getPositionOnOpenBegin(), startTime);
 				break;
 			}
 		default:
@@ -608,6 +609,7 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 	}
 	else
 	{
+		// Only for the display: a hit is not a measure of the pedal, the speed of the next movement must not depend on it
 		_currentHiHatMsgControl = _lastHiHatMsgControl;
 		_currentHiHatMsgControl.setTimestamp(currentMsg.getTimestamp());
 		computeSpeedAccelAndJerk(_lastHiHatMsgControl, _currentHiHatMsgControl);
@@ -639,7 +641,6 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 				break;
 			}
 		}
-		_lastHiHatMsgControl = _currentHiHatMsgControl;
 	}
 	else if (currentMsg.isControllerMsg() && currentMsg.getOutputNote() == DEFAULT_NOTE_MSG_CTRL)
 	{
