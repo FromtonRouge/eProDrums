@@ -33,6 +33,7 @@
 #include <qwt_plot_marker.h>
 #include <qwt_text.h>
 
+#include <QLocale>
 #include <QPen>
 #include <QMenu>
 #include <QMouseEvent>
@@ -40,6 +41,20 @@
 #include <boost/format.hpp>
 
 Q_DECLARE_METATYPE(EProPlotCurve*);
+
+namespace
+{
+	/// Time in ms with all its digits. Qwt keeps only 6 of them: 1.2e+06 after 20 minutes
+	class TimeScaleDraw : public QwtScaleDraw
+	{
+	public:
+		virtual QwtText label(double value) const override
+		{
+			const double time = std::round(value*1000)/1000; // Decimals only when the zoom is very high
+			return QLocale().toString(time, 'f', QLocale::FloatingPointShortest);
+		}
+	};
+}
 
 const QColor EProPlot::COLOR_BACKGROUND(24, 28, 32);
 
@@ -56,6 +71,7 @@ EProPlot::EProPlot(QWidget* pParent, int plotTimeWindow)
     setAxisScale(QwtPlot::yLeft, 0, 127, 30);
     setAxisMaxMinor(QwtPlot::yLeft, 2);
     setAxisScale(QwtPlot::xBottom, 0, plotTimeWindow, 1000);
+	setAxisScaleDraw(QwtPlot::xBottom, new TimeScaleDraw);
 
     setCanvasBackground(COLOR_BACKGROUND);
 

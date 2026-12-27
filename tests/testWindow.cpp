@@ -85,6 +85,7 @@
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
+#include <qwt_scale_draw.h>
 #include <qwt_scale_widget.h>
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
@@ -1723,6 +1724,34 @@ TEST(window, "scrolling of the graph")
 
 	select(1, 0);
 	CHECK(!QSettings().value("ContinuousScrolling").toBool());
+}
+
+TEST(window, "times of a long session")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto getLabel = [&](double value) {return pPlot->axisScaleDraw(QwtPlot::xBottom)->label(value).text();};
+	const QLocale locale;
+	for (int time : {0, 5000, 999000, 1200000, 1201500, 1200050, 1234567, 36000000})
+	{
+		CHECK_EQUAL(getLabel(time).toStdString(), locale.toString(time).toStdString());
+	}
+	CHECK_EQUAL(getLabel(1200000.5).toStdString(), locale.toString(1200000.5, 'f', 1).toStdString());
+	CHECK_EQUAL(getLabel(0.1+0.2).toStdString(), locale.toString(0.3, 'f', 1).toStdString()); // Without rounding error
+
+	// All the labels of the axis are different
+	for (double length : {5000., 200., 5.})
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, 1200000, 1200000+length);
+		pPlot->replot();
+		QStringList labels;
+		for (double tick : pPlot->axisScaleDiv(QwtPlot::xBottom).ticks(QwtScaleDiv::MajorTick))
+		{
+			labels << getLabel(tick);
+		}
+		CHECK(labels.size()>=3);
+		CHECK_EQUAL(labels.removeDuplicates(), 0);
+	}
 }
 
 TEST(window, "zoom of the graph")
