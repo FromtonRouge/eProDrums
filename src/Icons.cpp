@@ -100,6 +100,11 @@ namespace
 		case Icons::PLAY: return {"", NONE, "", NONE, "M7 4.5v15l12.5-7.5z", GREEN};
 		case Icons::STOP: return {"", NONE, "", NONE, "M6.5 6h11a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5z", RED};
 		case Icons::METRONOME: return {"M9 3.5h6l4 17h-14z", ORANGE, "M6.3 15h11.4", ORANGE, "M11.4 14.4l7.4-9.6 1.4 1.1-7.4 9.6z", RED};
+		case Icons::TRIGGER: return {"M12 13a8.5 3.8 0 1 0 0 7.6 8.5 3.8 0 0 0 0-7.6z", BLUE, "M12 9v-5.5 M6.8 9.8l-3-4 M17.2 9.8l3-4", ORANGE, "", NONE};
+		case Icons::DRUM: return {"M3.5 10.5v6.5c0 2 3.8 3.5 8.5 3.5s8.5-1.5 8.5-3.5v-6.5c0 2-3.8 3.5-8.5 3.5s-8.5-1.5-8.5-3.5z", RED, "M20.5 10.5c0 2-3.8 3.5-8.5 3.5s-8.5-1.5-8.5-3.5 3.8-3.5 8.5-3.5 8.5 1.5 8.5 3.5z", RED, "M19.9 2.6l1.1 1.4-8.1 6.9a1.3 1.3 0 0 1-1.6-2z", ORANGE};
+		case Icons::GRAPH: return {"", NONE, "M4 4v16h16", GRAY, "M7.5 10h2v8h-2z M12 6h2v12h-2z M16.5 12h2v6h-2z", TEAL};
+		case Icons::SLOTS: return {"M4.5 4h15a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-3.5a1 1 0 0 1 1-1z", PURPLE, "M4 14.5h16 M4 19.5h16", GRAY, "", NONE};
+		case Icons::GAME: return {"M7.5 7h9c3 0 5 3.5 5 8 0 4-3 4.5-5 1.5h-9c-2 3-5 2.5-5-1.5 0-4.5 2-8 5-8z", GREEN, "M8 9.8v4 M6 11.8h4", GREEN, "M14.6 11.6a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z M17.4 9.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", ORANGE};
 		default: return {"", NONE, "", NONE, "", NONE};
 		}
 	}

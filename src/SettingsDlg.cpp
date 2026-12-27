@@ -27,6 +27,7 @@
 #include "TriggerItemDelegate.h"
 #include "TriggerItemModel.h"
 #include "Settings.h"
+#include "Icons.h"
 #include "MidiMessage.h"
 #include "YargListener.h"
 
@@ -57,11 +58,18 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 {
 	setupUi(this);
 
-	// Setting item index data
+	// Setting item index data, same order as SettingIndex
+	const Icons::Type icons[] = {Icons::TRIGGER, Icons::DRUM, Icons::GRAPH, Icons::SLOTS, Icons::GAME};
+	treeWidget->setRootIsDecorated(false); // No child
+	treeWidget->setIconSize(QSize(18, 18));
 	for (int i=0;i<treeWidget->topLevelItemCount();++i)
 	{
 		QTreeWidgetItem* p =treeWidget->topLevelItem(i);
 		p->setData(0, Qt::UserRole, i);
+		if (i<int(std::size(icons)))
+		{
+			p->setIcon(0, Icons::get(icons[i]));
+		}
 	}
 
 	// boost connections

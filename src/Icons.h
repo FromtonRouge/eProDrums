@@ -57,6 +57,11 @@ namespace Icons
 		PLAY,
 		STOP,
 		METRONOME,
+		TRIGGER,
+		DRUM,
+		GRAPH,
+		SLOTS,
+		GAME,
 		TYPE_COUNT
 	};
 

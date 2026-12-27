@@ -419,6 +419,10 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 		{
 			timer.stop();
 			QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+			for (int i=0; i<pTree->topLevelItemCount(); ++i)
+			{
+				CHECK(!pTree->topLevelItem(i)->icon(0).isNull());
+			}
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
 			CHECK(pDialog->findChild<QWidget*>("pageYarg")->isVisible());
 			const QLabel* pResult = pDialog->findChild<QLabel*>("labelYargDirResult");
