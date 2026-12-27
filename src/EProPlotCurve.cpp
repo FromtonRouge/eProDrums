@@ -222,11 +222,26 @@ int EProPlotCurve::findClosestPoint(const QPoint& pos) const
 	return result;
 }
 
+TimeIndex::Range EProPlotCurve::getVisibleRange(const QwtScaleMap& xMap, const QRectF& canvasRect, double offset) const
+{
+	const int MARGIN = 10; // Pixels, for the width of the sticks and of the symbols
+	const EProPlotData* pData = static_cast<const EProPlotData*>(data());
+	return pData->getRange(xMap.invTransform(canvasRect.left()-MARGIN)-offset, xMap.invTransform(canvasRect.right()+MARGIN)-offset);
+}
+
 /**
  * Each point is drawn in the lane of its owner.
  */
-void EProPlotCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const
+void EProPlotCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int, int) const
 {
+	const TimeIndex::Range range = getVisibleRange(xMap, canvasRect);
+	if (range.isEmpty())
+	{
+		return;
+	}
+	const int from = range.from;
+	const int to = range.to;
+
 	const EProPlot* pPlot = getLanePlot();
 	if (!pPlot)
 	{
@@ -250,8 +265,7 @@ void EProPlotCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, cons
 		return;
 	}
 
-	const int last = to<0 ? int(dataSize())-1 : to;
-	for (int i=from; i<=last; ++i)
+	for (int i=from; i<=to; ++i)
 	{
 		const double x = xMap.transform(this->x(i));
 		const int lane = getLane(i);

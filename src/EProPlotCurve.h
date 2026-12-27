@@ -25,6 +25,7 @@
 #include <QtCore/QVector>
 #include <QtCore/QPointF>
 
+#include "TimeIndex.h"
 #include "qwt_symbol.h"
 
 #include <boost/unordered_map.hpp>
@@ -94,6 +95,10 @@ public:
 
 protected:
 	virtual void drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const override;
+
+	/// Only the points displayed in the graph are drawn, a session can have a lot of points
+	/// @param offset Added to the times of the points when they are drawn
+	TimeIndex::Range getVisibleRange(const QwtScaleMap& xMap, const QRectF& canvasRect, double offset=0) const;
 
 private:
 	const EProPlot* getLanePlot() const;

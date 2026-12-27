@@ -54,6 +54,8 @@ set(EPRODRUMS_HEADERS
     EProPlotCurve.h
     EProPlotData.h
     EProPlotIntervalData.h
+    IntervalLayer.h
+    TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
     GraphSubWindow.h
@@ -145,6 +147,8 @@ set(EPRODRUMS_SOURCES
     EProPlotCurve.cpp
     EProPlotData.cpp
     EProPlotIntervalData.cpp
+    IntervalLayer.cpp
+    TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
     GraphSubWindow.cpp

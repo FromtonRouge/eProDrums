@@ -23,8 +23,7 @@
 #include "EProPlot.h"
 #include "EProPlotIntervalData.h"
 #include "EProPlotMarker.h"
-#include "qwt_plot_intervalcurve.h"
-#include "qwt_plot_histogram.h"
+#include "IntervalLayer.h"
 #include "qwt_plot.h"
 #include <qwt_scale_map.h>
 #include <QFontMetrics>
@@ -49,7 +48,7 @@ HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 
 	QColor colorMask(Qt::magenta);
 	colorMask.setAlpha(150);
-	_pLayerFootCanceMaskTime = new QwtPlotHistogram("Foot Cancel Mask Time");
+	_pLayerFootCanceMaskTime = new MaskLayer("Foot Cancel Mask Time");
 	_pLayerFootCanceMaskTime->setPen(QPen(QColor(Qt::magenta)));
 	_pLayerFootCanceMaskTime->setBrush(colorMask);
 	_pLayerFootCanceMaskTime->setStyle(QwtPlotHistogram::Outline);
@@ -57,7 +56,7 @@ HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 	_pLayerFootCanceMaskTime->setItemAttribute(Legend, false);
 	_pLayerFootCanceMaskTime->attach(pPlot);
 
-	_pLayerStateSecured = new QwtPlotIntervalCurve("Hi Hat secured");
+	_pLayerStateSecured = new IntervalLayer("Hi Hat secured");
 
 	QColor securedColor(255, 255, 150);
 	securedColor.setAlpha(170);
@@ -67,7 +66,7 @@ HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 	_pLayerStateSecured->setItemAttribute(Legend, false);
 	_pLayerStateSecured->attach(pPlot);
 
-	_pLayerStateClosed = new QwtPlotIntervalCurve("Hi Hat closed");
+	_pLayerStateClosed = new IntervalLayer("Hi Hat closed");
 	QColor closedColor(255, 255, 150);
 	closedColor.setAlpha(150);
 	_pLayerStateClosed->setBrush(closedColor);
@@ -76,7 +75,7 @@ HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 	_pLayerStateClosed->setItemAttribute(Legend, false);
 	_pLayerStateClosed->attach(pPlot);
 
-	_pLayerStateHalfOpen = new QwtPlotIntervalCurve("Hi Hat half open");
+	_pLayerStateHalfOpen = new IntervalLayer("Hi Hat half open");
 	QColor halfOpenColor(150, 255, 150);
 	halfOpenColor.setAlpha(150);
 	_pLayerStateHalfOpen->setBrush(halfOpenColor);
@@ -85,7 +84,7 @@ HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 	_pLayerStateHalfOpen->setItemAttribute(Legend, false);
 	_pLayerStateHalfOpen->attach(pPlot);
 
-	_pLayerStateOpen = new QwtPlotIntervalCurve("Hi Hat open");
+	_pLayerStateOpen = new IntervalLayer("Hi Hat open");
 	QColor openColor(100, 150, 255);
 	openColor.setAlpha(150);
 	_pLayerStateOpen->setBrush(openColor);

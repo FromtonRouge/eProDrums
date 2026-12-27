@@ -326,18 +326,14 @@ QString BeatCurve::getNumber(int index) const
 /**
  * The first beat of a measure is the brightest one.
  */
-void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap&, const QRectF& canvasRect, int from, int to) const
+void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap&, const QRectF& canvasRect, int, int) const
 {
-	if (to<0)
-	{
-		to = int(dataSize())-1;
-	}
-
+	const TimeIndex::Range range = getVisibleRange(xMap, canvasRect, _offset);
 	const bool bNumbers = hasNumbers();
 	double numberEnd = canvasRect.left();
 
 	pPainter->save();
-	for (int i=from; i<=to; ++i)
+	for (int i=range.from; i<=range.to; ++i)
 	{
 		const double x = qRound(xMap.transform(this->x(i)+_offset));
 		if (x<canvasRect.left() || x>canvasRect.right())

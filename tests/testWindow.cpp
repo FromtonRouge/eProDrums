@@ -33,9 +33,11 @@
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
 #include "BeatCurve.h"
+#include "HiHatPositionCurve.h"
 #include "PadMonitor.h"
 #include "TimeSpinBox.h"
 #include "TimeBar.h"
+#include "TimeIndex.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
@@ -2008,6 +2010,80 @@ TEST(window, "options of the songs in the graph")
 	CHECK(!QSettings().value("SongSections").toBool());
 	CHECK_EQUAL(int(pCurve->getSections().size()), 1); // Only hidden
 	pCurve->setVisible(false);
+}
+
+TEST(window, "points displayed in the graph")
+{
+	TimeIndex index;
+	CHECK(index.getRange(0, 100).isEmpty());
+
+	// Some points are late, like the beats of a song
+	std::vector<double> times;
+	for (int i=0; i<2000; ++i)
+	{
+		times.push_back(i*10-(i%7==3 ? 45 : 0));
+		index.add(times.back());
+	}
+	bool bComplete = true;
+	bool bNeighbours = true;
+	bool bShort = true;
+	for (int begin=-500; begin<21000; begin+=333)
+	{
+		for (int length : {0, 7, 100, 5000})
+		{
+			const TimeIndex::Range range = index.getRange(begin, begin+length);
+			for (int i=0; i<int(times.size()); ++i)
+			{
+				bComplete = bComplete && (times[i]<begin || times[i]>begin+length || (i>=range.from && i<=range.to));
+			}
+			bNeighbours = bNeighbours && (range.from==0 || times[range.from]<begin) && (range.to==int(times.size())-1 || times[range.to]>begin+length);
+			bShort = bShort && range.to-range.from<=length/10+20;
+		}
+	}
+	CHECK(bComplete);
+	CHECK(bNeighbours);
+	CHECK(bShort);
+	index.clear();
+	CHECK(index.getRange(0, 100).isEmpty());
+}
+
+TEST(window, "a long session is drawn like a short one")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	HiHatPositionCurve* pPosition = dynamic_cast<HiHatPositionCurve*>(bench.getCurve("Hi Hat Position"));
+	EProPlotCurve* pHiHat = dynamic_cast<EProPlotCurve*>(bench.getCurve("Hi-hat"));
+	EProPlotCurve* pSnare = dynamic_cast<EProPlotCurve*>(bench.getCurve("Snare"));
+	pPosition->activateFootCancel(true);
+	pPosition->showFootCancelLayers(true);
+	const auto getImage = [&](int begin, int end)
+	{
+		pPlot->clear();
+		pPosition->setHiHatState(HiHatPositionCurve::HHS_CLOSED);
+		for (int t=begin; t<end; t+=20)
+		{
+			pPosition->setHiHatState(HiHatPositionCurve::HiHatState(t/400%4));
+			pPosition->add(QPointF(t, 20+t/20%50*2));
+			if (t%400==0)
+			{
+				pPosition->addFootCancelInfo(t+100, 150, 90);
+				pHiHat->add(QPointF(t+50, 100));
+				pSnare->add(QPointF(t+7, 80));
+			}
+		}
+		pPlot->setAxisScale(QwtPlot::xBottom, 100007, 105007);
+		pPlot->replot();
+		pPlot->updateLayout();
+		return pPlot->canvas()->grab().toImage();
+	};
+
+	for (bool bLanes : {true, false})
+	{
+		pPlot->setLanesVisible(bLanes);
+		const QImage expected = getImage(97600, 107200); // A little more than the visible part
+		CHECK(getImage(0, 200000)==expected);
+		CHECK(getImage(0, 97600)!=expected);
+	}
 }
 
 TEST(window, "scrolling of the graph")

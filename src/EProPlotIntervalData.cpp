@@ -41,11 +41,13 @@ QRectF EProPlotIntervalData::boundingRect() const
 void EProPlotIntervalData::add(const QwtIntervalSample& interval)
 {
 	_data.push_back(interval);
+	_index.add(interval.value);
 }
 
 void EProPlotIntervalData::clear()
 {
 	_data.clear();
+	_index.clear();
 }
 
 void EProPlotIntervalData::increaseAllIntervallsOnTheLeft(double width)

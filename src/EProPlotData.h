@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "TimeIndex.h"
+
 #include <qwt_series_data.h>
 
 #include <QtCore/QPointF>
@@ -47,9 +49,12 @@ public:
 	virtual QPointF sample(size_t i) const {return _data[i];}
 	virtual QRectF boundingRect() const;
 
+	TimeIndex::Range getRange(double begin, double end) const {return _index.getRange(begin, end);}
+
 private:
 	Data _data;
 	UserData _userData;
+	TimeIndex _index;
 	double _yMin;
 	double _yMax;
 };
