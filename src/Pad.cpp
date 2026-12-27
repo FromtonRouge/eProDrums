@@ -267,7 +267,7 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 
 	const boost::shared_ptr<Pad>& pFlamElement = drumKit[typeFlam->get()];
 
-	// Note: In buffer case, pNext != NULL, NULL otherwise
+	// Note: pNext is NULL if no other hit of this pad is waiting in the buffer. Only used to keep a ghost note that starts a flam
 	if (pCurrent->getValue() <= ghostVelocityLimit->get())
 	{
 		bool bDoGhostNoteTest = true;
@@ -297,24 +297,9 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 	}
 	else if (isFlamActivated->get())
 	{
-		// If the next hit is not a ghost note
-		if (pNext && pNext->getValue() > ghostVelocityLimit->get())
+		// Always compared with the last hit, with or without buffer: the result must not depend on the other waiting hits
+		if (!history.empty())
 		{
-			if (history.empty() || isFlamAllowed(history[0], *pCurrent))
-			{
-				float y = 0.f;
-				int timeDiff = pCurrent->getAbsTimeDiff(*pNext);
-				int nextValue = pNext->getValue();
-				if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (nextValue==127 || nextValue >= int(pCurrent->getValue()*y)))
-				{
-					pNext->changeNoteTo(pFlamElement.get());
-				}
-			}
-		}
-		else if (!history.empty())
-		{
-			// No buffer code
-			// Get the last hit
 			const MidiMessage& rLast = history.front();
 			if (!rLast.isAlreadyModified())
 			{

@@ -1358,7 +1358,7 @@ MidiMessage* MidiEngine::getNextMessage(const boost::shared_ptr<Pad>& pElement, 
 	while (it!=_inputBufferedMessages.end())
 	{
 		MidiMessage& r = *(it++);
-		if (r.getMsgType() == msgType && pElement->isA(r.getOriginalNote()))
+		if (&r!=_pTransformed && r.getMsgType() == msgType && pElement->isA(r.getOriginalNote()))
 		{
 			pResult = &r;
 			break;
@@ -1388,7 +1388,9 @@ void MidiEngine::popInputBuffer(PtTimestamp timestamp)
 			// Is it time to transform and send buffered messages ?
 			if (timestamp - midiMessage.getTimestamp() >= _inputBufferLength)
 			{
+				_pTransformed = &midiMessage;
 				transform(midiMessage);
+				_pTransformed = NULL;
 				_inputBufferedMessages.pop_front();
 			}
 			else

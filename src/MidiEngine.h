@@ -130,6 +130,7 @@ private:
 	size_t		_countLatency;
 	int			_inputBufferLength;
 	MidiMessage::List	_inputBufferedMessages;
+	const MidiMessage*	_pTransformed = NULL;	///< Still in the buffer while it is transformed, but it is not its own next message
 	MidiMessage::List	_falseHits;		///< Not processed, only waiting for the length of the buffer before being displayed
 	MidiMessage			_lastHiHatMsgControl;
 	MidiMessage			_currentHiHatMsgControl;
