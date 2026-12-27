@@ -831,6 +831,42 @@ static QStringList getTimingRows(WindowBench& bench)
 	return rows;
 }
 
+TEST(window, "sound delay computed with the average")
+{
+	WindowBench bench;
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("delay.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QTextStream stream(&file);
+		stream << "time_ms,status,data1,data2\n";
+		for (int i=0; i<32; ++i)
+		{
+			// 34 ms late with the sound, later in the silent measures
+			const int time = 1000+i*500;
+			stream << time << ",253," << (i%4 ? 1 : 0)+(i>=20 ? 16 : 0)+(i==0 ? 32 : 0) << ",1\n";
+			stream << time+(i>=20 ? 60 : i%2 ? 31 : 37) << ",153," << inputNote(Pad::SNARE) << ",100\n";
+		}
+	}
+	QSpinBox* pDelay = bench.pWindow->findChild<QSpinBox*>("spinBoxDelay");
+	QPushButton* pUseAverage = bench.pWindow->findChild<QPushButton*>("pushButtonDelay");
+	pUseAverage->click(); // No hit
+	CHECK_EQUAL(pDelay->value(), 0);
+
+	pDelay->setValue(10);
+	CHECK_EQUAL(bench.pWindow->findChild<MidiSession*>()->load(path).toStdString(), std::string());
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), std::string("With the sound: 20, 24 ms late|Silent measures: 12, 50 ms late|Snare: 32, 34 ms late"));
+	for (int i=0; i<2; ++i)
+	{
+		pUseAverage->click();
+		CHECK_EQUAL(pDelay->value(), 34); // The second time, nothing changes
+	}
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), std::string("With the sound: 20, On the beat|Silent measures: 12, 26 ms late|Snare: 32, 10 ms late"));
+	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 34);
+}
+
 TEST(window, "timing of the hits")
 {
 	WindowBench bench;
@@ -871,6 +907,10 @@ TEST(window, "timing of the hits")
 	CHECK(getTimingRows(bench).contains("Hi-hat: 8, 5 ms late")); // The dock is hidden
 	CHECK_EQUAL(pAverage->text().toStdString(), std::string("20 ms early"));
 	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 25);
+
+	// Not with the 8 hits of the measure with the sound, there are not enough of them
+	window.findChild<QPushButton*>("pushButtonDelay")->click();
+	CHECK_EQUAL(pDelay->value(), 25);
 	pDelay->setValue(0);
 
 	// A setting changes: same result, nothing is counted twice

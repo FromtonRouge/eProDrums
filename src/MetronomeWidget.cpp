@@ -40,6 +40,7 @@
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QToolTip>
 
 #include <algorithm>
 #include <vector>
@@ -284,13 +285,18 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pSpinBoxDelay->setRange(-100, 300);
 	_pSpinBoxDelay->setSuffix(tr(" ms"));
 	_pSpinBoxDelay->setKeyboardTracking(false);
-	_pSpinBoxDelay->setToolTip(tr("The sound card plays the clicks a bit late. If the timing says that you are always late by the same time, but only with the metronome, write this time here"));
+	_pSpinBoxDelay->setToolTip(tr("The sound card plays the clicks a bit late. This time is added to the lines of the metronome in the graph and in the timing"));
 	_pCheckBoxStop = new QCheckBox(tr("Stop with the drum kit"), this);
 	_pCheckBoxStop->setObjectName("checkBoxStopWithDrums");
 	_pCheckBoxStop->setToolTip(tr("The metronome also stops when you click on Running in the main window. Play and Ctrl+M can start it again alone"));
 	_pCheckBoxStop->setChecked(true);
 	pLayout->addWidget(new QLabel(tr("Sound delay"), this), 13, 0);
 	pLayout->addWidget(_pSpinBoxDelay, 13, 1);
+	_pButtonDelay = new QPushButton(tr("Use my average"), this);
+	_pButtonDelay->setObjectName("pushButtonDelay");
+	_pButtonDelay->setToolTip(tr("Play a simple rhythm, exactly on the clicks that you hear, then click here: your average becomes 0. Do not use it to hide a real delay of your hits"));
+	pLayout->addWidget(_pButtonDelay, 13, 2);
+	connect(_pButtonDelay, &QPushButton::clicked, this, &MetronomeWidget::signalAverageRequested);
 	pLayout->addWidget(_pCheckBoxStop, 14, 0, 1, 3);
 	const auto emitOptions = [this]() {emit signalOptionsChanged(_pSpinBoxDelay->value(), _pCheckBoxStop->isChecked());};
 	connect(_pSpinBoxDelay, &QSpinBox::valueChanged, this, emitOptions);
@@ -323,7 +329,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pLayout->addWidget(_pButtonSong, 3, 2);
 	connect(_pButtonSong, SIGNAL(clicked()), this, SLOT(onUseSong()));
 
-	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pCheckBoxStop};
+	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pButtonDelay, _pCheckBoxStop};
 	for (size_t i=1; i<order.size(); ++i)
 	{
 		setTabOrder(order[i-1], order[i]);
@@ -789,6 +795,17 @@ void MetronomeWidget::setOptions(int delay, bool bStopWithDrums)
 	const QSignalBlocker blockerStop(_pCheckBoxStop);
 	_pSpinBoxDelay->setValue(delay);
 	_pCheckBoxStop->setChecked(bStopWithDrums);
+}
+
+void MetronomeWidget::addDelay(int average)
+{
+	_pSpinBoxDelay->setValue(_pSpinBoxDelay->value()+average);
+	showDelayMessage(average==0 ? tr("Your average is already 0, the sound delay does not change") : tr("Sound delay: %1 ms").arg(_pSpinBoxDelay->value()));
+}
+
+void MetronomeWidget::showDelayMessage(const QString& text)
+{
+	QToolTip::showText(_pButtonDelay->mapToGlobal(QPoint(0, _pButtonDelay->height())), text, _pButtonDelay, QRect(), 5000);
 }
 
 void MetronomeWidget::showTaps()

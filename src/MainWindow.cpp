@@ -370,6 +370,19 @@ MainWindow::MainWindow():
 		_pTimingWidget->setPadColors(colors);
 	});
 
+	connect(_pMetronomeWidget, &MetronomeWidget::signalAverageRequested, this, [this]()
+	{
+		double average = 0;
+		if (_pTimingWidget->getMetronomeAverage(average))
+		{
+			_pMetronomeWidget->addDelay(qRound(average));
+		}
+		else
+		{
+			_pMetronomeWidget->showDelayMessage(tr("Click on Start, then play at least %1 hits with the metronome").arg(int(TimingWidget::MIN_DELAY_HITS)));
+		}
+	});
+
 	// Not the shortcut of the button: it must work when the dock is behind another one
 	QAction* pActionMetronome = new QAction(tr("Metronome"), this);
 	pActionMetronome->setObjectName("actionMetronome");

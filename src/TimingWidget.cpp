@@ -227,6 +227,14 @@ void TimingWidget::setSongOffset(int offset)
 	scheduleUpdate();
 }
 
+bool TimingWidget::getMetronomeAverage(double& rAverage) const
+{
+	const TimingStats::Report& report = _stats.compute();
+	const TimingStats::Stats& stats = report.silent.count>0 ? report.sound : report.all;
+	rAverage = stats.average;
+	return report.bMetronome && stats.count>=MIN_DELAY_HITS;
+}
+
 QString TimingWidget::getText(double average)
 {
 	const int value = qRound(average);

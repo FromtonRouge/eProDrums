@@ -59,6 +59,7 @@ signals:
 	void signalPatternsChanged(const QVariantMap&);
 	void signalTapOptionsChanged(bool bExact, int pause);
 	void signalOptionsChanged(int delay, bool bStopWithDrums);
+	void signalAverageRequested(); ///< To compute the sound delay, see addDelay()
 	void signalClockChanged(const QString& deviceName); ///< Empty if the midi clock is not used
 
 public:
@@ -101,6 +102,12 @@ public:
 	 * @param bStopWithDrums See Settings::isMetronomeStopped()
 	 */
 	void setOptions(int delay, bool bStopWithDrums);
+
+	/// Add the average of the user to the sound delay
+	void addDelay(int average);
+
+	/// Displayed near the button of the sound delay
+	void showDelayMessage(const QString& text);
 
 private slots:
 	void onChanged();
@@ -153,6 +160,7 @@ private:
 	QSpinBox*			_pSpinBoxMuted;
 	QSpinBox*			_pSpinBoxPercent;
 	QSpinBox*			_pSpinBoxDelay;
+	QPushButton*		_pButtonDelay;
 	QCheckBox*			_pCheckBoxStop;
 	QPointer<MetronomeSoundsDlg> _pSoundsDlg;
 	QSlider*			_pSliderVolume;

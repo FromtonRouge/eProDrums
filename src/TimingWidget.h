@@ -73,6 +73,15 @@ public:
 	void setSongOffset(int offset);
 	void setMetronomeOffset(int offset);
 
+	/// Hits needed to compute the sound delay
+	static const int MIN_DELAY_HITS = 16;
+
+	/**
+	 * Average of the hits played with the sound of the metronome: in the silent measures, the user does not follow the clicks.
+	 * @return false if there are not enough hits, or if they are compared with a song
+	 */
+	bool getMetronomeAverage(double& rAverage) const;
+
 	/// @return for example "12 ms late"
 	static QString getText(double average);
 
