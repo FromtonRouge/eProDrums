@@ -7,54 +7,38 @@
   <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
 </head>
 <body>
-	<h1 class="title">Introduction</h1>
-	<h2 class="title">What is this software ?</h2>
-
-	<p>This software is a bridge between your electronic drum kit and the Rock Band Madcatz Midi Pro Adapter.</p>
-
-	<p>It reads midi notes sent by your drum kit, analyse your inputs, process/transform those notes and then sends new data to the Madcatz Midi Pro Adapter.</p>
-
-	<p><center><img src="images/flow.png" alt="" /></center></p>
-
-	<p>But why to analyse/transform your drum hits ? The main purpose is to translate some real drum techniques you can't do normally in the game (eg: flams, hi-hat close/half-open/open, ghost notes etc...)</p>
-
-	<p>A basic example are flams : in Rock Band, snare flams are charted in [red,yellow] pads (for a righty drummer), but if you want to do a real flam on your electronic snare you'll produce [red,red] notes instead of [red,yellow] and you will break the combo.</p>
-	<p><center><img src="images/various.png" alt="" /></center></p>
-
-	<p>eProDrums can analyse your hits and transform your [red,red] notes into [red,yellow] notes and you won't break the combo by doing a real flam. Obviously, it can do more things. Actually the features are :
-	<ul>
-		<li><b>Advanced Hi-Hat Settings</b> : Blue note detection from hi-hat position or by studying the hi-hat control speed. The speed detection method allows you to play more naturally with open/close hi-hat. There is also a specific "half-open" state (in green, see below) detected when the hi-hat is in a specific zone during a specific time. When hi-hat is "half-open" all notes are yellow until the hi-hat is closed.</li>
-
-		<p><center><img src="images/screen-hi-hat.png" alt="" width="400" height="350"/> <img src="images/screen-half-open.png" alt="" width="400" height="350" /></center></p>
-
-		<li><b>Hi-Hat Foot Splash cancel</b> : Only usefull for VH-11, VH-12 (or other same kind of eHiHat). Overhits caused by foot splashes are ignored. The filtering is done by studying speed and acceleration during a close movement and a mask window is created to ignore all hi-hat hits under a specific value.</li>
-
-		<p><center><img src="images/screen-footsplash.png" alt="" width="400" height="350"/></center></p>
-		<li><b>Flams detection</b> : When you do a flam on the snare the software convert the flam in [red,yellow] (for a righty drummer). This feature is not limited to the snare, you can add flams detection on all elements (toms, hi-hat, cymbals).</li>
-
-		<li><b>Ghost notes</b> : It can be usefull if you play with your drum module sound and want to add ghost notes to easy songs. The software just ignores notes under a velocity threshold.</li>
-
-		<li><b>Green to Yellow Crash conversion</b> : In Rock Band, for a righty drummer, the left crash is often mapped to the yellow cymbal. If you have a left green crash on your set, this green crash can be converted automatically into a yellow crash. eg: If you hit both left and right green crash, one is converted to yellow cymbal. If you hit the ride and the left green crash, the crash is converted to yellow cymbal too.</li>
-
-		<li><b>Curves Monitor</b> : To help you in your settings, you can see your hits, the curve of the hi-hat controller (position, speed, acceleration), you can zoom in and zoom out and you can measure time windows.</li>
-		<p><center><img src="images/screen-curves-monitor.png" alt="" width="400" height="350"/></center></p>
-	</ul>
-
-	</p>
-
-	<h2 class="title">Who should use this software ?</h2>
-
-	<p>You should use this software if :
-	<ul>
-		<li>You play with the sound of your electronic drum kit and thus you have to play as real as possible to sound correctly (flams, open hi-hat etc...)</li>
-		<li>You don't play with the drum kit sound but you want to keep your playing as real as possible in a gaming configuration (flams, open hi-hat etc...)</li>
-		<li>You just want to use the hi-hat feature (close/half/open)</li>
-		<li>You have a Roland VH-11 or VH-12 and want to use them with Rock Band (close/half/open)</li>
-		<li>You want to add ghost notes in the chart</li>
-		<li>You are just curious...</li>
-	</ul>
-	</p>
-
-	<a href="hardware-requirements.html" class="classLink"><span>Next</span></a>
+<h1>Introduction</h1>
+<p>eProDrums sits between your electronic drum kit and your game, <b>Rock Band</b> or <b>YARG</b>. It receives what you play, corrects it, and sends the result to the game.</p>
+<p align="center"><img src="images/diagram-flow.png" alt="The drum kit sends midi notes to eProDrums, which sends corrected notes to the game" /></p>
+<h2>Why correct what you play?</h2>
+<p>A game expects simple and clean notes. An electronic drum kit sends something else:</p>
+<ul>
+<li><b>Double hits.</b> A pad vibrates after a strong hit and sends one or two small hits that you did not play. The game counts them as mistakes. See <a href="triggers.html">Triggers and double hits</a>.</li>
+<li><b>Hi-hat.</b> The game wants a different note when the hi-hat is open. eProDrums watches the position and the speed of the pedal to know if it is open. See <a href="hi-hat.html">Hi-hat</a>.</li>
+<li><b>Two crashes at the same time.</b> Rock Band writes them yellow + green, but two real crashes can both be green. See <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a>.</li>
+<li><b>Flams.</b> Two very close hits on the snare are written red + yellow in Rock Band. A real flam gives red + red.</li>
+<li><b>Ghost notes.</b> The very soft hits that you add for the feeling are not in the song. eProDrums can hide them from the game.</li>
+</ul>
+<p>So you can play like on a real drum kit, with real techniques, and keep your combo.</p>
+<h2>What it looks like</h2>
+<p align="center"><img src="images/screen-main.png" alt="Main window of eProDrums" /></p>
+<ol>
+<li><b>Midi devices</b>: where the hits come from and where they are sent.</li>
+<li><b>Slots</b>: one set of settings per game.</li>
+<li><b>Pad Settings</b>: the settings of the selected slot.</li>
+<li><b>Graph</b>: everything you play, drawn in real time. Each vertical line is a hit, and its height is the velocity (the strength of the hit). The filled area is the hi-hat pedal: high = open, low = closed.</li>
+<li><b>Buffer</b>: a small waiting time, useful for some corrections only.</li>
+<li><b>Time bar</b>: go back to something you played before.</li>
+</ol>
+<h2>The words used in this manual</h2>
+<p align="center"><img src="images/diagram-chain.png" alt="A hit goes through a trigger, a pad and a slot" /></p>
+<ul>
+<li>A <b>trigger</b> is a physical element of your drum kit: a drum, a cymbal, a pedal. It has the midi notes that this element sends, and the correction of its defects (double hits).</li>
+<li>A <b>pad</b> is what the trigger plays: Snare, Hi-hat, Ride... Each pad has a color and one <b>output note</b>, the note sent to the game.</li>
+<li>A <b>slot</b> is a set of musical settings: hi-hat, crashes, flams, ghost notes. You usually have one slot per game and you change the slot when you change the game.</li>
+<li>The <b>velocity</b> is the strength of a hit, from 1 to 127.</li>
+</ul>
+<hr />
+<p><a href="index.html">Contents</a> | Next: <a href="hardware-requirements.html">Hardware</a></p>
 </body>
 </html>

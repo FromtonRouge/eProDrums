@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Crashes, flams and ghost notes</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Crashes, flams and ghost notes</h1>
+<p>These corrections change what the game receives, not what you hear from your drum module. They belong to the selected slot, in Pad Settings.</p>
+
+<h2>Chameleon crashes</h2>
+<p>In Rock Band, two crashes hit together are written yellow + green. With a crash on each side, both of yours can be green: a note is missed. A chameleon crash changes its color when it is hit at the same time as another pad.</p>
+<p align="center"><img src="images/diagram-chameleon.png" alt="The left crash becomes yellow when both crashes are hit together" /></p>
+<p>To use it:</p>
+<ol>
+<li>In the settings, page Triggers, choose the pad <b>Left Chameleon Crash</b> for the trigger of your left crash.</li>
+<li>In Pad Settings, type Cymbals / Hi-Hat, find the group <b>Chameleon conversion: Left Chameleon Crash</b> and check it. It is already checked in the Rock Band template.</li>
+</ol>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Setting</th><th>Meaning</th></tr>
+<tr><td>Becomes</td><td>The new pad of the crash. By default Hi-hat (yellow) for the left chameleon crash, and Left Crash for the right one.</td></tr>
+<tr><td>Time window (ms)</td><td>Maximum time between two hits played "at the same time". Default: 35 ms.</td></tr>
+<tr><td>With Right Crash, With Ride...</td><td>The pads that start the conversion.</td></tr>
+</table>
+<p>Alone, a chameleon crash is a normal crash. If you never want a conversion, use the pads Left Crash and Right Crash.</p>
+
+<h3>The buffer</h3>
+<p>Two hits are never exactly at the same time. If the crash is the first one, it is already sent to the game when the second hit arrives. The <b>Buffer</b> of the toolbar makes eProDrums wait a little to see both:</p>
+<p align="center"><img src="images/diagram-buffer.png" alt="With a buffer, eProDrums sees both hits before sending the first one" /></p>
+<p>With two crashes the buffer is not needed: eProDrums changes the second one. With the ride or a tom, a buffer of 20 or 30 ms gives a better result. But <b>everything is sent later by the same time</b>: keep 0 if you don't need it, and adjust the calibration of your game if you use it. The buffer is the same for all the slots.</p>
+
+<h2>Flams</h2>
+<p>A flam is a soft hit immediately followed by a strong one. On the snare, Rock Band writes it red + yellow.</p>
+<p align="center"><img src="images/diagram-flam.png" alt="The second hit of a snare flam is sent as Tom 1" /></p>
+<p>Choose the type <b>Flams</b> in Pad Settings. Each pad has its own group:</p>
+<p align="center"><img src="images/screen-pad-flams.png" alt="Settings of the flams" /></p>
+<ul>
+<li><b>Pad Type of the second hit</b>: the pad sent for the second hit, Tom 1 for the snare.</li>
+<li><b>Flam cancel detection (ms)</b>: if there is another hit less than this time before the flam, you are playing a roll and nothing is converted.</li>
+<li><b>Parameters</b>: how much stronger the second hit must be.</li>
+</ul>
+<p align="center"><img src="images/screen-flam-function.png" alt="Minimum strength of the second hit" /></p>
+<p>In this example the second hit must be at least as strong as the first one (factor 1) if it arrives within 45 ms, and 1.15 to 1.2 times stronger between 45 and 80 ms. After 80 ms it is not a flam. Drag a point to move it, right-click to add or remove one.</p>
+
+<h2>Ghost notes</h2>
+<p>Ghost notes are very soft hits between the main notes. They make a rhythm sound better, but they are rarely in the chart. eProDrums can keep them for you and hide them from the game.</p>
+<p align="center"><img src="images/diagram-ghost.png" alt="The hits under the velocity limit are ignored" /></p>
+<p>Choose the type <b>Ghost Notes</b> in Pad Settings and set a velocity for each pad: the hits up to this velocity are not sent to the game. 0 = off.</p>
+<p align="center"><img src="images/screen-pad-ghost.png" alt="Settings of the ghost notes" /></p>
+<p>To find the right value, play a few ghost notes and read their height in the graph. Do not use this setting against the double hits: the retrig is made for that and keeps your real soft hits, see <a href="triggers.html">Triggers and double hits</a>.</p>
+<hr />
+<p>Previous: <a href="slots.html">Slots: one setup per game</a> | <a href="index.html">Contents</a> | Next: <a href="graph-sessions.html">Graph and sessions</a></p>
+</body>
+</html>

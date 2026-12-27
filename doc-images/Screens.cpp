@@ -1,0 +1,777 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+
+#include "Screens.h"
+
+#include "Bench.h"
+#include "DialogFunction.h"
+#include "AddMidiNote.h"
+#include "EProPlot.h"
+#include "HitGraphWidget.h"
+#include "HitHistory.h"
+#include "MainWindow.h"
+#include "MidiSession.h"
+#include "Settings.h"
+#include "SettingsDlg.h"
+#include "SlotListView.h"
+#include "SlotOverlay.h"
+#include "SlotTemplate.h"
+#include "TimeBar.h"
+#include "TreeViewParameters.h"
+#include "TriggerConfig.h"
+#include "TriggerTableView.h"
+#include "UserSettings.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
+#include <QtCore/QSettings>
+#include <QtCore/QTemporaryDir>
+#include <QtCore/QTextStream>
+#include <QtCore/QTimer>
+#include <QtGui/QAction>
+#include <QtGui/QContextMenuEvent>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QDockWidget>
+#include <QtWidgets/QHeaderView>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QSpinBox>
+#include <QtWidgets/QToolBar>
+#include <QtWidgets/QTreeWidget>
+
+#include <qwt_plot_curve.h>
+#include <qwt_text.h>
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <memory>
+
+namespace
+{
+	// Notes of the simulated drum kit
+	enum Note
+	{
+		KICK = 36, SNARE = 38, SNARE_RIM = 40, PEDAL = 44,
+		HIHAT_BOW = 42, HIHAT_EDGE = 22, HIHAT_OPEN_BOW = 46, HIHAT_OPEN_EDGE = 26,
+		TOM_1 = 48, TOM_2 = 45, FLOOR_TOM = 43,
+		SPLASH = 55, LEFT_CRASH = 49, RIGHT_CRASH = 57, CHINA = 52, RIDE = 51, RIDE_BELL = 53
+	};
+
+	const char* const INPUT_NAME = "Drum module";
+	const char* const OUTPUT_NAME = "loopMIDI Port";
+
+	void wait(int duration)
+	{
+		QElapsedTimer timer;
+		timer.start();
+		while (timer.elapsed()<duration)
+		{
+			QApplication::processEvents(QEventLoop::AllEvents, 5);
+		}
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // Only done by exec(): the old editors would still exist
+	}
+
+	/**
+	 * What the drum kit sends, sorted by time.
+	 */
+	class Performance
+	{
+	public:
+		Performance& hit(int time, int note, int velocity)
+		{
+			_messages.push_back(FakePortMidi::Message{time, 0x99, note, velocity});
+			_messages.push_back(FakePortMidi::Message{time+20, 0x89, note, 0});
+			return *this;
+		}
+
+		/**
+		 * @param from Position at the beginning, 0 = closed, 127 = open
+		 */
+		Performance& movePedal(int time, int duration, int from, int to)
+		{
+			const int STEP = 8; // ms
+			const int count = std::max(1, duration/STEP);
+			int previous = -1;
+			for (int i=0; i<=count; ++i)
+			{
+				const double x = double(i)/count;
+				const int position = int(from + (to-from)*x*x*(3-2*x)+0.5); // Smooth beginning and end
+				if (position!=previous) // A real pedal only sends the changes
+				{
+					_messages.push_back(FakePortMidi::Message{time+duration*i/count, 0xB9, 4, 127-position});
+				}
+				previous = position;
+			}
+			return *this;
+		}
+
+		const std::vector<FakePortMidi::Message>& getMessages()
+		{
+			std::stable_sort(_messages.begin(), _messages.end(), [](const FakePortMidi::Message& a, const FakePortMidi::Message& b) {return a.time<b.time;});
+			return _messages;
+		}
+
+	private:
+		std::vector<FakePortMidi::Message> _messages;
+	};
+
+	/// Two bars with an opened hi-hat, a fill and two crashes
+	Performance createSong()
+	{
+		Performance song;
+		const int EIGHTH = 250;
+		const int begin = 400;
+		song.movePedal(0, 40, 12, 4);
+		for (int bar=0; bar<2; ++bar)
+		{
+			const int start = begin + bar*8*EIGHTH;
+			for (int i=0; i<8; ++i)
+			{
+				const int time = start + i*EIGHTH;
+				const bool bFill = bar==1 && i>=6;
+				const bool bOpen = bar==0 && i==7;
+				if (!bFill)
+				{
+					song.hit(time, bOpen?HIHAT_OPEN_EDGE:HIHAT_BOW, bOpen?108:(i%2?62:84));
+				}
+				if (i==0 || i==4 || i==5)
+				{
+					song.hit(time+3, KICK, i==5?92:110);
+				}
+				if (i==2 || (i==6 && !bFill))
+				{
+					song.hit(time+2, SNARE, 112);
+				}
+			}
+			if (bar==0)
+			{
+				song.movePedal(start+7*EIGHTH-110, 90, 4, 100);
+				song.movePedal(start+8*EIGHTH-70, 60, 100, 4);
+			}
+		}
+		const int fill = begin + 14*EIGHTH;
+		song.hit(fill, SNARE, 104).hit(fill+125, TOM_1, 108).hit(fill+250, TOM_2, 110).hit(fill+375, FLOOR_TOM, 116);
+		song.hit(fill+500, RIGHT_CRASH, 120).hit(fill+508, SPLASH, 114).hit(fill+503, KICK, 118);
+		return song;
+	}
+
+	/// Snare with bounces: one after each strong hit, the soft hits are real
+	Performance createDoubleHits()
+	{
+		Performance performance;
+		int time = 300;
+		for (int i=0; i<5; ++i)
+		{
+			performance.hit(time, SNARE, 112-3*i).hit(time+34+3*i, SNARE, 17+2*(i%3)).hit(time+72+4*i, SNARE, 8+i);
+			performance.hit(time+400, SNARE, 34+4*i).hit(time+650, SNARE, 44+3*i);
+			time += 900;
+		}
+		return performance;
+	}
+
+	/// Opened quickly, slowly, then closed
+	Performance createHiHat()
+	{
+		Performance performance;
+		performance.movePedal(0, 40, 10, 4);
+		performance.movePedal(720, 80, 4, 105).movePedal(1500, 100, 105, 4);
+		performance.movePedal(1850, 1300, 4, 95).movePedal(3850, 90, 95, 4);
+		for (int time=200; time<=4300; time+=200)
+		{
+			if (time<1800 || time>3150)
+			{
+				performance.hit(time, HIHAT_BOW, time%400?66:92);
+			}
+		}
+		return performance;
+	}
+
+	void drawBadge(QPainter& painter, const QPoint& center, int number)
+	{
+		const int RADIUS = 11;
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setPen(QPen(Qt::white, 2));
+		painter.setBrush(QColor(215, 40, 40));
+		painter.drawEllipse(center, RADIUS, RADIUS);
+		QFont font = painter.font();
+		font.setPixelSize(13);
+		font.setBold(true);
+		painter.setFont(font);
+		painter.drawText(QRect(center-QPoint(RADIUS, RADIUS), QSize(2*RADIUS, 2*RADIUS)), Qt::AlignCenter, QString::number(number));
+	}
+
+	/**
+	 * The real window with a temporary configuration.
+	 */
+	class Bench
+	{
+	public:
+		Bench()
+		{
+			DrumKitMidiMap kit;
+			Trigger::List triggers = kit.getTriggers();
+			const std::vector<std::pair<Pad::Type, std::vector<DrumNote>>> notes = {
+				{Pad::SNARE, {DrumNote(SNARE, DrumNote::HEAD), DrumNote(SNARE_RIM, DrumNote::RIM)}},
+				{Pad::HIHAT, {DrumNote(HIHAT_BOW, DrumNote::BOW), DrumNote(HIHAT_OPEN_BOW, DrumNote::BOW), DrumNote(HIHAT_EDGE, DrumNote::EDGE), DrumNote(HIHAT_OPEN_EDGE, DrumNote::EDGE)}},
+				{Pad::HIHAT_PEDAL, {DrumNote(PEDAL)}},
+				{Pad::TOM1, {DrumNote(TOM_1, DrumNote::HEAD)}},
+				{Pad::TOM2, {DrumNote(TOM_2, DrumNote::HEAD)}},
+				{Pad::TOM3, {DrumNote(FLOOR_TOM, DrumNote::HEAD)}},
+				{Pad::LEFT_CHAMELEON_CRASH, {DrumNote(SPLASH, DrumNote::BOW)}},
+				{Pad::LEFT_CRASH, {DrumNote(LEFT_CRASH, DrumNote::BOW)}},
+				{Pad::RIGHT_CRASH, {DrumNote(RIGHT_CRASH, DrumNote::BOW)}},
+				{Pad::RIGHT_CHAMELEON_CRASH, {DrumNote(CHINA, DrumNote::BOW)}},
+				{Pad::RIDE, {DrumNote(RIDE, DrumNote::BOW), DrumNote(RIDE_BELL, DrumNote::BELL)}},
+				{Pad::BASS_DRUM, {DrumNote(KICK, DrumNote::HEAD)}}};
+			for (Trigger& rTrigger : triggers)
+			{
+				for (const auto& padNotes : notes)
+				{
+					for (const DrumNote& note : padNotes.second)
+					{
+						if (padNotes.first==rTrigger.padType)
+						{
+							rTrigger.inputNotes.insert(note);
+						}
+					}
+				}
+			}
+			kit.setTriggers(triggers);
+			_triggers = triggers;
+
+			UserSettings _userSettings; // The name is saved in the file
+			for (SlotTemplate::Type type : {SlotTemplate::ROCK_BAND, SlotTemplate::YARG_ELITE})
+			{
+				const Slot::Ptr pSlot = createSlot();
+				pSlot->setName(SlotTemplate::getName(type));
+				setFlam(pSlot, Pad::SNARE, Pad::TOM1);
+				setFlam(pSlot, Pad::TOM1, Pad::TOM2);
+				setFlam(pSlot, Pad::TOM2, Pad::TOM3);
+				setFlam(pSlot, Pad::TOM3, Pad::TOM2);
+				setFlam(pSlot, Pad::HIHAT, Pad::SNARE);
+				SlotTemplate::apply(type, *pSlot);
+				_userSettings.configSlots.push_back(pSlot);
+			}
+			_userSettings.setCurveVisibility(UserSettings::CURVE_IGNORED, true);
+			const std::string slotsPath = _dir.filePath("MyDrums.epd").toStdString();
+			{
+				std::ofstream ofs(slotsPath.c_str());
+				boost::archive::xml_oarchive oa(ofs);
+				oa << BOOST_SERIALIZATION_NVP(_userSettings);
+			}
+
+			QSettings().setValue("DrumKitConfigFile", "");
+			QSettings().setValue("TriggersConfigFile", "");
+			_pSettings.reset(new Settings());
+			_pSettings->setDrumKitMidiMap(kit);
+			saveTriggers();
+			_pSettings->saveDrumKitMidiMap(_dir.filePath("MyKit.kit").toStdString());
+			_pSettings->setUserSettingsFile(slotsPath);
+			_pSettings->setLastSelectedSlotIndex(0);
+			_pSettings->setMidiIn(INPUT_NAME);
+			_pSettings->setMidiOut(OUTPUT_NAME);
+			_pSettings->getQSettings()->sync();
+
+			FakePortMidi::input.clear();
+			pWindow.reset(new MainWindow());
+			pWindow->resize(980, 660);
+			pWindow->show();
+			for (QComboBox* pComboBox : pWindow->findChild<QToolBar*>("toolBar")->findChildren<QComboBox*>())
+			{
+				pComboBox->setMinimumWidth(100);
+			}
+			wait(200);
+		}
+
+		void saveTriggers()
+		{
+			const QString path = _dir.filePath("MyKit.triggers");
+			TriggerConfig(4, _triggers).save(path);
+			_pSettings->setTriggersConfigFile(path);
+			_pSettings->getQSettings()->sync();
+		}
+
+		/// Play in real time, like a drum kit
+		void play(Performance performance)
+		{
+			QElapsedTimer timer;
+			timer.start();
+			for (const FakePortMidi::Message& message : performance.getMessages())
+			{
+				wait(std::max<int>(0, message.time-int(timer.elapsed())));
+				FakePortMidi::input.push_back(message);
+			}
+			wait(120);
+		}
+
+		/// Same thing with the exact times, the engine is stopped
+		void replay(Performance performance)
+		{
+			const QString path = _dir.filePath("session.csv");
+			{
+				QFile file(path);
+				if (!file.open(QIODevice::WriteOnly|QIODevice::Text))
+				{
+					qFatal("Cannot write the session file");
+				}
+				QTextStream stream(&file);
+				stream << "time_ms,status,data1,data2\n";
+				for (const FakePortMidi::Message& message : performance.getMessages())
+				{
+					stream << 500+message.time << ',' << message.status << ',' << message.data1 << ',' << message.data2 << '\n';
+				}
+			}
+			MidiSession* pSession = pWindow->findChild<MidiSession*>();
+			const QString error = pSession->load(path);
+			if (!error.isEmpty())
+			{
+				std::cerr << error.toStdString() << std::endl;
+			}
+			pWindow->findChild<HitHistory*>()->setHits(*pSession);
+			pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+			wait(80);
+		}
+
+		void selectSlot(int row)
+		{
+			SlotListView* pSlots = pWindow->findChild<SlotListView*>("listViewSlots");
+			pSlots->selectionModel()->select(pSlots->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);
+			wait(250);
+		}
+
+		void selectPadSettings(int type)
+		{
+			pWindow->findChild<QComboBox*>("comboBoxPadSettingsType")->setCurrentIndex(type);
+			wait(80);
+		}
+
+		EProPlot* getPlot() const {return pWindow->findChild<EProPlot*>();}
+
+		void setTimeRange(int begin, int end)
+		{
+			getPlot()->setAxisScale(QwtPlot::xBottom, begin, end);
+			getPlot()->replot();
+			wait(50);
+		}
+
+		/// Put the mouse on a point of the main graph
+		void hover(double time, double value)
+		{
+			EProPlot* pPlot = getPlot();
+			QWidget* pCanvas = pPlot->canvas();
+			const QPointF position(pPlot->transform(QwtPlot::xBottom, time), pPlot->transform(QwtPlot::yLeft, value));
+			QEnterEvent enterEvent(position, position, pCanvas->mapToGlobal(position));
+			QApplication::sendEvent(pCanvas, &enterEvent);
+			QMouseEvent moveEvent(QEvent::MouseMove, position, pCanvas->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(pCanvas, &moveEvent);
+			pPlot->replot();
+		}
+
+		QRect getRect(const QWidget* pWidget) const {return QRect(pWidget->mapTo(pWindow.get(), QPoint(0, 0)), pWidget->size());}
+
+		std::unique_ptr<MainWindow>	pWindow;
+		Trigger::List				_triggers;
+
+	private:
+		/// Like the slots created by the application
+		static void setFlam(const Slot::Ptr& pSlot, Pad::Type type, Pad::Type second) {pSlot->getPads()[type]->typeFlam->set(second);}
+
+	private:
+		QTemporaryDir				_dir;
+		std::unique_ptr<Settings>	_pSettings;
+	};
+
+	/**
+	 * Open a modal dialog and use it.
+	 */
+	template<class T> bool useDialog(const std::function<void()>& open, const std::function<void(T&)>& use)
+	{
+		bool bUsed = false;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&]()
+		{
+			T* pDialog = qobject_cast<T*>(QApplication::activeModalWidget());
+			if (pDialog)
+			{
+				timer.stop();
+				wait(150);
+				use(*pDialog);
+				bUsed = true;
+				pDialog->reject();
+			}
+		});
+		timer.start(10);
+		open();
+		return bUsed;
+	}
+
+	/**
+	 * Open a menu.
+	 * @param pWindow If it is not null the result is the image of the window with the menu and its submenu, otherwise the menu alone
+	 */
+	QImage grabMenu(QWidget* pWindow, const std::function<void()>& open, const QString& submenu, const QString& current)
+	{
+		QImage image;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			if (!pMenu)
+			{
+				return;
+			}
+			timer.stop();
+			std::vector<QMenu*> menus = {pMenu};
+			for (QAction* pAction : pMenu->actions())
+			{
+				if (pAction->menu() && pAction->menu()->title()==submenu)
+				{
+					pMenu->setActiveAction(pAction);
+					menus.push_back(pAction->menu());
+				}
+				else if (!current.isEmpty() && pAction->text()==current)
+				{
+					pMenu->setActiveAction(pAction);
+				}
+			}
+			wait(400);
+
+			if (!pWindow)
+			{
+				image = pMenu->grab().toImage();
+				pMenu->close();
+				return;
+			}
+
+			image = pWindow->grab().toImage();
+			QPainter painter(&image);
+			for (QMenu* p : menus)
+			{
+				if (p->isVisible())
+				{
+					painter.drawPixmap(pWindow->mapFromGlobal(p->mapToGlobal(QPoint(0, 0))), p->grab());
+				}
+			}
+			painter.end();
+			for (std::vector<QMenu*>::reverse_iterator it=menus.rbegin(); it!=menus.rend(); ++it)
+			{
+				(*it)->close();
+			}
+		});
+		timer.start(10);
+		open();
+		return image;
+	}
+
+	class Writer
+	{
+	public:
+		explicit Writer(const QString& directory):_dir(directory), _bOk(true) {}
+
+		void save(const QString& name, QImage image, const std::vector<QPoint>& badges=std::vector<QPoint>())
+		{
+			if (image.isNull())
+			{
+				std::cerr << "Missing image: " << name.toStdString() << std::endl;
+				_bOk = false;
+				return;
+			}
+			image = image.convertToFormat(QImage::Format_RGB32);
+			QPainter painter(&image);
+			painter.setPen(QColor(150, 150, 150));
+			painter.drawRect(image.rect().adjusted(0, 0, -1, -1));
+			for (size_t i=0; i<badges.size(); ++i)
+			{
+				drawBadge(painter, badges[i], int(i)+1);
+			}
+			painter.end();
+			_bOk = image.save(_dir.filePath(name)) && _bOk;
+		}
+
+		void check(bool bOk, const char* szText)
+		{
+			if (!bOk)
+			{
+				std::cerr << "Failed: " << szText << std::endl;
+				_bOk = false;
+			}
+		}
+
+		bool isOk() const {return _bOk;}
+
+	private:
+		QDir _dir;
+		bool _bOk;
+	};
+
+	/// The files are in a temporary directory
+	void hideDirectories(SettingsDlg& dialog)
+	{
+		dialog.findChild<QLineEdit*>("lineEditTriggersPath")->setText("C:/Drums/MyKit.triggers");
+		dialog.findChild<QLineEdit*>("lineEditPath")->setText("C:/Drums/MyKit.kit");
+	}
+
+	QPoint topLeft(const QWidget& parent, const QWidget* pChild, const QPoint& offset=QPoint())
+	{
+		return pChild->mapTo(&parent, QPoint(0, 0)) + offset;
+	}
+
+	void selectTrigger(SettingsDlg& dialog, int row)
+	{
+		dialog.findChild<TriggerTableView*>()->selectRow(row);
+		wait(120);
+	}
+
+	void createMainImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		QToolBar* pToolBar = window.findChild<QToolBar*>("toolBar");
+
+		// The engine is running
+		bench.play(createSong());
+		bench.selectPadSettings(0);
+		bench.setTimeRange(0, 5000);
+		const QRect plot = bench.getRect(bench.getPlot());
+		const QList<QComboBox*> devices = pToolBar->findChildren<QComboBox*>();
+		QSpinBox* pBuffer = nullptr;
+		for (QSpinBox* p : pToolBar->findChildren<QSpinBox*>())
+		{
+			pBuffer = p->toolTip().startsWith("Midi input buffer")?p:pBuffer;
+		}
+		const QImage image = window.grab().toImage();
+		writer.save("screen-main.png", image, {
+			QPoint(bench.getRect(devices[1]).left()-3, bench.getRect(devices[1]).top()-4),
+			QPoint(bench.getRect(window.findChild<SlotListView*>("listViewSlots")).center()),
+			QPoint(bench.getRect(window.findChild<TreeViewParameters*>("treeViewPadSettings")).topLeft()+QPoint(270, 90)),
+			plot.topLeft()+QPoint(plot.width()/2, 40),
+			QPoint(bench.getRect(pBuffer).center().x(), bench.getRect(pBuffer).top()-4),
+			bench.getRect(window.findChild<TimeBar*>()).center()});
+
+		QPushButton* pStart = nullptr;
+		for (QPushButton* p : pToolBar->findChildren<QPushButton*>())
+		{
+			pStart = p->text()=="Start"?p:pStart;
+		}
+
+		// Stopped: the devices can be selected
+		bench.replay(createSong());
+		const QRect toolBar = bench.getRect(pToolBar);
+		const QImage bar = window.grab().toImage().copy(QRect(toolBar.topLeft(), QSize(bench.getRect(pBuffer).right()+120, toolBar.height())));
+		QImage toolBarImage(bar.width(), bar.height()+30, QImage::Format_RGB32);
+		toolBarImage.fill(QColor(240, 240, 240));
+		{
+			QPainter painter(&toolBarImage);
+			painter.drawImage(0, 0, bar);
+		}
+		const int y = bar.height()+14;
+		auto x = [&](const QWidget* p) {return bench.getRect(p).center().x()-toolBar.left();};
+		writer.save("screen-toolbar.png", toolBarImage, {QPoint(x(devices[0]), y), QPoint(x(devices[1]), y), QPoint(x(pStart), y), QPoint(x(pBuffer), y)});
+	}
+
+	void createSettingsImages(Bench& bench, Writer& writer)
+	{
+		QAction* pActionSettings = bench.pWindow->findChild<QAction*>("actionSettings");
+		bench.replay(createDoubleHits());
+
+		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
+		{
+			dialog.resize(1060, 740);
+			hideDirectories(dialog);
+			selectTrigger(dialog, 0);
+			TriggerTableView* pTriggers = dialog.findChild<TriggerTableView*>();
+			HitGraphWidget* pGraph = dialog.findChild<HitGraphWidget*>("widgetGraph");
+
+			writer.save("screen-double-hits-before.png", pGraph->grab().toImage());
+
+			writer.check(useDialog<AddMidiNote>([&]() {dialog.findChild<QPushButton*>("pushButtonSetupNotes")->click();}, [&](AddMidiNote& notes)
+			{
+				writer.save("screen-notes.png", notes.grab().toImage());
+			}), "notes dialog");
+			selectTrigger(dialog, 0);
+
+			writer.save("screen-settings-triggers.png", dialog.grab().toImage(), {
+				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggers"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggers")->width()+190, 12)),
+				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSetupNotes"), QPoint(-2, 2)),
+				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
+				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(4), 0)),
+				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
+
+			// The other pages
+			QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeWidget");
+			dialog.resize(880, 620);
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_DRUM_KIT));
+			wait(150);
+			writer.save("screen-drum-kit.png", dialog.grab().toImage());
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_SLOTS));
+			dialog.resize(880, 330);
+			wait(150);
+			writer.save("screen-settings-slots.png", dialog.grab().toImage());
+		}), "settings dialog");
+
+		// The same hits with the retrig
+		Trigger::List& rTriggers = bench._triggers;
+		rTriggers[0].retrigWindow = 150;
+		rTriggers[0].retrigLevel = 40;
+		bench.saveTriggers();
+		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
+		{
+			dialog.resize(1060, 740);
+			hideDirectories(dialog);
+			selectTrigger(dialog, 0);
+			writer.save("screen-double-hits-after.png", dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage());
+		}), "settings dialog with the retrig");
+	}
+
+	void createSlotImages(Bench& bench, Writer& writer)
+	{
+		SlotListView* pSlots = bench.pWindow->findChild<SlotListView*>("listViewSlots");
+		const QPoint position(90, 45);
+		const QImage image = grabMenu(bench.pWindow.get(), [&]()
+		{
+			QContextMenuEvent event(QContextMenuEvent::Mouse, position, pSlots->viewport()->mapToGlobal(position));
+			QApplication::sendEvent(pSlots->viewport(), &event);
+		}, "Add From Template", QString());
+		writer.save("screen-slots-menu.png", image.copy(QRect(0, bench.getRect(pSlots).top()-30, 520, 300)));
+
+		SlotOverlay overlay;
+		overlay.showText("YARG Elite");
+		wait(80);
+		QImage game(460, 150, QImage::Format_RGB32);
+		game.fill(QColor(70, 78, 96));
+		{
+			QPainter painter(&game);
+			const QPixmap& pixmap = overlay.grab();
+			painter.drawPixmap((game.width()-pixmap.width())/2, 28, pixmap);
+		}
+		overlay.hide();
+		writer.save("screen-slot-overlay.png", game);
+	}
+
+	QImage grabPadSettings(Bench& bench, int type, int height)
+	{
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+		bench.selectPadSettings(type);
+		TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
+		wait(100);
+		pTree->scrollToTop();
+		wait(50);
+		const QImage image = pDock->grab().toImage();
+		return image.copy(0, 0, image.width(), std::min(height, image.height()));
+	}
+
+	void createHiHatImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		bench.selectPadSettings(0);
+		EProPlot* pPlot = bench.getPlot();
+
+		bench.selectSlot(1); // YARG Elite
+		bench.replay(createHiHat());
+		bench.setTimeRange(500, 5000);
+		bench.hover(3950, 70);
+		writer.save("screen-hi-hat-elite.png", pPlot->grab().toImage());
+
+		bench.selectSlot(0); // Rock Band
+		bench.setTimeRange(500, 5000);
+		bench.hover(3950, 70);
+		writer.save("screen-hi-hat-rock-band.png", pPlot->grab().toImage());
+
+		// Hits ignored for several reasons
+		Performance performance;
+		performance.movePedal(0, 40, 10, 4);
+		performance.hit(300, SNARE, 112).hit(350, SNARE, 18).hit(700, HIHAT_BOW, 90).hit(1100, SNARE, 108).hit(1145, SNARE, 15);
+		performance.hit(1500, HIHAT_BOW, 84).hit(1900, SNARE, 110).hit(1956, SNARE, 20).hit(2300, RIDE, 80);
+		bench.replay(performance);
+		bench.setTimeRange(600, 3000);
+		bench.hover(1645, 15);
+		writer.save("screen-ignored.png", pPlot->grab().toImage());
+
+		// Menu of the graph
+		writer.save("screen-graph-menu.png", grabMenu(nullptr, [&]()
+		{
+			const QPoint position(300, 60);
+			QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+			QApplication::sendEvent(pPlot, &event);
+		}, QString(), "Ignored hits"));
+
+		// Pad settings
+		const QSize size = window.size();
+		window.resize(740, 1000);
+		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {780}, Qt::Vertical);
+		wait(200);
+		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, 0, 760));
+		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, 1, 470));
+		writer.save("screen-pad-flams.png", grabPadSettings(bench, 2, 215));
+		writer.save("screen-pad-ghost.png", grabPadSettings(bench, 3, 360));
+
+		// Functions of the snare flam
+		bench.selectPadSettings(2);
+		QPushButton* pEdit = nullptr;
+		for (QPushButton* p : window.findChild<TreeViewParameters*>("treeViewPadSettings")->findChildren<QPushButton*>())
+		{
+			if (p->text()=="Edit parameters..." && (!pEdit || bench.getRect(p).top()<bench.getRect(pEdit).top()))
+			{
+				pEdit = p;
+			}
+		}
+		writer.check(pEdit && useDialog<DialogFunction>([&]() {pEdit->click();}, [&](DialogFunction& dialog)
+		{
+			dialog.resize(560, 340);
+			wait(100);
+			writer.save("screen-flam-function.png", dialog.grab().toImage());
+		}), "function dialog");
+
+		window.resize(size);
+		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {260}, Qt::Vertical);
+		bench.selectPadSettings(0);
+		wait(200);
+	}
+
+	void createSessionImage(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		bench.replay(createSong());
+		bench.setTimeRange(400, 5400);
+		const QImage image = window.grab().toImage();
+		writer.save("screen-session.png", image.copy(image.width()-460, image.height()-30, 460, 30));
+	}
+}
+
+bool Screens::create(const QString& directory)
+{
+	FakePortMidi::setDeviceNames(INPUT_NAME, OUTPUT_NAME);
+
+	Writer writer(directory);
+	Bench bench;
+	createMainImages(bench, writer);
+	createSettingsImages(bench, writer);
+	createSlotImages(bench, writer);
+	createHiHatImages(bench, writer);
+	createSessionImage(bench, writer);
+	return writer.isOk();
+}

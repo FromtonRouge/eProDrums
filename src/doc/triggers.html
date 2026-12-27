@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Triggers and double hits</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Triggers and double hits</h1>
+<p>A trigger is a physical element of your drum kit. The page Triggers of the settings (menu Edit, then Settings) contains everything that depends on the drum kit itself, and nothing that depends on the game.</p>
+
+<h2>Remove the double hits</h2>
+<p>After a strong hit, a pad can vibrate and send one or more false hits. They are close to the real hit and much softer. eProDrums has two ways to ignore them. Both are off at the beginning.</p>
+<h3>Retrig: ignores the weak hits (recommended)</h3>
+<p align="center"><img src="images/diagram-retrig.png" alt="Only the hits under a decreasing limit are ignored" /></p>
+<p>After each hit, a limit starts at a percentage of its velocity (<b>Retrig level</b>) and decreases to 0 at the end of the <b>Retrig window</b>. Everything under the limit, the yellow area, is ignored. A real soft hit played a little later is kept.</p>
+<p>Example with a level of 40 % and a window of 200 ms: after a hit of 120, a hit is ignored if it is under 48 just after, under 24 after 100 ms, and never after 200 ms.</p>
+<h3>Mask time: ignores everything</h3>
+<p align="center"><img src="images/diagram-mask-time.png" alt="All the hits are ignored for a short time" /></p>
+<p>All the hits are ignored for a short time after a hit, even the strong ones. Use it only when the false hits are as strong as the real ones, and keep it short: a mask time longer than the time between two notes of a fast roll removes real notes. A few tens of milliseconds are usually enough.</p>
+
+<h3>How to set the retrig</h3>
+<ol>
+<li>Open the settings and stay on the page Triggers.</li>
+<li>Hit the drum that has a problem: strong hits, soft hits, and a roll. The hits are drawn at the bottom of the page.</li>
+<li>Select its line in the list.
+<p align="center"><img src="images/screen-double-hits-before.png" alt="Hits of a snare with small false hits after each strong hit" /></p>
+In the middle, a small line just after a big one is a false hit. On the right, each hit is placed relative to the previous one: time in ms and strength in %. The false hits are together <b>on the left</b>, a few tens of ms after the previous hit. The real ones are further to the right.</li>
+<li>Increase the <b>Retrig level</b>, then change the <b>Retrig window</b>, until the yellow area covers the false hits but not the real ones.
+<p align="center"><img src="images/screen-double-hits-after.png" alt="Same hits with the retrig, the false hits have a red cross" /></p>
+The ignored hits have a red cross. The settings are applied at once to the hits already played: you don't have to play again.</li>
+<li>Play a fast roll. If a real hit has a red cross, reduce the level or the window.</li>
+</ol>
+<p>In the graph of the hits: wheel = zoom, drag = move, double-click = whole graph, click on a hit = select its trigger. The column "Ignored" shows how many hits are ignored for each trigger.</p>
+<p>First check the sensitivity settings of your drum module, if it has some: a problem removed at the source does not need a correction here.</p>
+
+<h2>The list of the triggers</h2>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Column</th><th>Meaning</th></tr>
+<tr><td>Trigger</td><td>Name of the element. Double-click to change it.</td></tr>
+<tr><td>Pad</td><td>What it plays. Several triggers can play the same pad. "Next slot" and "Previous slot" play nothing: they change the slot, see <a href="slots.html">Slots</a>.</td></tr>
+<tr><td>Input notes</td><td>Midi notes sent by this element, usually one per zone. If two triggers have the same note, the first one of the list is used.</td></tr>
+<tr><td>Mask time, Retrig window, Retrig level</td><td>Correction of the double hits, see above.</td></tr>
+<tr><td>Ignored</td><td>Ignored hits / all the hits of this trigger.</td></tr>
+</table>
+<p>Right-click on the list to add, copy, paste, move or remove a trigger. A trigger that you don't use can stay in the list.</p>
+<p><b>Hi-Hat control CC#</b> is the midi control that gives the position of the hi-hat pedal, 4 on most drum kits.</p>
+
+<h2>Several drum kits with the same computer</h2>
+<p>The triggers are saved in their own file (.triggers). Click on <b>Save As...</b> to create one file per drum kit. When you change your drum kit, click on <b>Open...</b>, choose its file, then click on OK. The colors, the output notes and the slots stay the same.</p>
+
+<h2>Keep the hits for later</h2>
+<p><b>Save...</b> writes the hits displayed at the bottom in a file, and <b>Load...</b> displays them again. So you can play a few minutes, then look for the best settings later, without the drum kit. To record a whole song with the pedal, use a session: <a href="graph-sessions.html">Graph and sessions</a>.</p>
+<hr />
+<p>Previous: <a href="quickstart.html">Quick start</a> | <a href="index.html">Contents</a> | Next: <a href="hi-hat.html">Hi-hat</a></p>
+</body>
+</html>

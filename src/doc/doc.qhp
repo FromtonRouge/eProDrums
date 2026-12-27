@@ -12,14 +12,20 @@
 		<toc>
 			<section title="eProDrums manual" ref="index.html">
 				<section title="Introduction" ref="introduction.html" />
-				<section title="Harware Requirements" ref="hardware-requirements.html" />
-				<section title="Software Installation" ref="software-installation.html" />
-				<section title="Quick Start" ref="quickstart.html" />
+				<section title="Hardware" ref="hardware-requirements.html" />
+				<section title="Installation" ref="software-installation.html" />
+				<section title="Quick start" ref="quickstart.html" />
+				<section title="Triggers and double hits" ref="triggers.html" />
+				<section title="Hi-hat" ref="hi-hat.html" />
+				<section title="Slots: one setup per game" ref="slots.html" />
+				<section title="Crashes, flams and ghost notes" ref="crashes-flams-ghosts.html" />
+				<section title="Graph and sessions" ref="graph-sessions.html" />
 			</section>
 		</toc>
 		<files>
 			<file>*.html</file>
 			<file>images/*.png</file>
+			<file>style/*.css</file>
 		</files>
 	</filterSection>
 </QtHelpProject>

@@ -40,4 +40,7 @@ namespace FakePortMidi
 	extern std::deque<Message> input;	///< Read by the engine at the next processMidi()
 	extern std::vector<Message> output;	///< Everything sent by the engine
 	extern int now;						///< Time given to the output messages
+
+	/// "in" and "out" by default
+	void setDeviceNames(const char* inputName, const char* outputName);
 }

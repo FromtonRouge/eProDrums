@@ -1,0 +1,6 @@
+h1 { font-size: xx-large; color: #3b82c4; }
+h2 { font-size: x-large; color: #3b82c4; margin-top: 28px; }
+h3 { font-size: large; margin-top: 20px; }
+p, li { margin-bottom: 6px; }
+td, th { padding: 5px 9px; }
+hr { height: 1px; border: none; background-color: #b0b0b0; margin-top: 20px; }

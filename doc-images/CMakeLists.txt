@@ -1,0 +1,16 @@
+# Creates the screenshots and the diagrams of the help, not built with the application:
+#   cmake --build --preset doc-images
+#   build\release\doc-images\Release\eProDrumsDocImages.exe src\doc\images
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSupport Concurrent)
+find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono program_options iostreams)
+find_package(PortMidi CONFIG REQUIRED)
+find_package(unofficial-qwt CONFIG REQUIRED)
+
+eprodrums_add_program(eProDrumsDocImages
+    Diagrams.cpp
+    Diagrams.h
+    Screens.cpp
+    Screens.h
+    main.cpp
+)

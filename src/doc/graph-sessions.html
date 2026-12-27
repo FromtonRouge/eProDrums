@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Graph and sessions</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Graph and sessions</h1>
+<p>The game says that you missed a note, but not why. The graph shows what you played and what eProDrums did with it.</p>
+
+<h2>Read the graph</h2>
+<p align="center"><img src="images/screen-hi-hat-rock-band.png" alt="Graph of the main window" /></p>
+<ul>
+<li>From left to right: the time in milliseconds.</li>
+<li>Each <b>vertical line</b> is a hit sent to the game. Its color is the pad, its height is the velocity.</li>
+<li>The <b>curve</b> is the hi-hat pedal: 0 = closed, 127 = open. The color under it is the state of the hi-hat: yellow = closed, green = half-open, blue = open.</li>
+<li>Keep the <b>mouse</b> on the graph to read the state of the hi-hat and the setting that decided it. On a hi-hat hit, you also see the state of this hit.</li>
+</ul>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Action</th><th>Result</th></tr>
+<tr><td>Mouse wheel</td><td>Zoom</td></tr>
+<tr><td>Ctrl + drag</td><td>Zoom on a zone</td></tr>
+<tr><td>Middle button + drag</td><td>Move</td></tr>
+<tr><td>Drag</td><td>Measure the time between two points</td></tr>
+<tr><td>Click on the pedal curve</td><td>Position, speed and acceleration of the pedal at this point, useful to set the <a href="hi-hat.html">hi-hat</a></td></tr>
+<tr><td>Right-click</td><td>Menu: reset the zoom, show or hide a curve</td></tr>
+<tr><td>Time bar</td><td>Go back to an older moment</td></tr>
+</table>
+
+<h2>See the ignored hits</h2>
+<p>Right-click on the graph and check <b>Ignored hits</b>, the last line of the menu:</p>
+<p align="center"><img src="images/screen-graph-menu.png" alt="Menu of the graph" /></p>
+<p>Each hit that was not sent to the game is displayed with a red cross, even the ones played before you opened the menu. Keep the mouse on it to know why:</p>
+<p align="center"><img src="images/screen-ignored.png" alt="Ignored hits with a red cross" /></p>
+<p><b>Click on the cross</b> to open the setting that ignored this hit. If it was a real hit, you know what to change.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Reason</th><th>Where to change it</th></tr>
+<tr><td>mask time, retrig</td><td><a href="triggers.html">Triggers</a>, in the settings</td></tr>
+<tr><td>ghost note</td><td><a href="crashes-flams-ghosts.html">Ghost Notes</a>, in Pad Settings</td></tr>
+<tr><td>foot splash cancel, foot splash cancel after a pedal hit, cancel while open</td><td><a href="hi-hat.html">Foot Splash Cancel</a>, in Pad Settings</td></tr>
+</table>
+
+<h2>Record a song and replay it with other settings</h2>
+<p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>
+<ol>
+<li>Play your song.</li>
+<li>Menu File, then <b>Replay Session</b> (F5). eProDrums stops listening to the drum kit and displays the whole song. The status bar shows it:
+<p align="center"><img src="images/screen-session.png" alt="Status bar during the replay of a session" /></p></li>
+<li>Look for a mistake, then change a setting, the slot or the buffer: <b>the graph is updated at once</b>, at the same place.</li>
+<li>When you are satisfied, click on <b>Start</b> to go back to the drum kit.</li>
+</ol>
+<p>Menu File, then <b>Save Session...</b> writes the session in a file, and <b>Open Session...</b> displays it later, without the drum kit. So you can record at your drum kit and work on the settings somewhere else. Nothing is sent to the game during a replay.</p>
+<p>A new session begins with the first message received after a click on Start: save the previous one before if you want to keep it.</p>
+<hr />
+<p>Previous: <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a> | <a href="index.html">Contents</a></p>
+</body>
+</html>

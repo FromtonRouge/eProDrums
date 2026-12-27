@@ -40,6 +40,12 @@
       "configurePreset": "vcpkg-msvc-release",
       "configuration": "Release",
       "targets": ["eProDrumsTests"]
+    },
+    {
+      "name": "doc-images",
+      "configurePreset": "vcpkg-msvc-release",
+      "configuration": "Release",
+      "targets": ["eProDrumsDocImages"]
     }
   ],
   "testPresets": [

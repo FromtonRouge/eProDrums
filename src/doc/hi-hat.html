@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Hi-hat</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Hi-hat</h1>
+<p>A drum kit sends two things: the hits on the cymbal, and the position of the pedal from 0 (closed) to 127 (open). With the pedal, eProDrums decides if a hit is <b>closed</b>, <b>half-open</b> or <b>open</b>, then sends the right note to the game.</p>
+<p>All these settings are in Pad Settings, type <b>Cymbals / Hi-Hat</b>. They belong to the selected slot. Keep the mouse on the name of a group to see its diagram.</p>
+<p align="center"><img src="images/screen-pad-hi-hat.png" alt="Settings of the hi-hat" /></p>
+<h2>Start from a template</h2>
+<p>The two templates (see <a href="slots.html">Slots</a>) are good starting points. Here is the same performance in both: the pedal is opened quickly, closed, opened slowly, then closed.</p>
+<p>Slot <b>Rock Band</b>. The quick opening gives the open notes, in blue. The slow one starts the half-open mode, in green: the notes stay yellow.</p>
+<p align="center"><img src="images/screen-hi-hat-rock-band.png" alt="Hi-hat in a Rock Band slot" /></p>
+<p>Slot <b>YARG Elite</b>. The hi-hat is also open after the slow movement, because of the position of the pedal.</p>
+<p align="center"><img src="images/screen-hi-hat-elite.png" alt="Hi-hat in a YARG Elite slot" /></p>
+<p>The text near the mouse gives the state of the hi-hat and, between brackets, <b>the setting that decided it</b>. This is the best way to find what to change.</p>
+
+<h2>What the hits become</h2>
+<ul>
+<li><b>Open hi-hat becomes</b>: Ride for Rock Band (the open hi-hat is written on the blue cymbal), Open Hi-hat for YARG Elite Drums.</li>
+<li><b>Half-open hi-hat becomes</b>: Hi-hat for Rock Band. Only used by the half-open mode.</li>
+</ul>
+
+<h2>The 3 zones of the pedal</h2>
+<p align="center"><img src="images/diagram-hi-hat-zones.png" alt="The pedal has 3 zones" /></p>
+<ol>
+<li>Under the <b>Secured close position</b> the hi-hat is always closed. This zone wins over everything else.</li>
+<li>Above the <b>Control Position</b> it is open, if the detection by position is checked.</li>
+<li>Between them, <b>the movement decides</b>: a quick opening opens, a quick closing closes. Without a clear movement nothing changes.</li>
+</ol>
+<p><b>Set the secured close position first.</b> Close the pedal as you do when you play, look at its height in the graph, and choose a value a little above. If it is too low, a hi-hat closed without strength stays open.</p>
+
+<h2>Detections, from the strongest to the weakest</h2>
+<h3>1. By position</h3>
+<p align="center"><img src="images/diagram-hi-hat-position.png" alt="Detection by position" /></p>
+<p>Open above the control position. Under it the speed and the acceleration decide if they are checked, otherwise the hi-hat is closed.</p>
+<p>The <b>Delay time</b> ignores a very short opening. It is only used to open, never to close. Keep 0 for YARG Elite Drums.</p>
+<h3>2. By speed</h3>
+<p align="center"><img src="images/diagram-hi-hat-speed.png" alt="Detection by speed" /></p>
+<p>The most natural one: the hi-hat opens as soon as the foot goes up quickly, before the pedal is completely up. A slow movement changes nothing.</p>
+<ul>
+<li>It does not open soon enough: reduce the <b>Open speed</b>.</li>
+<li>It opens when the foot only moves a little: increase it.</li>
+<li>It does not close soon enough: bring the <b>Close speed</b> nearer to 0. It is negative because the pedal goes down.</li>
+</ul>
+<h3>3. By acceleration</h3>
+<p align="center"><img src="images/diagram-hi-hat-acceleration.png" alt="Detection by acceleration" /></p>
+<p>Reacts to a sudden movement, even earlier than the speed, but it is harder to set. If the speed disagrees, the speed wins. Try the speed alone first.</p>
+
+<h2>Half-open mode, for Rock Band</h2>
+<p align="center"><img src="images/diagram-hi-hat-half-open.png" alt="Half-open mode" /></p>
+<p>In Rock Band, a hi-hat played slightly open is often written in yellow, like a closed one. With this mode, a pedal that stays between the secured position and the <b>Half open maximum position</b> during the <b>Half open detection time</b> makes the hi-hat half-open, unless a quick movement has already opened it. All the detections above are then ignored, and the notes stay yellow until you close the pedal.</p>
+<p>If <b>Always open above the maximum position</b> is checked, the hi-hat is open above this position and half-open again when the pedal comes back under it.</p>
+<p>Do not use this mode for YARG Elite Drums: the game wants the real state of the hi-hat.</p>
+
+<h2>Open color on edge accent</h2>
+<p align="center"><img src="images/diagram-hi-hat-accent.png" alt="Accent on the edge of the hi-hat" /></p>
+<p>A strong hit on the edge is sent as open even if the pedal is not. It is tested last, above the secured close position, and only this hit is changed. It needs the hit zone <b>Edge</b> in the notes of the hi-hat (see <a href="quickstart.html">Quick start</a>). The minimum velocity for each position of the pedal is in <b>Edit parameters...</b></p>
+<p>In the same way, <b>Bow hits always in close color</b> uses the zone <b>Bow</b>: the hits on the top of the cymbal are always closed.</p>
+
+<h2>False hits made by the foot</h2>
+<p>When you close the pedal quickly, some cymbals vibrate and send a small hit. Choose the type <b>Foot Splash Cancel</b> in Pad Settings:</p>
+<p align="center"><img src="images/diagram-foot-splash.png" alt="A quick closing creates a small area where the weak hits are ignored" /></p>
+<ul>
+<li><b>Foot splash cancel from control speed</b>: when the pedal closes faster than the control speed, the hi-hat hits under the chosen velocity are ignored during the mask time.</li>
+<li><b>Foot splash cancel after a pedal hit</b>: same thing, but it starts with the note of the pedal. Use it if your pedal sends one.</li>
+<li><b>Cancel while open</b>: ignores the hits under a velocity when the pedal is above a position.</li>
+</ul>
+<p align="center"><img src="images/screen-pad-foot-splash.png" alt="Settings of the foot splash cancel" /></p>
+<hr />
+<p>Previous: <a href="triggers.html">Triggers and double hits</a> | <a href="index.html">Contents</a> | Next: <a href="slots.html">Slots: one setup per game</a></p>
+</body>
+</html>

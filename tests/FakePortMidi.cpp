@@ -41,6 +41,12 @@ static PmDeviceInfo createDevice(const char* name, int input, int output)
 static PmDeviceInfo devices[] = {createDevice("in", 1, 0), createDevice("out", 0, 1)};
 static int streams[2];
 
+void FakePortMidi::setDeviceNames(const char* inputName, const char* outputName)
+{
+	devices[0].name = const_cast<char*>(inputName);
+	devices[1].name = const_cast<char*>(outputName);
+}
+
 extern "C"
 {
 

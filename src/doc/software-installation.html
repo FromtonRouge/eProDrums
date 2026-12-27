@@ -3,57 +3,49 @@
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-  <title>Software Installation</title>
+  <title>Installation</title>
   <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
 </head>
 <body>
-	<h1 class="title">Software installation</h1>
-	<h2 class="title">Windows</h2>
-	<ol>
-		<li>Get the latest Windows installer from : www.github.com/FromtonRouge/eProDrums</li>
-		<li>Install the software</li>
-	</ol>
+<h1>Installation</h1>
+<h2>Windows</h2>
+<ol>
+<li>Run the installer of eProDrums and follow its steps.</li>
+<li>For a PC game such as YARG, also install a virtual midi cable, as explained below. You don't need it for a console.</li>
+</ol>
+<p>The source code is on <a href="https://github.com/FromtonRouge/eProDrums">github.com/FromtonRouge/eProDrums</a>. The file INSTALL.md explains how to build the application and its installer.</p>
 
-	<h2 class="title">Linux</h2>
-	<h3 class="title">Debian distributions (debian/ubuntu/raspbian etc...)</h3>
-	<p>There is no package (don't know how to do that yet). So you'll have to build eProDrums from source.</p>
-	<ol>
-		<li>Get the source code from : www.github.com/FromtonRouge/eProDrums</li>
-		<li>Get portmidi : sudo apt-get install libportmidi-dev</li>
-		<li>Get Qt : sudo apt-get install qt4-qmake qt4-dev-tools qt4-qtconfig</li>
-		<li>Get Qwt from source (at this time 27/01/2013, there is no Qwt6 dev package)</li>
-		<ul>
-			<li>Download Qwt source code from : <a href="http://qwt.sourceforge.net" class="classLink">http://qwt.sourceforge.net</a></li>
-			<li>Edit qwtconfig.pri and change QWT_INSTALL_PREFIX like this : QWT_INSTALL_PREFIX    = /usr</li>
-			<li>qmake</li>
-			<li>make</li>
-			<li>sudo make install</li>
-		</ul>
-		<li>Get Boost : sudo apt-get install libboost1.50-all-dev</li>
-		<li>Build eProDrums</li>
-		<ul>
-			<li>qmake</li>
-			<li>make</li>
-			<li>sudo make install</li>
-		</ul>
-	</ol>
+<h2>Virtual midi cable for a PC game: loopMIDI</h2>
+<p>eProDrums sends its notes to a midi output. For a game on the same computer this output must be a virtual cable: what enters at one end comes out at the other end.</p>
+<ol>
+<li>Download and install loopMIDI, a free program by Tobias Erichsen: <a href="https://www.tobias-erichsen.de/software/loopmidi.html">www.tobias-erichsen.de/software/loopmidi.html</a>.</li>
+<li>Start loopMIDI. If its list is empty, click on the "+" button to create a port. It is called "loopMIDI Port".</li>
+<li>Keep loopMIDI running while you play. It can start with Windows: look for "Autostart" in the menu of its icon, near the clock.</li>
+<li>Start eProDrums <b>after</b> loopMIDI: the list of the midi devices is read when eProDrums starts.</li>
+</ol>
 
-	<p>Note: on a Raspberry Pi (raspbian), the installation and compilation is really long (3 or 4 hours).</p>
+<h2>Choose the midi devices</h2>
+<p>They are in the toolbar of eProDrums:</p>
+<p align="center"><img src="images/screen-toolbar.png" alt="Toolbar with the midi devices" /></p>
+<ol>
+<li><b>Midi in</b>: your drum module or your USB-MIDI adapter.</li>
+<li><b>Midi out</b>: "loopMIDI Port" for a PC game, or your USB-MIDI adapter for a console.</li>
+<li><b>Start</b>: eProDrums listens to the drum kit. Next time it starts by itself with the same devices.</li>
+<li><b>Buffer</b>: keep 0 for the moment.</li>
+</ol>
+<p><b>Do not choose loopMIDI as midi in</b>: eProDrums would receive its own notes.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Problem</th><th>Solution</th></tr>
+<tr><td>A device is not in the list</td><td>Connect it, or start loopMIDI, then restart eProDrums.</td></tr>
+<tr><td>"Cannot open midi in"</td><td>Another program is already using the drum kit. Close it (music software, game...), then click on Start.</td></tr>
+</table>
 
-	<h3 class="title">Other distributions</h3>
+<h2>In YARG</h2>
+<p>Use only the loopMIDI port as your drum device. If YARG also listens directly to your drum module, it receives each hit twice, and the second one is not corrected. The settings of the notes are explained in <a href="slots.html#yarg">Slots: one setup per game</a>.</p>
 
-	<ol>
-		<li>Get, build and install the portmidi library from source : <a href="http://sourceforge.net/apps/trac/portmedia/wiki/portmidi">http://sourceforge.net/apps/trac/portmedia/wiki/portmidi</a></li>
-		<li>Get, build and install Qt from source : <a href="http://qt.digia.com">http://qt.digia.com</a></li>
-		<li>Get, build and install Qwt from source : <a href="http://qwt.sourceforge.net">http://qwt.sourceforge.net</a></li>
-		<li>Get, build and install Boost from source : <a href="http://www.boost.org">http://www.boost.org</a></li>
-		<li>Get, build and install eProDrums from source : <a href="http://www.github.com/FromtonRouge/eProDrums">http://www.github.com/FromtonRouge/eProDrums</a></li>
-	</ol>
-
-	<h2 class="title">Mac OS X</h2>
-	<p>Not tested... eProDrums is portable (in theory). You should build it from source.</p>
-
-	<a href="hardware-requirements.html" class="classLink"><span>Previous</span></a>
-	<a href="quickstart.html" class="classLink"><span>Next</span></a>
+<h2>Linux and Mac</h2>
+<p>There is no package: build eProDrums from its source code, see INSTALL.md. These versions were not tested recently, and changing the slot with a keyboard shortcut while the game has the focus only works on Windows.</p>
+<hr />
+<p>Previous: <a href="hardware-requirements.html">Hardware</a> | <a href="index.html">Contents</a> | Next: <a href="quickstart.html">Quick start</a></p>
 </body>
 </html>
