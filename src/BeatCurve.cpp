@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "BeatCurve.h"
+#include "EProPlot.h"
 #include "MidiSession.h"
 
 #include <qwt_plot.h>
@@ -82,7 +83,9 @@ public:
 };
 
 BeatCurve::BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot): EProPlotCurve(szName, color, 1, pPlot),
-	_offset(0)
+	_offset(0),
+	_bNumbersVisible(true),
+	_bNewSong(false)
 {
 	setZ(15); // Between the grid and the hits
 	showMarkers(false);
@@ -97,11 +100,29 @@ BeatCurve::~BeatCurve()
 
 void BeatCurve::addBeat(int time, int type)
 {
+	const int MAX_DURATION = 3000; // ms, a longer silence is a new start
+
+	const int count = int(dataSize());
+	std::pair<int, int> number(0, 0);
+	if (count>0 && count==int(_numbers.size()) && time-x(count-1)<=MAX_DURATION && !_bNewSong)
+	{
+		number = _numbers.back();
+	}
+	_bNewSong = false;
+
+	switch (type&~MidiSession::BEAT_SILENT)
+	{
+	case MidiSession::BEAT_MEASURE: number = std::make_pair(number.first+1, 1); break;
+	case MidiSession::BEAT_STRONG: ++number.second; break;
+	default: break;
+	}
+	_numbers.push_back(number);
 	add(QPointF(time, 127), type);
 }
 
 void BeatCurve::addSong(int time, const QString& name)
 {
+	_bNewSong = true;
 	_pSongLayer->songs.push_back(SongLayer::Song{time, name.isEmpty() ? QObject::tr("New song") : name});
 }
 
@@ -118,6 +139,8 @@ QString BeatCurve::getSongName(int index) const
 void BeatCurve::clear()
 {
 	_pSongLayer->songs.clear();
+	_numbers.clear();
+	_bNewSong = false;
 	EProPlotCurve::clear();
 }
 
@@ -131,6 +154,17 @@ void BeatCurve::setVisible(bool state)
 	}
 }
 
+QString BeatCurve::getNumber(int index) const
+{
+	const int type = boost::any_cast<int>(getUserData(index))&~MidiSession::BEAT_SILENT;
+	const std::pair<int, int>& number = _numbers[index];
+	if (type==MidiSession::BEAT_WEAK || number.first==0) // Before the first measure
+	{
+		return QString();
+	}
+	return QString("%1.%2").arg(number.first).arg(number.second);
+}
+
 /**
  * The first beat of a measure is the brightest one.
  */
@@ -140,6 +174,10 @@ void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const Qw
 	{
 		to = int(dataSize())-1;
 	}
+
+	const EProPlot* pPlot = dynamic_cast<const EProPlot*>(plot());
+	const bool bNumbers = _bNumbersVisible && pPlot && pPlot->isLanesVisible();
+	double numberEnd = canvasRect.left();
 
 	pPainter->save();
 	for (int i=from; i<=to; ++i)
@@ -165,6 +203,23 @@ void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const Qw
 		}
 		pPainter->setPen(linePen);
 		pPainter->drawLine(QPointF(x, canvasRect.top()), QPointF(x, canvasRect.bottom()));
+
+		if (bNumbers)
+		{
+			QString number = getNumber(i);
+			if (type==MidiSession::BEAT_MEASURE && (userData&MidiSession::BEAT_SILENT))
+			{
+				number += " "+QObject::tr("silent");
+			}
+			const QRectF rect(x+4, canvasRect.top()+2, pPainter->fontMetrics().horizontalAdvance(number), pPainter->fontMetrics().height());
+			if (!number.isEmpty() && rect.left()>=numberEnd && rect.right()<=canvasRect.right())
+			{
+				color.setAlpha(type==MidiSession::BEAT_MEASURE ? 255 : 170);
+				pPainter->setPen(color);
+				pPainter->drawText(rect, Qt::AlignLeft|Qt::AlignVCenter|Qt::TextDontClip, number);
+				numberEnd = rect.right()+8;
+			}
+		}
 	}
 	pPainter->restore();
 }

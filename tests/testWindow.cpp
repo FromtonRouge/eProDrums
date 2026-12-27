@@ -32,6 +32,8 @@
 #include "Metronome.h"
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
+#include "BeatCurve.h"
+#include "PadMonitor.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
 #include "PortMidiLibrary.h"
@@ -77,6 +79,7 @@
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
+#include <qwt_scale_widget.h>
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
 #include <qwt_text.h>
@@ -164,6 +167,7 @@ public:
 		FakePortMidi::input.clear();
 		FakePortMidi::output.clear();
 		pWindow.reset(new MainWindow());
+		pWindow->resize(1280, 960); // Enough space for the lanes of the graph
 		pWindow->show();
 		pSlots = pWindow->findChild<SlotListView*>("listViewSlots");
 		wait(20);
@@ -232,8 +236,10 @@ public:
 	{
 		EProPlot* pPlot = pWindow->findChild<EProPlot*>();
 		wait(50);
-		const QPointF hit = getCurve("Ignored hits")->sample(getCurveSize("Ignored hits")-1);
-		const QPoint position = offset+QPoint(int(pPlot->transform(QwtPlot::xBottom, hit.x())), int(pPlot->transform(QwtPlot::yLeft, hit.y())));
+		pPlot->updateLayout();
+		QPointF hit;
+		CHECK(dynamic_cast<const EProPlotCurve*>(getCurve("Ignored hits"))->toPixel(getCurveSize("Ignored hits")-1, hit));
+		const QPoint position = offset+hit.toPoint();
 		sendMouse(QEvent::MouseButtonPress, position);
 		sendMouse(QEvent::MouseButtonRelease, position+move);
 		wait(30);
@@ -1108,6 +1114,162 @@ struct SettingsBench
 private:
 	QTimer _timer;
 };
+
+TEST(window, "graph with one lane for each pad")
+{
+	{
+		WindowBench bench;
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		const auto getLane = [&](const char* szCurve) {return pPlot->getLane(bench.getCurve(szCurve));};
+		CHECK(pPlot->isLanesVisible()); // By default
+
+		// The three states of the hi-hat are in the same lane, over the pedal
+		CHECK_EQUAL(getLane("Left Crash"), 0);
+		CHECK_EQUAL(getLane("Hi-hat"), 3);
+		CHECK_EQUAL(getLane("Open Hi-hat"), 3);
+		CHECK_EQUAL(getLane("Hi Hat Position"), 4);
+		CHECK_EQUAL(getLane("Snare"), 8);
+		CHECK_EQUAL(getLane("Unknown"), -1); // Nothing to display
+		CHECK_EQUAL(getLane("Metronome"), -1); // Over all the lanes
+
+		// A hit is drawn in its lane, and lights its pad
+		PadMonitor* pPads = bench.pWindow->findChild<PadMonitor*>();
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.send(0x99, inputNote(Pad::TOM1), 64);
+		CHECK_EQUAL(pPads->getCells()[7].name.toStdString(), std::string("Snare"));
+		CHECK_EQUAL(pPads->getVelocity(7), 100);
+		CHECK_EQUAL(pPads->getVelocity(0), 0);
+		const auto getHitLane = [&](const char* szCurve)
+		{
+			QPointF pixel;
+			const EProPlotCurve* pCurve = dynamic_cast<const EProPlotCurve*>(bench.getCurve(szCurve));
+			CHECK(pCurve->toPixel(int(pCurve->dataSize())-1, pixel));
+			return pPlot->getLaneAt(pixel.y());
+		};
+		bench.wait(50);
+		pPlot->updateLayout();
+		CHECK_EQUAL(getHitLane("Snare"), 8);
+		CHECK_EQUAL(getHitLane("Tom 1"), getLane("Tom 1"));
+
+		// The lane of a hidden pad gives its place to the others
+		bench.getCurve("Left Crash")->setVisible(false);
+		pPlot->replot();
+		CHECK_EQUAL(getLane("Left Crash"), -1);
+		CHECK_EQUAL(getHitLane("Snare"), 7);
+		bench.getCurve("Left Crash")->setVisible(true);
+
+		// An ignored hit is in the lane of its pad
+		bench.getCurve("Ignored hits")->setVisible(true);
+		bench.send(0x99, inputNote(Pad::TOM2), 100);
+		bench.send(0x99, inputNote(Pad::TOM2), 30);
+		CHECK_EQUAL(getHitLane("Ignored hits"), getLane("Tom 2"));
+
+		// The pads go out
+		bench.wait(500);
+		CHECK_EQUAL(pPads->getVelocity(7), 0);
+
+		QPushButton* pClassic = bench.pWindow->findChild<QPushButton*>("buttonClassic");
+		CHECK(!pClassic->isChecked());
+		pClassic->click();
+		CHECK(!pPlot->isLanesVisible());
+		QPointF pixel;
+		const EProPlotCurve* pSnare = dynamic_cast<const EProPlotCurve*>(bench.getCurve("Snare"));
+		CHECK(pSnare->toPixel(0, pixel));
+		CHECK_EQUAL(int(pixel.y()), int(pPlot->transform(QwtPlot::yLeft, pSnare->y(0))));
+	}
+	WindowBench bench(QKeySequence(), true); // Next start
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	CHECK(!pPlot->isLanesVisible());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonClassic")->isChecked());
+	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
+	CHECK(pPlot->isLanesVisible());
+}
+
+TEST(window, "order of the lanes")
+{
+	const auto dragLane = [](EProPlot* pPlot, int from, int to, bool bRelease=true)
+	{
+		QWidget* pScale = pPlot->axisWidget(QwtPlot::yLeft);
+		const auto send = [&](QEvent::Type type, int lane)
+		{
+			const QwtScaleMap map = pPlot->getLaneMap(lane, pPlot->canvasMap(QwtPlot::yLeft));
+			const QPoint global = pPlot->canvas()->mapToGlobal(QPoint(0, int(map.transform(64))));
+			const QPoint position(5, pScale->mapFromGlobal(global).y());
+			QMouseEvent event(type, position, pScale->mapToGlobal(position), type==QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+				type==QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(pScale, &event);
+		};
+		send(QEvent::MouseButtonPress, from);
+		for (int lane=from; lane!=to; lane+=(to>from ? 1 : -1)) // The other lanes move at the same time
+		{
+			send(QEvent::MouseMove, lane+(to>from ? 1 : -1));
+		}
+		if (bRelease)
+		{
+			send(QEvent::MouseButtonRelease, to);
+		}
+	};
+	const auto getPad = [](const WindowBench& bench, int index) {return bench.pWindow->findChild<PadMonitor*>()->getCells()[index].name.toStdString();};
+	{
+		WindowBench bench;
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		bench.wait(50);
+		pPlot->updateLayout();
+
+		// The snare at the top: the other lanes go down, and the pads have the same order
+		dragLane(pPlot, 8, 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Left Crash")), 1);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Tom 3")), 8);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi Hat Position")), 5);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Open Hi-hat")), 4);
+		CHECK_EQUAL(getPad(bench, 0), std::string("Snare"));
+		CHECK_EQUAL(getPad(bench, 1), std::string("Left Crash"));
+		bench.send(0x99, inputNote(Pad::SNARE), 90);
+		CHECK_EQUAL(bench.pWindow->findChild<PadMonitor*>()->getVelocity(0), 90);
+
+		// A hidden lane does not change the result: the ride goes under the hi-hat
+		bench.getCurve("Left Crash")->setVisible(false);
+		pPlot->replot();
+		dragLane(pPlot, 2, 3);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi-hat")), 2);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Ride")), 3);
+	}
+	{
+		WindowBench bench(QKeySequence(), true); // Next start
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(getPad(bench, 3), std::string("Hi-hat"));
+
+		// An unknown lane is not used, a new one is at its default position
+		pPlot->setLaneOrder({"Snare", "Cowbell", "LeftCrash", "RightCrash", "Ride", "Pedal", "Tom1", "Tom2", "Tom3", "BassDrum"});
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi-hat")), 3);
+		pPlot->setLaneOrder(QStringList()); // Default order
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 8);
+	}
+	WindowBench bench(QKeySequence(), true);
+	CHECK_EQUAL(getPad(bench, 0), std::string("Left Crash"));
+}
+
+TEST(window, "numbers of the measures")
+{
+	WindowBench bench;
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Metronome"));
+	int time = 1000;
+	const auto add = [&](int type) {pCurve->addBeat(time, type); time += 500; return pCurve->getNumber(int(pCurve->dataSize())-1).toStdString();};
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string()); // Started in the middle of a measure
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_WEAK), std::string());
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string("1.2"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_SILENT), std::string("2.1"));
+	time += 10000; // Stopped, then started again
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	pCurve->addSong(time, "Song");
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	pCurve->clear();
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+}
 
 TEST(window, "grid of the graph")
 {

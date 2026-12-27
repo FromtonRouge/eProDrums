@@ -43,6 +43,15 @@ public:
 	typedef std::function<QString (const QPointF&, const QPoint&)> InfoProvider;
 	void setInfoProvider(const InfoProvider& provider) {_infoProvider = provider;}
 
+	/// With lanes, only the time can be zoomed or moved
+	void setTimeOnly(bool state);
+	/// Value under the mouse in the lane, negative if there is no lane
+	typedef std::function<double (const QPoint&)> ValueProvider;
+	void setLaneValueProvider(const ValueProvider& provider) {_laneValueProvider = provider;}
+
+	virtual void zoom(const QRectF& rect) override;
+	using QwtPlotZoomer::zoom;
+
 	/// To call when the plot changes under the mouse
 	void refreshTracker() {updateDisplay();}
 
@@ -71,6 +80,8 @@ private:
 	std::pair<int, int>		_rect;
 	QPoint					_pressPosition;
 	InfoProvider			_infoProvider;
+	ValueProvider			_laneValueProvider;
+	bool					_bTimeOnly;
 	QwtPlotPanner*			_plotPanner;
 	QwtPlotMagnifier*		_pPlotMagnifier;
 };

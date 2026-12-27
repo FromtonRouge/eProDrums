@@ -65,6 +65,7 @@ set(EPRODRUMS_HEADERS
     Icons.h
     HiHatPedalElement.h
     HiHatPositionCurve.h
+    LaneScaleDraw.h
     MainWindow.h
     ClickPattern.h
     ClickPatternWidget.h
@@ -85,6 +86,7 @@ set(EPRODRUMS_HEADERS
     PortMidiLibrary.h
     Pad.h
     PadHandler.h
+    PadMonitor.h
     PadNotesWidget.h
     ParameterData.h
     ParamItemDelegate.h
@@ -148,6 +150,7 @@ set(EPRODRUMS_SOURCES
     Icons.cpp
     HiHatPedalElement.cpp
     HiHatPositionCurve.cpp
+    LaneScaleDraw.cpp
     LinearFunction.cpp
     main.cpp
     MainWindow.cpp
@@ -165,6 +168,7 @@ set(EPRODRUMS_SOURCES
     MidiMessage.cpp
     MidiSession.cpp
     Pad.cpp
+    PadMonitor.cpp
     PadNotesWidget.cpp
     Parameter.cpp
     ParameterData.cpp

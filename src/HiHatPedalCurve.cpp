@@ -48,6 +48,13 @@ HiHatPedalCurve::~HiHatPedalCurve()
 {
 }
 
+std::vector<const QwtPlotItem*> HiHatPedalCurve::getItems() const
+{
+	std::vector<const QwtPlotItem*> result = EProPlotCurve::getItems();
+	result.push_back(_pLayerFootCancelMask);
+	return result;
+}
+
 void HiHatPedalCurve::updateMaskLayer()
 {
 	_pLayerFootCancelMask->setVisible(_isMaskLayerShown&&_isMaskActivated&&isVisible());

@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <QtCore/QStringList>
 #include <QtWidgets/QMdiSubWindow>
 
 #include "EProPlotCurve.h"
@@ -33,6 +34,7 @@
 class BeatCurve;
 class EProPlot;
 class EProPlotZoomer;
+class PadMonitor;
 class HiHatPositionCurve;
 class QTimer;
 class DrumKitMidiMap;
@@ -55,6 +57,12 @@ signals:
 	/// The songs and beats are shown or hidden
 	void signalBeatsVisible(bool);
 
+	/// The user has shown or hidden the pads with the menu
+	void signalPadsVisible(bool);
+
+	/// The user has moved a lane
+	void signalLaneOrderChanged(const QStringList& keys);
+
 public:
 	GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent = NULL);
 	virtual ~GraphSubWindow();
@@ -70,6 +78,14 @@ public:
 
 	void loadCurveVisibility();
 	void saveCurveVisibility();
+
+	/// One lane for each pad, or everything on the same scale
+	void setLanesVisible(bool state);
+	/// Pads over the graph, lit by the hits
+	void setPadsVisible(bool state);
+
+	/// The pads over the graph have the same order
+	void setLaneOrder(const QStringList& keys);
 
 	void showHiHatLayers(bool state);
 	void showFootCancelLayers(bool state);
@@ -102,6 +118,8 @@ public Q_SLOTS:
 
 private:
 	QString getInfo(const QPointF& point, const QPoint& pointInPixel) const;
+	void createLanes();
+	void updatePads();
 	int findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const;
 	int findCross(const QPoint& pointInPixel) const;
 	void showTime(int time);
@@ -117,6 +135,8 @@ private:
 
 	EProPlot*			_pPlot;
 	EProPlotZoomer*		_pPlotZoomer;
+	PadMonitor*			_pPadMonitor;
+	std::vector<int>	_padTypes;		///< Pad::Type of each pad over the graph
 
 	bool				_bRedrawState;
 	bool				_bReplay;

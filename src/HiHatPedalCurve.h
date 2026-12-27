@@ -34,6 +34,7 @@ public:
 
 	virtual void setVisible(bool state);
 	virtual void clear();
+	virtual std::vector<const QwtPlotItem*> getItems() const override;
 	virtual void add(const QPointF& point, const boost::any& userData = boost::any());
 
 	void setFootCancelMaskTime(int maskLength);

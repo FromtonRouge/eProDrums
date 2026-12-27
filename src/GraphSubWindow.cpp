@@ -27,6 +27,7 @@
 #include "HiHatPositionCurve.h"
 #include "MidiSession.h"
 #include "EProPlotZoomer.h"
+#include "PadMonitor.h"
 #include "EProPlotMarker.h"
 #include "HiHatPedalCurve.h"
 #include "UserSettings.h"
@@ -37,6 +38,11 @@
 #include <qwt_scale_div.h>
 #include <qwt_plot_canvas.h>
 
+#include <qwt_text.h>
+#include <qwt_scale_map.h>
+#include <QtGui/QAction>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QMdiArea>
 #include <QtGui/QCloseEvent>
 #include <QtCore/QTimer>
@@ -45,6 +51,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <iterator>
 
 namespace
 {
@@ -120,6 +127,29 @@ namespace
 	}
 }
 
+namespace
+{
+	struct PadLane
+	{
+		Pad::Type	type;
+		const char*	szKey; ///< Saved in the settings, do not change it
+	};
+
+	/// Default order of the pads and of the lanes
+	const PadLane PADS[] =
+	{
+		{Pad::LEFT_CRASH, "LeftCrash"},
+		{Pad::RIGHT_CRASH, "RightCrash"},
+		{Pad::RIDE, "Ride"},
+		{Pad::HIHAT, "HiHat"},
+		{Pad::TOM1, "Tom1"},
+		{Pad::TOM2, "Tom2"},
+		{Pad::TOM3, "Tom3"},
+		{Pad::SNARE, "Snare"},
+		{Pad::BASS_DRUM, "BassDrum"}
+	};
+}
+
 GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QMdiSubWindow(pParent),
 	_pUserSettings(pUserSettings),
 	_bRedrawState(true),
@@ -134,7 +164,24 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	connect(_pRedrawTimer, SIGNAL(timeout()), this, SLOT(onRedrawCurves()));
 
     _pPlot = new EProPlot(this);
-	setWidget(_pPlot);
+	_pPadMonitor = new PadMonitor(this);
+	QWidget* pContents = new QWidget(this);
+	QVBoxLayout* pLayout = new QVBoxLayout(pContents);
+	pLayout->setContentsMargins(0, 0, 0, 0);
+	pLayout->setSpacing(0);
+	pLayout->addWidget(_pPadMonitor);
+	pLayout->addWidget(_pPlot, 1);
+	setWidget(pContents);
+	connect(_pPlot, &EProPlot::signalMenu, this, [this](QMenu* pMenu)
+	{
+		QAction* pAction = pMenu->addAction(tr("Pads"), this, [this](bool state)
+		{
+			setPadsVisible(state);
+			emit signalPadsVisible(state);
+		});
+		pAction->setCheckable(true);
+		pAction->setChecked(!_pPadMonitor->isHidden());
+	});
 
     // Plot zoomer
     _pPlotZoomer = new EProPlotZoomer(static_cast<QwtPlotCanvas*>(_pPlot->canvas()));
@@ -143,6 +190,12 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	connect(_pPlotZoomer, SIGNAL(leftMouseReleased(const QPoint&)), this, SLOT(onLeftMouseReleased(const QPoint&)));
 	_pPlotZoomer->setEnabled(true);
 	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getInfo(point, pointInPixel);});
+
+	_pPlotZoomer->setLaneValueProvider([this](const QPoint& pointInPixel)
+	{
+		const int lane = _pPlot->getLaneAt(pointInPixel.y());
+		return lane<0 ? -1. : qBound(0., _pPlot->getLaneMap(lane, _pPlot->canvasMap(QwtPlot::yLeft)).invTransform(pointInPixel.y()), 127.);
+	});
 
     // Curve CC#4
 	QColor colorAccel(245, 0, 150);
@@ -180,9 +233,17 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curveIgnored = new EProPlotCurve("Ignored hits", QColor(130, 130, 130), 2, _pPlot);
 	_curveIgnored->setSymbol(new QwtSymbol(QwtSymbol::XCross, QBrush(Qt::NoBrush), QPen(QColor(255, 70, 70), 2), QSize(8,8)));
 
+	_curveIgnored->setOwnerProvider([this](int index) -> const EProPlotCurve*
+	{
+		const MidiMessage& rMessage = boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(index));
+		const EProPlotCurve::Dict::const_iterator it = _curves.find(rMessage.padType);
+		return it!=_curves.end() ? it->second : NULL;
+	});
+
 	_curveBeats = new BeatCurve("Songs and beats (YARG)", QColor(225, 225, 225), _pPlot);
 	_curveMetronome = new BeatCurve("Metronome", QColor(120, 235, 235), _pPlot);
 
+	createLanes();
     _pPlot->showAll();
 
 	// By default we hide accels and latency
@@ -201,6 +262,72 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_pPlotMarker->setLinePen(QPen(QColor(Qt::white), 0, Qt::DashDotLine));
 	_pPlotMarker->attach(_pPlot);
 	_pPlotMarker->setVisible(false);
+	updatePads();
+}
+
+void GraphSubWindow::createLanes()
+{
+	EProPlot::Lanes lanes;
+	for (const PadLane& pad : PADS)
+	{
+		const Pad::Type type = pad.type;
+		EProPlot::Lane lane{pad.szKey, {_curves[type]}, QString(), false};
+		if (type==Pad::HIHAT)
+		{
+			// Recognized by their colors
+			lane.curves.push_back(_curves[Pad::OPEN_HIHAT]);
+			lane.curves.push_back(_curves[Pad::SIZZLE_HIHAT]);
+		}
+		lanes.push_back(lane);
+		if (type==Pad::HIHAT)
+		{
+			lanes.push_back(EProPlot::Lane{"Pedal", {_curveHiHatPosition, _curves[Pad::HIHAT_PEDAL], _curveHiHatAcceleration}, tr("Pedal"), false});
+		}
+	}
+	lanes.push_back(EProPlot::Lane{"Unknown", {_curves[Pad::UNKNOWN]}, QString(), true});
+	lanes.push_back(EProPlot::Lane{"Latency", {_curveLatency}, QString(), false});
+	_pPlot->setLanes(lanes);
+	connect(_pPlot, &EProPlot::signalLaneOrderChanged, this, [this]()
+	{
+		updatePads();
+		emit signalLaneOrderChanged(_pPlot->getLaneOrder());
+	});
+}
+
+void GraphSubWindow::updatePads()
+{
+	PadMonitor::Cells cells;
+	_padTypes.clear();
+	for (const QString& key : _pPlot->getLaneOrder())
+	{
+		const PadLane* pPad = std::find_if(std::begin(PADS), std::end(PADS), [&](const PadLane& pad) {return key==pad.szKey;});
+		if (pPad!=std::end(PADS)) // Not a pad: pedal, latency...
+		{
+			const EProPlotCurve* pCurve = _curves[pPad->type];
+			_padTypes.push_back(pPad->type);
+			cells.push_back(PadMonitor::Cell{pCurve->title().text(), pCurve->pen().color()});
+		}
+	}
+	_pPadMonitor->setCells(cells);
+}
+
+void GraphSubWindow::setLanesVisible(bool state)
+{
+	_pPlot->setAxisScale(QwtPlot::yLeft, 0, 127);
+	_pPlotZoomer->setTimeOnly(state);
+	_curveIgnored->showMarkers(false); // Its marker is in a lane
+	_pPlot->setLanesVisible(state);
+	replot();
+}
+
+void GraphSubWindow::setLaneOrder(const QStringList& keys)
+{
+	_pPlot->setLaneOrder(keys);
+}
+
+void GraphSubWindow::setPadsVisible(bool state)
+{
+	_pPadMonitor->setVisible(state);
 }
 
 GraphSubWindow::~GraphSubWindow()
@@ -257,6 +384,8 @@ void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
 
 void GraphSubWindow::replot()
 {
+	// Only one series of numbers
+	_curveBeats->setNumbersVisible(!_curveMetronome->isVisible() || _curveMetronome->dataSize()==0);
 	_pPlot->replot();
 	_pPlotZoomer->refreshTracker(); // The curves may have moved under the mouse
 }
@@ -275,8 +404,13 @@ int GraphSubWindow::findHit(const EProPlotCurve* pCurve, const QPointF& point, c
 		const int after = upperPoint(pCurve, point.x());
 		for (int i=std::max(0, after-1); i<=after && i<int(pCurve->dataSize()); ++i)
 		{
-			const int distance = std::abs(int(_pPlot->transform(QwtPlot::xBottom, pCurve->x(i)))-pointInPixel.x());
-			const bool bUnderTop = pointInPixel.y()>=_pPlot->transform(QwtPlot::yLeft, pCurve->y(i))-TOP_MARGIN;
+			QPointF pixel;
+			if (!pCurve->toPixel(i, pixel) || (_pPlot->isLanesVisible() && pCurve->getLane(i)!=_pPlot->getLaneAt(pointInPixel.y())))
+			{
+				continue;
+			}
+			const int distance = std::abs(int(pixel.x())-pointInPixel.x());
+			const bool bUnderTop = pointInPixel.y()>=pixel.y()-TOP_MARGIN;
 			if (distance<rMinDistance && bUnderTop)
 			{
 				rMinDistance = distance;
@@ -302,9 +436,12 @@ int GraphSubWindow::findCross(const QPoint& pointInPixel) const
 		for (int i=upperPoint(_curveIgnored, _pPlot->invTransform(QwtPlot::xBottom, pointInPixel.x()-MAX_DISTANCE));
 			i<int(_curveIgnored->dataSize()) && _curveIgnored->x(i)<=end; ++i)
 		{
-			const int x = int(_pPlot->transform(QwtPlot::xBottom, _curveIgnored->x(i)));
-			const int y = int(_pPlot->transform(QwtPlot::yLeft, _curveIgnored->y(i)));
-			const int distance = std::max(std::abs(x-pointInPixel.x()), std::abs(y-pointInPixel.y()));
+			QPointF pixel;
+			if (!_curveIgnored->toPixel(i, pixel))
+			{
+				continue;
+			}
+			const int distance = std::max(std::abs(int(pixel.x())-pointInPixel.x()), std::abs(int(pixel.y())-pointInPixel.y()));
 			if (distance<minDistance)
 			{
 				minDistance = distance;
@@ -325,7 +462,9 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 
 	// The state is valid until the next point
 	const int next = upperPoint(_curveHiHatPosition, point.x());
-	if (_curveHiHatPosition->isVisible() && next>0 && next<int(_curveHiHatPosition->dataSize()))
+	const int lane = _pPlot->getLaneAt(pointInPixel.y());
+	const bool bHiHat = !_pPlot->isLanesVisible() || (lane>=0 && (lane==_pPlot->getLane(_curveHiHatPosition) || lane==_pPlot->getLane(_curves.at(Pad::HIHAT))));
+	if (bHiHat && _curveHiHatPosition->isVisible() && next>0 && next<int(_curveHiHatPosition->dataSize()))
 	{
 		const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&_curveHiHatPosition->getUserData(next-1));
 		if (pInfo && pInfo->state>=0)
@@ -405,6 +544,19 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 				userData = HiHatInfo{hiHatControlSpeed, hiHatAcceleration, midiMessage.hiHatState, midiMessage.hiHatReason};
 			}
 			it->second->add(QPointF(sentTime, msgVelocity), userData);
+
+			if (!_bReplay && msgVelocity>0)
+			{
+				// The pad received by the game. The open hi-hat and the pedal light the hi-hat with their own color
+				const bool bHiHat = midiMessage.padType==Pad::OPEN_HIHAT || midiMessage.padType==Pad::SIZZLE_HIHAT || midiMessage.padType==Pad::HIHAT_PEDAL;
+				for (int i=0; i<int(_padTypes.size()); ++i)
+				{
+					if (_curves[_padTypes[i]]==it->second || (bHiHat && _padTypes[i]==Pad::HIHAT))
+					{
+						_pPadMonitor->hit(i, msgVelocity, it->second->pen().color());
+					}
+				}
+			}
 		}
     }
 
@@ -748,6 +900,8 @@ void GraphSubWindow::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::file
 			itCurve->second->setTitle(Pad::getName(padDesc.type));
 		}
 	}
+
+	updatePads();
 
 	DrumKitMidiMap::Description::Pads::const_iterator itClosedHiHat = std::find_if(pads.begin(), pads.end(), boost::bind(&Pad::MidiDescription::type, _1)==Pad::HIHAT);
 	if (itClosedHiHat!=pads.end())

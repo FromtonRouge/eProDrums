@@ -233,6 +233,17 @@ MainWindow::MainWindow():
 	_pGrapSubWindow = new GraphSubWindow(&_userSettings, this);
 	connect(_pTimeBar, SIGNAL(signalTimeChanged(int)), _pGrapSubWindow, SLOT(onTimeChange(int)));
 	connect(_pGrapSubWindow, SIGNAL(signalTimeOffset(int)), _pTimeBar, SLOT(onTimeOffset(int)));
+	_pTimeBar->setLanes(_pSettings->isGraphLanes());
+	_pGrapSubWindow->setLaneOrder(_pSettings->getGraphLaneOrder());
+	_pGrapSubWindow->setLanesVisible(_pSettings->isGraphLanes());
+	_pGrapSubWindow->setPadsVisible(_pSettings->isGraphPads());
+	connect(_pTimeBar, &TimeBar::signalLanesChanged, this, [this](bool state)
+	{
+		_pSettings->setGraphLanes(state);
+		_pGrapSubWindow->setLanesVisible(state);
+	});
+	connect(_pGrapSubWindow, &GraphSubWindow::signalLaneOrderChanged, this, [this](const QStringList& keys) {_pSettings->setGraphLaneOrder(keys);});
+	connect(_pGrapSubWindow, &GraphSubWindow::signalPadsVisible, this, [this](bool state) {_pSettings->setGraphPads(state);});
 
 	_pSettings->signalKitDefined.connect(boost::bind(&GraphSubWindow::onDrumKitLoaded, _pGrapSubWindow, _1, _2));
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
@@ -337,6 +348,7 @@ MainWindow::MainWindow():
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), &_midiEngine, SLOT(onInputBufferChanged(int)));
 
 	mdiArea->addSubWindow(_pGrapSubWindow);
+	mdiArea->setMinimumSize(420, 260); // Enough space for the lanes
 	_pGrapSubWindow->showMaximized();
 
 	// Create the slot model

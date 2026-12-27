@@ -14,18 +14,26 @@
 <p align="center"><img src="images/screen-hi-hat-rock-band.png" alt="Graph of the main window" /></p>
 <ul>
 <li>From left to right: the time in milliseconds.</li>
-<li>Each <b>vertical line</b> is a hit sent to the game. Its color is the pad, its height is the velocity.</li>
-<li>The <b>curve</b> is the hi-hat pedal: 0 = closed, 127 = open. The color under it is the state of the hi-hat: yellow = closed, green = half-open, blue = open.</li>
+<li>Each pad has its own <b>lane</b>, with its name on the left. Each <b>vertical bar</b> is a hit sent to the game: its height in the lane is the velocity.</li>
+<li>All the hits of the hi-hat are in the same lane. If the open hi-hat is another pad in your slot, for example the ride in Rock Band, its hits are in the lane of this pad: you see what the game receives.</li>
+<li>The curve in the lane <b>Pedal</b> is the hi-hat pedal: low = closed, high = open. The color under it is the state of the hi-hat: yellow = closed, green = half-open, blue = open.</li>
 <li>Keep the <b>mouse</b> on the graph to read the state of the hi-hat and the setting that decided it. On a hi-hat hit, you also see the state of this hit.</li>
+<li>The numbers at the top are the measures and the beats, when the <a href="#beats">song</a> or the <a href="#metronome">metronome</a> is displayed: 2.3 is the third beat of the second measure.</li>
 </ul>
+<p>The <b>pads</b> over the graph light up when you hit them, with the velocity: with one look you know which pad the game received. To hide them, right-click on the graph and uncheck <b>Pads</b>.</p>
+<p>To change the <b>order of the lanes</b>, drag the name of a lane up or down. The pads over the graph have the same order. To go back to the default order, use the menu of the graph (right-click).</p>
+<h3><a name="classic"></a>Lanes or Classic</h3>
+<p>The buttons at the end of the time bar change the graph. <b>Lanes</b> is the easiest one to read. <b>Classic</b> draws all the pads on the same scale, on the full height: small differences of velocity are easier to see, and you can zoom on them.</p>
+<p align="center"><img src="images/screen-graph-classic.png" alt="Graph with all the pads on the same scale" /></p>
+<h3>Mouse</h3>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Action</th><th>Result</th></tr>
-<tr><td>Mouse wheel</td><td>Zoom</td></tr>
+<tr><td>Mouse wheel</td><td>Zoom. With the lanes, only the time is zoomed</td></tr>
 <tr><td>Ctrl + drag</td><td>Zoom on a zone</td></tr>
 <tr><td>Middle button + drag</td><td>Move</td></tr>
 <tr><td>Drag</td><td>Measure the time between two points</td></tr>
 <tr><td>Click on the pedal curve</td><td>Position, speed and acceleration of the pedal at this point, useful to set the <a href="hi-hat.html">hi-hat</a></td></tr>
-<tr><td>Right-click</td><td>Menu: reset the zoom, show the grid (hidden by default), show or hide a curve</td></tr>
+<tr><td>Right-click</td><td>Menu: reset the zoom, show the grid (hidden by default), show or hide the pads and the curves. A pad without curve has no lane, the other ones are higher</td></tr>
 <tr><td>Time bar</td><td>Go back to an older moment</td></tr>
 </table>
 

@@ -24,7 +24,9 @@
 #include "TimeSpinBox.h"
 #include "MidiMessage.h"
 
+#include <QtWidgets/QButtonGroup>
 #include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QPushButton>
 
 TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 {
@@ -39,11 +41,35 @@ TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 	connect(_pTimeSpinBox, SIGNAL(signalValueChanged(int)), this, SLOT(onTimeSpinBoxChanged(int)));
 	pLayout->addWidget(_pTimeSpinBox);
 
+	_pButtonLanes = new QPushButton(tr("Lanes"), this);
+	_pButtonLanes->setObjectName("buttonLanes");
+	_pButtonLanes->setToolTip(tr("Graph with one lane for each pad"));
+	_pButtonClassic = new QPushButton(tr("Classic"), this);
+	_pButtonClassic->setObjectName("buttonClassic");
+	_pButtonClassic->setToolTip(tr("Graph with all the pads on the same scale, to compare the velocities"));
+	QButtonGroup* pGroup = new QButtonGroup(this);
+	QHBoxLayout* pButtonLayout = new QHBoxLayout;
+	pButtonLayout->setSpacing(0);
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic})
+	{
+		pButton->setCheckable(true);
+		pGroup->addButton(pButton);
+		pButtonLayout->addWidget(pButton);
+	}
+	pLayout->addLayout(pButtonLayout);
+	connect(_pButtonLanes, &QPushButton::toggled, this, &TimeBar::signalLanesChanged);
+
 	setLayout(pLayout);
 }
 
 TimeBar::~TimeBar()
 {
+}
+
+void TimeBar::setLanes(bool state)
+{
+	const QSignalBlocker blocker(_pButtonLanes);
+	(state ? _pButtonLanes : _pButtonClassic)->setChecked(true);
 }
 
 void TimeBar::setTimes(int value, int maximum)

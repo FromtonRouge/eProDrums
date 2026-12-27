@@ -71,6 +71,7 @@
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
+#include <qwt_scale_map.h>
 #include <qwt_plot_curve.h>
 #include <qwt_text.h>
 
@@ -450,11 +451,20 @@ namespace
 		}
 
 		/// Put the mouse on a point of the main graph
-		void hover(double time, double value)
+		/// @param szCurve The value is in the lane of this curve
+		void hover(double time, double value, const char* szCurve)
 		{
 			EProPlot* pPlot = getPlot();
 			QWidget* pCanvas = pPlot->canvas();
-			const QPointF position(pPlot->transform(QwtPlot::xBottom, time), pPlot->transform(QwtPlot::yLeft, value));
+			QwtScaleMap yMap = pPlot->canvasMap(QwtPlot::yLeft);
+			for (const QwtPlotItem* pItem : pPlot->itemList(QwtPlotItem::Rtti_PlotCurve))
+			{
+				if (pItem->title().text()==szCurve && pPlot->getLane(pItem)>=0)
+				{
+					yMap = pPlot->getLaneMap(pPlot->getLane(pItem), pPlot->canvasMap(QwtPlot::yLeft));
+				}
+			}
+			const QPointF position(pPlot->transform(QwtPlot::xBottom, time), yMap.transform(value));
 			QEnterEvent enterEvent(position, position, pCanvas->mapToGlobal(position));
 			QApplication::sendEvent(pCanvas, &enterEvent);
 			QMouseEvent moveEvent(QEvent::MouseMove, position, pCanvas->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
@@ -816,16 +826,29 @@ namespace
 		bench.selectPadSettings(0);
 		EProPlot* pPlot = bench.getPlot();
 
+		// A higher graph
+		const QSize size = window.size();
+		window.resize(size.width(), 740);
+		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {180}, Qt::Vertical);
+		wait(200);
+
 		bench.selectSlot(1); // YARG Elite
 		bench.replay(createHiHat());
 		bench.setTimeRange(500, 5000);
-		bench.hover(3950, 70);
+		bench.hover(3950, 70, "Hi Hat Position");
 		writer.save("screen-hi-hat-elite.png", pPlot->grab().toImage());
 
 		bench.selectSlot(0); // Rock Band
 		bench.setTimeRange(500, 5000);
-		bench.hover(3950, 70);
+		bench.hover(3950, 70, "Hi Hat Position");
 		writer.save("screen-hi-hat-rock-band.png", pPlot->grab().toImage());
+
+		// The same with all the pads on one scale
+		window.findChild<QPushButton*>("buttonClassic")->click();
+		bench.hover(3950, 70, "Hi Hat Position");
+		wait(50);
+		writer.save("screen-graph-classic.png", pPlot->grab().toImage());
+		window.findChild<QPushButton*>("buttonLanes")->click();
 
 		// Hits ignored for several reasons
 		Performance performance;
@@ -834,7 +857,7 @@ namespace
 		performance.hit(1500, HIHAT_BOW, 84).hit(1900, SNARE, 110).hit(1956, SNARE, 20).hit(2300, RIDE, 80);
 		bench.replay(performance);
 		bench.setTimeRange(600, 3000);
-		bench.hover(1645, 15);
+		bench.hover(1645, 15, "Snare");
 		writer.save("screen-ignored.png", pPlot->grab().toImage());
 
 		// Beats of the song. Nothing is received from the network
@@ -869,7 +892,7 @@ namespace
 
 		bench.replay(performance);
 		bench.setTimeRange(600, 3000);
-		bench.hover(1645, 15);
+		bench.hover(1645, 15, "Snare");
 
 		// Menu of the graph
 		writer.save("screen-graph-menu.png", grabMenu(nullptr, [&]()
@@ -880,7 +903,6 @@ namespace
 		}, QString(), "Ignored hits"));
 
 		// Pad settings
-		const QSize size = window.size();
 		window.resize(740, 1000);
 		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {780}, Qt::Vertical);
 		wait(200);

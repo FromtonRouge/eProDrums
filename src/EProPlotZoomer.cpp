@@ -34,6 +34,7 @@
 EProPlotZoomer::EProPlotZoomer(QwtPlotCanvas* pCanvas)
 	: QwtPlotZoomer( QwtPlot::xBottom, QwtPlot::yLeft, pCanvas)
 	, _bModifierPressed(false)
+	, _bTimeOnly(false)
 {
 	_plotPanner = new QwtPlotPanner(pCanvas);
 	_plotPanner->setAxisEnabled(QwtPlot::xBottom, true);
@@ -51,6 +52,24 @@ EProPlotZoomer::EProPlotZoomer(QwtPlotCanvas* pCanvas)
 
 	connect(this, SIGNAL(appended(const QPoint&)), this, SLOT(onPlotSelectionAppended(const QPoint&)));
 	connect(this, SIGNAL(moved(const QPoint&)), this, SLOT(onPlotSelectionMoved(const QPoint&)));
+}
+
+void EProPlotZoomer::setTimeOnly(bool state)
+{
+	_bTimeOnly = state;
+	_plotPanner->setAxisEnabled(QwtPlot::yLeft, !state);
+	_pPlotMagnifier->setAxisEnabled(QwtPlot::yLeft, !state);
+}
+
+void EProPlotZoomer::zoom(const QRectF& rect)
+{
+	QRectF result(rect);
+	if (_bTimeOnly)
+	{
+		const QRectF current = scaleRect();
+		result = QRectF(rect.left(), current.top(), rect.width(), current.height());
+	}
+	QwtPlotZoomer::zoom(result);
 }
 
 EProPlotZoomer::~EProPlotZoomer()
@@ -177,15 +196,26 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 {
 	boost::format fmtMsg("%.1f (ms), %.1f (unit)");
 	const QPointF& point = invTransform(pointInPixel);
+	std::string szPoint;
+	if (_bTimeOnly)
+	{
+		const double value = _laneValueProvider ? _laneValueProvider(pointInPixel) : -1;
+		szPoint = value>=0 ? (fmtMsg%point.x()%value).str() : (boost::format("%.1f (ms)")%point.x()).str();
+	}
+	else
+	{
+		szPoint = (fmtMsg%point.x()%point.y()).str();
+	}
+
 	if (_bModifierPressed)
 	{
-		return QwtText((fmtMsg%point.x()%point.y()).str().c_str());
+		return QwtText(szPoint.c_str());
 	}
 	else
 	{
 		if (_rect.first==0 && _rect.second==0)
 		{
-			const QString szPosition((fmtMsg%point.x()%point.y()).str().c_str());
+			const QString szPosition(szPoint.c_str());
 			const QString szInfo = _infoProvider ? _infoProvider(point, pointInPixel) : QString();
 			if (szInfo.isEmpty())
 			{
@@ -204,6 +234,10 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 		}
 		else
 		{
+			if (_bTimeOnly)
+			{
+				return QwtText((boost::format("%.1f (ms)")%_rect.first).str().c_str());
+			}
 			return QwtText((fmtMsg%_rect.first%_rect.second).str().c_str());
 		}
 	}

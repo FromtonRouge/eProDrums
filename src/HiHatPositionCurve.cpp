@@ -20,11 +20,16 @@
 // ============================================================ 
 
 #include "HiHatPositionCurve.h"
+#include "EProPlot.h"
 #include "EProPlotIntervalData.h"
 #include "EProPlotMarker.h"
 #include "qwt_plot_intervalcurve.h"
 #include "qwt_plot_histogram.h"
 #include "qwt_plot.h"
+#include <qwt_scale_map.h>
+#include <QFontMetrics>
+#include <QPainter>
+#include <algorithm>
 
 HiHatPositionCurve::HiHatPositionCurve(QwtPlot* pPlot):
 	EProPlotCurve("Hi Hat Position", QColor(245, 255, 166), 1, pPlot),
@@ -103,6 +108,22 @@ HiHatPositionCurve::~HiHatPositionCurve()
 {
 }
 
+std::vector<const QwtPlotItem*> HiHatPositionCurve::getItems() const
+{
+	std::vector<const QwtPlotItem*> result = EProPlotCurve::getItems();
+	for (const EProPlotCurve* pLayer : {_pLayerOpenInfo, _pLayerCloseInfo})
+	{
+		const std::vector<const QwtPlotItem*>& items = pLayer->getItems();
+		result.insert(result.end(), items.begin(), items.end());
+	}
+	result.push_back(_pLayerFootCanceMaskTime);
+	result.push_back(_pLayerStateSecured);
+	result.push_back(_pLayerStateClosed);
+	result.push_back(_pLayerStateHalfOpen);
+	result.push_back(_pLayerStateOpen);
+	return result;
+}
+
 void HiHatPositionCurve::setClosedColor(const QColor& color)
 {
 	QColor securedColor(color);
@@ -163,6 +184,7 @@ void HiHatPositionCurve::clear()
 	static_cast<EProPlotIntervalData*>(_pLayerStateHalfOpen->data())->clear();
 	static_cast<EProPlotIntervalData*>(_pLayerStateOpen->data())->clear();
 
+	_openTimes.clear();
 	_pLayerOpenInfo->clear();
 	_pLayerCloseInfo->clear();
 	EProPlotCurve::clear();
@@ -207,9 +229,52 @@ void HiHatPositionCurve::add(const QPointF& point, const boost::any& userData)
 		pDataPrevious->add(QwtIntervalSample(point.x(), 0, 0));
 	}
 
+	if (_hiHatState==HHS_OPEN && (_previousHiHatState!=HHS_OPEN || _openTimes.empty()))
+	{
+		_openTimes.push_back(std::make_pair(point.x(), point.x()));
+	}
+	else if (_previousHiHatState==HHS_OPEN && !_openTimes.empty())
+	{
+		_openTimes.back().second = point.x();
+	}
+
 	_previousHiHatState = _hiHatState;
 
 	EProPlotCurve::add(point, userData);
+}
+
+/**
+ * With the lanes, the open zones are named if there is enough space.
+ */
+void HiHatPositionCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const
+{
+	EProPlotCurve::drawSeries(pPainter, xMap, yMap, canvasRect, from, to);
+
+	const EProPlot* pPlot = dynamic_cast<const EProPlot*>(plot());
+	if (!pPlot || !pPlot->isLanesVisible() || !_pLayerStateOpen->isVisible())
+	{
+		return;
+	}
+
+	const int MARGIN(6);
+	const QString text = QObject::tr("open");
+	const QFontMetrics metrics(pPainter->font());
+	if (canvasRect.height()<metrics.height())
+	{
+		return;
+	}
+	pPainter->save();
+	pPainter->setPen(Qt::white);
+	for (const std::pair<double, double>& times : _openTimes)
+	{
+		const double left = std::max(canvasRect.left(), xMap.transform(times.first));
+		const double right = std::min(canvasRect.right(), xMap.transform(times.second));
+		if (right-left>=metrics.horizontalAdvance(text)+2*MARGIN)
+		{
+			pPainter->drawText(QRectF(left, canvasRect.top(), right-left, canvasRect.height()), Qt::AlignCenter, text);
+		}
+	}
+	pPainter->restore();
 }
 
 void HiHatPositionCurve::addFootCancelInfo(int startTime, int maskLength, int velocity)

@@ -23,6 +23,8 @@
 #include "EProPlotCurve.h"
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 /**
  * Beats of the metronome, or songs played in YARG: the beats are vertical lines behind the hits, the beginning of a song is a marker with its name.
@@ -45,6 +47,11 @@ public:
 	int getSongCount() const;
 	QString getSongName(int index) const;
 
+	/// Numbers of the measures and beats, displayed over the lanes
+	void setNumbersVisible(bool state) {_bNumbersVisible = state;}
+	/// @return Like "13.2", empty for a click between two beats
+	QString getNumber(int index) const;
+
 	virtual void clear();
 	virtual void setVisible(bool state);
 
@@ -58,5 +65,8 @@ private:
 	class SongLayer;
 	SongLayer* _pSongLayer;
 	int _offset;
+	bool _bNumbersVisible;
+	bool _bNewSong; ///< The numbers start again
+	std::vector<std::pair<int, int>> _numbers; ///< Measure and beat of each point
 	std::function<void(bool)> _visibilityListener;
 };

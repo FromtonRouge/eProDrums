@@ -87,6 +87,36 @@ void Settings::setYargDir(const QString& dir)
 	_qSettings.setValue("YargDir", dir);
 }
 
+bool Settings::isGraphLanes() const
+{
+	return _qSettings.value("GraphLanes", true).toBool();
+}
+
+void Settings::setGraphLanes(bool state)
+{
+	_qSettings.setValue("GraphLanes", state);
+}
+
+QStringList Settings::getGraphLaneOrder() const
+{
+	return _qSettings.value("GraphLaneOrder").toStringList();
+}
+
+void Settings::setGraphLaneOrder(const QStringList& keys)
+{
+	_qSettings.setValue("GraphLaneOrder", keys);
+}
+
+bool Settings::isGraphPads() const
+{
+	return _qSettings.value("GraphPads", true).toBool();
+}
+
+void Settings::setGraphPads(bool state)
+{
+	_qSettings.setValue("GraphPads", state);
+}
+
 int Settings::getBeatOffset() const
 {
 	return _qSettings.value("BeatOffset", 0).toInt();

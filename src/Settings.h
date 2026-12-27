@@ -94,6 +94,18 @@ public:
 	/**
 	 * Added to the time of the beats of YARG in the graph, in ms.
 	 */
+	/// Graph with one lane for each pad
+	bool isGraphLanes() const;
+	void setGraphLanes(bool state);
+
+	/// Keys of the lanes from the top, empty for the default order
+	QStringList getGraphLaneOrder() const;
+	void setGraphLaneOrder(const QStringList& keys);
+
+	/// Pads over the graph
+	bool isGraphPads() const;
+	void setGraphPads(bool state);
+
 	int getBeatOffset() const;
 	void setBeatOffset(int offset);
 

@@ -22,8 +22,12 @@
 #include "EProPlotCurve.h"
 #include "EProPlotMarker.h"
 #include "EProPlotData.h"
+#include "EProPlot.h"
 #include "qwt_plot.h"
+#include <qwt_scale_map.h>
 #include <qwt_text.h>
+#include <QPainter>
+#include <limits>
 #include <boost/format.hpp>
 #include <boost/bind.hpp>
 #include <boost/lambda/lambda.hpp>
@@ -31,7 +35,8 @@
 
 
 EProPlotCurve::EProPlotCurve(const std::string& szName, const QColor& color, int width, QwtPlot* pPlot):
-    QwtPlotCurve(szName.c_str())
+    QwtPlotCurve(szName.c_str()),
+	_bMarkerPlaced(false)
 {
 	setStyle(Sticks);
 	attach(pPlot);
@@ -53,6 +58,8 @@ EProPlotCurve::~EProPlotCurve()
 void EProPlotCurve::clear()
 {
 	_markers.clear();
+	_bMarkerPlaced = false;
+	_pMarkerInformation->setVisible(false);
 	EProPlotData* pData = static_cast<EProPlotData*>(data());
 	pData->clear();
 }
@@ -71,19 +78,27 @@ const boost::any& EProPlotCurve::getUserData(int i) const
 
 void EProPlotCurve::showMarkers(bool state)
 {
-	_pMarkerInformation->setVisible(state);
+	_pMarkerInformation->setVisible(state && _bMarkerPlaced);
 	std::for_each(_markers.begin(), _markers.end(), boost::bind(&EProPlotMarker::setVisible, boost::lambda::_1, state));
 }
 
 int EProPlotCurve::updateMarkers(const QPoint& pos)
 {
 	bool bVisibleState = isVisible();
-	int index = closestPoint(pos);
+	int index = findClosestPoint(pos);
 	if (index>=0)
 	{
 		const QPointF& point = sample(index);
+		_bMarkerPlaced = true;
 		_pMarkerInformation->setVisible(isVisible());
 		_pMarkerInformation->move(point.x(), point.y());
+		if (_ownerProvider && plot())
+		{
+			if (EProPlot* pPlot = dynamic_cast<EProPlot*>(plot()))
+			{
+				pPlot->setItemLane(_pMarkerInformation, pPlot->isLanesVisible() ? _ownerProvider(index) : NULL);
+			}
+		}
 	}
 	else
 	{
@@ -129,4 +144,120 @@ void EProPlotCurve::setColor(const QColor& color)
 	setPen(p);
 
 	_pMarkerInformation->setColor(color);
+}
+
+std::vector<const QwtPlotItem*> EProPlotCurve::getItems() const
+{
+	std::vector<const QwtPlotItem*> result(1, this);
+	result.push_back(_pMarkerInformation);
+	result.insert(result.end(), _markers.begin(), _markers.end());
+	return result;
+}
+
+/**
+ * @return NULL if the lanes are not displayed
+ */
+const EProPlot* EProPlotCurve::getLanePlot() const
+{
+	const EProPlot* pPlot = dynamic_cast<const EProPlot*>(plot());
+	return pPlot && pPlot->isLanesVisible() ? pPlot : NULL;
+}
+
+int EProPlotCurve::getLane(int index) const
+{
+	const EProPlot* pPlot = getLanePlot();
+	return pPlot ? pPlot->getLane(_ownerProvider ? _ownerProvider(index) : this) : -1;
+}
+
+bool EProPlotCurve::toPixel(int index, QPointF& rPixel) const
+{
+	QwtScaleMap yMap = plot()->canvasMap(QwtPlot::yLeft);
+	if (const EProPlot* pPlot = getLanePlot())
+	{
+		const int lane = getLane(index);
+		if (lane<0)
+		{
+			return false;
+		}
+		yMap = pPlot->getLaneMap(lane, yMap);
+	}
+	rPixel = QPointF(plot()->canvasMap(QwtPlot::xBottom).transform(x(index)), yMap.transform(y(index)));
+	return true;
+}
+
+int EProPlotCurve::findClosestPoint(const QPoint& pos) const
+{
+	if (!getLanePlot())
+	{
+		return closestPoint(pos);
+	}
+
+	// A session can have a lot of points
+	const QwtScaleMap xMap = plot()->canvasMap(QwtPlot::xBottom);
+	const QwtScaleMap yMap = plot()->canvasMap(QwtPlot::yLeft);
+	QwtScaleMap laneMap;
+	int mapLane = -1;
+
+	int result = -1;
+	double minDistance = std::numeric_limits<double>::max();
+	for (int i=0; i<int(dataSize()); ++i)
+	{
+		const int lane = _ownerProvider || i==0 ? getLane(i) : mapLane;
+		if (lane>=0)
+		{
+			if (lane!=mapLane)
+			{
+				mapLane = lane;
+				laneMap = getLanePlot()->getLaneMap(lane, yMap);
+			}
+			const QPointF delta = QPointF(xMap.transform(x(i)), laneMap.transform(y(i)))-pos;
+			const double distance = delta.x()*delta.x()+delta.y()*delta.y();
+			if (distance<minDistance)
+			{
+				minDistance = distance;
+				result = i;
+			}
+		}
+	}
+	return result;
+}
+
+/**
+ * Each point is drawn in the lane of its owner.
+ */
+void EProPlotCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const
+{
+	const EProPlot* pPlot = getLanePlot();
+	if (!pPlot)
+	{
+		QwtPlotCurve::drawSeries(pPainter, xMap, yMap, canvasRect, from, to);
+		return;
+	}
+
+	if (style()==Sticks)
+	{
+		// A lane is not high: the hits are easier to see
+		const int STICK_WIDTH(4);
+		QPen stickPen(pPainter->pen());
+		stickPen.setWidth(STICK_WIDTH);
+		stickPen.setCapStyle(Qt::FlatCap);
+		pPainter->setPen(stickPen);
+	}
+
+	if (!_ownerProvider)
+	{
+		QwtPlotCurve::drawSeries(pPainter, xMap, yMap, canvasRect, from, to);
+		return;
+	}
+
+	const int last = to<0 ? int(dataSize())-1 : to;
+	for (int i=from; i<=last; ++i)
+	{
+		const double x = xMap.transform(this->x(i));
+		const int lane = getLane(i);
+		if (lane>=0 && x>=canvasRect.left() && x<=canvasRect.right())
+		{
+			QwtPlotCurve::drawSeries(pPainter, xMap, pPlot->getLaneMap(lane, yMap), canvasRect, i, i);
+		}
+	}
 }

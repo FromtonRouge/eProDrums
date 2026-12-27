@@ -21,11 +21,24 @@
 
 #pragma once
 
+#include "LaneScaleDraw.h"
+
+#include <QtCore/QHash>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+
+#include <vector>
+
 #include "qwt_plot.h"
 
+class EProPlotCurve;
+class QMenu;
 class QWidget;
 class QwtPlotGrid;
 
+/**
+ * Main graph. The curves use the same vertical scale, or each lane has its own scale from 0 to 127.
+ */
 class EProPlot : public QwtPlot
 {
     Q_OBJECT
@@ -46,7 +59,46 @@ public:
 	bool isGridVisible() const;
 	void setGridVisible(bool bVisible);
 
+	/// Displayed with the name and the color of the first curve
+	struct Lane
+	{
+		QString						key;		///< Used to save the order of the lanes
+		std::vector<EProPlotCurve*>	curves;
+		QString						name;		///< Optional, replaces the name of the first curve
+		bool						bOptional;	///< Only displayed when there are hits
+	};
+	typedef std::vector<Lane> Lanes;
+
+	/// A curve without lane is displayed on the full height
+	void setLanes(const Lanes& lanes);
+	bool isLanesVisible() const {return _bLanesVisible;}
+	void setLanesVisible(bool bVisible);
+
+	/// Keys of all the lanes, even the hidden ones, from the top
+	QStringList getLaneOrder() const;
+	/// @param keys A lane without its key here keeps its default position
+	void setLaneOrder(const QStringList& keys);
+
+	/// @return Position of the lane of this item from the top, -1 if it has no lane or if its lane is not displayed
+	int getLane(const QwtPlotItem* pItem) const;
+	/// @param y Position in the canvas, in pixels
+	int getLaneAt(double y) const;
+	QwtScaleMap getLaneMap(int lane, const QwtScaleMap& yMap) const;
+	/// The item follows the lane of a curve, NULL for the full height
+	void setItemLane(const QwtPlotItem* pItem, const EProPlotCurve* pCurve);
+
+	virtual void replot() override;
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent) override;
+
+signals:
+	/// To add actions after the ones of the plot
+	void signalMenu(QMenu* pMenu);
+
+	/// The user has moved a lane, or has selected the default order
+	void signalLaneOrderChanged();
+
 protected:
+	virtual void drawItems(QPainter* pPainter, const QRectF& canvasRect, const QwtScaleMap maps[QwtAxis::AxisPositions]) const override;
 	virtual void mousePressEvent(QMouseEvent* pEvent);
 
 private slots:
@@ -55,7 +107,25 @@ private slots:
 	void onCurveVisibilityTriggered();
 
 private:
+	/// The lanes depend on the visible curves
+	void updateLanes();
+	void applyLaneOrder(const QStringList& keys);
+	/// The names of the lanes can be moved with the mouse
+	void onScaleMouseEvent(const QMouseEvent* pEvent);
+	void setMovedLane(int lane);
+	/// @param from,to Positions on the screen
+	void moveLane(int from, int to);
+
+private:
 	int	_defaultScaleLength;
 	int	_lastTime;
 	QwtPlotGrid*	_pGrid;
+
+	bool			_bLanesVisible;
+	Lanes			_lanes;
+	QStringList		_defaultOrder;
+	int				_movedLane;		///< Position of the lane moved with the mouse, -1 if there is none
+	QHash<const QwtPlotItem*, int>	_itemLanes;		///< Index in _lanes
+	std::vector<int>				_positions;		///< Position on the screen of each lane, -1 if it is hidden
+	LaneScaleDraw::Labels			_laneLabels;	///< Displayed lanes
 };
