@@ -145,7 +145,9 @@ MidiEngine::MidiEngine():
 	_bSlotRequested(false),
 	_slotRequestTime(0),
 	_processTime(0),
-	_replayTime(0)
+	_replayTime(0),
+	_lastMeasure(-1),
+	_previousMeasure(-1)
 {
 	qRegisterMetaType<MidiMessage>();
 
@@ -210,6 +212,9 @@ void MidiEngine::reset()
 	_inputBufferedMessages.clear();
 	_falseHits.clear();
 	_bSlotRequested = false;
+	_songRhythm = SongRhythm();
+	_lastMeasure = -1;
+	_previousMeasure = -1;
 
 	if (_pCurrentSlot.get())
 	{
@@ -280,6 +285,20 @@ void MidiEngine::replay(const MidiSession::List& messages)
 			if (message.status==MidiSession::STATUS_SONG)
 			{
 				emit signalSong(message.time, message.text);
+				continue;
+			}
+			if (message.status==MidiSession::STATUS_SECTION)
+			{
+				emit signalSection(message.time, message.data1);
+				continue;
+			}
+			if (message.status==MidiSession::STATUS_RHYTHM)
+			{
+				SongRhythm rhythm;
+				if (SongRhythm::parse(message.text, rhythm))
+				{
+					emit signalRhythm(message.time, rhythm);
+				}
 				continue;
 			}
 
@@ -403,7 +422,47 @@ void MidiEngine::onBeat(int type)
 {
 	if (_running)
 	{
-		emit signalBeat(getCurrentTime(), type, MidiSession::SOURCE_YARG);
+		const int time = getCurrentTime();
+		if (type==MidiSession::BEAT_MEASURE)
+		{
+			_previousMeasure = _lastMeasure;
+			_lastMeasure = time;
+		}
+		emit signalBeat(time, type, MidiSession::SOURCE_YARG);
+	}
+}
+
+void MidiEngine::onSection(int type)
+{
+	if (_running)
+	{
+		emit signalSection(getCurrentTime(), type);
+	}
+}
+
+/**
+ * The rhythm of a measure is only known at its end.
+ */
+void MidiEngine::onMeasure(const SongRhythm& rhythm)
+{
+	if (!_running)
+	{
+		return;
+	}
+
+	if (!rhythm.isValid())
+	{
+		_lastMeasure = -1;
+		if (_songRhythm.isValid())
+		{
+			_songRhythm = rhythm;
+			emit signalRhythm(getCurrentTime(), rhythm);
+		}
+	}
+	else if (_previousMeasure>=0 && !rhythm.isNear(_songRhythm))
+	{
+		_songRhythm = rhythm;
+		emit signalRhythm(_previousMeasure, rhythm);
 	}
 }
 

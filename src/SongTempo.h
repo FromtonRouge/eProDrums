@@ -21,7 +21,11 @@
 
 #pragma once
 
+#include <QtCore/QString>
+
 #include <vector>
+
+struct Rhythm;
 
 /**
  * Tempo and time signature of a song.
@@ -34,6 +38,19 @@ struct SongRhythm
 	bool isValid() const {return bpm>0;}
 	bool operator==(const SongRhythm& other) const {return bpm==other.bpm && beatCount==other.beatCount && beatUnit==other.beatUnit;}
 	bool operator!=(const SongRhythm& other) const {return !(*this==other);}
+
+	/// @return true for a very small change of the tempo: a live recording has a new one at each measure
+	bool isNear(const SongRhythm& other) const;
+
+	/// Same rhythm for the metronome: it does not count the quarter notes in 6/8
+	Rhythm toRhythm() const;
+
+	/// @return Like "120 bpm  6/8", with the tempo of the metronome
+	QString getText() const;
+
+	/// To save it in a session
+	QString toString() const;
+	static bool parse(const QString& text, SongRhythm& rResult);
 
 	double	bpm;		///< In quarter notes, 0 if it is not known
 	int		beatCount;	///< Time signature: beatCount/beatUnit
@@ -60,6 +77,9 @@ public:
 	/// Not valid before the end of the first measure
 	const SongRhythm& getRhythm() const {return _rhythm;}
 
+	/// Exact rhythm of the measure finished by the last beat. Not valid if this beat does not finish a measure
+	const SongRhythm& getLastMeasure() const {return _lastMeasure;}
+
 private:
 	struct Beat
 	{
@@ -80,11 +100,14 @@ private:
 	};
 
 	/// @param end Time of the next measure
-	void addMeasure(long long end);
+	/// @return false if this measure can't be used
+	bool addMeasure(long long end);
 	SongRhythm computeRhythm() const;
+	SongRhythm createRhythm(double bpm, const Measure& signature) const;
 
 private:
 	std::vector<Beat>		_beats;		///< Of the current measure, empty before the first one
 	std::vector<Measure>	_measures;	///< The last ones
 	SongRhythm				_rhythm;
+	SongRhythm				_lastMeasure;
 };

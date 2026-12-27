@@ -31,6 +31,7 @@
 
 #include "MidiMessage.h"
 #include "MidiSession.h"
+#include "SongTempo.h"
 #include "MidiDevice.h"
 
 #include <boost/filesystem.hpp>
@@ -54,6 +55,8 @@ signals:
 	void signalBeat(int time, int type, int source); ///< See MidiSession::BeatType and BeatSource
 	void signalClock(int status, int data1, int data2, qint64 time); ///< See MidiClockInput, only if it is enabled
 	void signalSong(int time, const QString& name); ///< Beginning of a song, the name is empty if it is not known
+	void signalRhythm(int time, const SongRhythm&); ///< Tempo and time signature of the song from this measure. Not valid from the beginning of a song to its first measure
+	void signalSection(int time, int type); ///< Beginning of a verse or a chorus, see MidiSession::SectionType
 	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
 	void signalStarted();
@@ -89,6 +92,8 @@ public slots:
 	void onBeat(int type); ///< The song is on a beat now
 	void onMetronomeBeat(int type, int delay); ///< @param delay Time before the click is heard, in ms
 	void onSong(const QString& name); ///< A song starts now
+	void onSection(int type); ///< A verse or a chorus starts now
+	void onMeasure(const SongRhythm&); ///< See YargListener::signalMeasure
 	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
 
@@ -152,4 +157,7 @@ private:
 	int							_slotRequestTime;
 	PtTimestamp					_processTime; ///< Time of the last processMidi()
 	PtTimestamp					_replayTime;
+	SongRhythm					_songRhythm;	///< Last one sent
+	int							_lastMeasure;	///< Time of the last measure of the song, -1 if there is none
+	int							_previousMeasure;
 };

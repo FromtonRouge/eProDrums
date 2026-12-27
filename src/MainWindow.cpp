@@ -286,6 +286,24 @@ MainWindow::MainWindow():
 	connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
 	connect(_pYargListener, SIGNAL(signalBeat(int)), &_midiEngine, SLOT(onBeat(int)));
 	connect(&_midiEngine, SIGNAL(signalBeat(int, int, int)), _pGrapSubWindow, SLOT(onBeat(int, int, int)));
+	connect(_pYargListener, &YargListener::signalSection, &_midiEngine, &MidiEngine::onSection);
+	connect(&_midiEngine, &MidiEngine::signalSection, _pGrapSubWindow, &GraphSubWindow::onSection);
+	connect(&_midiEngine, &MidiEngine::signalSection, _pSession, [this](int time, int type)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onSection(time, type);
+		}
+	});
+	connect(_pYargListener, &YargListener::signalMeasure, &_midiEngine, &MidiEngine::onMeasure);
+	connect(&_midiEngine, &MidiEngine::signalRhythm, _pGrapSubWindow, &GraphSubWindow::onRhythm);
+	connect(&_midiEngine, &MidiEngine::signalRhythm, _pSession, [this](int time, const SongRhythm& rhythm)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onRhythm(time, rhythm);
+		}
+	});
 	connect(_pYargListener, SIGNAL(signalSong(const QString&)), &_midiEngine, SLOT(onSong(const QString&)));
 	connect(&_midiEngine, SIGNAL(signalSong(int, const QString&)), _pGrapSubWindow, SLOT(onSong(int, const QString&)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), _pYargListener, SLOT(repeatSong()), Qt::QueuedConnection); // After the graph is cleared

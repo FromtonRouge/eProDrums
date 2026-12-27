@@ -28,7 +28,7 @@ Features
 
   ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
-- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, even if YARG is on another computer. You failed a song? Practice it with the metronome: eProDrums finds its tempo and its time signature.
+- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.
 - **Light and dark themes**, or the same as your system.
 
 Documentation

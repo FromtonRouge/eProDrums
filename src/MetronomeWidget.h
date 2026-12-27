@@ -115,7 +115,6 @@ private:
 	void showPattern();
 	void showTempo();
 	void showSong();
-	Rhythm getSongRhythm() const;
 	void showMuting();
 	void updatePatternHeight();
 	void addTap(double time, bool bPad);

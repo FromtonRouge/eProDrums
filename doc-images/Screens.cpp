@@ -980,7 +980,9 @@ namespace
 				pItem->setVisible(true);
 				bench.replay(createSongWithBeats());
 				static_cast<BeatCurve*>(pItem)->addSong(2650, "My Song - My Band");
-				bench.setTimeRange(2500, 5000);
+				static_cast<BeatCurve*>(pItem)->addRhythm(2900, SongRhythm(120, 4, 4));
+				static_cast<BeatCurve*>(pItem)->addSection(4900, MidiSession::SECTION_CHORUS);
+				bench.setTimeRange(2500, 5300);
 				QEvent leaveEvent(QEvent::Leave);
 				QApplication::sendEvent(pPlot->canvas(), &leaveEvent);
 				wait(50);

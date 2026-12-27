@@ -456,6 +456,90 @@ TEST(yarg, "the rhythm of the song is sent when it changes")
 	}
 }
 
+TEST(yarg, "rhythm of each measure")
+{
+	SongPlayer player;
+	const auto play = [&player](double bpm, int beatCount, int beatUnit)
+	{
+		player.play(MidiSession::BEAT_MEASURE, bpm, 4./beatUnit); // Finishes the previous measure
+		const std::string result = player.tempo.getLastMeasure().toString().toStdString();
+		for (int i=1; i<beatCount; ++i)
+		{
+			player.play(getYargBeat(i, beatCount, beatUnit), bpm, 4./beatUnit);
+			CHECK(!player.tempo.getLastMeasure().isValid());
+		}
+		return result;
+	};
+	const std::string NONE = SongRhythm().toString().toStdString();
+	CHECK_EQUAL(play(120, 4, 4), NONE);
+	CHECK_EQUAL(play(120, 7, 4), std::string("120 4/4"));
+	CHECK_EQUAL(play(120, 2, 4), std::string("120 7/4")); // A single measure is displayed too
+	CHECK_EQUAL(play(140, 6, 8), std::string("120 2/4"));
+	CHECK_EQUAL(play(140, 4, 4), std::string("140 6/8"));
+	player.pause(4000);
+	CHECK_EQUAL(play(140, 4, 4), NONE);
+	CHECK_EQUAL(play(140, 4, 4), std::string("140 4/4"));
+	player.tempo.reset();
+	CHECK(!player.tempo.getLastMeasure().isValid());
+
+	// Half speed: 2/4 is not 4/4 with half notes
+	player.speed = 0.5;
+	play(100, 4, 4);
+	play(100, 2, 4);
+	CHECK_EQUAL(play(100, 4, 4), std::string("100 2/4"));
+}
+
+TEST(yarg, "text of the rhythm")
+{
+	CHECK_EQUAL(SongRhythm(180, 6, 8).getText().toStdString(), std::string("120 bpm  6/8"));
+	CHECK_EQUAL(SongRhythm(145, 7, 4).getText().toStdString(), std::string("145 bpm  7/4"));
+	CHECK(SongRhythm(160, 4, 4).isNear(SongRhythm(163, 4, 4)));
+	CHECK(!SongRhythm(160, 4, 4).isNear(SongRhythm(165, 4, 4)));
+	CHECK(!SongRhythm(160, 4, 4).isNear(SongRhythm(160, 7, 4)));
+	CHECK(!SongRhythm(160, 4, 4).isNear(SongRhythm()));
+
+	for (const SongRhythm& rhythm : {SongRhythm(145, 7, 4), SongRhythm(1000, 64, 32), SongRhythm()})
+	{
+		SongRhythm result(1, 1, 1);
+		CHECK(SongRhythm::parse(rhythm.toString(), result));
+		CHECK(result==rhythm);
+	}
+	for (const char* szText : {"", "120", "120 4", "120 4/3", "120 0/4", "0 4/4", "-1 4/4", "nan 4/4", "120 4/4 5", "120 65/4", "a 4/4", "120 /4", "/"})
+	{
+		SongRhythm result;
+		CHECK(!SongRhythm::parse(szText, result));
+	}
+}
+
+TEST(yarg, "verses and choruses")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	YargListener listener;
+	std::vector<int> sections;
+	QObject::connect(&listener, &YargListener::signalSection, [&sections](int type) {sections.push_back(type);});
+	const int VERSE = MidiSession::SECTION_VERSE;
+	const int CHORUS = MidiSession::SECTION_CHORUS;
+	qint64 time = 1000;
+	const auto play = [&](const std::vector<int>& values, int scene=2, int pause=1)
+	{
+		sections.clear();
+		for (int value : values)
+		{
+			QByteArray datagram = createDatagram(NO_BEAT, 5, scene, pause);
+			datagram[13] = char(value); // Light of the venue
+			listener.processDatagram(datagram, QHostAddress("192.0.2.1"), time += 11);
+		}
+		return sections;
+	};
+	CHECK_EQUAL(play({0, 0, 5, 5, 5, 2, 2, 5}), (std::vector<int>{VERSE, CHORUS, VERSE}));
+	CHECK_EQUAL(play({5, 3, 5, 0, 200}), (std::vector<int>{VERSE}));
+	CHECK(play({2, 0}, 2, 2).empty()); // Paused
+	CHECK(play({0}, 1, 0).empty()); // Menu
+	CHECK(play({2, 2}).empty()); // The song has already begun
+	CHECK_EQUAL(play({5}), (std::vector<int>{VERSE}));
+}
+
 TEST(yarg, "the songs are saved in the session")
 {
 	const QString name = QString::fromUtf8("\xC3\x89t\xC3\xA9, \"1,2\" - Band");
@@ -485,6 +569,37 @@ TEST(yarg, "the songs are saved in the session")
 	CHECK(songs.empty());
 	engine.replay(loaded.getMessages());
 	CHECK(songs==(std::vector<std::pair<int, QString>>{{200, name}, {600, QString()}}));
+
+	// The rhythm known before the first hit is recorded, only the last one
+	{
+		MidiSession other;
+		other.onRhythm(50, SongRhythm(100, 3, 4));
+		other.onSection(60, MidiSession::SECTION_CHORUS); // Previous song
+		other.onRhythm(90, SongRhythm());
+		other.onSong(150, "Song");
+		other.onRhythm(120, SongRhythm(145, 7, 4)); // The name can arrive after the first measure
+		other.onSong(160, "Song, late");
+		other.onSection(200, MidiSession::SECTION_CHORUS);
+		other.onSection(300, MidiSession::SECTION_VERSE);
+		CHECK(other.getMessages().empty());
+		other.onMidiIn(message);
+		other.onRhythm(700, SongRhythm(180, 6, 8));
+		other.onSection(800, MidiSession::SECTION_CHORUS);
+		CHECK(other.save(path).isEmpty());
+		MidiSession result;
+		CHECK(result.load(path).isEmpty());
+		std::vector<std::string> events;
+		const QMetaObject::Connection connection = QObject::connect(&engine, &MidiEngine::signalRhythm, [&events](int time, const SongRhythm& rhythm) {events.push_back((QString::number(time)+" "+rhythm.toString()).toStdString());});
+		std::vector<std::pair<int, int>> sections;
+		const QMetaObject::Connection sectionConnection = QObject::connect(&engine, &MidiEngine::signalSection, [&sections](int time, int type) {sections.push_back(std::make_pair(time, type));});
+		songs.clear();
+		engine.replay(result.getMessages());
+		CHECK(sections==(std::vector<std::pair<int, int>>{{300, MidiSession::SECTION_VERSE}, {800, MidiSession::SECTION_CHORUS}}));
+		QObject::disconnect(sectionConnection);
+		CHECK_EQUAL(events, (std::vector<std::string>{"120 145 7/4", "700 180 6/8"}));
+		CHECK(songs==(std::vector<std::pair<int, QString>>{{160, "Song, late"}}));
+		QObject::disconnect(connection);
+	}
 
 	// The song of the previous start is forgotten
 	session.onStarted();

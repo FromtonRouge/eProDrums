@@ -42,7 +42,6 @@
 #include <QtWidgets/QSpinBox>
 
 #include <algorithm>
-#include <cmath>
 #include <vector>
 
 static const int TEMPO_STEP = 5;
@@ -624,20 +623,6 @@ void MetronomeWidget::setSongRhythm(const SongRhythm& rhythm)
 	_bCurrentSong = rhythm.isValid();
 }
 
-/**
- * The song counts the quarter notes, the metronome counts the usual note of the time signature.
- */
-Rhythm MetronomeWidget::getSongRhythm() const
-{
-	Rhythm rhythm;
-	rhythm.beatCount = std::min(_songRhythm.beatCount, _pSpinBoxBeatCount->maximum());
-	rhythm.beatUnit = _songRhythm.beatUnit;
-	const double basis = rhythm.getDefaultBasis();
-	rhythm.basis = _pComboBoxBasis->findData(basis)<0 ? 1 : basis;
-	rhythm.bpm = std::round(std::min<double>(std::max<double>(_songRhythm.bpm/rhythm.basis, Rhythm::MIN_BPM), Rhythm::MAX_BPM)*100)/100; // Like the spin box
-	return rhythm;
-}
-
 void MetronomeWidget::showSong()
 {
 	const bool bVisible = _songRhythm.isValid();
@@ -649,9 +634,9 @@ void MetronomeWidget::showSong()
 		return;
 	}
 
-	const Rhythm song = getSongRhythm();
+	const Rhythm song = _songRhythm.toRhythm();
 	const Rhythm current = readRhythm();
-	const QString text = tr("%1 bpm  %2/%3").arg(locale().toString(song.bpm, 'g', 6)).arg(song.beatCount).arg(song.beatUnit);
+	const QString text = _songRhythm.getText();
 	_pLabelSong->setText(_songName.isEmpty() ? text : _songName+"\n"+text);
 	const bool bUsed = song.bpm==current.bpm && song.basis==current.basis && song.beatCount==current.beatCount && song.beatUnit==current.beatUnit;
 	_pButtonSong->setEnabled(!bUsed && _pComboBoxClock->currentIndex()<=0);
@@ -659,7 +644,7 @@ void MetronomeWidget::showSong()
 
 void MetronomeWidget::onUseSong()
 {
-	const Rhythm rhythm = getSongRhythm();
+	const Rhythm rhythm = _songRhythm.toRhythm();
 	onTapReset();
 	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit})
 	{

@@ -32,6 +32,7 @@
 #include <boost/filesystem.hpp>
 
 class BeatCurve;
+struct SongRhythm;
 class EProPlot;
 class EProPlotZoomer;
 class PadMonitor;
@@ -110,6 +111,8 @@ public Q_SLOTS:
 	void onHitIgnored(const MidiMessage&);
 	void onBeat(int time, int type, int source);
 	void onSong(int time, const QString& name);
+	void onRhythm(int time, const SongRhythm&);
+	void onSection(int time, int type);
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();

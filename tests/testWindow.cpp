@@ -1717,6 +1717,190 @@ TEST(window, "numbers of the measures")
 	CHECK_EQUAL(numbers.join(" ").toStdString(), std::string("1.1 1.2 1.3 1.4 2.1 2.2 1.1 1.2 1.3 1.4 2.1 2.2"));
 }
 
+/**
+ * @return Labels separated by commas, with their time, and a star for a reminder
+ */
+static std::string getLabels(const BeatCurve& curve, double begin, double end)
+{
+	bool bReminder = false;
+	QStringList result;
+	for (const BeatCurve::Label& label : curve.getRhythmLabels(begin, end, bReminder))
+	{
+		result << QString("%1%2 %3").arg(result.isEmpty() && bReminder ? "*" : "").arg(label.time).arg(label.text);
+	}
+	return result.join(", ").toStdString();
+}
+
+TEST(window, "tempo and time signature of the song in the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	for (int i=0; i<40; ++i)
+	{
+		pCurve->addBeat(1000+i*500, i%4 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE); // Measures every 2 s from 1000
+	}
+	CHECK_EQUAL(getLabels(*pCurve, 0, 30000), std::string());
+	pCurve->addRhythm(9000, SongRhythm(145, 7, 4));
+	pCurve->addRhythm(1000, SongRhythm(120, 4, 4)); // Always sorted
+	CHECK_EQUAL(getLabels(*pCurve, 0, 5000), std::string("1000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 0, 10000), std::string("1000 120 bpm  4/4, 9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 0, 900), std::string());
+
+	// Reminder on the first visible measure
+	CHECK_EQUAL(getLabels(*pCurve, 1001, 5000), std::string("*3000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 3000, 5000), std::string("*3000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 3001, 4900), std::string());
+	CHECK_EQUAL(getLabels(*pCurve, 7001, 10000), std::string("9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 5001, 10000), std::string("*7000 120 bpm  4/4, 9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 9001, 14000), std::string("*11000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 16900, 20000), std::string("*17000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 17001, 20000), std::string()); // The last measure is not finished
+	CHECK_EQUAL(getLabels(*pCurve, 50000, 60000), std::string());
+
+	// Next song: not known before the end of its first measure
+	pCurve->addRhythm(12000, SongRhythm());
+	CHECK_EQUAL(getLabels(*pCurve, 9001, 14000), std::string("*11000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 12500, 18000), std::string());
+
+	pCurve->setOffset(-30);
+	CHECK_EQUAL(getLabels(*pCurve, 960, 5000), std::string("970 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 971, 5000), std::string("*2970 120 bpm  4/4"));
+	pCurve->setOffset(0);
+
+	// Really drawn at the top of the line
+	const auto isDrawn = [&](int time)
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, 500, 5500);
+		pPlot->replot();
+		pPlot->updateLayout();
+		const QImage image = pPlot->canvas()->grab().toImage();
+		const QPoint position(int(pPlot->transform(QwtPlot::xBottom, time))+3, QFontMetrics(pPlot->canvas()->font()).height()+11); // Left border of the label
+		const QColor color = image.pixelColor(position*image.devicePixelRatio());
+		return std::abs(color.red()-40)<=4 && std::abs(color.green()-40)<=4 && std::abs(color.blue()-40)<=4;
+	};
+	CHECK(isDrawn(1000));
+	CHECK(!isDrawn(5000));
+	pCurve->clear();
+	CHECK_EQUAL(getLabels(*pCurve, 0, 30000), std::string());
+
+	// From the messages of the game to the session
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	qint64 now = 1000;
+	const auto play = [&](int beatCount, int measureCount, float bpm, bool bSong=true)
+	{
+		for (int i=0; i<beatCount*measureCount; ++i)
+		{
+			QByteArray datagram(66, 0);
+			datagram.replace(0, 4, "GRAY");
+			datagram[4] = 5;
+			datagram[6] = 2;
+			datagram[7] = bSong;
+			std::memcpy(datagram.data()+9, &bpm, sizeof(bpm));
+			datagram[40] = char(i%beatCount ? 1 : 0);
+			pListener->processDatagram(datagram, QHostAddress::LocalHost, now);
+			now += qRound64(60000/bpm);
+			bench.wait(5);
+		}
+	};
+	const auto getTexts = [&]()
+	{
+		QStringList result;
+		bool bReminder;
+		for (const BeatCurve::Label& label : pCurve->getRhythmLabels(-1, 1e9, bReminder))
+		{
+			int index = 0;
+			while (index<int(pCurve->dataSize()) && pCurve->x(index)!=label.time)
+			{
+				++index;
+			}
+			result << QString("%1: %2").arg(index).arg(label.text); // Exactly on this beat
+		}
+		return result.join(", ").toStdString();
+	};
+	play(4, 2, 150);
+	bench.send(0x99, inputNote(Pad::SNARE), 100); // The session begins here
+	play(4, 1, 152); // Too small to be displayed
+	play(7, 2, 150);
+	play(4, 2, 150);
+	const std::string expected = "0: 150 bpm  4/4, 12: 150 bpm  7/4, 26: 150 bpm  4/4";
+	CHECK_EQUAL(getTexts(), expected);
+	play(1, 1, 150, false); // Loading
+	play(4, 2, 150);
+	CHECK_EQUAL(getTexts(), expected+", 34: 150 bpm  4/4"); // Next song
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(getTexts(), std::string("34: 150 bpm  4/4, 4: 150 bpm  7/4, 18: 150 bpm  4/4, 26: 150 bpm  4/4")); // The first beats are not in the session
+	pCurve->setVisible(false);
+}
+
+TEST(window, "verses and choruses in the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	qint64 now = 1000;
+	const auto send = [&](int beat, int light)
+	{
+		QByteArray datagram(66, 0);
+		datagram.replace(0, 4, "GRAY");
+		datagram[4] = 5;
+		datagram[6] = 2;
+		datagram[7] = 1;
+		datagram[13] = char(light);
+		datagram[40] = char(beat);
+		pListener->processDatagram(datagram, QHostAddress::LocalHost, now += 500);
+	};
+	send(3, 0);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	send(0, 5); // With the first beat of a measure
+	bench.wait(600);
+	send(0, 2);
+	CHECK_EQUAL(int(pCurve->getSections().size()), 2);
+	CHECK_EQUAL(pCurve->getSections()[0].second, int(MidiSession::SECTION_VERSE));
+	CHECK_EQUAL(pCurve->getSections()[1].second, int(MidiSession::SECTION_CHORUS));
+	for (int i=0; i<2; ++i)
+	{
+		CHECK(std::abs(pCurve->getSections()[i].first-pCurve->x(i))<=5);
+	}
+	const std::vector<std::pair<int, int>> sections = pCurve->getSections();
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK(pCurve->getSections()==sections);
+
+	// All the previous sections are sent at once when the song starts in the middle
+	pCurve->clear();
+	CHECK(pCurve->getSections().empty());
+	for (int i=0; i<9; ++i)
+	{
+		pCurve->addSection(1000+i*11, i%2);
+	}
+	pCurve->addSection(3000, MidiSession::SECTION_CHORUS);
+	pCurve->addSection(3600, 99);
+	CHECK(pCurve->getSections()==(std::vector<std::pair<int, int>>{{1088, MidiSession::SECTION_VERSE}, {3000, MidiSession::SECTION_CHORUS}}));
+
+	// Color of the lines, with the offset
+	pCurve->setOffset(200);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 5000);
+	pPlot->replot();
+	pPlot->updateLayout();
+	const QImage image = pPlot->canvas()->grab().toImage();
+	const auto hasColor = [&](int time, const QColor& color)
+	{
+		const int x = qRound(pPlot->transform(QwtPlot::xBottom, time));
+		const int y = image.height()/2+3;
+		return image.pixelColor(x, y)==color || image.pixelColor(x-1, y)==color || image.pixelColor(x+1, y)==color;
+	};
+	CHECK(hasColor(1288, QColor(110, 190, 255)));
+	CHECK(hasColor(3200, QColor(255, 120, 200)));
+	pCurve->setVisible(false);
+}
+
 TEST(window, "scrolling of the graph")
 {
 	WindowBench bench;

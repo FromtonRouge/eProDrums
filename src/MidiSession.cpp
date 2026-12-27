@@ -22,6 +22,7 @@
 #include "MidiSession.h"
 #include "HitHistory.h"
 #include "MidiMessage.h"
+#include "SongTempo.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
@@ -35,6 +36,11 @@ static const char* CSV_HEADER = "time_ms,status,data1,data2";
 static bool isHit(const MidiSession::Message& message)
 {
 	return (message.status & 0xF0)==0x90 && message.data2>0;
+}
+
+static bool hasText(int status)
+{
+	return status==MidiSession::STATUS_SONG || status==MidiSession::STATUS_RHYTHM;
 }
 
 MidiSession::MidiSession(QObject* pParent): QObject(pParent),
@@ -85,12 +91,56 @@ void MidiSession::onSong(int time, const QString& name)
 	const Message message = {time, STATUS_SONG, 0, 0, name.simplified()};
 	if (_bNewSession)
 	{
-		_waitingSong.assign(1, message);
+		// The name can arrive after the first measure
+		removeWaiting(STATUS_SONG);
+		_waitingSong.push_back(message);
 	}
 	else
 	{
 		add(message);
 	}
+}
+
+void MidiSession::onRhythm(int time, const SongRhythm& rhythm)
+{
+	const Message message = {time, STATUS_RHYTHM, 0, 0, rhythm.toString()};
+	if (_bNewSession)
+	{
+		removeWaiting(STATUS_RHYTHM);
+		if (!rhythm.isValid())
+		{
+			removeWaiting(STATUS_SECTION); // Next song
+		}
+		List::iterator it = _waitingSong.end();
+		while (it!=_waitingSong.begin() && time<(it-1)->time)
+		{
+			--it;
+		}
+		_waitingSong.insert(it, message);
+	}
+	else
+	{
+		add(message);
+	}
+}
+
+void MidiSession::onSection(int time, int type)
+{
+	const Message message = {time, STATUS_SECTION, type, 0};
+	if (_bNewSession)
+	{
+		removeWaiting(STATUS_SECTION);
+		_waitingSong.push_back(message);
+	}
+	else
+	{
+		add(message);
+	}
+}
+
+void MidiSession::removeWaiting(int status)
+{
+	_waitingSong.erase(std::remove_if(_waitingSong.begin(), _waitingSong.end(), [status](const Message& message) {return message.status==status;}), _waitingSong.end());
 }
 
 void MidiSession::add(const Message& message)
@@ -120,7 +170,7 @@ QString MidiSession::save(const QString& filePath)
 	for (const Message& message : _messages)
 	{
 		stream << message.time << ',' << message.status << ',' << message.data1 << ',' << message.data2;
-		if (message.status==STATUS_SONG)
+		if (hasText(message.status))
 		{
 			stream << ',' << message.text; // Last field: it can contain a comma
 		}
@@ -163,8 +213,8 @@ QString MidiSession::load(const QString& filePath)
 
 		const QStringList fields = text.split(',');
 		int values[4] = {0, 0, 0, 0};
-		const bool bSong = !bHits && fields.size()>=5 && fields[1].trimmed().toInt()==STATUS_SONG;
-		bool bOk = fields.size()==4 || bSong;
+		const bool bText = !bHits && fields.size()>=5 && hasText(fields[1].trimmed().toInt());
+		bool bOk = fields.size()==4 || bText;
 		for (int i=0; bOk && i<4; ++i)
 		{
 			values[i] = fields[i].trimmed().toInt(&bOk);
@@ -176,7 +226,7 @@ QString MidiSession::load(const QString& filePath)
 			values[1] += 0x90-1;
 		}
 
-		const Message message = {values[0], values[1], values[2], values[3], bSong ? text.section(',', 4) : QString()};
+		const Message message = {values[0], values[1], values[2], values[3], bText ? text.section(',', 4) : QString()};
 		bOk = bOk && message.time>=0 && message.status>=0x80 && message.status<=0xFF
 			&& message.data1>=0 && message.data1<=127 && message.data2>=0 && message.data2<=127;
 		if (!bOk || (!messages.empty() && message.time<messages.back().time) || messages.size()>=MAX_MESSAGES)

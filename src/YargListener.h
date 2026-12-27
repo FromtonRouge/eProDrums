@@ -49,6 +49,14 @@ signals:
 	/// Tempo and time signature of the current part of the song. Not valid when a song starts, unchanged after its end
 	void signalRhythm(const SongRhythm&);
 
+	/// A verse or a chorus begins
+	/// @param type See MidiSession::SectionType
+	void signalSection(int type);
+
+	/// The last beat has finished a measure
+	/// @param rhythm Exact rhythm of this measure. Not valid when a song starts
+	void signalMeasure(const SongRhythm& rhythm);
+
 public:
 	/// Where to listen, only changed by the tests
 	static QHostAddress	listenAddress;
@@ -108,6 +116,7 @@ private:
 	SongTempo					_tempo;
 	QString						_directory;
 	int							_songRequest;	///< Number of the last name to read, the older ones are ignored
+	int							_section;		///< Last value received
 	bool						_bSong;			///< A song is playing or paused
 	bool						_bVersionLogged;
 };

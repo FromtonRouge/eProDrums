@@ -689,6 +689,27 @@ void GraphSubWindow::onSong(int time, const QString& name)
 }
 
 /**
+ * Its measure is already displayed, sometimes on the previous page: the graph does not move.
+ */
+void GraphSubWindow::onRhythm(int time, const SongRhythm& rhythm)
+{
+	_curveBeats->addRhythm(time, rhythm);
+	if (_curveBeats->isVisible() && !_bReplay)
+	{
+		scheduleRedraw();
+	}
+}
+
+void GraphSubWindow::onSection(int time, int type)
+{
+	_curveBeats->addSection(time, type);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
+/**
  * Something visible was added at this time.
  */
 void GraphSubWindow::showLastTime(int time)

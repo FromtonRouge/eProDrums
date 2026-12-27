@@ -56,9 +56,14 @@ namespace
 	const int OFFSET_SCENE = 6;
 	const int OFFSET_PAUSE = 7;
 	const int OFFSET_BPM = 9;
+	const int OFFSET_SECTION = 13;
 
 	const int SCENE_GAMEPLAY = 2;
 	const int SCENE_PRACTICE = 5;
+	// Names of the lights of the venue, the other sections are not sent
+	const int LIGHTING_CHORUS = 2;
+	const int LIGHTING_VERSE = 5;
+
 	const int UNPAUSED = 1;
 	const int PAUSED = 2;
 
@@ -89,6 +94,7 @@ YargListener::YargListener(QObject* pParent): QObject(pParent),
 	_sourceTime(0),
 	_lastBeatTime(-1),
 	_songRequest(0),
+	_section(0),
 	_bSong(false),
 	_bVersionLogged(false)
 {
@@ -336,8 +342,10 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 		_bSong = bSong;
 		if (bSong)
 		{
+			_section = quint8(datagram[OFFSET_SECTION]); // If the song has already begun, the beginning of this section is not known
 			_tempo.reset();
 			emit signalRhythm(SongRhythm());
+			emit signalMeasure(SongRhythm());
 		}
 		repeatSong();
 	}
@@ -345,6 +353,16 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 	if (!bSong || pause==PAUSED)
 	{
 		return;
+	}
+
+	const int section = quint8(datagram[OFFSET_SECTION]);
+	if (section!=_section)
+	{
+		_section = section;
+		if (section==LIGHTING_VERSE || section==LIGHTING_CHORUS)
+		{
+			emit signalSection(section==LIGHTING_VERSE ? MidiSession::SECTION_VERSE : MidiSession::SECTION_CHORUS);
+		}
 	}
 
 	// Each beat is in only one datagram, the other ones contain another value
@@ -364,6 +382,10 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 		if (_tempo.addBeat(beat, getBpm(datagram), time))
 		{
 			emit signalRhythm(_tempo.getRhythm());
+		}
+		if (_tempo.getLastMeasure().isValid())
+		{
+			emit signalMeasure(_tempo.getLastMeasure());
 		}
 	}
 }

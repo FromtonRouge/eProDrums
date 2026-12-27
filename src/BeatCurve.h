@@ -21,6 +21,7 @@
 #pragma once
 
 #include "EProPlotCurve.h"
+#include "SongTempo.h"
 
 #include <functional>
 #include <utility>
@@ -50,6 +51,22 @@ public:
 	int getSongCount() const;
 	QString getSongName(int index) const;
 
+	/// Tempo and time signature from this measure, displayed at the top of its line and at the top of the first finished measure of the graph
+	void addRhythm(int time, const SongRhythm& rhythm);
+
+	/// Beginning of a verse or a chorus, see MidiSession::SectionType
+	void addSection(int time, int type);
+	/// @return Time without the offset and type
+	const std::vector<std::pair<int, int>>& getSections() const {return _sections;}
+
+	struct Label
+	{
+		int		time;	///< With the offset
+		QString	text;
+	};
+	/// @return Rhythms to display between these two times, sorted. The first one can be a reminder of a previous change
+	std::vector<Label> getRhythmLabels(double begin, double end, bool& rReminder) const;
+
 	/// Numbers of the measures and beats, displayed over the lanes
 	void setNumbersVisible(bool state) {_bNumbersVisible = state;}
 	/// @return Like "13.2", empty for a click between two beats
@@ -65,12 +82,18 @@ protected:
 	virtual void drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const;
 
 private:
+	bool hasNumbers() const;
+
+private:
 	class SongLayer;
 	SongLayer* _pSongLayer;
 	int _offset;
 	bool _bNumbersVisible;
 	bool _bNewSong; ///< The numbers start again
+	int _lastMeasure; ///< Index of the first beat of the measure not finished yet, -1 if there is none
 	bool _bNewStartAfterSilence;
 	std::vector<std::pair<int, int>> _numbers; ///< Measure and beat of each point
+	std::vector<std::pair<int, int>> _sections;
+	std::vector<std::pair<int, SongRhythm>> _rhythms; ///< Time and rhythm, sorted
 	std::function<void(bool)> _visibilityListener;
 };

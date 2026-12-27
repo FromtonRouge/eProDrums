@@ -20,7 +20,11 @@
 // ============================================================ 
 
 #include "SongTempo.h"
+#include "Metronome.h"
 #include "MidiSession.h"
+
+#include <QtCore/QLocale>
+#include <QtCore/QStringList>
 
 #include <algorithm>
 #include <cmath>
@@ -36,18 +40,79 @@ namespace
 	}
 }
 
+bool SongRhythm::isNear(const SongRhythm& other) const
+{
+	return beatCount==other.beatCount && beatUnit==other.beatUnit && std::abs(bpm-other.bpm)<=0.02*bpm;
+}
+
+Rhythm SongRhythm::toRhythm() const
+{
+	Rhythm rhythm;
+	rhythm.beatCount = std::min<int>(beatCount, ClickPattern::MAX_BEATS);
+	rhythm.beatUnit = beatUnit;
+	const double basis = rhythm.getDefaultBasis();
+	rhythm.basis = basis<0.5 ? 1 : basis; // The metronome does not count shorter notes
+	rhythm.bpm = std::round(std::min<double>(std::max<double>(bpm/rhythm.basis, Rhythm::MIN_BPM), Rhythm::MAX_BPM)*100)/100; // Precision of the dock
+	return rhythm;
+}
+
+QString SongRhythm::getText() const
+{
+	const Rhythm rhythm = toRhythm();
+	return QObject::tr("%1 bpm  %2/%3").arg(QLocale().toString(rhythm.bpm, 'g', 6)).arg(rhythm.beatCount).arg(rhythm.beatUnit);
+}
+
+QString SongRhythm::toString() const
+{
+	return QString("%1 %2/%3").arg(bpm).arg(beatCount).arg(beatUnit);
+}
+
+bool SongRhythm::parse(const QString& text, SongRhythm& rResult)
+{
+	const QStringList fields = text.trimmed().split(' ');
+	const QStringList signature = fields.back().split('/');
+	if (fields.size()!=2 || signature.size()!=2)
+	{
+		return false;
+	}
+
+	bool bTempo = false;
+	bool bCount = false;
+	bool bUnit = false;
+	const SongRhythm rhythm(fields[0].toDouble(&bTempo), signature[0].toInt(&bCount), signature[1].toInt(&bUnit));
+	if (!bTempo || !bCount || !bUnit)
+	{
+		return false;
+	}
+
+	const int unit = rhythm.beatUnit;
+	const bool bValid = rhythm.bpm>=1 && rhythm.bpm<=1000 && rhythm.beatCount>=1 && rhythm.beatCount<=ClickPattern::MAX_BEATS
+		&& (unit==1 || unit==2 || unit==4 || unit==8 || unit==16 || unit==32);
+	if (!bValid && rhythm!=SongRhythm())
+	{
+		return false;
+	}
+	rResult = rhythm;
+	return true;
+}
+
 void SongTempo::reset()
 {
 	_beats.clear();
 	_measures.clear();
 	_rhythm = SongRhythm();
+	_lastMeasure = SongRhythm();
 }
 
 bool SongTempo::addBeat(int type, double bpm, long long time)
 {
+	_lastMeasure = SongRhythm();
 	if (type==MidiSession::BEAT_MEASURE)
 	{
-		addMeasure(time);
+		if (addMeasure(time))
+		{
+			_lastMeasure = createRhythm(_measures.back().bpm, _measures.back());
+		}
 		_beats.clear();
 	}
 	else if (_beats.empty() || _beats.size()>=MAX_BEATS)
@@ -65,11 +130,11 @@ bool SongTempo::addBeat(int type, double bpm, long long time)
 	return _rhythm!=previous;
 }
 
-void SongTempo::addMeasure(long long end)
+bool SongTempo::addMeasure(long long end)
 {
 	if (_beats.empty())
 	{
-		return;
+		return false;
 	}
 
 	const int count = int(_beats.size());
@@ -81,7 +146,7 @@ void SongTempo::addMeasure(long long end)
 		const double length = double((i+1<count ? _beats[i+1].time : end)-_beats[i].time)*count;
 		if (length<0.6*duration || length>1.6*duration || !(_beats[i].bpm>=1 && _beats[i].bpm<=1000))
 		{
-			return;
+			return false;
 		}
 		bpm += _beats[i].bpm/count;
 	}
@@ -105,6 +170,7 @@ void SongTempo::addMeasure(long long end)
 		_measures.erase(_measures.begin());
 	}
 	_measures.push_back(Measure{count, unit, bpm, duration, 60000/bpm});
+	return true;
 }
 
 SongRhythm SongTempo::computeRhythm() const
@@ -150,6 +216,11 @@ SongRhythm SongTempo::computeRhythm() const
 		}
 	}
 
+	return createRhythm(bpm, signature);
+}
+
+SongRhythm SongTempo::createRhythm(double bpm, const Measure& signature) const
+{
 	int beatCount = signature.count;
 	int beatUnit = signature.unit;
 	if (beatUnit==0)
@@ -178,9 +249,9 @@ SongRhythm SongTempo::computeRhythm() const
 			beatCount *= 3; // Dotted quarter notes
 			beatUnit = 8;
 		}
-		else if (isNear(ratio, 2, 0.05) && beatCount==2)
+		else if (isNear(ratio, 2, 0.05) && std::all_of(_measures.begin(), _measures.end(), [](const Measure& m) {return m.unit!=0 || m.count==2;}))
 		{
-			beatCount = 4; // Half notes
+			beatCount = 4; // Half notes, and not a slower speed selected in the game
 		}
 	}
 	return SongRhythm(std::round(bpm), beatCount, beatUnit);
