@@ -34,6 +34,21 @@
       "name": "debug",
       "configurePreset": "vcpkg-msvc-debug",
       "configuration": "Debug"
+    },
+    {
+      "name": "tests",
+      "configurePreset": "vcpkg-msvc-release",
+      "configuration": "Release",
+      "targets": ["eProDrumsTests"]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "tests",
+      "configurePreset": "vcpkg-msvc-release",
+      "configuration": "Release",
+      "output": {"outputOnFailure": true},
+      "execution": {"jobs": 4}
     }
   ]
 }

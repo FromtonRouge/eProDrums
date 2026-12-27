@@ -1,0 +1,273 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+
+#include "Test.h"
+#include "Bench.h"
+#include "HitHistory.h"
+#include "HitHistoryItemModel.h"
+#include "TriggerConfig.h"
+#include "TriggerItemModel.h"
+
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
+
+#include <random>
+
+typedef std::vector<int> Velocities;
+
+enum Note
+{
+	LEFT_BOW = 49,
+	LEFT_EDGE = 55,
+	RIGHT_BOW = 57,
+	SNARE_HEAD = 38
+};
+
+/// Two crash cymbals playing the same pad, only the left one is filtered
+static DrumKitMidiMap createCrashKit(int maskTime=20, int retrigWindow=200, int retrigLevel=40)
+{
+	Trigger left(QString::fromUtf8("Crash gauche \xC3\xA9 <1> & 2"), Pad::RIGHT_CRASH);
+	left.inputNotes.insert(DrumNote(LEFT_BOW, DrumNote::BOW));
+	left.inputNotes.insert(DrumNote(LEFT_EDGE, DrumNote::EDGE));
+	left.maskTime = maskTime;
+	left.retrigWindow = retrigWindow;
+	left.retrigLevel = retrigLevel;
+
+	Trigger right("Crash droite", Pad::RIGHT_CRASH);
+	right.inputNotes.insert(DrumNote(RIGHT_BOW));
+
+	Trigger snare("Snare", Pad::SNARE);
+	snare.inputNotes.insert(DrumNote(SNARE_HEAD, DrumNote::HEAD));
+
+	DrumKitMidiMap kit;
+	kit.setTriggers({left, right, snare});
+	return kit;
+}
+
+struct Hit
+{
+	int time;
+	int note;
+	int velocity;
+};
+
+static Velocities play(const DrumKitMidiMap& kit, const std::vector<Hit>& hits, int buffer=0)
+{
+	Player player(createSlot(), buffer, kit);
+	for (const Hit& hit : hits)
+	{
+		player.hitNote(hit.time, hit.note, hit.velocity);
+	}
+	player.wait(hits.back().time+buffer+10);
+	return player.takeVelocities();
+}
+
+TEST(triggers, "retrig: the micro hits after a strong hit are ignored")
+{
+	const DrumKitMidiMap kit = createCrashKit();
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1060, LEFT_BOW, 15}}), Velocities{120});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1060, LEFT_EDGE, 15}}), Velocities{120});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1010, LEFT_BOW, 15}}, 25), Velocities{120});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1040, LEFT_BOW, 15}, {1080, LEFT_BOW, 12}, {1120, LEFT_BOW, 10}}), Velocities{120});
+
+	// A soft hit does not remove the protection of the strong hit before it
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1100, LEFT_BOW, 30}, {1121, LEFT_BOW, 18}}), Velocities{120, 30});
+}
+
+TEST(triggers, "retrig: the real hits are kept")
+{
+	const DrumKitMidiMap kit = createCrashKit();
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1060, LEFT_BOW, 90}}), Velocities{120, 90});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1300, LEFT_BOW, 15}}), Velocities{120, 15});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1060, RIGHT_BOW, 15}}), Velocities{120, 15}); // Other cymbal of the same pad
+	CHECK_EQUAL(play(createCrashKit(0, 200, 0), {{1000, LEFT_BOW, 120}, {1001, LEFT_BOW, 1}}), Velocities{120, 1});
+	CHECK_EQUAL(play(createCrashKit(0, 0, 100), {{1000, LEFT_BOW, 120}, {1001, LEFT_BOW, 1}}), Velocities{120, 1});
+}
+
+TEST(triggers, "mask time")
+{
+	CHECK_EQUAL(play(createCrashKit(), {{1000, LEFT_BOW, 60}, {1019, LEFT_BOW, 127}, {1020, LEFT_BOW, 100}}), Velocities{60, 100});
+}
+
+TEST(triggers, "no note stays on when a hit is ignored")
+{
+	const DrumKitMidiMap kit = createCrashKit();
+	{
+		Player player(createSlot(), 0, kit);
+		player.hitNote(1000, LEFT_BOW, 120);
+		player.release(1010, LEFT_BOW);
+		player.hitNote(1060, LEFT_BOW, 15);
+		player.release(1070, LEFT_BOW);
+		CHECK_EQUAL(player.takeNoteOffCount(), 1);
+	}
+	{
+		Player player(createSlot(), 0, kit);
+		player.hitNote(1000, LEFT_BOW, 120);
+		player.hitNote(1060, LEFT_BOW, 15);
+		player.release(1100, LEFT_BOW);
+		player.release(1110, LEFT_BOW);
+		CHECK_EQUAL(player.takeNoteOffCount(), 1);
+	}
+}
+
+TEST(triggers, "an ignored hit does not change a chameleon crash")
+{
+	DrumKitMidiMap kit = createCrashKit(0);
+	Trigger::List triggers = kit.getTriggers();
+	triggers[1].padType = Pad::LEFT_CHAMELEON_CRASH;
+	kit.setTriggers(triggers);
+
+	Player player(createSlot(), 0, kit);
+	player.hitNote(1000, LEFT_BOW, 120);
+	player.hitNote(1060, LEFT_BOW, 15);
+	player.hitNote(1065, RIGHT_BOW, 100);
+	CHECK_EQUAL(player.takeNotes(), std::vector<int>{Pad::NOTE_RIGHT_CRASH, Pad::NOTE_LEFT_CHAMELEON_CRASH});
+}
+
+TEST(triggers, "random hits: engine = preview in the settings = direct computation")
+{
+	std::mt19937 random(5);
+	for (int round=0; round<200; ++round)
+	{
+		const int maskTime = random()%40;
+		const int window = random()%400;
+		const int level = random()%101;
+		const int buffer = round%3?0:25;
+		const DrumKitMidiMap kit = createCrashKit(maskTime, window, level);
+		Player player(createSlot(), buffer, kit);
+		HitHistory history;
+		QObject::connect(&player.engine, SIGNAL(signalMidiIn(const MidiMessage&)), &history, SLOT(onMidiIn(const MidiMessage&)));
+
+		std::vector<Hit> kept;
+		Velocities expected;
+		int time = 1000;
+		for (int i=0; i<150; ++i)
+		{
+			time += 1+random()%150;
+			const int note = random()%4?LEFT_BOW:LEFT_EDGE;
+			const int velocity = 1+random()%127;
+			player.hitNote(time, note, velocity);
+
+			float threshold = 0.f;
+			for (const Hit& hit : kept)
+			{
+				if (time-hit.time<window)
+				{
+					threshold = std::max(threshold, hit.velocity*(level/100.f)*(1.f-float(time-hit.time)/window));
+				}
+			}
+			if ((kept.empty() || time-kept.back().time>=maskTime) && velocity>=threshold)
+			{
+				kept.push_back({time, note, velocity});
+				expected.push_back(velocity);
+			}
+		}
+		player.wait(time+buffer+10);
+		CHECK_EQUAL(player.takeVelocities(), expected);
+
+		TriggerItemModel triggerModel;
+		triggerModel.setTriggers(kit.getTriggers());
+		HitHistoryItemModel hitModel;
+		hitModel.update(history.getHits(), triggerModel, -1);
+		CHECK_EQUAL(hitModel.getStatistics()[0].second, 150);
+		CHECK_EQUAL(hitModel.getStatistics()[0].first, 150-int(kept.size()));
+	}
+}
+
+TEST(triggers, "file of the triggers")
+{
+	const QTemporaryDir dir;
+	const QString path = dir.filePath(QString::fromUtf8("Batterie \xC3\xA9t\xC3\xA9.triggers"));
+	const TriggerConfig saved(7, createCrashKit().getTriggers());
+	CHECK(saved.save(path).isEmpty());
+
+	TriggerConfig loaded;
+	CHECK(loaded.load(path).isEmpty());
+	CHECK(loaded.toXml()==saved.toXml());
+	CHECK_EQUAL(int(loaded.hiHatControlCC), 7);
+
+	// Nothing changes if the file can't be read
+	CHECK(!loaded.load(dir.filePath("missing.triggers")).isEmpty());
+	const QString damagedPath = dir.filePath("damaged.triggers");
+	{
+		QFile file(damagedPath);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(saved.toXml().left(900));
+	}
+	CHECK(!loaded.load(damagedPath).isEmpty());
+	CHECK(loaded.toXml()==saved.toXml());
+
+	CHECK(loaded.load(SAMPLES_DIR "/simulated-hits.triggers").isEmpty());
+	CHECK(loaded.hasInputNotes());
+}
+
+TEST(triggers, "the first trigger having a note wins")
+{
+	Trigger::List triggers = createCrashKit().getTriggers();
+	triggers[1].padType = Pad::RIDE;
+	triggers[1].inputNotes.insert(DrumNote(LEFT_BOW));
+
+	TriggerItemModel model;
+	model.setTriggers(triggers);
+	CHECK(model.getConflicts(0).empty());
+	CHECK_EQUAL(int(model.getConflicts(1).size()), 1);
+
+	DrumKitMidiMap kit;
+	kit.setTriggers(triggers);
+	Player player(createSlot(), 0, kit);
+	player.hitNote(1000, LEFT_BOW);
+	player.hitNote(2000, RIGHT_BOW);
+	CHECK_EQUAL(player.takeNotes(), std::vector<int>{Pad::NOTE_RIGHT_CRASH, Pad::NOTE_RIDE});
+}
+
+TEST(triggers, "history of the hits")
+{
+	HitHistory history;
+	const auto add = [&history](int time, int status, int note, int velocity) {history.onMidiIn(MidiMessage(time, status, note, velocity));};
+	add(100, 0x99, 49, 120);
+	add(150, 0x99, 49, 10);
+	add(160, 0x89, 49, 0);
+	add(170, 0xB9, 4, 64);
+	add(5, 0x99, 38, 90); // The clock starts again
+	CHECK_EQUAL(int(history.getHits().size()), 3);
+	CHECK_EQUAL(int(history.getHits()[2].time), 5150);
+	CHECK(history.isModified());
+
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("hits.csv");
+	CHECK(history.save(path).isEmpty());
+	CHECK(!history.isModified());
+	HitHistory loaded;
+	CHECK(loaded.load(path).isEmpty());
+	CHECK_EQUAL(int(loaded.getHits().size()), 3);
+
+	const char* badFiles[] = {"hello\n", "time_ms,channel,note,velocity\n10,10,49\n", "time_ms,channel,note,velocity\n10,10,49,200\n", "time_ms,channel,note,velocity\n10,10,49,100\n5,10,49,100\n"};
+	for (const char* content : badFiles)
+	{
+		{
+			QFile file(path);
+			CHECK(file.open(QIODevice::WriteOnly));
+			file.write(content);
+		}
+		CHECK(!loaded.load(path).isEmpty());
+		CHECK_EQUAL(int(loaded.getHits().size()), 3);
+	}
+}

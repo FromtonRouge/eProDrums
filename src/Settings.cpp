@@ -30,8 +30,7 @@
 
 namespace fs = boost::filesystem;
 
-Settings::Settings():
-	_qSettings(QApplication::organizationName(), QApplication::applicationName())
+Settings::Settings()
 {
 	// Load the drum kit midi configuration
 	loadDrumKitMidiMap(getDrumKitConfigPath());

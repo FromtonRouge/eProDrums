@@ -44,6 +44,20 @@ Run
 .\build\release\src\Release\eProDrums.exe
 ```
 
+Tests
+-----
+
+The tests are in the `tests` folder. They play simulated hits in the real engine and in the real window: no drum kit, no midi port and no window on the screen are needed, and your settings are not used. They are not built with the application:
+
+```powershell
+$env:VCPKG_ROOT = "D:\Dev\vcpkg"
+cmake --preset vcpkg-msvc-release
+cmake --build --preset tests
+ctest --preset tests
+```
+
+To run only some groups: `build\release\tests\Release\eProDrumsTests.exe hihat slots`
+
 Windows installer (Inno Setup)
 ------------------------------
 
