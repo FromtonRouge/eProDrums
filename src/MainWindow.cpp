@@ -446,12 +446,14 @@ MainWindow::MainWindow():
 	// Settings connections
 	_pSettings->signalRedrawPeriodChanged.connect(boost::bind(&GraphSubWindow::onRedrawPeriodChanged, _pGrapSubWindow, _1));
 	_pSettings->signalCurveWindowLengthChanged.connect(boost::bind(&GraphSubWindow::onCurveWindowLengthChanged, _pGrapSubWindow, _1));
+	_pSettings->signalContinuousScrollingChanged.connect(boost::bind(&GraphSubWindow::onContinuousScrollingChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&TimingWidget::setSongOffset, _pTimingWidget, _1));
 	_pTimingWidget->setSongOffset(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onRedrawPeriodChanged(_pSettings->getRedrawPeriod());
 	_pGrapSubWindow->onBeatOffsetChanged(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onCurveWindowLengthChanged(_pSettings->getCurveWindowLength());
+	_pGrapSubWindow->onContinuousScrollingChanged(_pSettings->isContinuousScrolling());
 
 	// Restore saved docks, toolbars, geometry etc.
 	QSettings* pSettings = _pSettings->getQSettings();

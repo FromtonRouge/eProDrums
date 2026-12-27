@@ -797,6 +797,11 @@ namespace
 			wait(150);
 			writer.save("screen-settings-slots.png", dialog.grab().toImage());
 
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_CURVE));
+			dialog.findChild<QComboBox*>("comboBoxScrolling")->setCurrentIndex(1); // Not saved
+			wait(150);
+			writer.save("screen-settings-curve.png", dialog.grab().toImage());
+
 			// A folder that does not exist: the result is replaced by an example
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
 			QLineEdit* pYargDir = dialog.findChild<QLineEdit*>("lineEditYargDir");

@@ -154,6 +154,7 @@ public:
 		QSettings().setValue("TriggersConfigFile", "");
 		QSettings().setValue("YargDir", "");
 		QSettings().setValue("BeatOffset", 0);
+		QSettings().remove("ContinuousScrolling");
 		if (!bKeepMetronome)
 		{
 			QSettings().remove("Metronome");
@@ -1605,6 +1606,124 @@ TEST(window, "numbers of the measures")
 		numbers << pCurve->getNumber(i);
 	}
 	CHECK_EQUAL(numbers.join(" ").toStdString(), std::string("1.1 1.2 1.3 1.4 2.1 2.2 1.1 1.2 1.3 1.4 2.1 2.2"));
+}
+
+TEST(window, "scrolling of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto getTimes = [&]() {return pPlot->axisScaleDiv(QwtPlot::xBottom).interval();};
+	const auto hit = [&]() // Returns its time
+	{
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(120);
+		for (const QwtPlotItem* pItem : pPlot->itemList(QwtPlotItem::Rtti_PlotCurve))
+		{
+			const QwtPlotCurve* pCurve = static_cast<const QwtPlotCurve*>(pItem);
+			if (pCurve->title().text()=="Snare" && pCurve->dataSize()>0)
+			{
+				return pCurve->sample(int(pCurve->dataSize())-1).x();
+			}
+		}
+		CHECK(false);
+		return 0.;
+	};
+
+	// In the settings, the wheel does not change it
+	const auto select = [&](int before, int after)
+	{
+		Test::isDialogExpected() = true;
+		bool bUsed = false;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&]()
+		{
+			if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+			{
+				timer.stop();
+				QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+				pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_CURVE));
+				QComboBox* pScrolling = pDialog->findChild<QComboBox*>("comboBoxScrolling");
+				CHECK(pScrolling->isVisible());
+				CHECK_EQUAL(pScrolling->currentIndex(), before);
+				for (int delta : {-120, 120})
+				{
+					QWheelEvent wheelEvent(QPointF(5, 5), pScrolling->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+					QApplication::sendEvent(pScrolling, &wheelEvent);
+					CHECK_EQUAL(pScrolling->currentIndex(), before);
+				}
+				pScrolling->setCurrentIndex(after);
+				emit pScrolling->activated(after);
+				bUsed = true;
+				pDialog->accept();
+			}
+		});
+		timer.start(5);
+		bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+		Test::isDialogExpected() = false;
+		CHECK(bUsed);
+	};
+
+	// By default a new page starts with the hit that does not fit
+	hit();
+	CHECK_EQUAL(getTimes().minValue(), 0.);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 50); // Zoom
+	pPlot->replot();
+	double time = hit();
+	CHECK_EQUAL(getTimes().minValue(), std::floor(time));
+	CHECK_EQUAL(getTimes().width(), 50.);
+
+	select(0, 1);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 400);
+	pPlot->replot();
+	double previous = 0;
+	for (int i=0; i<6; ++i)
+	{
+		time = hit();
+		CHECK(getTimes().maxValue()>=time);
+		CHECK(std::abs(getTimes().width()-400)<0.01);
+		if (time>400)
+		{
+			CHECK(getTimes().maxValue()-time<=10); // On the right
+			CHECK(getTimes().contains(previous)); // Still visible
+		}
+		else
+		{
+			CHECK_EQUAL(getTimes().minValue(), 0.);
+		}
+		previous = time;
+	}
+	CHECK(time>400);
+
+	// The graph also moves when the pedal does not stop
+	struct PaintCounter : public QObject
+	{
+		int count = 0;
+		virtual bool eventFilter(QObject*, QEvent* pEvent) override {count += pEvent->type()==QEvent::Paint ? 1 : 0; return false;}
+	} counter;
+	pPlot->canvas()->installEventFilter(&counter);
+	const double before = getTimes().maxValue();
+	for (int i=0; i<60; ++i)
+	{
+		bench.send(0xB9, 4, i%2 ? 40+i : 80);
+		bench.wait(5);
+	}
+	CHECK(counter.count>=5);
+	CHECK(getTimes().maxValue()>before+200);
+	pPlot->canvas()->removeEventFilter(&counter);
+
+	// The hits are also on the right without zoom. At the beginning the graph is filled from the left
+	QMetaObject::invokeMethod(pPlot, "onResetZoom");
+	CHECK_EQUAL(getTimes().width(), 5000.);
+	CHECK(getTimes().contains(time));
+	bench.clickOnRun("Running");
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	hit();
+	CHECK_EQUAL(getTimes().minValue(), 0.);
+	CHECK_EQUAL(getTimes().maxValue(), 5000.);
+
+	select(1, 0);
+	CHECK(!QSettings().value("ContinuousScrolling").toBool());
 }
 
 TEST(window, "grid of the graph")

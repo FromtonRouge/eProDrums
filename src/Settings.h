@@ -53,6 +53,7 @@ public:
 	typedef boost::signals2::signal<void (DrumKitMidiMap*, const boost::filesystem::path&)> SignalKitDefined;
 	typedef boost::signals2::signal<void (int)> SignalRedrawPeriodChanged;
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
+	typedef boost::signals2::signal<void (bool)> SignalContinuousScrollingChanged;
 	typedef boost::signals2::signal<void (int)> SignalBeatOffsetChanged;
 	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
@@ -60,6 +61,7 @@ public:	// public signals for convenience
 	SignalKitDefined				signalKitDefined;
 	SignalRedrawPeriodChanged		signalRedrawPeriodChanged;
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
+	SignalContinuousScrollingChanged	signalContinuousScrollingChanged;
 	SignalBeatOffsetChanged			signalBeatOffsetChanged;
 	SignalSlotShortcutChanged		signalSlotShortcutChanged;
 
@@ -153,6 +155,10 @@ public:
 
 	int getCurveWindowLength() const;
 	void setCurveWindowLength(int value);
+
+	/// The latest hit stays on the right of the graph, otherwise the graph is filled page by page
+	bool isContinuousScrolling() const;
+	void setContinuousScrolling(bool state);
 
 	void saveDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void loadDrumKitMidiMap(const boost::filesystem::path& pathConfig);

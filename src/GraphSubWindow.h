@@ -92,6 +92,8 @@ public:
 	void showHiHatPedalMaskLayer(bool state);
 
 	void onCurveWindowLengthChanged(int value);
+	/// @param state true to keep the latest hit on the right, false to fill the graph page by page
+	void onContinuousScrollingChanged(bool state);
 	void onRedrawPeriodChanged(int value);
 	void onBeatOffsetChanged(int value);
 	void onFootCancelActivated(bool state);
@@ -124,6 +126,10 @@ private:
 	int findCross(const QPoint& pointInPixel) const;
 	void showTime(int time);
 	void showLastTime(int time);
+	/// Time on the left of the graph when the latest hit is on the right
+	double getScrollingStart(double length) const;
+	void updateResetTime(int time);
+	void scheduleRedraw();
 
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
@@ -140,6 +146,8 @@ private:
 	bool				_bRedrawState;
 	bool				_bReplay;
 	int					_replayStartTime;
+	bool				_bContinuousScrolling;
+	int					_latestTime;	///< Of the hits, the pedal and the visible beats, 0 without the drum kit
 	QwtInterval			_timesBeforeReplay;
 	QwtInterval			_valuesBeforeReplay;
 	QTimer*				_pRedrawTimer;

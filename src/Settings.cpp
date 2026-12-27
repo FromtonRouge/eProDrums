@@ -409,3 +409,14 @@ void Settings::setCurveWindowLength(int value)
 	_qSettings.setValue("CurveWindowLenthInSeconds", value);
 	signalCurveWindowLengthChanged(value);
 }
+
+bool Settings::isContinuousScrolling() const
+{
+	return _qSettings.value("ContinuousScrolling", false).toBool();
+}
+
+void Settings::setContinuousScrolling(bool state)
+{
+	_qSettings.setValue("ContinuousScrolling", state);
+	signalContinuousScrollingChanged(state);
+}

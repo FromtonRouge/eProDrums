@@ -154,6 +154,8 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QW
 	_bRedrawState(true),
 	_bReplay(false),
 	_replayStartTime(0),
+	_bContinuousScrolling(false),
+	_latestTime(0),
 	_redrawPeriod(25)
 {
 	setFocusPolicy(Qt::StrongFocus);
@@ -335,6 +337,8 @@ GraphSubWindow::~GraphSubWindow()
 
 void GraphSubWindow::clearPlots()
 {
+	_latestTime = 0;
+
 	// Reset axis scale
 	_pPlot->setAxisScale(QwtPlot::xBottom, 0, _pPlot->getDefaultScaleLength());
 	_pPlot->setAxisScale(QwtPlot::yLeft, 0, 127);
@@ -506,6 +510,24 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 void GraphSubWindow::onCurveWindowLengthChanged(int value)
 {
 	_pPlot->setDefaultScaleLength(value*1000);
+	if (_bContinuousScrolling && _latestTime>0)
+	{
+		updateResetTime(_latestTime);
+	}
+}
+
+void GraphSubWindow::onContinuousScrollingChanged(bool state)
+{
+	_bContinuousScrolling = state;
+	if (_latestTime>0) // Not a session, the user is reading it
+	{
+		updateResetTime(_latestTime);
+		if (state)
+		{
+			showTime(_latestTime);
+			replot();
+		}
+	}
 }
 
 void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
@@ -563,13 +585,36 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 	int latency = sentTime - receiveTime;
 	_curveLatency->add(QPointF(sentTime, latency));
 
-	// Redraw order, plots are redrawn after an idle time
-	if (_bRedrawState)
+	scheduleRedraw();
+	updateResetTime(sentTime);
+}
+
+/**
+ * The plots are redrawn after an idle time. A graph that scrolls does not wait, otherwise it would stop while the pedal is moving.
+ */
+void GraphSubWindow::scheduleRedraw()
+{
+	if (_bRedrawState && !(_bContinuousScrolling && _pRedrawTimer->isActive()))
 	{
 		_pRedrawTimer->start(_redrawPeriod);
 	}
+}
 
-	_pPlot->setLastTime(sentTime);
+/**
+ * The graph is filled from the left at the beginning, there is nothing before 0.
+ */
+double GraphSubWindow::getScrollingStart(double length) const
+{
+	const double MARGIN = 0.02; // The latest hit is entirely visible
+	return std::max(0., _latestTime-length*(1-MARGIN));
+}
+
+/**
+ * Zone displayed by "Reset Zoom".
+ */
+void GraphSubWindow::updateResetTime(int time)
+{
+	_pPlot->setLastTime(_bContinuousScrolling ? int(getScrollingStart(_pPlot->getDefaultScaleLength())) : time);
 }
 
 void GraphSubWindow::showTime(int time)
@@ -579,9 +624,20 @@ void GraphSubWindow::showTime(int time)
 		return;
 	}
 
-	// Auto pan if the time of the midi message is above the maximum axis value
-	// Note: Should be configurable
 	const QwtScaleDiv& scaleDiv = _pPlot->axisScaleDiv(QwtPlot::xBottom);
+	_latestTime = std::max(_latestTime, time); // The beats can be known in advance
+	if (_bContinuousScrolling)
+	{
+		if (!_pPlotZoomer->isActive()) // The user is measuring or selecting a zone
+		{
+			const double length = scaleDiv.interval().width();
+			const double start = getScrollingStart(length);
+			_pPlot->setAxisScale(QwtPlot::xBottom, start, start+length);
+		}
+		return;
+	}
+
+	// Auto pan if the time of the midi message is above the maximum axis value
 	const int minValue = scaleDiv.interval().minValue();
 	const int maxValue = scaleDiv.interval().maxValue();
 	if (time>=maxValue)
@@ -633,11 +689,8 @@ void GraphSubWindow::onSong(int time, const QString& name)
 void GraphSubWindow::showLastTime(int time)
 {
 	showTime(time);
-	_pPlot->setLastTime(time);
-	if (_bRedrawState)
-	{
-		_pRedrawTimer->start(_redrawPeriod);
-	}
+	updateResetTime(time);
+	scheduleRedraw();
 }
 
 void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)

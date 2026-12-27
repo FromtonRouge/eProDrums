@@ -112,6 +112,7 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 		}
 	});
 
+	comboBoxScrolling->installEventFilter(this);
 	spinBoxBeatOffset->installEventFilter(this);
 	_pTimerYargDir->setSingleShot(true);
 	_pTimerYargDir->setInterval(300);
@@ -179,6 +180,7 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 		{
 			spinBoxRefreshPeriod->setValue(_pSettings->getRedrawPeriod());
 			spinBoxCurveWindowLength->setValue(_pSettings->getCurveWindowLength());
+			comboBoxScrolling->setCurrentIndex(_pSettings->isContinuousScrolling() ? 1 : 0);
 			break;
 		}
 	case SETTING_SLOTS:
@@ -217,7 +219,7 @@ void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
 
 bool SettingsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
 {
-	if (pObject==spinBoxBeatOffset && pEvent->type()==QEvent::Wheel)
+	if ((pObject==spinBoxBeatOffset || pObject==comboBoxScrolling) && pEvent->type()==QEvent::Wheel)
 	{
 		pEvent->ignore();
 		return true;
@@ -706,6 +708,12 @@ void SettingsDlg::on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySe
 void SettingsDlg::on_spinBoxCurveWindowLength_valueChanged(int value)
 {
 	_pSettings->setCurveWindowLength(value);
+}
+
+/// Same order as in the .ui file: page by page, continuous
+void SettingsDlg::on_comboBoxScrolling_activated(int index)
+{
+	_pSettings->setContinuousScrolling(index==1);
 }
 
 /**

@@ -100,6 +100,7 @@ private Q_SLOTS:
 	void on_pushButtonSave_clicked(bool checked=false);
 	void on_spinBoxRefreshPeriod_valueChanged(int value);
 	void on_spinBoxCurveWindowLength_valueChanged(int value);
+	void on_comboBoxScrolling_activated(int index);
 	void on_keySequenceEditNextSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_lineEditYargDir_textChanged(const QString& text);
