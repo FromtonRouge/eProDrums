@@ -21,15 +21,15 @@
 
 <h2>What the hits become</h2>
 <ul>
-<li><b>Open hi-hat becomes</b>: Ride for Rock Band (the open hi-hat is written on the blue cymbal), Open Hi-hat for YARG Elite Drums.</li>
-<li><b>Half-open hi-hat becomes</b>: Hi-hat for Rock Band. Only used by the half-open mode.</li>
+<li><b>Open becomes</b>: Ride for Rock Band (the open hi-hat is written on the blue cymbal), Open Hi-hat for YARG Elite Drums.</li>
+<li><b>Half-open becomes</b>: Hi-hat for Rock Band. Only used by the half-open mode.</li>
 </ul>
 
 <h2>The 3 zones of the pedal</h2>
 <p align="center"><img src="images/diagram-hi-hat-zones.png" alt="The pedal has 3 zones" /></p>
 <ol>
 <li>Under the <b>Secured close position</b> the hi-hat is always closed. This zone wins over everything else.</li>
-<li>Above the <b>Control Position</b> it is open, if the detection by position is on.</li>
+<li>Above the <b>Control position</b> it is open, if <b>Open by position</b> is on.</li>
 <li>Between them, <b>the movement decides</b>: a quick opening opens, a quick closing closes. Without a clear movement nothing changes.</li>
 </ol>
 <p><b>Set the secured close position first.</b> Close the pedal as you do when you play, keep the mouse on the lane Pedal of the graph to read its position, and choose a value a little above. If it is too low, a hi-hat closed without strength stays open.</p>
@@ -53,21 +53,21 @@
 
 <h2>Half-open mode, for Rock Band</h2>
 <p align="center"><img src="images/diagram-hi-hat-half-open.png" alt="Half-open mode" /></p>
-<p>In Rock Band, a hi-hat played slightly open is often written in yellow, like a closed one. With this mode, a pedal that stays between the secured position and the <b>Half open maximum position</b> during the <b>Half open detection time</b> makes the hi-hat half-open, unless a quick movement has already opened it. All the detections above are then ignored, and the notes stay yellow until you close the pedal.</p>
-<p>If <b>Always open above the maximum position</b> is on, the hi-hat is open above this position and half-open again when the pedal comes back under it.</p>
+<p>In Rock Band, a hi-hat played slightly open is often written in yellow, like a closed one. With this mode, a pedal that stays between the secured position and the <b>Maximum position</b> during the <b>Detection time</b> makes the hi-hat half-open, unless a quick movement has already opened it. All the detections above are then ignored, and the notes stay yellow until you close the pedal.</p>
+<p>If <b>Open above the maximum</b> is on, the hi-hat is open above this position and half-open again when the pedal comes back under it.</p>
 <p>Do not use this mode for YARG Elite Drums: the game wants the real state of the hi-hat.</p>
 
-<h2>Open color on edge accent</h2>
+<h2>Open on edge accent</h2>
 <p align="center"><img src="images/diagram-hi-hat-accent.png" alt="Accent on the edge of the hi-hat" /></p>
 <p>A strong hit on the edge is sent as open even if the pedal is not. It is tested last, above the secured close position, and only this hit is changed. It needs the hit zone <b>Edge</b> in the notes of the hi-hat (see <a href="quickstart.html">Quick start</a>). The minimum velocity for each position of the pedal is in <b>Edit parameters...</b></p>
-<p>In the same way, <b>Bow hits always in close color</b> uses the zone <b>Bow</b>: the hits on the top of the cymbal are always closed.</p>
+<p>In the same way, <b>Bow always closed</b> uses the zone <b>Bow</b>: the hits on the top of the cymbal are always closed.</p>
 
 <h2>False hits made by the foot</h2>
 <p>When you close the pedal quickly, some cymbals vibrate and send a small hit. Open the tab <b>Foot splash</b> in Pad Settings:</p>
 <p align="center"><img src="images/diagram-foot-splash.png" alt="A quick closing creates a small area where the weak hits are ignored" /></p>
 <ul>
-<li><b>Foot splash cancel from control speed</b>: when the pedal closes faster than the control speed, the hi-hat hits under the chosen velocity are ignored during the mask time.</li>
-<li><b>Foot splash cancel after a pedal hit</b>: same thing, but it starts with the note of the pedal. Use it if your pedal sends one.</li>
+<li><b>Cancel from the pedal speed</b>: when the pedal closes faster than the control speed, the hi-hat hits under the chosen velocity are ignored during the mask time.</li>
+<li><b>Cancel after a pedal hit</b>: same thing, but it starts with the note of the pedal. Use it if your pedal sends one.</li>
 <li><b>Cancel while open</b>: ignores the hits under a velocity when the pedal is above a position.</li>
 </ul>
 <p align="center"><img src="images/screen-pad-foot-splash.png" alt="Settings of the foot splash cancel" /></p>

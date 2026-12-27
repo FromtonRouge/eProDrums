@@ -66,6 +66,7 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
@@ -370,7 +371,7 @@ namespace
 
 			FakePortMidi::input.clear();
 			pWindow.reset(new MainWindow());
-			pWindow->resize(980, 660);
+			pWindow->resize(1120, 700);
 			pWindow->show();
 			for (QComboBox* pComboBox : pWindow->findChild<QToolBar*>("toolBar")->findChildren<QComboBox*>())
 			{
@@ -638,6 +639,7 @@ namespace
 		bench.setTimeRange(0, 5000);
 		const QRect plot = bench.getRect(bench.getPlot());
 		const QList<QComboBox*> devices = pToolBar->findChildren<QComboBox*>();
+		const QLabel* pDevices = pToolBar->findChild<QLabel*>("labelDevices");
 		QSpinBox* pBuffer = nullptr;
 		for (QSpinBox* p : pToolBar->findChildren<QSpinBox*>())
 		{
@@ -645,18 +647,15 @@ namespace
 		}
 		const QImage image = window.grab().toImage();
 		writer.save("screen-main.png", image, {
-			QPoint(bench.getRect(devices[1]).left()-3, bench.getRect(devices[1]).top()-4),
+			QPoint(bench.getRect(pDevices).center().x(), bench.getRect(pToolBar).top()+2),
 			QPoint(bench.getRect(window.findChild<SlotListView*>("listViewSlots")).center()),
-			QPoint(bench.getRect(window.findChild<TreeViewParameters*>("treeViewPadSettings")).topLeft()+QPoint(270, 90)),
+			QPoint(bench.getRect(window.findChild<TreeViewParameters*>("treeViewPadSettings")).topLeft()+QPoint(230, 14)),
 			plot.topLeft()+QPoint(plot.width()/2, 40),
-			QPoint(bench.getRect(pBuffer).center().x(), bench.getRect(pBuffer).top()-4),
-			bench.getRect(window.findChild<TimeBar*>()).center()});
+			QPoint(bench.getRect(pBuffer).center().x(), bench.getRect(pToolBar).top()+2),
+			bench.getRect(window.findChild<TimeBar*>()).center(),
+			QPoint(bench.getRect(window.findChild<QToolButton*>("buttonMetronome")).center().x(), bench.getRect(pToolBar).top()+2)});
 
-		QPushButton* pStart = nullptr;
-		for (QPushButton* p : pToolBar->findChildren<QPushButton*>())
-		{
-			pStart = p->text()=="Start"?p:pStart;
-		}
+		const QPushButton* pStart = pToolBar->findChild<QPushButton*>("pushButtonRun");
 
 		// Stopped: the devices can be selected
 		bench.replay(createSong());
@@ -782,13 +781,13 @@ namespace
 	void createSlotImages(Bench& bench, Writer& writer)
 	{
 		SlotListView* pSlots = bench.pWindow->findChild<SlotListView*>("listViewSlots");
-		const QPoint position(90, 45);
+		const QPoint position(15, 45);
 		const QImage image = grabMenu(bench.pWindow.get(), [&]()
 		{
 			QContextMenuEvent event(QContextMenuEvent::Mouse, position, pSlots->viewport()->mapToGlobal(position));
 			QApplication::sendEvent(pSlots->viewport(), &event);
 		}, "Add From Template", QString());
-		writer.save("screen-slots-menu.png", image.copy(QRect(0, bench.getRect(pSlots).top()-30, 520, 300)));
+		writer.save("screen-slots-menu.png", image.copy(QRect(image.width()-520, bench.getRect(pSlots).top()-60, 520, 300)));
 
 		SlotOverlay overlay;
 		overlay.showText("YARG Elite");
@@ -825,12 +824,6 @@ namespace
 		MainWindow& window = *bench.pWindow;
 		bench.selectPadSettings(0);
 		EProPlot* pPlot = bench.getPlot();
-
-		// A higher graph
-		const QSize size = window.size();
-		window.resize(size.width(), 740);
-		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {180}, Qt::Vertical);
-		wait(200);
 
 		bench.selectSlot(1); // YARG Elite
 		bench.replay(createHiHat());
@@ -903,13 +896,15 @@ namespace
 		}, QString(), "Ignored hits"));
 
 		// Pad settings
-		window.resize(740, 1000);
-		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {780}, Qt::Vertical);
+		const QSize size = window.size();
+		window.resize(size.width(), 1080);
+		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {800}, Qt::Vertical);
+		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {520}, Qt::Horizontal);
 		wait(200);
-		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_HIHAT, 760));
-		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FOOT_CANCEL, 470));
+		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_HIHAT, 490));
+		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FOOT_CANCEL, 390));
 		writer.save("screen-pad-flams.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FLAMS, 215));
-		writer.save("screen-pad-ghost.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_GHOST_NOTES, 360));
+		writer.save("screen-pad-ghost.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_GHOST_NOTES, 390));
 
 		// Functions of the snare flam
 		bench.selectPadSettings(ParamItemProxyModel::TYPE_FLAMS);
@@ -929,7 +924,7 @@ namespace
 		}), "function dialog");
 
 		window.resize(size);
-		window.resizeDocks({window.findChild<QDockWidget*>("dockWidgetPadSettings")}, {260}, Qt::Vertical);
+		window.findChild<QAction*>("actionDefaultLayout")->trigger();
 		bench.selectPadSettings(0);
 		wait(200);
 	}

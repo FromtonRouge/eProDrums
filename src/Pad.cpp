@@ -155,7 +155,7 @@ QString Pad::getDescription(Type t)
 		return QObject::tr(
 			"A left crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the hi-hat by default.\n\n"
 			"Useful in Rock Band: two crashes hit together are written yellow + green, but without the conversion both of yours can be green.\n\n"
-			"Assign your left crash here if you want this conversion, otherwise use Left Crash. See [Chameleon conversion] in Pad Settings.");
+			"Assign your left crash here if you want this conversion, otherwise use Left Crash. See the tab [Crashes] in Pad Settings.");
 	case LEFT_CRASH:
 		return QObject::tr(
 			"The crash cymbal on your left, a loud cymbal used for accents.\n\n"
@@ -167,7 +167,7 @@ QString Pad::getDescription(Type t)
 	case RIGHT_CHAMELEON_CRASH:
 		return QObject::tr(
 			"A right crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the left crash by default.\n\n"
-			"Assign your right crash here if you want this conversion, otherwise use Right Crash. See [Chameleon conversion] in Pad Settings.");
+			"Assign your right crash here if you want this conversion, otherwise use Right Crash. See the tab [Crashes] in Pad Settings.");
 	case RIDE:
 		return QObject::tr(
 			"The large cymbal used to keep the rhythm.\n\n"

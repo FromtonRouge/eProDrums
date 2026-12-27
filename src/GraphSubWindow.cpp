@@ -43,8 +43,7 @@
 #include <QtGui/QAction>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QVBoxLayout>
-#include <QtWidgets/QMdiArea>
-#include <QtGui/QCloseEvent>
+#include <QtGui/QKeyEvent>
 #include <QtCore/QTimer>
 
 #include <boost/format.hpp>
@@ -150,14 +149,15 @@ namespace
 	};
 }
 
-GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QMdiSubWindow(pParent),
+GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QWidget(pParent),
 	_pUserSettings(pUserSettings),
 	_bRedrawState(true),
 	_bReplay(false),
 	_replayStartTime(0),
 	_redrawPeriod(25)
 {
-	setAttribute(Qt::WA_DeleteOnClose);
+	setFocusPolicy(Qt::StrongFocus);
+	setMinimumSize(420, 260); // Enough space for the lanes
 
 	// Timer used to redraw plots
 	_pRedrawTimer = new QTimer(this);
@@ -165,13 +165,11 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 
     _pPlot = new EProPlot(this);
 	_pPadMonitor = new PadMonitor(this);
-	QWidget* pContents = new QWidget(this);
-	QVBoxLayout* pLayout = new QVBoxLayout(pContents);
+	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->setContentsMargins(0, 0, 0, 0);
 	pLayout->setSpacing(0);
 	pLayout->addWidget(_pPadMonitor);
 	pLayout->addWidget(_pPlot, 1);
-	setWidget(pContents);
 	connect(_pPlot, &EProPlot::signalMenu, this, [this](QMenu* pMenu)
 	{
 		QAction* pAction = pMenu->addAction(tr("Pads"), this, [this](bool state)
@@ -242,6 +240,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 
 	_curveBeats = new BeatCurve("Songs and beats (YARG)", QColor(225, 225, 225), _pPlot);
 	_curveMetronome = new BeatCurve("Metronome", QColor(120, 235, 235), _pPlot);
+	_curveMetronome->setNewStartAfterSilence(false);
 
 	createLanes();
     _pPlot->showAll();
@@ -869,18 +868,6 @@ void GraphSubWindow::onRectSelection(bool bState)
 	}
 }
 
-void GraphSubWindow::closeEvent(QCloseEvent* pEvent)
-{
-	if (mdiArea()->subWindowList().size()==1)
-	{
-		pEvent->ignore();
-	}
-	else
-	{
-		pEvent->accept();
-	}
-}
-
 void GraphSubWindow::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)
 {
 	const DrumKitMidiMap::Description::Pads& pads = pDrumKit->getDescription().pads;
@@ -958,5 +945,5 @@ void GraphSubWindow::keyPressEvent(QKeyEvent* pEvent)
 			break;
 		}
 	}
-	QMdiSubWindow::keyPressEvent(pEvent);
+	QWidget::keyPressEvent(pEvent);
 }

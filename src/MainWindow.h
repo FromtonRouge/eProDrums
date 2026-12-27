@@ -51,7 +51,7 @@ class TimeBar;
 class QTimer;
 class MidiDevicesWidget;
 class QSpinBox;
-class QDoubleSpinBox;
+class QToolButton;
 class QLabel;
 class QUndoStack;
 
@@ -66,6 +66,9 @@ public:
 	mutable Mutex _mutex;
 
 public:
+	/// Position and size of the window at the first start: small screens are smaller than the default size
+	static QRect getFirstGeometry(const QSize& size, const QRect& available);
+
     MainWindow();
     ~MainWindow();
 
@@ -104,12 +107,15 @@ private:
 	void loadUserSettings(const std::string& szFilePath);
 
 	Slot::Ptr	createDefaultSlot(const QString& szSlotName = QString("default"));
-	Slot::Ptr	getCurrentSlot() const;
+	Slot::Ptr	getSelectedSlot() const;
+	int			getSelectedSlotRow() const;
 	void		selectLastSlot();
 	void		showSession(const QString& szName);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
+	void		updateMetronomeButtons();
+	void		resetLayout();
 	void		openSettings(const MidiMessage* pHit = nullptr);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
@@ -121,7 +127,6 @@ private:
 
 	std::unique_ptr<Settings> _pSettings;
 	UserSettings			_userSettings;
-	Slot::List::iterator	_currentSlot;
 
 	SlotItemModel*			_pSlotItemModel;
 	GraphSubWindow*			_pGrapSubWindow;
@@ -140,7 +145,9 @@ private:
 	GlobalShortcuts*		_pGlobalShortcuts;
 	std::unique_ptr<SlotOverlay> _pSlotOverlay;
 	QSpinBox*				_pSpinBoxInputBuffer;
-	QDoubleSpinBox*			_pAverageLatency;
+	QLabel*					_pLabelLatency;
+	QToolButton*			_pButtonMetronome;		///< Tempo and time signature, a click shows the dock
+	QToolButton*			_pButtonMetronomePlay;
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
 };

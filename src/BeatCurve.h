@@ -35,8 +35,11 @@ public:
 	BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot);
 	virtual ~BeatCurve();
 
-	/// @param type See MidiSession::BeatType and BEAT_SILENT
+	/// @param type See MidiSession::BeatType, BEAT_SILENT and BEAT_START
 	void addBeat(int time, int type);
+
+	/// By default the numbers also start again after a long silence. Not for the metronome: its beats can be very slow, and it uses BEAT_START
+	void setNewStartAfterSilence(bool state) {_bNewStartAfterSilence = state;}
 
 	/// Added to the times of the beats when they are drawn, in ms
 	void setOffset(int offset) {_offset = offset;}
@@ -67,6 +70,7 @@ private:
 	int _offset;
 	bool _bNumbersVisible;
 	bool _bNewSong; ///< The numbers start again
+	bool _bNewStartAfterSilence;
 	std::vector<std::pair<int, int>> _numbers; ///< Measure and beat of each point
 	std::function<void(bool)> _visibilityListener;
 };

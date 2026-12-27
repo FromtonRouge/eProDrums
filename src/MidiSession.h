@@ -58,6 +58,11 @@ public:
 	/// Added to the type of a beat of the metronome in a silent measure
 	static const int BEAT_SILENT = 0x10;
 
+	/// Added to the type of the first beat after a start of the metronome
+	static const int BEAT_START = 0x20;
+
+	static BeatType getBeatType(int type) {return BeatType(type&~(BEAT_SILENT|BEAT_START));}
+
 	enum BeatSource
 	{
 		SOURCE_YARG,

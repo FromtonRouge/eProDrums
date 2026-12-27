@@ -24,6 +24,7 @@
 #include <QtWidgets/QWidget>
 
 class MidiMessage;
+class QLabel;
 class QPushButton;
 class TimeSlider;
 class TimeSpinBox;
@@ -53,8 +54,12 @@ public slots:
 	void onTimeOffset(int);
 
 private:
+	void setMaximum(int maximum);
+
+private:
 	TimeSlider*		_pTimeSlider;
 	TimeSpinBox*	_pTimeSpinBox;
+	QLabel*			_pLabelEnd;		///< Last time that can be displayed
 	QPushButton*	_pButtonLanes;
 	QPushButton*	_pButtonClassic;
 };

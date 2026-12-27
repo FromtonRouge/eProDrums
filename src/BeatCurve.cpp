@@ -85,7 +85,8 @@ public:
 BeatCurve::BeatCurve(const std::string& szName, const QColor& color, QwtPlot* pPlot): EProPlotCurve(szName, color, 1, pPlot),
 	_offset(0),
 	_bNumbersVisible(true),
-	_bNewSong(false)
+	_bNewSong(false),
+	_bNewStartAfterSilence(true)
 {
 	setZ(15); // Between the grid and the hits
 	showMarkers(false);
@@ -104,13 +105,14 @@ void BeatCurve::addBeat(int time, int type)
 
 	const int count = int(dataSize());
 	std::pair<int, int> number(0, 0);
-	if (count>0 && count==int(_numbers.size()) && time-x(count-1)<=MAX_DURATION && !_bNewSong)
+	const bool bNewStart = _bNewSong || (type&MidiSession::BEAT_START) || (_bNewStartAfterSilence && count>0 && time-x(count-1)>MAX_DURATION);
+	if (count>0 && count==int(_numbers.size()) && !bNewStart)
 	{
 		number = _numbers.back();
 	}
 	_bNewSong = false;
 
-	switch (type&~MidiSession::BEAT_SILENT)
+	switch (MidiSession::getBeatType(type))
 	{
 	case MidiSession::BEAT_MEASURE: number = std::make_pair(number.first+1, 1); break;
 	case MidiSession::BEAT_STRONG: ++number.second; break;
@@ -156,7 +158,7 @@ void BeatCurve::setVisible(bool state)
 
 QString BeatCurve::getNumber(int index) const
 {
-	const int type = boost::any_cast<int>(getUserData(index))&~MidiSession::BEAT_SILENT;
+	const int type = MidiSession::getBeatType(boost::any_cast<int>(getUserData(index)));
 	const std::pair<int, int>& number = _numbers[index];
 	if (type==MidiSession::BEAT_WEAK || number.first==0) // Before the first measure
 	{
@@ -189,7 +191,7 @@ void BeatCurve::drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const Qw
 		}
 
 		const int userData = boost::any_cast<int>(getUserData(i));
-		const int type = userData&~MidiSession::BEAT_SILENT;
+		const int type = MidiSession::getBeatType(userData);
 		QPen linePen(pen());
 		QColor color = linePen.color();
 		color.setAlpha(type==MidiSession::BEAT_MEASURE ? 255 : type==MidiSession::BEAT_STRONG ? 150 : 90);

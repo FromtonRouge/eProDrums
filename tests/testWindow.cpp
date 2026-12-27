@@ -34,8 +34,11 @@
 #include "EProPlotCurve.h"
 #include "BeatCurve.h"
 #include "PadMonitor.h"
+#include "TimeSpinBox.h"
+#include "TimeBar.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
+#include "MidiDevicesWidget.h"
 #include "PortMidiLibrary.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
@@ -73,6 +76,8 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QDoubleSpinBox>
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
@@ -207,6 +212,14 @@ public:
 	{
 		const QModelIndexList& selected = pSlots->selectionModel()->selectedIndexes();
 		return selected.isEmpty()?-1:selected.front().row();
+	}
+
+	/// @param szState Text of the button before the click
+	void clickOnRun(const char* szState)
+	{
+		QPushButton* pButton = pWindow->findChild<QPushButton*>("pushButtonRun");
+		CHECK_EQUAL(pButton->text().toStdString(), std::string(szState));
+		pButton->click();
 	}
 
 	QwtPlotCurve* getCurve(const QString& title) const
@@ -458,13 +471,7 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
 
 	// Start again in the middle of the song
-	for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
-	{
-		if (pButton->text()=="Start")
-		{
-			pButton->click();
-		}
-	}
+	bench.clickOnRun("Start");
 	bench.wait(100);
 	CHECK_EQUAL(bench.getCurveSize(BEATS), 0);
 	CHECK_EQUAL(pBeats->getSongCount(), 1);
@@ -530,6 +537,182 @@ TEST(window, "position of the metronome dock")
 	}
 	WindowBench bench;
 	CHECK(bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->isHidden());
+}
+
+TEST(window, "layout and top bar")
+{
+	struct Closer
+	{
+		~Closer() {QSettings().remove("windowState");}
+	} closer;
+	QSettings().remove("windowState");
+	{
+		WindowBench bench;
+		MainWindow& window = *bench.pWindow;
+		QDockWidget* pSlots = window.findChild<QDockWidget*>("dockWidgetSlots");
+		QDockWidget* pPads = window.findChild<QDockWidget*>("dockWidgetPadSettings");
+
+		// The graph uses the full height, the time bar is under it and the settings are on the right
+		const auto getRect = [&](const QWidget* p) {return QRect(p->mapTo(&window, QPoint(0, 0)), p->size());};
+		const QRect graph = getRect(window.findChild<EProPlot*>());
+		const QRect timeBar = getRect(window.findChild<TimeBar*>());
+		CHECK(timeBar.top()>=graph.bottom());
+		CHECK(getRect(pSlots).left()>=graph.right());
+		CHECK(getRect(pPads).left()>=graph.right());
+		CHECK(getRect(pPads).top()>=getRect(pSlots).bottom());
+		CHECK(window.findChild<QDockWidget*>("dockWidgetUndo")->isHidden());
+
+		// The devices are only selected when the engine is stopped
+		QToolBar* pToolBar = window.findChild<QToolBar*>("toolBar");
+		QLabel* pDevices = pToolBar->findChild<QLabel*>("labelDevices");
+		const auto isSelectable = [&]()
+		{
+			const QList<QComboBox*> comboBoxes = pToolBar->findChildren<QComboBox*>();
+			CHECK_EQUAL(int(comboBoxes.size()), 2);
+			CHECK_EQUAL(comboBoxes[0]->isHidden(), comboBoxes[1]->isHidden());
+			return !comboBoxes[0]->isHidden();
+		};
+		CHECK(!isSelectable() && !pDevices->isHidden());
+		CHECK(!pDevices->text().isEmpty());
+		bench.clickOnRun("Running");
+		CHECK(isSelectable() && pDevices->isHidden());
+		bench.clickOnRun("Start");
+		CHECK(!isSelectable());
+
+		// Under the mouse the button tells what it does
+		QPushButton* pRun = window.findChild<QPushButton*>("pushButtonRun");
+		const int width = pRun->width();
+		QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), pRun->mapToGlobal(QPointF(5, 5)));
+		QApplication::sendEvent(pRun, &enter);
+		CHECK_EQUAL(pRun->text().toStdString(), std::string("Stop"));
+		QEvent leave(QEvent::Leave);
+		QApplication::sendEvent(pRun, &leave);
+		CHECK_EQUAL(pRun->text().toStdString(), std::string("Running"));
+		CHECK_EQUAL(pRun->width(), width);
+
+		// The text stays readable when the theme changes
+		const QPalette palette = QApplication::palette();
+		for (const QColor& color : {QColor(Qt::white), QColor(Qt::black)})
+		{
+			QPalette other = palette;
+			other.setColor(QPalette::WindowText, color);
+			QApplication::setPalette(other);
+			bench.wait(20);
+			CHECK_EQUAL(pRun->palette().color(QPalette::ButtonText).name().toStdString(), color.name().toStdString());
+		}
+		QApplication::setPalette(palette);
+
+		// Metronome
+		Metronome* pMetronome = window.findChild<Metronome*>();
+		QToolButton* pSummary = window.findChild<QToolButton*>("buttonMetronome");
+		CHECK_EQUAL(pSummary->text().toStdString(), std::string("120 bpm  4/4"));
+		window.findChild<MetronomeWidget*>()->findChild<QDoubleSpinBox*>("spinBoxBpm")->setValue(95);
+		window.findChild<MetronomeWidget*>()->findChild<QSpinBox*>("spinBoxBeatCount")->setValue(3);
+		CHECK_EQUAL(pSummary->text().toStdString(), std::string("95 bpm  3/4"));
+		QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetMetronome");
+		CHECK(pDock->visibleRegion().isEmpty());
+		pSummary->click();
+		bench.wait(20);
+		CHECK(!pDock->visibleRegion().isEmpty());
+		window.findChild<QToolButton*>("buttonMetronomePlay")->click();
+		CHECK(pMetronome->isRunning());
+		window.findChild<QToolButton*>("buttonMetronomePlay")->click();
+		CHECK(!pMetronome->isRunning());
+
+		// Moved by the user, then saved
+		window.addDockWidget(Qt::LeftDockWidgetArea, pSlots);
+		pPads->hide();
+		bench.wait(20);
+		window.close();
+	}
+	WindowBench bench;
+	QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
+	QDockWidget* pPads = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+	CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pSlots)), int(Qt::LeftDockWidgetArea));
+	CHECK(pPads->isHidden());
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	pMetronome->setRunning(true);
+	bench.pWindow->findChild<QAction*>("actionDefaultLayout")->trigger();
+	bench.wait(20);
+	CHECK(pMetronome->isRunning());
+	pMetronome->setRunning(false);
+	CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pSlots)), int(Qt::RightDockWidgetArea));
+	CHECK(!pPads->isHidden());
+	CHECK(!pSlots->visibleRegion().isEmpty());
+}
+
+TEST(window, "geometry of the first start")
+{
+	const QSize size(1280, 800);
+	CHECK(MainWindow::getFirstGeometry(size, QRect(0, 0, 1920, 1040)).size()==size);
+	for (const QRect& available : {QRect(0, 0, 1920, 1040), QRect(0, 0, 1280, 672), QRect(-1280, 40, 1280, 672)})
+	{
+		const QRect geometry = MainWindow::getFirstGeometry(size, available);
+		CHECK(available.contains(geometry.adjusted(0, 0, 16, 40))); // With its frame
+	}
+}
+
+TEST(window, "color of the Start button")
+{
+	MidiDevicesWidget widget;
+	widget.show();
+	QPushButton* pRun = widget.findChild<QPushButton*>("pushButtonRun");
+	const auto isGray = [&]() {return pRun->styleSheet().contains(widget.palette().color(QPalette::Disabled, QPalette::WindowText).name());};
+	CHECK(!pRun->isEnabled() && isGray());
+	const MidiDevice::List devices(1, MidiDevice("a", 0));
+	widget.setMidiInDevices(devices);
+	CHECK(!pRun->isEnabled() && isGray());
+	widget.setMidiOutDevices(devices);
+	CHECK(pRun->isEnabled() && !isGray());
+}
+
+TEST(window, "the last slot is selected at the next start")
+{
+	WindowBench bench;
+	const auto restart = [&]()
+	{
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		bench.pWindow->show();
+		bench.pSlots = bench.pWindow->findChild<SlotListView*>("listViewSlots");
+		bench.wait(20);
+	};
+	bench.send(0x99, NOTE_NEXT, 100);
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK_EQUAL(Settings().getLastSelectedSlotIndex(), 1);
+	restart();
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK_EQUAL(bench.pSlots->currentIndex().row(), 1);
+
+	// Moved with the keyboard, without a click before
+	bench.pSlots->setFocus(Qt::TabFocusReason);
+	for (QAction* pAction : bench.pSlots->actions())
+	{
+		if (pAction->text()=="Move Up")
+		{
+			pAction->trigger();
+		}
+	}
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	CHECK_EQUAL(Settings().getLastSelectedSlotIndex(), 0);
+}
+
+TEST(window, "time field")
+{
+	TimeSpinBox field;
+	int changed = -1;
+	QObject::connect(&field, &TimeSpinBox::signalValueChanged, [&](int time) {changed = time;});
+	field.setMilliseconds(59*1000+250);
+	CHECK_EQUAL(changed, 59250);
+	field.setCurrentSection(QDateTimeEdit::SecondSection);
+	field.stepBy(1); // The minutes follow
+	CHECK_EQUAL(field.getMilliseconds(), 60250);
+	CHECK_EQUAL(field.text().toStdString(), std::string("0:01:00.250"));
+	field.setCurrentSection(QDateTimeEdit::MinuteSection);
+	field.stepBy(-1);
+	CHECK_EQUAL(changed, 250);
+	field.stepBy(-1); // Not under 0
+	CHECK_EQUAL(changed, 0);
 }
 
 TEST(window, "metronome")
@@ -624,7 +807,10 @@ TEST(window, "metronome")
 	CHECK(pMetronome->isRunning());
 	bench.pWindow->showNormal();
 	bench.wait(50);
-	pDock->close();
+	pDock->close(); // The top bar has its own button
+	CHECK(pMetronome->isRunning());
+	QToolButton* pTopButton = bench.pWindow->findChild<QToolButton*>("buttonMetronomePlay");
+	pTopButton->click();
 	CHECK(!pMetronome->isRunning());
 	CHECK(!pButton->isChecked());
 
@@ -835,18 +1021,12 @@ TEST(window, "silent measures of the metronome")
 			}
 			return types;
 		};
-		const std::vector<int> expected = {0, 1, MidiSession::BEAT_SILENT, MidiSession::BEAT_SILENT+1};
+		const std::vector<int> expected = {MidiSession::BEAT_START, 1, MidiSession::BEAT_SILENT, MidiSession::BEAT_SILENT+1};
 		CHECK_EQUAL(getTypes(), expected);
 		pMetronome->setRunning(false);
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->close(); // Stops nothing else
 		bench.wait(20);
-		for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
-		{
-			if (p->text()=="Stop")
-			{
-				p->click();
-			}
-		}
+		bench.clickOnRun("Running");
 		bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
 		CHECK_EQUAL(getTypes(), expected);
 	}
@@ -1040,34 +1220,28 @@ TEST(window, "metronome with the midi clock of a device")
 		CHECK_EQUAL(bench.getCurveSize("Snare"), hitCount+1);
 
 		// Also when the engine is stopped, and after a new start
-		const auto clickOn = [&](const char* szText)
-		{
-			for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
-			{
-				if (p->text()==szText)
-				{
-					p->click();
-				}
-			}
-			bench.wait(30);
-		};
-		clickOn("Stop");
+		bench.clickOnRun("Running");
+		bench.wait(30);
 		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 1);
 		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
-		clickOn("Start");
+		bench.clickOnRun("Start");
+		bench.wait(30);
 		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2);
 		CHECK(pLabel->text()=="No clock received");
 		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
 
-		// Closed dock
+		// The dock is not needed
 		pDock->close();
+		CHECK(pMetronome->isRunning());
+		FakePortMidi::input.push_back({0, 0xFC, 0, 0});
+		bench.wait(30);
 		CHECK(!pMetronome->isRunning());
+		CHECK(pMetronome->isClockMode());
 		play(FakePortMidi::input, 5);
-		CHECK(!pMetronome->isRunning());
+		CHECK(pMetronome->isRunning());
 		pDock->show();
-		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
 
 		pClock->setCurrentIndex(0);
@@ -1263,12 +1437,43 @@ TEST(window, "numbers of the measures")
 	CHECK_EQUAL(add(MidiSession::BEAT_WEAK), std::string());
 	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string("1.2"));
 	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_SILENT), std::string("2.1"));
-	time += 10000; // Stopped, then started again
-	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	time += 10000; // Very slow
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string("2.2"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("3.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_START), std::string("1.1")); // Stopped, then started again
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_SILENT), std::string("2.1"));
 	pCurve->addSong(time, "Song");
 	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
 	pCurve->clear();
 	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+
+	// YARG does not tell when it starts
+	pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("2.1"));
+	time += 10000;
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+
+	// The real metronome, started twice
+	FakeAudioOutput::Installer installer;
+	pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Metronome"));
+	pCurve->clear();
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	for (int start=0; start<2; ++start)
+	{
+		pMetronome->setRunning(true);
+		FakeAudioOutput::pInstance.load()->play(48000*3, PortMidiLibrary::now()); // 120 bpm, 6 beats
+		bench.wait(20);
+		pMetronome->setRunning(false);
+		bench.wait(50);
+	}
+	QStringList numbers;
+	for (int i=0; i<int(pCurve->dataSize()); ++i)
+	{
+		numbers << pCurve->getNumber(i);
+	}
+	CHECK_EQUAL(numbers.join(" ").toStdString(), std::string("1.1 1.2 1.3 1.4 2.1 2.2 1.1 1.2 1.3 1.4 2.1 2.2"));
 }
 
 TEST(window, "grid of the graph")
@@ -1355,15 +1560,9 @@ TEST(window, "a click on a cross shows the trigger that ignored the hit")
 	CHECK_EQUAL(settings.count, 1);
 
 	// The clock starts again at 0, but the history of the hits goes on
-	for (const char* text : {"Stop", "Start"})
+	for (const char* szText : {"Running", "Start"})
 	{
-		for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
-		{
-			if (pButton->text()==text)
-			{
-				pButton->click();
-			}
-		}
+		bench.clickOnRun(szText);
 		bench.wait(20);
 	}
 	bench.send(0x99, inputNote(Pad::TOM2), 110);
@@ -1421,7 +1620,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	bench.send(0x99, inputNote(Pad::HIHAT_PEDAL), 90);
 	bench.send(0x99, NOTE_HIHAT_EDGE, 45);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel after a pedal hit"));
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel after a pedal hit"));
 
 	rPedal.isFootCancelAfterPedalHit->set(false);
 	rPedal.isFootCancel->set(true);
@@ -1438,7 +1637,21 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	bench.send(0x99, NOTE_HIHAT_EDGE, 35);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), count+1);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel from control speed"));
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel from the pedal speed"));
+
+	// In the selected slot, also when slots are added
+	for (int row : {1, 2})
+	{
+		if (row==2)
+		{
+			bench.pSlots->actions().front()->trigger();
+		}
+		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(row, 0));
+		bench.pSlots->currentIndex().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>()->getPads()[Pad::TOM1]->ghostVelocityLimit->set(20);
+		bench.send(0x99, inputNote(Pad::TOM1), 10);
+		bench.clickOnLastCross();
+		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::TOM1).toStdString());
+	}
 }
 
 #ifdef _WIN32

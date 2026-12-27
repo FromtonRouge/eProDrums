@@ -22,7 +22,7 @@
 #pragma once
 
 #include <QtCore/QStringList>
-#include <QtWidgets/QMdiSubWindow>
+#include <QtWidgets/QWidget>
 
 #include "EProPlotCurve.h"
 #include "MidiMessage.h"
@@ -44,7 +44,7 @@ class QwtPlotMarker;
 /**
  * GraphSubWindow.
  */
-class GraphSubWindow : public QMdiSubWindow
+class GraphSubWindow : public QWidget
 {
 	Q_OBJECT
 
@@ -127,7 +127,6 @@ private:
 
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
-	virtual void closeEvent(QCloseEvent* pEvent);
 	virtual void keyPressEvent(QKeyEvent* pEvent);
 
 private:

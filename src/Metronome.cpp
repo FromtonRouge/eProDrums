@@ -229,6 +229,7 @@ void MetronomeRenderer::mix(float* pSamples, int count, int rate, NewSounds& rNe
 Metronome::Metronome(QObject* pParent): QObject(pParent),
 	_bRunning(false),
 	_bClockMode(false),
+	_bFirstBeat(false),
 	_tempo(0),
 	_run(0)
 {
@@ -301,6 +302,7 @@ void Metronome::setRunning(bool state)
 		return;
 	}
 	_bRunning = state;
+	_bFirstBeat = state;
 	if (state)
 	{
 		openOutput();
@@ -379,6 +381,7 @@ void Metronome::updateClock()
 	if (_bClockMode && bRunning!=_bRunning)
 	{
 		_bRunning = bRunning;
+		_bFirstBeat = bRunning;
 		if (bRunning && !_pOutput)
 		{
 			openOutput(); // Second try after an error
@@ -411,7 +414,8 @@ void Metronome::openOutput()
 			{
 				if (run==_run)
 				{
-					emit signalBeat(clickTime, type);
+					emit signalBeat(clickTime, type|(_bFirstBeat ? int(MidiSession::BEAT_START) : 0));
+					_bFirstBeat = false;
 				}
 			}, Qt::QueuedConnection);
 		};

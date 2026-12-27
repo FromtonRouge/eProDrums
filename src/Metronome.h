@@ -151,7 +151,7 @@ signals:
 	/**
 	 * Sent a few milliseconds before the click is heard.
 	 * @param time When the click is heard, in nanoseconds (std::chrono::steady_clock)
-	 * @param type See MidiSession::BeatType and BEAT_SILENT
+	 * @param type See MidiSession::BeatType, BEAT_SILENT and BEAT_START
 	 */
 	void signalBeat(qint64 time, int type);
 	void signalRunning(bool);
@@ -199,6 +199,7 @@ private:
 	std::unique_ptr<AudioOutput>	_pOutput;	///< With the midi clock it is always opened: opening it takes too much time
 	bool							_bRunning;
 	bool							_bClockMode;
+	bool							_bFirstBeat;	///< The next beat is the first one after a start
 	double							_tempo;		///< Last one sent by signalTempo()
 	QTimer							_clockTimer;///< Detects the end of the clock
 	Rhythm							_rhythm;
