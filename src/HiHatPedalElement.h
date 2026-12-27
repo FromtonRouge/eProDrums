@@ -46,6 +46,21 @@ public:
 		CLOSING_MOVEMENT
 	};
 
+	/** The setting that opened or closed the hi-hat, displayed to the user */
+	enum StateReason
+	{
+		REASON_NONE,
+		REASON_SECURED,
+		REASON_POSITION,
+		REASON_POSITION_DELAY,	///< Still closed, waiting for the end of controlPosDelayTime
+		REASON_SPEED,
+		REASON_ACCELERATION,
+		REASON_HALF_OPEN,
+		REASON_ABOVE_HALF_OPEN,
+		REASON_ACCENT,
+		REASON_BOW
+	};
+
 public:
 	HiHatPedalElement();
 	virtual ~HiHatPedalElement();

@@ -52,6 +52,7 @@ set(EPRODRUMS_HEADERS
     EProPlotZoomer.h
     GraphSubWindow.h
     GroupData.h
+    HiHatDiagram.h
     HiHatPedalCurve.h
     HitFilter.h
     HitGraphWidget.h
@@ -113,6 +114,7 @@ set(EPRODRUMS_SOURCES
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
     GraphSubWindow.cpp
+    HiHatDiagram.cpp
     HiHatPedalCurve.cpp
     HitFilter.cpp
     HitGraphWidget.cpp

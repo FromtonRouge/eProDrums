@@ -179,7 +179,7 @@ QString Pad::getDescription(Type t)
 		return QObject::tr(
 			"The hi-hat hit half-open: the cymbals barely touch each other and sizzle.\n\n"
 			"This is not a pad to hit, leave its input notes empty. Your hi-hat hits are converted to it if [Half-open hi-hat becomes] is set to Sizzle Hi-hat in Pad Settings.\n\n"
-			"Used by YARG Elite Drums. Keep Hi-hat for Rock Band.");
+			"YARG Elite Drums accepts it, but its charts only have open and closed notes: usually you don't need it. Keep Hi-hat for Rock Band.");
 	default:
 		return QString();
 	}

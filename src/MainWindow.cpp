@@ -37,6 +37,7 @@
 #include "Pad.h"
 #include "HiHatPedalElement.h"
 #include "HiHatPositionCurve.h"
+#include "HiHatDiagram.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -134,6 +135,11 @@ MainWindow::MainWindow():
 	pBufferWidget->setLayout(pLayout);
 	toolBar->addWidget(pBufferWidget);
 
+	// Live state of the hi-hat
+	_pLabelHiHat = new QLabel(tr("Hi-hat: -"), this);
+	_pLabelHiHat->setToolTip(tr("State of the hi-hat and the setting that decided it, updated when the hi-hat is hit and when the pedal opens or closes it"));
+	statusbar->addPermanentWidget(_pLabelHiHat);
+
 	// The hits are always recorded
 	_pHitHistory = new HitHistory(this);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), _pHitHistory, SLOT(onMidiIn(const MidiMessage&)));
@@ -156,6 +162,7 @@ MainWindow::MainWindow():
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
 	connect(&_midiEngine, SIGNAL(signalHiHatStartMoving(int, int, int)), _pGrapSubWindow, SLOT(onHiHatStartMoving(int, int, int)));
 	connect(&_midiEngine, SIGNAL(signalHiHatState(int)), _pGrapSubWindow, SLOT(onHiHatState(int)));
+	connect(&_midiEngine, SIGNAL(signalHiHatReason(int, int)), this, SLOT(onHiHatReason(int, int)));
 	connect(&_midiEngine, SIGNAL(signalFootCancelStarted(int, int, int)), _pGrapSubWindow, SLOT(onFootCancelStarted(int, int, int)));
 	connect(&_midiEngine, SIGNAL(signalMidiOut(const MidiMessage&)), _pGrapSubWindow, SLOT(onUpdatePlot(const MidiMessage&)));
 	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
@@ -561,8 +568,38 @@ void MainWindow::closeEvent(QCloseEvent* pEvent)
     QMainWindow::closeEvent(pEvent);
 }
 
+void MainWindow::onHiHatReason(int state, int reason)
+{
+	QString szState;
+	switch (state)
+	{
+	case HiHatPositionCurve::HHS_OPEN: szState = tr("open"); break;
+	case HiHatPositionCurve::HHS_HALF_OPEN: szState = tr("half-open"); break;
+	default: szState = tr("closed"); break;
+	}
+
+	QString szReason;
+	switch (reason)
+	{
+	case HiHatPedalElement::REASON_SECURED: szReason = tr("secured position"); break;
+	case HiHatPedalElement::REASON_POSITION: szReason = state==HiHatPositionCurve::HHS_OPEN ? tr("position") : tr("under the position threshold"); break;
+	case HiHatPedalElement::REASON_POSITION_DELAY: szReason = tr("position, waiting for the delay"); break;
+	case HiHatPedalElement::REASON_SPEED: szReason = tr("speed"); break;
+	case HiHatPedalElement::REASON_ACCELERATION: szReason = tr("acceleration"); break;
+	case HiHatPedalElement::REASON_HALF_OPEN: szReason = tr("half-open mode"); break;
+	case HiHatPedalElement::REASON_ABOVE_HALF_OPEN: szReason = tr("above the half-open maximum position"); break;
+	case HiHatPedalElement::REASON_ACCENT: szReason = tr("edge accent"); break;
+	case HiHatPedalElement::REASON_BOW: szReason = tr("bow always closed"); break;
+	default: szReason = tr("nothing detected"); break;
+	}
+
+	_pLabelHiHat->setText(tr("Hi-hat: %1 (%2)").arg(szState, szReason));
+}
+
 void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 {
+	_pLabelHiHat->setText(tr("Hi-hat: -"));
+
 	// Save last selected slot
 	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
 	if (pSelectionModel)
@@ -617,83 +654,89 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pGroupHiHat->addChild(new ParameterData(pOpen));
 
 			Parameter* pHalfOpen = new Parameter(	tr("Half-open hi-hat becomes"),
-													tr("The hi-hat hits in half-open mode are converted to this pad, [Hi-hat half-open mode] must be checked.\nHi-hat for Rock Band, Sizzle Hi-hat for YARG Elite Drums"),
+													tr("The hi-hat hits in half-open mode are converted to this pad, [Hi-hat half-open mode] must be checked.\nKeep Hi-hat for Rock Band"),
 													pElHihatPedal->typeHalfOpen, 0, Pad::TYPE_COUNT, targets);
 			pHalfOpen->setEnumColors(padColors);
 			pGroupHiHat->addChild(new ParameterData(pHalfOpen));
 		}
 
-		TreeNode* pGroup1 = pRoot->addChild(new GroupData(tr("Hi-hat secured positions")));
+		TreeNode* pGroup1 = pRoot->addChild(new GroupData(tr("Hi-hat secured positions"),
+											HiHatDiagram::createToolTip(HiHatDiagram::ZONES, tr("The pedal has 3 zones.\nUnder the secured close position: always closed, it wins over all the detections below.\nAbove the control position (detection by position): open.\nBetween them: the speed and the acceleration decide. Without a clear movement the state does not change"))));
 		{
 			pGroup1->addChild(new ParameterData(new Parameter(	tr("Secured close position (unit)"),
-																tr("Under this position the hi-hat is in close color"),
+																tr("Under this position the hi-hat is always in close color.\nSet it a little under the control position: a slow closing movement ends here"),
 																pElHihatPedal->securityPosition, 0, 127)));
 			pGroup1->addChild(new ParameterData(new Parameter(	tr("Bow hits always in close color"),
 																tr("If checked, bow hits are always in close color"),
 																pElHihatPedal->isBowAlwaysYellow)));
 		}
 
-		TreeNode* pGroup2 = pRoot->addChild(new GroupData(tr("Hi-hat open color on edge accent"), tr(""), pElHihatPedal->isBlueDetectionByAccent));
+		TreeNode* pGroup2 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by position"),
+											HiHatDiagram::createToolTip(HiHatDiagram::POSITION, tr("Open above the control position, it wins over the speed and the acceleration.\nUnder it the speed and the acceleration decide if they are checked, otherwise the hi-hat is closed")), pElHihatPedal->isBlueDetectionByPosition));
 		{
-			LinearFunction::Description::Ptr pFuncDesc(new LinearFunction::Description());
-			pFuncDesc->szLabelX = tr("Hi-hat position (unit)");
-			pFuncDesc->szLabelY = tr("Velocity (unit)");
-			pGroup2->addChild(new ParameterData(new Parameter(	tr("Parameters"),
-																tr("List of linear functions used to determine when to convert an accented hi-hat note to open color"),
-																pElHihatPedal->funcBlueAccent,
-																pFuncDesc)));
-			pGroup2->addChild(new ParameterData(new Parameter(	tr("Override secured position"),
-																tr("If checked, edge accented hits are converted to open color even under the secured close position"),
-																pElHihatPedal->isBlueAccentOverride)));
-		}
-
-		TreeNode* pGroup3 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by position"), tr(""), pElHihatPedal->isBlueDetectionByPosition));
-		{
-			pGroup3->addChild(new ParameterData(new Parameter(	tr("Control Position (unit)"),
+			pGroup2->addChild(new ParameterData(new Parameter(	tr("Control Position (unit)"),
 																tr("Above this position the hi-hat is converted to open color"),
 																pElHihatPedal->controlPosThreshold, 0, 127)));
-			pGroup3->addChild(new ParameterData(new Parameter(	tr("Delay time (ms)"),
-																tr("Delay time before switching to open color if the control position is above the threshold"),
+			pGroup2->addChild(new ParameterData(new Parameter(	tr("Delay time (ms)"),
+																tr("Time above the control position before switching to open color, to ignore a very short opening.\nThere is no delay to close, and none with the speed and the acceleration. Keep 0 for YARG Elite Drums"),
 																pElHihatPedal->controlPosDelayTime, 0, 5000)));
 		}
-		
-		TreeNode* pGroup4 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by speed"), tr(""), pElHihatPedal->isBlueDetectionBySpeed));
+
+		TreeNode* pGroup3 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by speed"),
+											HiHatDiagram::createToolTip(HiHatDiagram::SPEED, tr("Opens and closes the hi-hat from the speed of the pedal, between the secured close position and the control position.\nIt wins over the acceleration")), pElHihatPedal->isBlueDetectionBySpeed));
 		{
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open speed (unit/s)"),
+			pGroup3->addChild(new ParameterData(new Parameter(	tr("Open speed (unit/s)"),
 																tr("Above this speed the hi-hat is converted to open color"),
 																pElHihatPedal->openSpeed, 0, 5000, false, true)));
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close speed (unit/s)"),
+			pGroup3->addChild(new ParameterData(new Parameter(	tr("Close speed (unit/s)"),
 																tr("Under this speed the hi-hat is converted to close color"),
 																pElHihatPedal->closeSpeed, -5000, 0)));
 		}
 
-		TreeNode* pGroup5 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by acceleration"), tr(""), pElHihatPedal->isBlueDetectionByAcceleration));
+		TreeNode* pGroup4 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by acceleration"),
+											HiHatDiagram::createToolTip(HiHatDiagram::ACCELERATION, tr("Opens and closes the hi-hat from the acceleration of the pedal, between the secured close position and the control position.\nThe speed wins if they disagree")), pElHihatPedal->isBlueDetectionByAcceleration));
 		{
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Open acceleration (unit/s2)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open acceleration (unit/s2)"),
 																tr("Above this acceleration the hi-hat is converted to open color"),
 																pElHihatPedal->openAcceleration, 0, 50000, false, true)));
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Open position delta (unit)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open position delta (unit)"),
 																tr("Minimum open delta position"),
 																pElHihatPedal->openPositionDelta, 0, 127)));
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Close acceleration (unit/s2)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close acceleration (unit/s2)"),
 																tr("Under this acceleration the hi-hat is converted to close color"),
 																pElHihatPedal->closeAcceleration, -50000, 0, true, false)));
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Close position delta (unit)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close position delta (unit)"),
 																tr("Minimum close delta position"),
 																pElHihatPedal->closePositionDelta, -127, 0)));
 		}
 
-		TreeNode* pGroup6 = pRoot->addChild(new GroupData(tr("Hi-hat half-open mode"), tr(""), pElHihatPedal->isHalfOpenModeEnabled));
+		TreeNode* pGroup5 = pRoot->addChild(new GroupData(tr("Hi-hat half-open mode"),
+											HiHatDiagram::createToolTip(HiHatDiagram::HALF_OPEN, tr("To play closed (yellow) notes in Rock Band while the hi-hat is half-open or open.\nOnce active, the detections by position, speed and acceleration are ignored until the hi-hat is closed.\nNot needed for YARG Elite Drums")), pElHihatPedal->isHalfOpenModeEnabled));
 		{
-			pGroup6->addChild(new ParameterData(new Parameter(	tr("Half open maximum position (unit)"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Half open maximum position (unit)"),
 																tr("Half open detection algorithm starts between [Security close position] and this position"),
 																pElHihatPedal->halfOpenMaximumPosition, 0, 127)));
-			pGroup6->addChild(new ParameterData(new Parameter(	tr("Half open detection time (ms)"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Half open detection time (ms)"),
 																tr("Afters the specified time (ms), if the hi-hat is still in close color, it goes in half open mode. It will leave this mode if the control position go back under [Security close position]"),
 																pElHihatPedal->halfOpenActivationTime, 0, 5000)));
-			pGroup6->addChild(new ParameterData(new Parameter(	tr("Always open above the maximum position"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Always open above the maximum position"),
 																tr("If checked, the hi-hat is open above [Half open maximum position] and goes back in half-open mode under it.\nIf not checked, the hi-hat stays in half-open mode until it is closed"),
 																pElHihatPedal->isOpenAboveHalfOpen)));
+		}
+
+		TreeNode* pGroup6 = pRoot->addChild(new GroupData(tr("Hi-hat open color on edge accent"),
+											HiHatDiagram::createToolTip(HiHatDiagram::ACCENT, tr("Tested last, when the hi-hat is hit on the edge, only if it is neither open nor half-open.\nThe pedal state does not change, only this hit is in open color")), pElHihatPedal->isBlueDetectionByAccent));
+		{
+			LinearFunction::Description::Ptr pFuncDesc(new LinearFunction::Description());
+			pFuncDesc->szLabelX = tr("Hi-hat position (unit)");
+			pFuncDesc->szLabelY = tr("Velocity (unit)");
+			pGroup6->addChild(new ParameterData(new Parameter(	tr("Parameters"),
+																tr("List of linear functions used to determine when to convert an accented hi-hat note to open color"),
+																pElHihatPedal->funcBlueAccent,
+																pFuncDesc)));
+			pGroup6->addChild(new ParameterData(new Parameter(	tr("Override secured position"),
+																tr("If checked, edge accented hits are converted to open color even under the secured close position"),
+																pElHihatPedal->isBlueAccentOverride)));
 		}
 
 		// Chameleon crashes

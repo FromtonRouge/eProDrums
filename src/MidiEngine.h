@@ -49,6 +49,7 @@ signals:
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
 	void signalHiHatState(int state);
+	void signalHiHatReason(int state, int reason); ///< Only when the hi-hat is hit or when its state changes
 	void signalAverageLatency(double);
 	void signalStarted();
 	void signalStartFailed();
@@ -107,6 +108,8 @@ private:
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;
 	int							_hiHatControlCC;
+	int							_hiHatState;	///< Last state (HiHatPositionCurve::HiHatState), -1 if unknown
+	int							_hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)
 	HitFilter					_hitFilter;
 	Slot::Ptr					_pCurrentSlot;
 	MidiDevice::List			_midiInDevices;

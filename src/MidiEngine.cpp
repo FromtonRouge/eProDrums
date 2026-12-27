@@ -133,6 +133,8 @@ MidiEngine::MidiEngine():
 	_inputBufferLength(0),
 	_lastMsgSent(Pad::TYPE_COUNT),
 	_hiHatControlCC(4),
+	_hiHatState(-1),
+	_hiHatReason(HiHatPedalElement::REASON_NONE),
 	_running(false)
 {
 	qRegisterMetaType<MidiMessage>();
@@ -500,6 +502,8 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 void MidiEngine::onSlotChanged(const Slot::Ptr& pSlot)
 {
 	_pCurrentSlot = pSlot;
+	_hiHatState = -1;
+	_hiHatReason = HiHatPedalElement::REASON_NONE;
 	clearActiveNotes();
 }
 
@@ -600,6 +604,26 @@ static bool isHalfOpenHit(const HiHatPedalElement& pedal, int time)
 	return pedal.isHalfOpenModeEnabled->get() && (pedal.isHalfOpen() || (enteringTime>0 && time-enteringTime>pedal.halfOpenActivationTime->get()));
 }
 
+/**
+ * Same thing for the delay of the detection by position: it must also be tested when the hi-hat is hit.
+ */
+static bool isOpenByPosition(const HiHatPedalElement& pedal, int time)
+{
+	const int position = pedal.getCurrentControlPos();
+	const int enteringTime = pedal.getBlueStateEnteringTime();
+	return pedal.isBlueDetectionByPosition->get() && !pedal.isHalfOpen()
+		&& position>pedal.securityPosition->get() && position>pedal.controlPosThreshold->get()
+		&& enteringTime!=0 && time-enteringTime>=pedal.controlPosDelayTime->get();
+}
+
+/**
+ * The state of the hi-hat depends on 3 zones:
+ * - under the secured position it is always closed
+ * - above the threshold of the detection by position it is open (after the delay)
+ * - between them the movements decide (speed and acceleration), without a clear movement the state is unchanged.
+ *   If only the detection by position is used, there is no movement to watch: the hi-hat is closed.
+ * The half-open mode takes over all the detections until the hi-hat is closed.
+ */
 void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistory& lastMsgSent)
 {
 	if (!_pCurrentSlot.get())
@@ -620,9 +644,27 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 	{
 		int currentControlPos = pElHihatPedal->getCurrentControlPos();
 		bool bSecured = currentControlPos<=pElHihatPedal->securityPosition->get();
+
+		// The reason displayed is the last setting that changed the state
+		int reason = HiHatPedalElement::REASON_NONE;
+		auto setBlue = [&](bool bBlue, HiHatPedalElement::BlueStateChangeReason changeReason, HiHatPedalElement::StateReason stateReason)
+		{
+			if (reason==HiHatPedalElement::REASON_NONE || pElHihatPedal->isBlue()!=bBlue)
+			{
+				reason = stateReason;
+			}
+			pElHihatPedal->setBlue(bBlue, changeReason);
+		};
+
 		if (bSecured)
 		{
-			pElHihatPedal->setBlue(false, HiHatPedalElement::IN_SECURED_ZONE);
+			setBlue(false, HiHatPedalElement::IN_SECURED_ZONE, HiHatPedalElement::REASON_SECURED);
+		}
+
+		if (bSecured || currentControlPos<=pElHihatPedal->controlPosThreshold->get())
+		{
+			// The delay starts again each time the pedal goes above the threshold
+			pElHihatPedal->setBlueStateEnteringTime(0);
 		}
 
 		// Half-open mode
@@ -645,6 +687,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				{
 					// Still yellow after activationTime, we can switch to half-open mode
 					pElHihatPedal->setHalfOpen(true);
+					reason = HiHatPedalElement::REASON_HALF_OPEN;
 				}
 			}
 			else
@@ -671,7 +714,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				{
 					if (currentAccel >= pElHihatPedal->openAcceleration->get() && deltaPos >= pElHihatPedal->openPositionDelta->get())
 					{
-						pElHihatPedal->setBlue(true, HiHatPedalElement::OPENING_MOVEMENT);
+						setBlue(true, HiHatPedalElement::OPENING_MOVEMENT, HiHatPedalElement::REASON_ACCELERATION);
 					}
 					else
 					{
@@ -684,7 +727,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					// Hi-Hat closing
 					if (currentAccel <= pElHihatPedal->closeAcceleration->get() && deltaPos <= pElHihatPedal->closePositionDelta->get())
 					{
-						pElHihatPedal->setBlue(false, HiHatPedalElement::CLOSING_MOVEMENT);
+						setBlue(false, HiHatPedalElement::CLOSING_MOVEMENT, HiHatPedalElement::REASON_ACCELERATION);
 					}
 				}
 				else
@@ -704,7 +747,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				{
 					if (currentSpeed >= pElHihatPedal->openSpeed->get())
 					{
-						pElHihatPedal->setBlue(true, HiHatPedalElement::OPENING_MOVEMENT);
+						setBlue(true, HiHatPedalElement::OPENING_MOVEMENT, HiHatPedalElement::REASON_SPEED);
 					}
 					else
 					{
@@ -718,7 +761,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					if (currentSpeed <= pElHihatPedal->closeSpeed->get())
 					{
 						// Hi Hat closing and the close speed is reached
-						pElHihatPedal->setBlue(false, HiHatPedalElement::CLOSING_MOVEMENT);
+						setBlue(false, HiHatPedalElement::CLOSING_MOVEMENT, HiHatPedalElement::REASON_SPEED);
 					}
 				}
 				else
@@ -729,23 +772,27 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 		}
 
 		// Blue state by pedal position
-		if (!pElHihatPedal->isHalfOpen() && pElHihatPedal->isBlueDetectionByPosition->get())
+		if (!pElHihatPedal->isHalfOpen() && !bSecured && pElHihatPedal->isBlueDetectionByPosition->get())
 		{
 			if (currentControlPos > pElHihatPedal->controlPosThreshold->get())
 			{
 				if (pElHihatPedal->getBlueStateEnteringTime()==0)
 				{
-					pElHihatPedal->setBlueStateEnteringTime(currentTime); }
+					pElHihatPedal->setBlueStateEnteringTime(currentTime);
+				}
 
-				if (currentTime-pElHihatPedal->getBlueStateEnteringTime() >= pElHihatPedal->controlPosDelayTime->get())
+				if (isOpenByPosition(*pElHihatPedal, currentTime))
 				{
-					pElHihatPedal->setBlue(true, HiHatPedalElement::POSITION_THRESHOLD);
+					setBlue(true, HiHatPedalElement::POSITION_THRESHOLD, HiHatPedalElement::REASON_POSITION);
+				}
+				else if (reason==HiHatPedalElement::REASON_NONE && !pElHihatPedal->isBlue())
+				{
+					reason = HiHatPedalElement::REASON_POSITION_DELAY;
 				}
 			}
-			else if (!pElHihatPedal->isBlueDetectionBySpeed->get())
+			else if (!pElHihatPedal->isBlueDetectionBySpeed->get() && !pElHihatPedal->isBlueDetectionByAcceleration->get())
 			{
-				pElHihatPedal->setBlueStateEnteringTime(0);
-				pElHihatPedal->setBlue(false, HiHatPedalElement::POSITION_THRESHOLD);
+				setBlue(false, HiHatPedalElement::POSITION_THRESHOLD, HiHatPedalElement::REASON_POSITION);
 			}
 		}
 
@@ -755,7 +802,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 		{
 			pElHihatPedal->setHalfOpen(false);
 			pElHihatPedal->setHalfOpenEnteringTime(0);
-			pElHihatPedal->setBlue(true, HiHatPedalElement::POSITION_THRESHOLD);
+			setBlue(true, HiHatPedalElement::POSITION_THRESHOLD, HiHatPedalElement::REASON_ABOVE_HALF_OPEN);
 			pElHihatPedal->setAboveHalfOpen(true);
 		}
 		else if (pElHihatPedal->isAboveHalfOpen())
@@ -763,7 +810,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 			pElHihatPedal->setAboveHalfOpen(false);
 			if (!bSecured && pElHihatPedal->isBlue() && pElHihatPedal->isHalfOpenModeEnabled->get()) // Not blue if it was closed by speed or acceleration
 			{
-				pElHihatPedal->setBlue(false, HiHatPedalElement::POSITION_THRESHOLD);
+				setBlue(false, HiHatPedalElement::POSITION_THRESHOLD, HiHatPedalElement::REASON_HALF_OPEN);
 				pElHihatPedal->setHalfOpen(true);
 			}
 		}
@@ -787,6 +834,15 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 			state = HiHatPositionCurve::HHS_CLOSED;
 		}
 		emit signalHiHatState(state);
+
+		// Send the reason to the GUI, only if there is something new to display
+		const bool bNewReason = state==HiHatPositionCurve::HHS_CLOSED && reason!=HiHatPedalElement::REASON_NONE && reason!=_hiHatReason;
+		if (state!=_hiHatState || bNewReason)
+		{
+			_hiHatState = state;
+			_hiHatReason = reason;
+			emit signalHiHatReason(_hiHatState, _hiHatReason);
+		}
 
 		if (pElHihatPedal->isFootCancel->get())
 		{
@@ -842,6 +898,35 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				}
 
 				const bool bAlwaysClosed = pElHihatPedal->isBowAlwaysYellow->get() && pElHihat->isA(currentMsg.getOriginalNote(), DrumNote::BOW);
+				const bool bHalfOpen = isHalfOpenHit(*pElHihatPedal, currentTime);
+				if (!pElHihatPedal->isBlue() && !bHalfOpen && isOpenByPosition(*pElHihatPedal, currentTime))
+				{
+					// The delay has elapsed since the last movement of the pedal
+					pElHihatPedal->setBlue(true, HiHatPedalElement::POSITION_THRESHOLD);
+					_hiHatState = HiHatPositionCurve::HHS_OPEN;
+					_hiHatReason = HiHatPedalElement::REASON_POSITION;
+					emit signalHiHatState(_hiHatState);
+				}
+
+				// State of this hit, displayed to the user
+				int hitState = _hiHatState==HiHatPositionCurve::HHS_SECURED ? HiHatPositionCurve::HHS_SECURED : HiHatPositionCurve::HHS_CLOSED;
+				int hitReason = _hiHatReason;
+				if (pElHihatPedal->isBlue())
+				{
+					hitState = HiHatPositionCurve::HHS_OPEN;
+				}
+				else if (bHalfOpen)
+				{
+					hitState = HiHatPositionCurve::HHS_HALF_OPEN;
+					hitReason = HiHatPedalElement::REASON_HALF_OPEN;
+				}
+
+				if (bAlwaysClosed && hitState>=HiHatPositionCurve::HHS_HALF_OPEN)
+				{
+					hitState = HiHatPositionCurve::HHS_CLOSED;
+					hitReason = HiHatPedalElement::REASON_BOW;
+				}
+
 				if (pElHihatPedal->isBlue())
 				{
 					if (!bAlwaysClosed)
@@ -850,7 +935,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 						convertHiHat(currentMsg, pElHihatPedal->typeOpen->get());
 					}
 				}
-				else if (pElHihatPedal->typeHalfOpen->get()!=Pad::HIHAT && isHalfOpenHit(*pElHihatPedal, currentTime))
+				else if (pElHihatPedal->typeHalfOpen->get()!=Pad::HIHAT && bHalfOpen)
 				{
 					if (!bAlwaysClosed)
 					{
@@ -873,6 +958,8 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 								if (LinearFunction::apply(pElHihatPedal->funcBlueAccent->get(), currentControlPos, y) && currentMsg.getValue() > y)
 								{
 									convertHiHat(currentMsg, pElHihatPedal->typeOpen->get());
+									hitState = HiHatPositionCurve::HHS_OPEN;
+									hitReason = HiHatPedalElement::REASON_ACCENT;
 								}
 							}
 						}
@@ -895,6 +982,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				// Flam and ghost
 				if (!currentMsg.isIgnored())
 				{
+					emit signalHiHatReason(hitState, hitReason);
 					pElHihat->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElHihat), messagesToSend);
 					sendMidiMessages(messagesToSend, true);
 				}
