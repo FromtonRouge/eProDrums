@@ -6478,7 +6478,9 @@ TEST(exerciseflow, "a score is in the list before the end of its drawing")
 		// Another exercise meanwhile: the song is drawn in the background
 		CHECK(rExercises.select(findId(list, "Rolls")).isEmpty());
 		CHECK(waitFor([&]() {return ScoreCache::contains(list.find(song)->getTexts());}));
-		CHECK(pProgress->isHidden() && rExercises.getCurrent()!=song);
+		CHECK(rExercises.getCurrent()!=song);
+		CHECK(waitFor([&]() {return pProgress->isHidden();})); // The other one can also be drawn
+		CHECK(rPlayer.getState()==ExercisePlayer::READY && rPlayer.getScore().title=="Rolls");
 		CHECK(rExercises.select(song).isEmpty() && rPlayer.getState()==ExercisePlayer::READY);
 
 		// The user comes back before the end
