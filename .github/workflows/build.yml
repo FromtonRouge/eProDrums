@@ -93,9 +93,8 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get install -y -q gdb > /dev/null
             BIN=$(find build -name eProDrumsTests -type f | head -1)
-            "$BIN" mcpwindow > "$RUNNER_TEMP/step.log" 2>&1 &
-            sleep 25
-            sudo gdb -p $(pgrep -x eProDrumsTests | head -1) -batch -ex "bt 45" 2>&1 | grep "^#" | cut -c1-240 | tee -a "$RUNNER_TEMP/step.log"
+            ASAN_OPTIONS=detect_leaks=0 timeout 60 "$BIN" mcpwindow > "$RUNNER_TEMP/full.log" 2>&1 || true
+            grep -v "propagateSize\|ALSA" "$RUNNER_TEMP/full.log" | cut -c1-220 | head -55 | tee "$RUNNER_TEMP/step.log"
             exit 1
           fi
           ctest --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"

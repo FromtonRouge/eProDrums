@@ -51,6 +51,10 @@ function(eprodrums_add_program NAME)
     )
 
     # With the static Qt of vcpkg (Linux, macOS), only the usual platform plugin is in the program
+    if(UNIX AND NOT APPLE)
+        target_compile_options(${NAME} PRIVATE -fsanitize=address -fno-omit-frame-pointer -g1)
+        target_link_options(${NAME} PRIVATE -fsanitize=address)
+    endif()
     get_target_property(QT_TYPE Qt6::Core TYPE)
     if(QT_TYPE STREQUAL "STATIC_LIBRARY")
         qt_import_plugins(${NAME} INCLUDE Qt6::QMinimalIntegrationPlugin)
