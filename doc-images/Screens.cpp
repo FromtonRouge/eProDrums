@@ -1240,12 +1240,30 @@ namespace
 		wait(200);
 	}
 
+	int getNote(int padType)
+	{
+		switch (padType)
+		{
+		case Pad::SNARE: return SNARE;
+		case Pad::HIHAT: return HIHAT_EDGE;
+		case Pad::TOM1: return TOM_1;
+		case Pad::TOM2: return TOM_2;
+		case Pad::TOM3: return FLOOR_TOM;
+		case Pad::LEFT_CRASH: return LEFT_CRASH;
+		case Pad::RIGHT_CRASH: return RIGHT_CRASH;
+		case Pad::RIDE: return RIDE;
+		default: return KICK;
+		}
+	}
+
 	/// Hits of a player with some errors, or their beginning
-	ExerciseTake createTake(const Score& score, int passCount)
+	/// @param tempo 0 for the one of the score
+	/// @param missed One note is missing each time that this number of notes is played, 0 to miss them with the hi-hat
+	ExerciseTake createTake(const Score& score, int passCount, double tempo=0, int missed=0)
 	{
 		ExerciseTake take;
 		take.score = score;
-		take.tempo = score.getTempo();
+		take.tempo = tempo>0 ? tempo : score.getTempo();
 		take.begin = 5000;
 		const double whole = 4*60000/take.tempo;
 		const double pass = 1000*score.getDuration(take.tempo); // The tempo does not change in this score
@@ -1256,6 +1274,7 @@ namespace
 		for (int i=0; i<passCount; ++i)
 		{
 			int count = 0;
+			int index = 0;
 			for (const Score::Note& note : score.getNotes())
 			{
 				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
@@ -1271,14 +1290,84 @@ namespace
 					}
 					position = target;
 				}
-				if (count%23!=15)
+				if (missed>0 ? ++index%missed!=missed/2 : count%23!=15)
 				{
-					take.messages.push_back(MidiSession::Message{hitTime, 0x99, note.padType==Pad::SNARE ? SNARE : note.padType==Pad::HIHAT ? HIHAT_EDGE : KICK, 80+int((random>>18)%30), QString()});
+					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType), 80+int((random>>18)%30), QString()});
 				}
 			}
 		}
 		std::stable_sort(take.messages.begin(), take.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
 		return take;
+	}
+
+	/// Opens an exercise of eProDrums, and plays it with a few errors
+	void playExercise(MainWindow& window, Writer& writer, const char* szProvided, double tempo, int missed)
+	{
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		rExercises.getPlayer().setScore(Score());
+		for (const ExerciseList::Node* pNode : rExercises.getList().getExercises())
+		{
+			if (pNode->provided==szProvided)
+			{
+				writer.check(rExercises.select(pNode->id).isEmpty(), szProvided);
+				break;
+			}
+		}
+		for (int i=0; i<200 && rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			wait(50); // LilyPond draws it
+		}
+		ExercisePlayer& rPlayer = rExercises.getPlayer();
+		writer.check(!rPlayer.getScore().isEmpty(), "LilyPond");
+		const ExerciseTake take = createTake(rPlayer.getScore(), 1, tempo, missed);
+		const Slot::Ptr pSlot = window.findChild<SlotListView*>("listViewSlots")->model()->index(1, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+		Settings settings; // Same drum kit
+		settings.reloadDrumKitMidiMap();
+		rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
+		wait(200);
+		writer.check(rPlayer.getReport().all.right>100, "hits of the exercise");
+	}
+
+	/// Two rich scores: the lesson with its report, and a song in full screen
+	void createReadmeExerciseImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		const QSize size = window.size();
+		window.resize(1400, 960);
+		window.findChild<QDockWidget*>("dockWidgetPadSettings")->hide();
+		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		playExercise(window, writer, "level2-12-study", 90, 23);
+		window.findChild<ScoreView*>()->verticalScrollBar()->setValue(300); // The notes, not the title
+		ExerciseTree* pTree = window.findChild<ExerciseTree*>("treeExercises");
+		pTree->scrollToItem(pTree->findItem(rExercises.getCurrent()), QAbstractItemView::PositionAtCenter);
+		writer.saveDark("readme-exercises.png", [&window]()
+		{
+			wait(200);
+			return window.grab().toImage();
+		});
+
+		writer.check(rExercises.addProvided("Rock and metal").isEmpty(), "second pack");
+		playExercise(window, writer, "metal-study", 110, 41);
+		window.findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = window.findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1400, 960);
+		wait(300);
+		if (pFullScreen->findChild<ScoreView*>()->isReportVisible())
+		{
+			pFullScreen->findChild<QToolButton*>("buttonCloseReport")->click();
+		}
+		pFullScreen->findChild<ScoreView*>()->verticalScrollBar()->setValue(0);
+		wait(100);
+		writer.save("readme-exercises-full-screen.png", pFullScreen->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		rExercises.getPlayer().setScore(Score());
+		window.findChild<QPushButton*>("buttonLanes")->click();
+		window.findChild<QDockWidget*>("dockWidgetPadSettings")->show();
+		window.findChild<QDockWidget*>("dockWidgetSlots")->raise();
+		window.resize(size);
+		wait(100);
 	}
 
 	void createExerciseImages(Bench& bench, Writer& writer)
@@ -1311,11 +1400,6 @@ namespace
 		wait(200);
 		writer.check(rPlayer.getReport().all.right>80, "hits of the exercise");
 		writer.save("screen-exercises.png", window.grab().toImage());
-		writer.saveDark("readme-exercises.png", [&window]()
-		{
-			wait(200);
-			return window.grab().toImage();
-		});
 
 		// Folders of the first list
 		for (const ExerciseList::Node::Ptr& pNode : rExercises.getList().getRoot().children)
@@ -1395,6 +1479,7 @@ bool Screens::create(const QString& directory)
 	createSettingsImages(bench, writer);
 	createSlotImages(bench, writer);
 	createExerciseImages(bench, writer);
+	createReadmeExerciseImages(bench, writer);
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
 	return writer.isOk();
