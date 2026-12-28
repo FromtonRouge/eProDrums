@@ -92,6 +92,10 @@ public:
 	 */
 	void setSelection(int firstBar, int lastBar);
 
+	/// @param note In the notes of the score
+	/// @return Where its result is displayed in the viewport: on the note, or in the bar with the sign % which repeats it
+	QRectF getNoteRect(int note) const;
+
 	/// Moves the score if this bar is not visible
 	void showBar(int bar);
 	int getFirstBar() const {return _firstBar;}
@@ -140,7 +144,15 @@ private:
 		std::vector<QPointF>		points;	///< x: moment, y: horizontal position
 	};
 
+	/// Where the result of a played note is displayed, in the drawing
+	struct Place
+	{
+		QRectF	rect;		///< Empty if the note is not drawn
+		int		repeat;		///< 0: on the note. Otherwise a point in a bar with the sign %, whose notes are not drawn: identifies its moment
+	};
+
 	void readDrawing();
+	void readPlaces();
 	void updateLayout();
 	void updateButton();
 	void updateReport();
@@ -173,6 +185,7 @@ private:
 	bool							_bReport;
 	std::unique_ptr<QSvgRenderer>	_pRenderer;
 	std::map<int, QRectF>			_notes;		///< Position of the note heads, by index
+	std::vector<Place>				_places;	///< Of each note of the score
 	std::vector<System>				_systems;
 	QPixmap							_page;
 	std::map<std::pair<int, int>, QPixmap> _coloredNotes;

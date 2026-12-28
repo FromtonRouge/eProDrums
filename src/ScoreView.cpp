@@ -55,6 +55,8 @@ namespace
 	const double CURSOR_MARGIN(3.5);	// Above and under the staff
 	const double BAR_MARGIN(1.6);		// Before the first note of a bar
 	const double EPSILON(1e-6);
+	const double MIN_REPEAT(0.02);		// Between a note and its repetition by a sign %, in whole notes: a flam is shorter
+	const double POINT_SIZE(0.8);		// Result in a bar with the sign %, for the width of a note
 	const double MAX_REPORT(0.62);		// Of the height
 	const double LARGE_FONT(1.35);		// Read from the drum kit, on the full screen
 
@@ -348,9 +350,46 @@ void ScoreView::onStateChanged()
 	viewport()->update();
 }
 
+/**
+ * The bars with the sign % play notes that are drawn before them: their results are in these bars, where the user reads.
+ */
+void ScoreView::readPlaces()
+{
+	const Score& score = _pPlayer->getScore();
+	std::map<int, double> moments;
+	for (const Score::DrawnNote& note : score.getDrawnNotes()) {moments[note.index] = note.moment;}
+	for (const Score::Note& note : score.getNotes())
+	{
+		Place place{QRectF(), 0};
+		const auto it = _notes.find(note.index);
+		if (it!=_notes.end())
+		{
+			place.rect = it->second;
+			const double moment = moments[note.index];
+			if (note.drawnMoment>moment+MIN_REPEAT && !_systems.empty())
+			{
+				const QLineF& line = getCursor(note.drawnMoment);
+				const double height = it->second.center().y()-_systems[getSystem(moment)].staff.center().y();
+				const double size = it->second.width()*POINT_SIZE;
+				const bool bNote = std::any_of(moments.begin(), moments.end(), [&note](const auto& drawn) {return std::abs(drawn.second-note.drawnMoment)<EPSILON;});
+				place.rect = QRectF(0, 0, size, size);
+				place.rect.moveCenter(QPointF(line.x1()+(bNote ? 0 : size), line.center().y()+height)); // Not on the bar line
+				place.repeat = qRound(note.drawnMoment*1000);
+			}
+		}
+		_places.push_back(place);
+	}
+}
+
+QRectF ScoreView::getNoteRect(int note) const
+{
+	return _pRenderer && note>=0 && note<int(_places.size()) && !_places[note].rect.isEmpty() ? toView(_places[note].rect) : QRectF();
+}
+
 void ScoreView::readDrawing()
 {
 	_notes.clear();
+	_places.clear();
 	_systems.clear();
 	if (!_pRenderer || !_pRenderer->isValid())
 	{
@@ -442,6 +481,7 @@ void ScoreView::readDrawing()
 		}
 		std::sort(rSystem.points.begin(), rSystem.points.end(), [](const QPointF& a, const QPointF& b) {return a.x()<b.x();});
 	}
+	readPlaces();
 }
 
 int ScoreView::getSystem(double drawnMoment) const
@@ -782,36 +822,38 @@ void ScoreView::paintEvent(QPaintEvent*)
 	if (results.size()==notes.size() && (_bLiveColors || !bPlaying))
 	{
 		// A note can be played several times in the same score: the last one wins while playing, then the errors must be visible
-		std::map<int, ScoreMatcher::Status> statuses;
+		std::map<std::pair<int, int>, std::pair<ScoreMatcher::Status, size_t>> statuses; // By drawn note and repeat
 		for (size_t i=0; i<notes.size(); ++i)
 		{
 			const ScoreMatcher::Status status = results[i].status;
-			if (status!=ScoreMatcher::PENDING && notes[i].padType!=Pad::UNKNOWN)
+			if (status!=ScoreMatcher::PENDING && notes[i].padType!=Pad::UNKNOWN && i<_places.size() && !_places[i].rect.isEmpty())
 			{
-				const auto it = statuses.insert(std::make_pair(notes[i].index, status));
+				const auto it = statuses.insert(std::make_pair(std::make_pair(notes[i].index, _places[i].repeat), std::make_pair(status, i)));
 				if (!it.second && (bPlaying || status!=ScoreMatcher::RIGHT))
 				{
-					it.first->second = status;
+					it.first->second.first = status;
 				}
 			}
 		}
-		for (const auto& status : statuses)
+		for (const auto& played : statuses)
 		{
-			const auto it = _notes.find(status.first);
-			if (it==_notes.end())
-			{
-				continue;
-			}
-			const QRectF& rect = toView(it->second);
+			const ScoreMatcher::Status status = played.second.first;
+			const QRectF& rect = toView(_places[played.second.second].rect);
 			if (rect.intersects(viewport()->rect()))
 			{
-				QColor halo = getColor(status.second);
-				halo.setAlpha(status.second==ScoreMatcher::RIGHT ? 40 : 90);
+				QColor halo = getColor(status);
 				painter.setPen(Qt::NoPen);
+				if (played.first.second!=0)
+				{
+					painter.setBrush(halo);
+					painter.drawEllipse(rect);
+					continue;
+				}
+				halo.setAlpha(status==ScoreMatcher::RIGHT ? 40 : 90);
 				painter.setBrush(halo);
 				const double radius = std::max(rect.width(), rect.height())*0.9;
 				painter.drawEllipse(rect.center(), radius, radius);
-				painter.drawPixmap(rect.topLeft(), getColoredNote(status.first, status.second));
+				painter.drawPixmap(rect.topLeft(), getColoredNote(played.first.first, status));
 			}
 		}
 	}
@@ -873,8 +915,7 @@ QString ScoreView::getToolTip(const QPoint& position) const
 	QStringList lines;
 	for (size_t i=0; i<notes.size() && _pRenderer; ++i)
 	{
-		const auto it = _notes.find(notes[i].index);
-		if (it==_notes.end() || !toView(it->second).adjusted(-3, -3, 3, 3).contains(position))
+		if (!getNoteRect(int(i)).adjusted(-3, -3, 3, 3).contains(position) || getNoteRect(int(i)).isEmpty())
 		{
 			continue;
 		}

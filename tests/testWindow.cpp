@@ -114,6 +114,7 @@
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QTextBrowser>
 #include <QtWidgets/QToolButton>
+#include <QtWidgets/QToolTip>
 #include <QtWidgets/QTreeWidgetItemIterator>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSlider>
@@ -6596,4 +6597,60 @@ TEST(exerciseflow, "a session of another drum kit, and the views of the graph")
 	// Nothing to undo: no window (it would stop the test)
 	emit bench.pWindow->findChild<ExercisesWidget*>()->signalUndo();
 	emit bench.pWindow->findChild<ExercisesWidget*>()->signalRedo();
+}
+
+TEST(exerciseflow, "the bars with the sign % have their own colors")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	ExercisePlayer& rPlayer = rExercises.getPlayer();
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	selectExercise(bench, 4);
+
+	// Four notes, then two signs % of one bar
+	QString svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 40\"><g id=\"staff\"><rect x=\"5\" y=\"16\" width=\"90\" height=\"8\" fill=\"none\" stroke=\"black\" stroke-width=\"0.1\"/></g>";
+	QString text = "music\n";
+	QString drawn;
+	for (int i=0; i<4; ++i)
+	{
+		svg += QString("<g id=\"%1\"><rect x=\"%2\" y=\"%3\" width=\"2\" height=\"2\"/></g>").arg(Score::getNoteId(i+1)).arg(12+i*7).arg(i%2 ? 17 : 21);
+		for (int bar=0; bar<3; ++bar) {text += QString("written %1 %2 %3 0 %4\n").arg(bar+i*0.25).arg(i+1).arg(bar).arg(i%2 ? "snare" : "bassdrum");}
+		drawn += QString("note %1 %2\n").arg(i+1).arg(i*0.25);
+	}
+	for (int bar=1; bar<4; ++bar) {svg += QString("<g id=\"bar%1\"><rect x=\"%2\" y=\"16\" width=\"0.2\" height=\"8\"/></g>").arg(bar).arg(bar==1 ? 40 : bar==2 ? 67 : 94.8);}
+	Score score;
+	CHECK_EQUAL(score.load((svg+"</svg>").toUtf8(), (text+"length 3.0\nscore\nsignature 0.0 4 4\ntempo 0.0 120\n"+drawn).toUtf8()).toStdString(), "");
+	CHECK_EQUAL(int(score.getNotes().size()), 12);
+	rPlayer.setScore(score);
+	bench.wait(30);
+	const std::vector<Score::Note>& notes = rPlayer.getScore().getNotes();
+	for (int i=0; i<int(notes.size()); ++i)
+	{
+		const QRectF rect = pView->getNoteRect(i);
+		CHECK(!rect.isEmpty() && pView->getBarRect(int(notes[i].moment)).contains(rect.center()));
+		CHECK(std::abs(rect.center().y()-pView->getNoteRect(i%4).center().y())<1); // Same line of the staff
+	}
+
+	// From the second bar: the notes of the first one are not played, they keep their color
+	const auto getColor = [&](int note)
+	{
+		const QImage image = pView->viewport()->grab().toImage();
+		return image.pixelColor((pView->getNoteRect(note).center()*image.devicePixelRatio()).toPoint());
+	};
+	clickBar(pView, 1);
+	CHECK_EQUAL(pView->getFirstBar(), 1);
+	rExercises.play(300, 1);
+	playExercise(bench, 2, 3); // Nothing in the third bar
+	pView->setReportVisible(false);
+	bench.wait(20);
+	for (int i=0; i<4; ++i) {CHECK(getColor(i)==QColor(Qt::black));}
+	for (int i=4; i<8; ++i) {CHECK(getColor(i).green()>getColor(i).red()+50);} // Right
+	for (int i=8; i<12; ++i) {CHECK(getColor(i).red()>getColor(i).green()+50);} // No hit
+
+	// The tooltip is the one of this bar
+	QHelpEvent help(QEvent::ToolTip, pView->getNoteRect(10).center().toPoint(), pView->viewport()->mapToGlobal(pView->getNoteRect(10).center().toPoint()));
+	QApplication::sendEvent(pView->viewport(), &help);
+	CHECK(QToolTip::text().contains("no hit"));
+	QToolTip::hideText();
 }
