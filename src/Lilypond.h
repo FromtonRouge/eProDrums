@@ -58,6 +58,9 @@ public:
 	/// Folder where eProDrums can put LilyPond
 	static QString getDownloadDir();
 
+	/// File in the folder of a downloaded LilyPond when all its files are there: the extraction can be interrupted
+	static QString getDownloadMarker();
+
 	bool isRunning() const {return _pProcess!=nullptr;}
 
 	/**
