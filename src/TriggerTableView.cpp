@@ -40,12 +40,14 @@ TriggerTableView::TriggerTableView(QWidget* pParent): QTableView(pParent)
 	verticalHeader()->hide();
 	verticalHeader()->setDefaultSectionSize(28);
 
-	_pActionAdd = createAction(":/icons/blue-document--plus.png", tr("Add"), SLOT(onAdd()), QKeySequence(Qt::CTRL | Qt::Key_N));
-	_pActionCopy = createAction(":/icons/blue-documents.png", tr("Copy"), SLOT(onCopy()), QKeySequence::Copy);
-	_pActionPaste = createAction(":/icons/clipboard-paste.png", tr("Paste"), SLOT(onPaste()), QKeySequence::Paste);
-	_pActionMoveUp = createAction(":/icons/arrow-090.png", tr("Move Up"), SLOT(onMoveUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
-	_pActionMoveDown = createAction(":/icons/arrow-270.png", tr("Move Down"), SLOT(onMoveDown()), QKeySequence(Qt::CTRL | Qt::Key_Down));
-	_pActionRemove = createAction(":/icons/blue-document--minus.png", tr("Remove"), SLOT(onRemove()), QKeySequence::Delete);
+	_pActionLearn = new QAction(Icons::get(Icons::TRIGGER), tr("Learn Double Hits..."), this);
+	connect(_pActionLearn, &QAction::triggered, this, &TriggerTableView::learnRequested);
+	_pActionAdd = createAction(Icons::ADD, tr("Add"), SLOT(onAdd()), QKeySequence(Qt::CTRL | Qt::Key_N));
+	_pActionCopy = createAction(Icons::COPY, tr("Copy"), SLOT(onCopy()), QKeySequence::Copy);
+	_pActionPaste = createAction(Icons::PASTE, tr("Paste"), SLOT(onPaste()), QKeySequence::Paste);
+	_pActionMoveUp = createAction(Icons::MOVE_UP, tr("Move Up"), SLOT(onMoveUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
+	_pActionMoveDown = createAction(Icons::MOVE_DOWN, tr("Move Down"), SLOT(onMoveDown()), QKeySequence(Qt::CTRL | Qt::Key_Down));
+	_pActionRemove = createAction(Icons::TRASH, tr("Remove"), SLOT(onRemove()), QKeySequence::Delete);
 }
 
 TriggerTableView::~TriggerTableView()
@@ -55,9 +57,9 @@ TriggerTableView::~TriggerTableView()
 /**
  * The shortcuts only work when the list has the focus, not when a value is being edited.
  */
-QAction* TriggerTableView::createAction(const QString& icon, const QString& text, const char* szSlot, const QKeySequence& shortcut)
+QAction* TriggerTableView::createAction(Icons::Type icon, const QString& text, const char* szSlot, const QKeySequence& shortcut)
 {
-	QAction* pAction = new QAction(QIcon(icon), text, this);
+	QAction* pAction = new QAction(Icons::get(icon), text, this);
 	pAction->setShortcut(shortcut);
 	pAction->setShortcutContext(Qt::WidgetShortcut);
 	pAction->setShortcutVisibleInContextMenu(true);
@@ -111,6 +113,8 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 	const bool bSelected = row>=0;
 
 	QMenu menu(this);
+	menu.addAction(_pActionLearn);
+	menu.addSeparator();
 	menu.addAction(_pActionAdd);
 	menu.addSeparator();
 	menu.addAction(_pActionCopy);
@@ -122,6 +126,7 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 	menu.addAction(_pActionRemove);
 
 	const QMimeData* pMimeData = QGuiApplication::clipboard()->mimeData();
+	_pActionLearn->setEnabled(bSelected && getTriggerModel()->getTriggers()[row].inputNotes.size()>0);
 	_pActionCopy->setEnabled(bSelected);
 	_pActionPaste->setEnabled(pMimeData && pMimeData->hasFormat(model()->mimeTypes().front()));
 	_pActionMoveUp->setEnabled(row>0);

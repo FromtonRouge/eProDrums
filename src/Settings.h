@@ -53,14 +53,21 @@ public:
 	typedef boost::signals2::signal<void (DrumKitMidiMap*, const boost::filesystem::path&)> SignalKitDefined;
 	typedef boost::signals2::signal<void (int)> SignalRedrawPeriodChanged;
 	typedef boost::signals2::signal<void (int)> SignalCurveWindowLengthChanged;
+	typedef boost::signals2::signal<void (bool)> SignalContinuousScrollingChanged;
 	typedef boost::signals2::signal<void (int)> SignalBeatOffsetChanged;
+	typedef boost::signals2::signal<void (int)> SignalMetronomeDelayChanged;
+	typedef boost::signals2::signal<void (bool)> SignalSongDisplayChanged;
 	typedef boost::signals2::signal<QString (SlotShortcut)> SignalSlotShortcutChanged; ///< Returns an error message
 
 public:	// public signals for convenience
 	SignalKitDefined				signalKitDefined;
 	SignalRedrawPeriodChanged		signalRedrawPeriodChanged;
 	SignalCurveWindowLengthChanged	signalCurveWindowLengthChanged;
+	SignalContinuousScrollingChanged	signalContinuousScrollingChanged;
 	SignalBeatOffsetChanged			signalBeatOffsetChanged;
+	SignalMetronomeDelayChanged		signalMetronomeDelayChanged;
+	SignalSongDisplayChanged		signalSongRhythmsChanged;
+	SignalSongDisplayChanged		signalSongSectionsChanged;
 	SignalSlotShortcutChanged		signalSlotShortcutChanged;
 
 public:
@@ -86,6 +93,18 @@ public:
 	void setSessionDir(const QString& dir);
 
 	/**
+	 * Folder of the sessions recorded automatically.
+	 */
+	QString getRecordingDir() const;
+	void setRecordingDir(const QString& dir);
+
+	/**
+	 * Folder of the last opened session, by default the one of the automatic recordings.
+	 */
+	QString getOpenedSessionDir() const;
+	void setOpenedSessionDir(const QString& dir);
+
+	/**
 	 * Folder of the saved data of YARG, empty to use the default one.
 	 */
 	QString getYargDir() const;
@@ -94,8 +113,33 @@ public:
 	/**
 	 * Added to the time of the beats of YARG in the graph, in ms.
 	 */
+	/// Graph with one lane for each pad
+	bool isGraphLanes() const;
+	void setGraphLanes(bool state);
+
+	/// Keys of the lanes from the top, empty for the default order
+	QStringList getGraphLaneOrder() const;
+	void setGraphLaneOrder(const QStringList& keys);
+
+	/// Curves and grid displayed when eProDrums was closed, one character for each bit of UserSettings::CurveVisibility.
+	/// Empty if they were never changed
+	QString getGraphCurves() const;
+	void setGraphCurves(const QString& bits);
+
+	/// Pads over the graph
+	bool isGraphPads() const;
+	void setGraphPads(bool state);
+
 	int getBeatOffset() const;
 	void setBeatOffset(int offset);
+
+	/// Tempo and time signature of the song, displayed in the graph
+	bool isSongRhythms() const;
+	void setSongRhythms(bool state);
+
+	/// Verses and choruses of the song, displayed in the graph
+	bool isSongSections() const;
+	void setSongSections(bool state);
 
 	Rhythm getMetronomeRhythm() const;
 	void setMetronomeRhythm(const Rhythm& rhythm);
@@ -106,6 +150,14 @@ public:
 	/// Patterns changed by the user, see MetronomeWidget::getPatternKey()
 	QVariantMap getMetronomePatterns() const;
 	void setMetronomePatterns(const QVariantMap& patterns);
+
+	/// Time in ms added to the clicks in the graph and in the timing: the sound card plays them later
+	int getMetronomeDelay() const;
+	void setMetronomeDelay(int delay);
+
+	/// The metronome stops when the midi engine stops
+	bool isMetronomeStopped() const;
+	void setMetronomeStopped(bool state);
 
 	/// See MetronomeWidget::setTapOptions()
 	bool isMetronomeTapExact() const;
@@ -142,7 +194,14 @@ public:
 	int getCurveWindowLength() const;
 	void setCurveWindowLength(int value);
 
+	/// The latest hit stays on the right of the graph, otherwise the graph is filled page by page
+	bool isContinuousScrolling() const;
+	void setContinuousScrolling(bool state);
+
+	/// The errors are shown to the user
 	void saveDrumKitMidiMap(const boost::filesystem::path& pathConfig);
+	/// @return Error message, empty if the file is written
+	QString writeDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void loadDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void reloadDrumKitMidiMap();
 

@@ -21,11 +21,12 @@
 
 #pragma once
 
-#include <QtWidgets/QWidget>
+#include <QtWidgets/QTimeEdit>
 
-class QSpinBox;
-
-class TimeSpinBox : public QWidget
+/**
+ * Time of the graph, with the milliseconds.
+ */
+class TimeSpinBox : public QTimeEdit
 {
 	Q_OBJECT
 
@@ -33,24 +34,15 @@ signals:
 	void signalValueChanged(int);
 
 public:
-	TimeSpinBox(QWidget* pParent = NULL);
-	virtual ~TimeSpinBox();
+	explicit TimeSpinBox(QWidget* pParent = NULL);
 
-	void setTime(int tInMs);
-	int getTime() const;
+	void setMilliseconds(int tInMs);
+	int getMilliseconds() const;
 
-public slots:
-	void onHoursChanged(int);
-	void onMinutesChanged(int);
-	void onSecondsChanged(int);
-	void onMillisecondsChanged(int);
+	/// The other fields follow, for example 0:59 becomes 1:00
+	virtual void stepBy(int steps) override;
 
-private:
-	void update(QSpinBox* p1, QSpinBox* p2);
-
-private:
-	QSpinBox*	_pHours;
-	QSpinBox*	_pMinutes;
-	QSpinBox*	_pSeconds;
-	QSpinBox*	_pMilliseconds;
+protected:
+	virtual StepEnabled stepEnabled() const override;
+	virtual void wheelEvent(QWheelEvent* pEvent) override;
 };

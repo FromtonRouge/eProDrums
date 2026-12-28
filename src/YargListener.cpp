@@ -29,10 +29,12 @@
 #include <QtCore/QStringList>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtCore/QtEndian>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtNetwork/QNetworkInterface>
 #include <QtNetwork/QUdpSocket>
 
+#include <cstring>
 #include <iostream>
 
 QHostAddress YargListener::listenAddress(QHostAddress::AnyIPv4); // The broadcasts are not received on the local host
@@ -53,9 +55,15 @@ namespace
 	const int OFFSET_VERSION = 4;
 	const int OFFSET_SCENE = 6;
 	const int OFFSET_PAUSE = 7;
+	const int OFFSET_BPM = 9;
+	const int OFFSET_SECTION = 13;
 
 	const int SCENE_GAMEPLAY = 2;
 	const int SCENE_PRACTICE = 5;
+	// Names of the lights of the venue, the other sections are not sent
+	const int LIGHTING_CHORUS = 2;
+	const int LIGHTING_VERSE = 5;
+
 	const int UNPAUSED = 1;
 	const int PAUSED = 2;
 
@@ -70,6 +78,15 @@ namespace
 		}
 		return version<5 ? 38 : -1;
 	}
+
+	/// Little endian float, the size is already checked
+	float getBpm(const QByteArray& datagram)
+	{
+		const quint32 bits = qFromLittleEndian<quint32>(datagram.constData()+OFFSET_BPM);
+		float bpm;
+		std::memcpy(&bpm, &bits, sizeof(bpm));
+		return bpm;
+	}
 }
 
 YargListener::YargListener(QObject* pParent): QObject(pParent),
@@ -77,6 +94,7 @@ YargListener::YargListener(QObject* pParent): QObject(pParent),
 	_sourceTime(0),
 	_lastBeatTime(-1),
 	_songRequest(0),
+	_section(0),
 	_bSong(false),
 	_bVersionLogged(false)
 {
@@ -322,12 +340,33 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 	if (bSong!=_bSong)
 	{
 		_bSong = bSong;
+		if (bSong)
+		{
+			_section = quint8(datagram[OFFSET_SECTION]); // If the song has already begun, the beginning of this section is not known
+			_tempo.reset();
+			emit signalRhythm(SongRhythm());
+			emit signalMeasure(SongRhythm());
+		}
+		else
+		{
+			emit signalSongFinished();
+		}
 		repeatSong();
 	}
 
 	if (!bSong || pause==PAUSED)
 	{
 		return;
+	}
+
+	const int section = quint8(datagram[OFFSET_SECTION]);
+	if (section!=_section)
+	{
+		_section = section;
+		if (section==LIGHTING_VERSE || section==LIGHTING_CHORUS)
+		{
+			emit signalSection(section==LIGHTING_VERSE ? MidiSession::SECTION_VERSE : MidiSession::SECTION_CHORUS);
+		}
 	}
 
 	// Each beat is in only one datagram, the other ones contain another value
@@ -344,5 +383,13 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 	if (!bTooClose)
 	{
 		emit signalBeat(beat);
+		if (_tempo.addBeat(beat, getBpm(datagram), time))
+		{
+			emit signalRhythm(_tempo.getRhythm());
+		}
+		if (_tempo.getLastMeasure().isValid())
+		{
+			emit signalMeasure(_tempo.getLastMeasure());
+		}
 	}
 }

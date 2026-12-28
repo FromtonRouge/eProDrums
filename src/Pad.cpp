@@ -155,7 +155,7 @@ QString Pad::getDescription(Type t)
 		return QObject::tr(
 			"A left crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the hi-hat by default.\n\n"
 			"Useful in Rock Band: two crashes hit together are written yellow + green, but without the conversion both of yours can be green.\n\n"
-			"Assign your left crash here if you want this conversion, otherwise use Left Crash. See [Chameleon conversion] in Pad Settings.");
+			"Assign your left crash here if you want this conversion, otherwise use Left Crash. See the tab [Crashes] in Pad Settings.");
 	case LEFT_CRASH:
 		return QObject::tr(
 			"The crash cymbal on your left, a loud cymbal used for accents.\n\n"
@@ -167,7 +167,7 @@ QString Pad::getDescription(Type t)
 	case RIGHT_CHAMELEON_CRASH:
 		return QObject::tr(
 			"A right crash that can change color, like a chameleon. Hit alone, it is a normal crash. Hit at the same time as another pad (right crash, ride...), it is converted to the left crash by default.\n\n"
-			"Assign your right crash here if you want this conversion, otherwise use Right Crash. See [Chameleon conversion] in Pad Settings.");
+			"Assign your right crash here if you want this conversion, otherwise use Right Crash. See the tab [Crashes] in Pad Settings.");
 	case RIDE:
 		return QObject::tr(
 			"The large cymbal used to keep the rhythm.\n\n"
@@ -267,7 +267,7 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 
 	const boost::shared_ptr<Pad>& pFlamElement = drumKit[typeFlam->get()];
 
-	// Note: In buffer case, pNext != NULL, NULL otherwise
+	// Note: pNext is NULL if no other hit of this pad is waiting in the buffer. Only used to keep a ghost note that starts a flam
 	if (pCurrent->getValue() <= ghostVelocityLimit->get())
 	{
 		bool bDoGhostNoteTest = true;
@@ -278,10 +278,7 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 			{
 				if (history.empty() || isFlamAllowed(history[0], *pCurrent))
 				{
-					float y = 0.f;
-					int timeDiff = pCurrent->getAbsTimeDiff(*pNext);
-					int nextValue = pNext->getValue();
-					if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (nextValue==127 || nextValue >= int(pCurrent->getValue()*y)))
+					if (isFlam(funcFlams->get(), pCurrent->getAbsTimeDiff(*pNext), pCurrent->getValue(), pNext->getValue()))
 					{
 						pNext->changeNoteTo(pFlamElement.get());
 						bDoGhostNoteTest = false;
@@ -297,33 +294,15 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 	}
 	else if (isFlamActivated->get())
 	{
-		// If the next hit is not a ghost note
-		if (pNext && pNext->getValue() > ghostVelocityLimit->get())
+		// Always compared with the last hit, with or without buffer: the result must not depend on the other waiting hits
+		if (!history.empty())
 		{
-			if (history.empty() || isFlamAllowed(history[0], *pCurrent))
-			{
-				float y = 0.f;
-				int timeDiff = pCurrent->getAbsTimeDiff(*pNext);
-				int nextValue = pNext->getValue();
-				if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (nextValue==127 || nextValue >= int(pCurrent->getValue()*y)))
-				{
-					pNext->changeNoteTo(pFlamElement.get());
-				}
-			}
-		}
-		else if (!history.empty())
-		{
-			// No buffer code
-			// Get the last hit
 			const MidiMessage& rLast = history.front();
 			if (!rLast.isAlreadyModified())
 			{
 				if (history.size()<2 || isFlamAllowed(history[1], history[0]))
 				{
-					float y = 0.f;
-					int timeDiff = rLast.getAbsTimeDiff(*pCurrent);
-					int currentValue = pCurrent->getValue();
-					if (LinearFunction::apply(funcFlams->get(), timeDiff, y) && (currentValue==127 || currentValue >= int(rLast.getValue()*y)))
+					if (isFlam(funcFlams->get(), rLast.getAbsTimeDiff(*pCurrent), rLast.getValue(), pCurrent->getValue()))
 					{
 						pCurrent->changeNoteTo(pFlamElement.get());
 						if (rLast.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_GHOST)
@@ -372,6 +351,12 @@ void Pad::addMissingChameleonTriggers()
 			}
 		}
 	}
+}
+
+bool Pad::isFlam(const QPolygonF& curve, int time, int firstVelocity, int secondVelocity)
+{
+	float factor = 0.f;
+	return LinearFunction::apply(curve, time, factor) && (secondVelocity==127 || secondVelocity >= int(firstVelocity*factor));
 }
 
 bool Pad::isFlamAllowed(const MidiMessage& beforeFlamHit, const MidiMessage& flamHit) const

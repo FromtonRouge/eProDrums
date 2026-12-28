@@ -1,0 +1,231 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#include "Lilypond.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryDir>
+
+namespace
+{
+#ifdef Q_OS_WIN
+	const char* const PROGRAM("lilypond.exe");
+#else
+	const char* const PROGRAM("lilypond");
+#endif
+	const int MAX_ERRORS(6);
+
+	bool write(const QString& path, const QByteArray& data)
+	{
+		QFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(data)==data.size();
+	}
+
+	QByteArray read(const QString& path)
+	{
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	}
+
+	/// @return The program in a folder lilypond-*, the last version if there are several ones
+	QString findIn(const QString& directory)
+	{
+		const QDir dir(directory);
+		for (const QString& name : dir.entryList({"lilypond*"}, QDir::Dirs, QDir::Name | QDir::Reversed | QDir::IgnoreCase))
+		{
+			for (const char* pBin : {"bin", "usr/bin"})
+			{
+				const QString path = dir.filePath(QString("%1/%2/%3").arg(name, pBin, PROGRAM));
+				if (QFileInfo(path).isFile())
+				{
+					return path;
+				}
+			}
+		}
+		return QString();
+	}
+
+	/// The messages for the user, without the progress of the program
+	/// @param dir Temporary folder, not interesting for the user
+	QString getErrors(const QString& output, const QString& dir)
+	{
+		QStringList errors;
+		for (const QString& line : output.split('\n'))
+		{
+			if (line.contains("error:", Qt::CaseInsensitive) && errors.size()<MAX_ERRORS)
+			{
+				errors << line.trimmed().remove(dir+'/', Qt::CaseInsensitive);
+			}
+		}
+		return errors.join('\n');
+	}
+}
+
+Lilypond::Lilypond(QObject* pParent): QObject(pParent), _pProcess(nullptr)
+{
+	_timer.setSingleShot(true);
+	connect(&_timer, &QTimer::timeout, this, [this]() {finish(Score(), tr("LilyPond takes too much time: the score is too long."));});
+}
+
+Lilypond::~Lilypond()
+{
+	_callback = Callback();
+	cancel();
+}
+
+void Lilypond::setProgram(const QString& path)
+{
+	_path = path;
+}
+
+QString Lilypond::getDownloadDir()
+{
+	return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("lilypond");
+}
+
+QString Lilypond::getProgram() const
+{
+	if (!_path.isEmpty() && QFileInfo(_path).isFile())
+	{
+		return _path;
+	}
+	QString path = findIn(getDownloadDir());
+	if (path.isEmpty())
+	{
+		path = QStandardPaths::findExecutable("lilypond");
+	}
+	for (const char* pVariable : {"ProgramFiles", "ProgramFiles(x86)"})
+	{
+		if (path.isEmpty() && qEnvironmentVariableIsSet(pVariable))
+		{
+			path = findIn(qEnvironmentVariable(pVariable));
+		}
+	}
+	return path;
+}
+
+void Lilypond::cancel()
+{
+	if (_pProcess)
+	{
+		finish(Score(), tr("Cancelled."));
+	}
+}
+
+void Lilypond::draw(const QString& source, const QString& includeDir, const Callback& callback)
+{
+	cancel();
+
+	const QString& program = getProgram();
+	_pDir.reset(new QTemporaryDir());
+	const QDir dir(_pDir->path());
+	if (program.isEmpty())
+	{
+		callback(Score(), tr("LilyPond is not installed."));
+		return;
+	}
+	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")))
+	{
+		callback(Score(), tr("The temporary files can't be written."));
+		return;
+	}
+
+	_source = source;
+	_callback = callback;
+	_pProcess = new QProcess(this);
+	_pProcess->setWorkingDirectory(dir.path());
+	_pProcess->setProcessChannelMode(QProcess::MergedChannels);
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	for (const char* pVariable : {"LANG", "LC_ALL", "LANGUAGE"}) // Same messages everywhere
+	{
+		environment.insert(pVariable, "C");
+	}
+	_pProcess->setProcessEnvironment(environment);
+
+	QStringList arguments = {"--svg", "-dno-point-and-click", "-dinclude-settings=eprodrums.ily", "-I", QDir::fromNativeSeparators(dir.path())};
+	if (!includeDir.isEmpty())
+	{
+		arguments << "-I" << QDir::fromNativeSeparators(includeDir);
+	}
+	arguments << "-o" << "score" << "score.ly";
+	connect(_pProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {onFinished(status==QProcess::NormalExit ? exitCode : -1);});
+	connect(_pProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error)
+	{
+		if (error==QProcess::FailedToStart)
+		{
+			finish(Score(), tr("LilyPond can't be started: %1").arg(_pProcess->errorString()));
+		}
+	});
+	_timer.start(TIMEOUT);
+	emit signalRunning(true);
+	_pProcess->start(program, arguments);
+}
+
+void Lilypond::onFinished(int exitCode)
+{
+	const QString& output = QString::fromUtf8(_pProcess->readAll());
+	const QDir dir(_pDir->path());
+	if (exitCode!=0)
+	{
+		const QString& errors = getErrors(output, QDir::fromNativeSeparators(dir.path()));
+		finish(Score(), errors.isEmpty() ? tr("LilyPond has failed (%1).").arg(exitCode) : errors);
+		return;
+	}
+
+	const QByteArray& svg = read(dir.filePath("score.svg"));
+	if (svg.isEmpty())
+	{
+		finish(Score(), tr("The score must have only one page: remove its page settings."));
+		return;
+	}
+	Score score;
+	const QString& error = score.load(svg, read(dir.filePath("eprodrums.notes")));
+	score.source = _source;
+	finish(error.isEmpty() ? score : Score(), error);
+}
+
+void Lilypond::finish(const Score& score, const QString& error)
+{
+	_timer.stop();
+	if (_pProcess)
+	{
+		_pProcess->disconnect(this);
+		if (_pProcess->state()!=QProcess::NotRunning)
+		{
+			_pProcess->kill();
+			_pProcess->waitForFinished(2000); // Its folder is removed
+		}
+		_pProcess->deleteLater();
+		_pProcess = nullptr;
+	}
+	_pDir.reset();
+
+	Callback callback;
+	callback.swap(_callback); // It can draw another score
+	emit signalRunning(false);
+	if (callback)
+	{
+		callback(score, error);
+	}
+}

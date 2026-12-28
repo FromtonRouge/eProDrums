@@ -50,6 +50,7 @@ void EProPlotData::add(const QPointF& point, const boost::any& userData)
 	_yMin = point.y()<_yMin?point.y():_yMin;
 	_yMax = point.y()>_yMax?point.y():_yMax;
 	_data.push_back(point);
+	_index.add(point.x());
 	_userData.push_back(userData);
 }
 
@@ -57,6 +58,7 @@ void EProPlotData::clear()
 {
 	_userData.clear();
 	_data.clear();
+	_index.clear();
 	_yMin = std::numeric_limits<double>::max();
 	_yMax = -std::numeric_limits<double>::max();
 }

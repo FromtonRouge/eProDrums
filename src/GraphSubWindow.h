@@ -21,7 +21,8 @@
 
 #pragma once
 
-#include <QtWidgets/QMdiSubWindow>
+#include <QtCore/QStringList>
+#include <QtWidgets/QWidget>
 
 #include "EProPlotCurve.h"
 #include "MidiMessage.h"
@@ -31,8 +32,10 @@
 #include <boost/filesystem.hpp>
 
 class BeatCurve;
+struct SongRhythm;
 class EProPlot;
 class EProPlotZoomer;
+class PadMonitor;
 class HiHatPositionCurve;
 class QTimer;
 class DrumKitMidiMap;
@@ -42,7 +45,7 @@ class QwtPlotMarker;
 /**
  * GraphSubWindow.
  */
-class GraphSubWindow : public QMdiSubWindow
+class GraphSubWindow : public QWidget
 {
 	Q_OBJECT
 
@@ -54,6 +57,14 @@ signals:
 
 	/// The songs and beats are shown or hidden
 	void signalBeatsVisible(bool);
+
+	/// The user has shown or hidden the pads with the menu
+	/// The user has shown or hidden a curve or the grid, the user settings are up to date
+	void signalCurveVisibilityChanged();
+	void signalPadsVisible(bool);
+
+	/// The user has moved a lane
+	void signalLaneOrderChanged(const QStringList& keys);
 
 public:
 	GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent = NULL);
@@ -68,16 +79,32 @@ public:
 	void endReplay(int startTime);
 	void setCurveVisibility(EProPlotCurve* pCurve, bool state);
 
+	/// Zone of the time axis, in ms
+	void showZone(int begin, int end);
+
 	void loadCurveVisibility();
 	void saveCurveVisibility();
+
+	/// One lane for each pad, or everything on the same scale
+	void setLanesVisible(bool state);
+	/// Pads over the graph, lit by the hits
+	void setPadsVisible(bool state);
+
+	/// The pads over the graph have the same order
+	void setLaneOrder(const QStringList& keys);
 
 	void showHiHatLayers(bool state);
 	void showFootCancelLayers(bool state);
 	void showHiHatPedalMaskLayer(bool state);
 
 	void onCurveWindowLengthChanged(int value);
+	/// @param state true to keep the latest hit on the right, false to fill the graph page by page
+	void onContinuousScrollingChanged(bool state);
 	void onRedrawPeriodChanged(int value);
 	void onBeatOffsetChanged(int value);
+	void onMetronomeDelayChanged(int value);
+	void onSongRhythmsChanged(bool state);
+	void onSongSectionsChanged(bool state);
 	void onFootCancelActivated(bool state);
 	void onFootCancelMaskTime(int value);
 	void onFootCancelVelocity(int value);
@@ -92,6 +119,8 @@ public Q_SLOTS:
 	void onHitIgnored(const MidiMessage&);
 	void onBeat(int time, int type, int source);
 	void onSong(int time, const QString& name);
+	void onRhythm(int time, const SongRhythm&);
+	void onSection(int time, int type);
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();
@@ -102,14 +131,19 @@ public Q_SLOTS:
 
 private:
 	QString getInfo(const QPointF& point, const QPoint& pointInPixel) const;
+	void createLanes();
+	void updatePads();
 	int findHit(const EProPlotCurve* pCurve, const QPointF& point, const QPoint& pointInPixel, int& rMinDistance) const;
 	int findCross(const QPoint& pointInPixel) const;
 	void showTime(int time);
 	void showLastTime(int time);
+	/// Time on the left of the graph when the latest hit is on the right
+	double getScrollingStart(double length) const;
+	void updateResetTime(int time);
+	void scheduleRedraw();
 
 	virtual void showEvent(QShowEvent* pEvent);
 	virtual void hideEvent(QHideEvent* pEvent);
-	virtual void closeEvent(QCloseEvent* pEvent);
 	virtual void keyPressEvent(QKeyEvent* pEvent);
 
 private:
@@ -117,10 +151,14 @@ private:
 
 	EProPlot*			_pPlot;
 	EProPlotZoomer*		_pPlotZoomer;
+	PadMonitor*			_pPadMonitor;
+	std::vector<int>	_padTypes;		///< Pad::Type of each pad over the graph
 
 	bool				_bRedrawState;
 	bool				_bReplay;
 	int					_replayStartTime;
+	bool				_bContinuousScrolling;
+	int					_latestTime;	///< Of the hits, the pedal and the visible beats, 0 without the drum kit
 	QwtInterval			_timesBeforeReplay;
 	QwtInterval			_valuesBeforeReplay;
 	QTimer*				_pRedrawTimer;

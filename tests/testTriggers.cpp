@@ -21,6 +21,7 @@
 
 #include "Test.h"
 #include "Bench.h"
+#include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "HitHistoryItemModel.h"
 #include "TriggerConfig.h"
@@ -28,6 +29,14 @@
 
 #include <QtCore/QFile>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QWheelEvent>
+#include <QtWidgets/QApplication>
+
+#include <qwt_interval.h>
+#include <qwt_plot.h>
+#include <qwt_scale_map.h>
+#include <qwt_scale_div.h>
 
 #include <random>
 
@@ -189,6 +198,61 @@ TEST(triggers, "random hits: engine = preview in the settings = direct computati
 		hitModel.update(history.getHits(), triggerModel, -1);
 		CHECK_EQUAL(hitModel.getStatistics()[0].second, 150);
 		CHECK_EQUAL(hitModel.getStatistics()[0].first, 150-int(kept.size()));
+	}
+}
+
+TEST(triggers, "wheel on the graph of the hits")
+{
+	HitHistory::List hits;
+	for (int time=0; time<=30000; time+=500)
+	{
+		hits.push_back(HitHistory::Hit{time, 9, LEFT_BOW, 100});
+	}
+	TriggerItemModel triggerModel;
+	triggerModel.setTriggers(createCrashKit().getTriggers());
+	HitHistoryItemModel hitModel;
+	hitModel.update(hits, triggerModel, -1);
+
+	HitGraphWidget graph;
+	graph.resize(700, 300);
+	graph.show();
+	graph.update(hitModel, triggerModel, 0);
+	QApplication::processEvents();
+
+	QwtPlot* pPlot = NULL; // The only one with a time axis
+	for (QwtPlot* p : graph.findChildren<QwtPlot*>())
+	{
+		pPlot = p->axisScaleDiv(QwtPlot::xBottom).upperBound()>25000 ? p : pPlot;
+	}
+	CHECK(pPlot!=NULL);
+	if (!pPlot)
+	{
+		return;
+	}
+	const auto getTimeAt = [&](double x) {return pPlot->canvasMap(QwtPlot::xBottom).invTransform(x);};
+	for (double ratio : {0.1, 0.5, 0.9})
+	{
+		graph.showHit(15000);
+		QApplication::processEvents();
+		const QPointF position(std::floor(pPlot->canvas()->width()*ratio), 20);
+		const double time = getTimeAt(position.x());
+		for (int delta : {-120, -120, -120, -120, 120, 120, 120, 120, 120, -60})
+		{
+			const double width = pPlot->axisScaleDiv(QwtPlot::xBottom).interval().width();
+			QWheelEvent event(position, pPlot->canvas()->mapToGlobal(position), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+			QApplication::sendEvent(pPlot->canvas(), &event);
+			QApplication::processEvents();
+			CHECK(std::abs(getTimeAt(position.x())-time)<0.01);
+			CHECK((pPlot->axisScaleDiv(QwtPlot::xBottom).interval().width()>width)==(delta<0));
+			CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).upperBound(), 127.);
+		}
+
+		// Back to the initial zoom
+		QMouseEvent event(QEvent::MouseButtonDblClick, position, pPlot->canvas()->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(pPlot->canvas(), &event);
+		QApplication::processEvents();
+		CHECK(std::abs(getTimeAt(position.x())-time)<0.01);
+		CHECK(std::abs(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().width()-5000)<0.01);
 	}
 }
 

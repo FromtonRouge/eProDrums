@@ -116,6 +116,19 @@
                  <item>
                   <widget class="QPushButton" name="pushButtonSaveTriggers">
                    <property name="toolTip">
+                    <string>Save these triggers in the current file. Nothing to save if the button is disabled</string>
+                   </property>
+                   <property name="text">
+                    <string>Save</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonSaveTriggersAs">
+                   <property name="toolTip">
                     <string>Save these triggers in a new file, for example for another drum kit</string>
                    </property>
                    <property name="text">
@@ -247,6 +260,19 @@
                   </spacer>
                  </item>
                  <item>
+                  <widget class="QPushButton" name="pushButtonLearn">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected above: eProDrums finds the correction of its double hits</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Double Hits...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <widget class="QPushButton" name="pushButtonLoadHits">
                    <property name="toolTip">
                     <string>Load a recording: the hits below are replaced</string>
@@ -346,6 +372,19 @@
            </item>
            <item row="0" column="1">
             <widget class="QPushButton" name="pushButtonSave">
+             <property name="toolTip">
+              <string>Save this drum kit map in the current file. Nothing to save if the button is disabled</string>
+             </property>
+             <property name="text">
+              <string>Save</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="2">
+            <widget class="QPushButton" name="pushButtonSaveAs">
+             <property name="toolTip">
+              <string>Save this drum kit map in a new file</string>
+             </property>
              <property name="text">
               <string>Save As...</string>
              </property>
@@ -429,6 +468,31 @@
             </widget>
            </item>
            <item row="2" column="0">
+            <widget class="QLabel" name="labelScrolling">
+             <property name="text">
+              <string>Scrolling</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QComboBox" name="comboBoxScrolling">
+             <property name="toolTip">
+              <string>Page by page: when the graph is full, it starts again with an empty page.
+Continuous: the graph moves with your hits, the previous ones stay visible on the left.</string>
+             </property>
+             <item>
+              <property name="text">
+               <string>Page by page</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Continuous, the latest hit on the right</string>
+              </property>
+             </item>
+            </widget>
+           </item>
+           <item row="3" column="0">
             <spacer name="verticalSpacer_2">
              <property name="orientation">
               <enum>Qt::Vertical</enum>
@@ -605,6 +669,33 @@ Leave this field empty if YARG is on this computer. If it is on another computer
             </widget>
            </item>
            <item row="4" column="0">
+            <widget class="QLabel" name="labelSongDisplay">
+             <property name="text">
+              <string>Show in the graph</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1" colspan="2">
+            <widget class="QCheckBox" name="checkBoxSongRhythms">
+             <property name="toolTip">
+              <string>At the top of the first beat of a measure, when they change. Only with the curve &quot;Songs and beats (YARG)&quot;.</string>
+             </property>
+             <property name="text">
+              <string>Tempo and time signature</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="1" colspan="2">
+            <widget class="QCheckBox" name="checkBoxSongSections">
+             <property name="toolTip">
+              <string>Colored lines, if the song has this information. Only with the curve &quot;Songs and beats (YARG)&quot;.</string>
+             </property>
+             <property name="text">
+              <string>Verses and choruses</string>
+             </property>
+            </widget>
+           </item>
+           <item row="6" column="0">
             <spacer name="verticalSpacerYarg">
              <property name="orientation">
               <enum>Qt::Vertical</enum>

@@ -145,7 +145,9 @@ MidiEngine::MidiEngine():
 	_bSlotRequested(false),
 	_slotRequestTime(0),
 	_processTime(0),
-	_replayTime(0)
+	_replayTime(0),
+	_lastMeasure(-1),
+	_previousMeasure(-1)
 {
 	qRegisterMetaType<MidiMessage>();
 
@@ -210,6 +212,9 @@ void MidiEngine::reset()
 	_inputBufferedMessages.clear();
 	_falseHits.clear();
 	_bSlotRequested = false;
+	_songRhythm = SongRhythm();
+	_lastMeasure = -1;
+	_previousMeasure = -1;
 
 	if (_pCurrentSlot.get())
 	{
@@ -218,11 +223,56 @@ void MidiEngine::reset()
 }
 
 /**
+ * A still pedal sends nothing: when it begins to close, the time since its last message is not the time of the movement,
+ * and the first message is always slow. Only the next one can close the hi-hat, but a hit is often played between them.
+ * This hit must be closed. The state of the hi-hat does not change: the pedal can also stop after one step.
+ */
+void MidiEngine::detectClosing(const MidiMessage& currentMsg)
+{
+	const int PAUSE = 20;			// ms, longer than the time between two messages of a moving pedal
+	const int MIN_MOVEMENT = 6;		// A pedal held open also goes down a little
+
+	if (!_lastHiHatMsgControl.isControllerMsg())
+	{
+		return;
+	}
+	const int movement = currentMsg.getValue()-_lastHiHatMsgControl.getValue(); // More than 0 if the pedal closes
+	if (movement<0)
+	{
+		_closingTime = -1;
+	}
+	if (movement!=0)
+	{
+		_pedalStep = std::min(_pedalStep, std::abs(movement));
+	}
+	// Some pedals only have a few positions: one step is not a quick movement
+	if (movement>=std::max(MIN_MOVEMENT, 3*_pedalStep) && currentMsg.getTimestamp()-_lastHiHatMsgControl.getTimestamp()>PAUSE)
+	{
+		const HiHatPedalElement& pedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(_pCurrentSlot->getPads()[Pad::HIHAT_PEDAL]);
+		if (pedal.isBlueDetectionBySpeed->get() && -movement*1000.f/PAUSE<=pedal.closeSpeed->get())
+		{
+			_closingTime = currentMsg.getTimestamp();
+		}
+	}
+}
+
+/**
+ * @return true if the pedal was still a moment ago and closes quickly
+ */
+bool MidiEngine::isClosing(int time) const
+{
+	const int CLOSING_TIME = 30; // ms, after that the next messages have closed the hi-hat
+	return _closingTime>=0 && time-_closingTime<=CLOSING_TIME;
+}
+
+/**
  * Forget everything about the hi-hat and the previous hits.
  */
 void MidiEngine::resetHiHat()
 {
 	_lastHiHatMsgControl = MidiMessage();
+	_pedalStep = 127;
+	_closingTime = -1;
 	_currentHiHatMsgControl = MidiMessage();
 	_lastMsgSent.assign(Pad::TYPE_COUNT, MidiMessage::History());
 	_hiHatState = -1;
@@ -280,6 +330,20 @@ void MidiEngine::replay(const MidiSession::List& messages)
 			if (message.status==MidiSession::STATUS_SONG)
 			{
 				emit signalSong(message.time, message.text);
+				continue;
+			}
+			if (message.status==MidiSession::STATUS_SECTION)
+			{
+				emit signalSection(message.time, message.data1);
+				continue;
+			}
+			if (message.status==MidiSession::STATUS_RHYTHM)
+			{
+				SongRhythm rhythm;
+				if (SongRhythm::parse(message.text, rhythm))
+				{
+					emit signalRhythm(message.time, rhythm);
+				}
 				continue;
 			}
 
@@ -403,7 +467,47 @@ void MidiEngine::onBeat(int type)
 {
 	if (_running)
 	{
-		emit signalBeat(getCurrentTime(), type, MidiSession::SOURCE_YARG);
+		const int time = getCurrentTime();
+		if (type==MidiSession::BEAT_MEASURE)
+		{
+			_previousMeasure = _lastMeasure;
+			_lastMeasure = time;
+		}
+		emit signalBeat(time, type, MidiSession::SOURCE_YARG);
+	}
+}
+
+void MidiEngine::onSection(int type)
+{
+	if (_running)
+	{
+		emit signalSection(getCurrentTime(), type);
+	}
+}
+
+/**
+ * The rhythm of a measure is only known at its end.
+ */
+void MidiEngine::onMeasure(const SongRhythm& rhythm)
+{
+	if (!_running)
+	{
+		return;
+	}
+
+	if (!rhythm.isValid())
+	{
+		_lastMeasure = -1;
+		if (_songRhythm.isValid())
+		{
+			_songRhythm = rhythm;
+			emit signalRhythm(getCurrentTime(), rhythm);
+		}
+	}
+	else if (_previousMeasure>=0 && !rhythm.isNear(_songRhythm))
+	{
+		_songRhythm = rhythm;
+		emit signalRhythm(_previousMeasure, rhythm);
 	}
 }
 
@@ -637,6 +741,7 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 	if (currentMsg.isControllerMsg() && currentMsg.getOutputNote() == DEFAULT_NOTE_MSG_CTRL && !currentMsg.isAlreadyModified())
 	{
 		computeSpeedAccelAndJerk(_lastHiHatMsgControl, currentMsg);
+		detectClosing(currentMsg);
 
 		// Set pos, speed, accel, jerk
 		const HiHatPedalElement::Ptr& pHiHatPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pads[Pad::HIHAT_PEDAL]);
@@ -768,6 +873,7 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 			{
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
+				midiMessage.inputPadType = midiMessage.padType;
 				bAccepted = true;
 				break;
 			}
@@ -783,6 +889,7 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 			{
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
+				midiMessage.inputPadType = midiMessage.padType;
 				bAccepted = true;
 				break;
 			}
@@ -1152,10 +1259,13 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					emit signalHiHatState(_hiHatState);
 				}
 
+				const bool bClosing = pElHihatPedal->isBlue() && isClosing(currentTime);
+				const bool bOpen = pElHihatPedal->isBlue() && !bClosing;
+
 				// State of this hit, displayed to the user
 				int hitState = _hiHatState==HiHatPositionCurve::HHS_SECURED ? HiHatPositionCurve::HHS_SECURED : HiHatPositionCurve::HHS_CLOSED;
-				int hitReason = _hiHatReason;
-				if (pElHihatPedal->isBlue())
+				int hitReason = bClosing ? HiHatPedalElement::REASON_SPEED : _hiHatReason;
+				if (bOpen)
 				{
 					hitState = HiHatPositionCurve::HHS_OPEN;
 				}
@@ -1171,7 +1281,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 					hitReason = HiHatPedalElement::REASON_BOW;
 				}
 
-				if (pElHihatPedal->isBlue())
+				if (bOpen)
 				{
 					if (!bAlwaysClosed)
 					{
@@ -1186,7 +1296,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 						convertHiHat(currentMsg, pElHihatPedal->typeHalfOpen->get());
 					}
 				}
-				else if (pElHihatPedal->isBlueDetectionByAccent->get() && !pElHihatPedal->isHalfOpen())
+				else if (pElHihatPedal->isBlueDetectionByAccent->get() && !pElHihatPedal->isHalfOpen() && !bClosing)
 				{
 					// Above security position ?
 					if (currentControlPos > pElHihatPedal->securityPosition->get() || pElHihatPedal->isBlueAccentOverride->get())
@@ -1356,7 +1466,7 @@ MidiMessage* MidiEngine::getNextMessage(const boost::shared_ptr<Pad>& pElement, 
 	while (it!=_inputBufferedMessages.end())
 	{
 		MidiMessage& r = *(it++);
-		if (r.getMsgType() == msgType && pElement->isA(r.getOriginalNote()))
+		if (&r!=_pTransformed && r.getMsgType() == msgType && pElement->isA(r.getOriginalNote()))
 		{
 			pResult = &r;
 			break;
@@ -1386,7 +1496,9 @@ void MidiEngine::popInputBuffer(PtTimestamp timestamp)
 			// Is it time to transform and send buffered messages ?
 			if (timestamp - midiMessage.getTimestamp() >= _inputBufferLength)
 			{
+				_pTransformed = &midiMessage;
 				transform(midiMessage);
+				_pTransformed = NULL;
 				_inputBufferedMessages.pop_front();
 			}
 			else

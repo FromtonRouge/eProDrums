@@ -31,6 +31,7 @@
 
 #include "MidiMessage.h"
 #include "MidiSession.h"
+#include "SongTempo.h"
 #include "MidiDevice.h"
 
 #include <boost/filesystem.hpp>
@@ -54,6 +55,8 @@ signals:
 	void signalBeat(int time, int type, int source); ///< See MidiSession::BeatType and BeatSource
 	void signalClock(int status, int data1, int data2, qint64 time); ///< See MidiClockInput, only if it is enabled
 	void signalSong(int time, const QString& name); ///< Beginning of a song, the name is empty if it is not known
+	void signalRhythm(int time, const SongRhythm&); ///< Tempo and time signature of the song from this measure. Not valid from the beginning of a song to its first measure
+	void signalSection(int time, int type); ///< Beginning of a verse or a chorus, see MidiSession::SectionType
 	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
 	void signalStarted();
@@ -72,6 +75,9 @@ public:
 
 	bool isRunning() const {return _running;}
 
+	/// @return Now, in ms: same clock as the messages
+	int getTime() const {return int(getCurrentTime());}
+
 	/// The drum kit is also the master clock of the metronome
 	void setClockEnabled(bool state);
 
@@ -89,6 +95,8 @@ public slots:
 	void onBeat(int type); ///< The song is on a beat now
 	void onMetronomeBeat(int type, int delay); ///< @param delay Time before the click is heard, in ms
 	void onSong(const QString& name); ///< A song starts now
+	void onSection(int type); ///< A verse or a chorus starts now
+	void onMeasure(const SongRhythm&); ///< See YargListener::signalMeasure
 	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
 
@@ -102,6 +110,8 @@ private:
 	PtTimestamp getCurrentTime() const;
 	void reset();
 	void resetHiHat();
+	void detectClosing(const MidiMessage& currentMsg);
+	bool isClosing(int time) const;
 	bool classify(MidiMessage& midiMessage);
 	bool isFalseHit(MidiMessage& midiMessage);
 	void notifyIgnoredHit(MidiMessage& midiMessage);
@@ -130,10 +140,13 @@ private:
 	size_t		_countLatency;
 	int			_inputBufferLength;
 	MidiMessage::List	_inputBufferedMessages;
+	const MidiMessage*	_pTransformed = NULL;	///< Still in the buffer while it is transformed, but it is not its own next message
 	MidiMessage::List	_falseHits;		///< Not processed, only waiting for the length of the buffer before being displayed
 	MidiMessage			_lastHiHatMsgControl;
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;
+	int							_pedalStep = 127;	///< Smallest movement of the hi-hat pedal
+	int							_closingTime = -1;	///< Of the message that began a quick closing after a pause, -1 if there is none
 	int							_hiHatControlCC;
 	int							_hiHatState;	///< Last state (HiHatPositionCurve::HiHatState), -1 if unknown
 	int							_hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)
@@ -151,4 +164,7 @@ private:
 	int							_slotRequestTime;
 	PtTimestamp					_processTime; ///< Time of the last processMidi()
 	PtTimestamp					_replayTime;
+	SongRhythm					_songRhythm;	///< Last one sent
+	int							_lastMeasure;	///< Time of the last measure of the song, -1 if there is none
+	int							_previousMeasure;
 };

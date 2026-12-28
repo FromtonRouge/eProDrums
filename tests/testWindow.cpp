@@ -19,20 +19,41 @@
 // 
 // ============================================================ 
 
+#include "CommandLine.h"
 #include "Test.h"
 #include "Bench.h"
 #include "BeatCurve.h"
+#include "DoubleHitLearnDlg.h"
+#include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
+#include "Exercises.h"
+#include "ExercisesWidget.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
+#include "DrumKitItemModel.h"
+#include "HitGraphWidget.h"
 #include "HitHistoryItemModel.h"
+#include "MidiSession.h"
+#include "TriggerItemModel.h"
+#include "Icons.h"
 #include "MainWindow.h"
+#include "Theme.h"
 #include "Metronome.h"
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
+#include "BeatCurve.h"
+#include "HiHatPositionCurve.h"
+#include "PadMonitor.h"
+#include "ParamItemProxyModel.h"
+#include "TimeSpinBox.h"
+#include "TimeBar.h"
+#include "TimeIndex.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
+#include "MidiDevicesWidget.h"
+#include "TimingWidget.h"
 #include "PortMidiLibrary.h"
+#include "ScoreView.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -47,7 +68,13 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QMimeData>
+#include <QtCore/QUrl>
+#include <QtGui/QDropEvent>
 #include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -56,7 +83,11 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QUndoStack>
 #include <QtGui/QWheelEvent>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -65,19 +96,31 @@
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QDoubleSpinBox>
+#include <QtWidgets/QToolButton>
+#include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSlider>
+#include <QtWidgets/QTableView>
+#include <QtWidgets/QTabWidget>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
+#include <qwt_scale_draw.h>
+#include <qwt_scale_widget.h>
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
 #include <qwt_text.h>
 
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <memory>
 
@@ -101,8 +144,9 @@ public:
 	/**
 	 * @param nextSlotShortcut Taken from the whole computer while the window exists
 	 * @param bKeepMetronome Settings of the previous window
+	 * @param bKeepCurves Curves displayed in the previous window
 	 */
-	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false)
+	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false, bool bKeepCurves=false)
 	{
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -140,10 +184,19 @@ public:
 		QSettings().setValue("DrumKitConfigFile", ""); // The files of the previous test do not exist anymore
 		QSettings().setValue("TriggersConfigFile", "");
 		QSettings().setValue("YargDir", "");
+		QSettings().setValue("RecordingDir", _dir.filePath("recordings"));
+		QSettings().remove("OpenedSessionDir");
 		QSettings().setValue("BeatOffset", 0);
+		QSettings().remove("ContinuousScrolling");
+		QSettings().remove("SongRhythms");
+		QSettings().remove("SongSections");
 		if (!bKeepMetronome)
 		{
 			QSettings().remove("Metronome");
+		}
+		if (!bKeepCurves)
+		{
+			QSettings().remove("GraphCurves");
 		}
 		Settings settings;
 		settings.setTriggersConfigFile(triggersPath);
@@ -160,6 +213,7 @@ public:
 		FakePortMidi::input.clear();
 		FakePortMidi::output.clear();
 		pWindow.reset(new MainWindow());
+		pWindow->resize(1280, 960); // Enough space for the lanes of the graph
 		pWindow->show();
 		pSlots = pWindow->findChild<SlotListView*>("listViewSlots");
 		wait(20);
@@ -173,6 +227,35 @@ public:
 		{
 			QApplication::processEvents(QEventLoop::AllEvents, 5);
 		}
+	}
+
+	/**
+	 * @return State of the action before the click, -1 if it does not exist
+	 */
+	int clickInGraphMenu(const QString& text)
+	{
+		int state = -1;
+		QTimer::singleShot(50, [&]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+			{
+				if (pAction->text()==text)
+				{
+					state = pAction->isChecked();
+					pAction->trigger();
+				}
+			}
+			if (pMenu)
+			{
+				pMenu->close();
+			}
+		});
+		EProPlot* pPlot = pWindow->findChild<EProPlot*>();
+		const QPoint position(300, 60);
+		QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QApplication::sendEvent(pPlot, &event);
+		return state;
 	}
 
 	void send(int status, int data1, int data2)
@@ -199,6 +282,21 @@ public:
 	{
 		const QModelIndexList& selected = pSlots->selectionModel()->selectedIndexes();
 		return selected.isEmpty()?-1:selected.front().row();
+	}
+
+	/// @param szState Text of the button before the click
+	void clickOnRun(const char* szState)
+	{
+		QPushButton* pButton = pWindow->findChild<QPushButton*>("pushButtonRun");
+		CHECK_EQUAL(pButton->text().toStdString(), std::string(szState));
+		pButton->click();
+	}
+
+	void sendMouse(QEvent::Type type, const QPoint& position)
+	{
+		QWidget* pCanvas = pWindow->findChild<EProPlot*>()->canvas();
+		QMouseEvent event(type, position, pCanvas->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(pCanvas, &event);
 	}
 
 	QwtPlotCurve* getCurve(const QString& title) const
@@ -228,8 +326,10 @@ public:
 	{
 		EProPlot* pPlot = pWindow->findChild<EProPlot*>();
 		wait(50);
-		const QPointF hit = getCurve("Ignored hits")->sample(getCurveSize("Ignored hits")-1);
-		const QPoint position = offset+QPoint(int(pPlot->transform(QwtPlot::xBottom, hit.x())), int(pPlot->transform(QwtPlot::yLeft, hit.y())));
+		pPlot->updateLayout();
+		QPointF hit;
+		CHECK(dynamic_cast<const EProPlotCurve*>(getCurve("Ignored hits"))->toPixel(getCurveSize("Ignored hits")-1, hit));
+		const QPoint position = offset+hit.toPoint();
 		sendMouse(QEvent::MouseButtonPress, position);
 		sendMouse(QEvent::MouseButtonRelease, position+move);
 		wait(30);
@@ -240,19 +340,14 @@ public:
 		return pWindow->findChild<TreeViewParameters*>("treeViewPadSettings")->currentIndex().data().toString();
 	}
 
+	DrumKitMidiMap* getKit() {return &_kit;}
+
 	std::unique_ptr<MainWindow>	pWindow;
 	SlotListView*				pSlots;
 
 private:
-	void sendMouse(QEvent::Type type, const QPoint& position)
-	{
-		QWidget* pCanvas = pWindow->findChild<EProPlot*>()->canvas();
-		QMouseEvent event(type, position, pCanvas->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton, Qt::NoModifier);
-		QApplication::sendEvent(pCanvas, &event);
-	}
-
-private:
 	QTemporaryDir _dir;
+	DrumKitMidiMap _kit = createKit();
 };
 
 TEST(window, "a hit on a trigger changes the slot")
@@ -332,6 +427,120 @@ TEST(window, "replay the last session, again when a setting changes")
 	CHECK(FakePortMidi::output.empty());
 }
 
+TEST(window, "a session is opened when its file is dropped on the window")
+{
+	WindowBench bench;
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	const QTemporaryDir dir;
+	{
+		QFile file(dir.filePath("My session.CSV"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(("time_ms,status,data1,data2\n10,153,"+std::to_string(inputNote(Pad::RIDE))+",100\n900,153,"+std::to_string(inputNote(Pad::RIDE))+",100\n").c_str());
+	}
+
+	// On a widget of the window, like with the mouse
+	QWidget* pTarget = bench.pWindow->findChild<EProPlot*>()->canvas();
+	const auto drop = [&](const QString& name)
+	{
+		QMimeData data;
+		data.setUrls({QUrl::fromLocalFile(dir.filePath("notes.txt")), QUrl::fromLocalFile(dir.filePath(name))});
+		QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+		enter.ignore();
+		QApplication::sendEvent(pTarget, &enter);
+		if (enter.isAccepted())
+		{
+			QDropEvent event(QPointF(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(bench.pWindow.get(), &event);
+			CHECK_EQUAL(int(event.dropAction()), int(Qt::CopyAction));
+		}
+		bench.wait(30);
+		return enter.isAccepted();
+	};
+	CHECK(!drop("other.txt"));
+	CHECK_EQUAL(bench.getCurveSize("Ride"), 0);
+	CHECK(drop("My session.CSV"));
+	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
+	CHECK_EQUAL(bench.getCurveSize("Snare"), 0);
+	CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("pushButtonRun")->text().toStdString(), std::string("Start"));
+
+	// The session that was played is not lost
+	const QDir recordings(QSettings().value("RecordingDir").toString());
+	CHECK_EQUAL(int(recordings.entryList(QStringList("auto-*.csv")).size()), 1);
+}
+
+TEST(window, "the sessions are recorded automatically")
+{
+	QTemporaryDir recordings;
+	const QDir dir(recordings.path());
+	const auto getFiles = [&]() {return dir.entryList(QStringList("*.csv"), QDir::Files, QDir::Name);};
+	const auto getHitCount = [&](const QString& name)
+	{
+		MidiSession session;
+		CHECK(session.load(dir.filePath(name)).isEmpty());
+		return int(session.getHitCount());
+	};
+
+	// The oldest automatic recordings are deleted, not the files of the user
+	QStringList old;
+	for (int i=0; i<MidiSession::MAX_RECORDINGS; ++i)
+	{
+		old << QString("auto-20200101-0000%1.csv").arg(i, 2, 10, QChar('0'));
+	}
+	const QStringList others = QStringList() << "auto-20190101-000000-ligneD.csv" << "session-20190101-0000.csv";
+	for (const QString& name : old+others)
+	{
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+	}
+
+	QString name;
+	{
+		WindowBench bench;
+		QSettings().setValue("RecordingDir", recordings.path());
+
+		// Only a move of the pedal
+		bench.send(0xB9, 4, 60);
+		bench.clickOnRun("Running");
+		CHECK_EQUAL(int(getFiles().size()), int((old+others).size()));
+
+		bench.clickOnRun("Start");
+		bench.wait(30);
+		for (int i=0; i<3; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), 100);
+		}
+		bench.clickOnRun("Running");
+		const QStringList files = getFiles();
+		CHECK_EQUAL(int(files.size()), int((old+others).size())); // One more, one less
+		CHECK(!files.contains(old[0]));
+		CHECK(files.contains(old[1]) && files.contains(others[0]) && files.contains(others[1]));
+		for (const QString& file : files)
+		{
+			name = (old+others).contains(file) ? name : file;
+		}
+		CHECK(!name.isEmpty());
+		CHECK_EQUAL(getHitCount(name), 3);
+
+		// Another session
+		bench.clickOnRun("Start");
+		bench.wait(1100); // The name contains the seconds
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		CHECK_EQUAL(int(getFiles().size()), int(files.size()));
+		CHECK(getFiles().contains(old[1]));
+	}
+
+	// The window is closed without Stop
+	const QStringList files = getFiles();
+	CHECK(!files.contains(old[1]));
+	CHECK(files.contains(name));
+	QString last;
+	for (const QString& file : files)
+	{
+		last = (old+others).contains(file) || file==name ? last : file;
+	}
+	CHECK_EQUAL(getHitCount(last), 1);
+}
+
 TEST(window, "offset of the beats in the graph")
 {
 	QwtPlot plot;
@@ -395,6 +604,10 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 		{
 			timer.stop();
 			QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+			for (int i=0; i<pTree->topLevelItemCount(); ++i)
+			{
+				CHECK(!pTree->topLevelItem(i)->icon(0).isNull());
+			}
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
 			CHECK(pDialog->findChild<QWidget*>("pageYarg")->isVisible());
 			const QLabel* pResult = pDialog->findChild<QLabel*>("labelYargDirResult");
@@ -448,13 +661,7 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
 
 	// Start again in the middle of the song
-	for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
-	{
-		if (pButton->text()=="Start")
-		{
-			pButton->click();
-		}
-	}
+	bench.clickOnRun("Start");
 	bench.wait(100);
 	CHECK_EQUAL(bench.getCurveSize(BEATS), 0);
 	CHECK_EQUAL(pBeats->getSongCount(), 1);
@@ -522,6 +729,363 @@ TEST(window, "position of the metronome dock")
 	CHECK(bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->isHidden());
 }
 
+TEST(window, "layout and top bar")
+{
+	struct Closer
+	{
+		~Closer() {QSettings().remove("windowState");}
+	} closer;
+	QSettings().remove("windowState");
+	{
+		WindowBench bench;
+		MainWindow& window = *bench.pWindow;
+		QDockWidget* pSlots = window.findChild<QDockWidget*>("dockWidgetSlots");
+		QDockWidget* pPads = window.findChild<QDockWidget*>("dockWidgetPadSettings");
+
+		// The graph uses the full height, the time bar is under it and the settings are on the right
+		const auto getRect = [&](const QWidget* p) {return QRect(p->mapTo(&window, QPoint(0, 0)), p->size());};
+		const QRect graph = getRect(window.findChild<EProPlot*>());
+		const QRect timeBar = getRect(window.findChild<TimeBar*>());
+		CHECK(timeBar.top()>=graph.bottom());
+		CHECK(getRect(pSlots).left()>=graph.right());
+		CHECK(getRect(pPads).left()>=graph.right());
+		CHECK(getRect(pPads).top()>=getRect(pSlots).bottom());
+		CHECK(window.findChild<QDockWidget*>("dockWidgetUndo")->isHidden());
+
+		// The devices are only selected when the engine is stopped
+		QToolBar* pToolBar = window.findChild<QToolBar*>("toolBar");
+		QLabel* pDevices = pToolBar->findChild<QLabel*>("labelDevices");
+		const auto isSelectable = [&]()
+		{
+			const QList<QComboBox*> comboBoxes = pToolBar->findChildren<QComboBox*>();
+			CHECK_EQUAL(int(comboBoxes.size()), 2);
+			CHECK_EQUAL(comboBoxes[0]->isHidden(), comboBoxes[1]->isHidden());
+			return !comboBoxes[0]->isHidden();
+		};
+		CHECK(!isSelectable() && !pDevices->isHidden());
+		CHECK(!pDevices->text().isEmpty());
+		bench.clickOnRun("Running");
+		CHECK(isSelectable() && pDevices->isHidden());
+		bench.clickOnRun("Start");
+		CHECK(!isSelectable());
+
+		// Under the mouse the button tells what it does
+		QPushButton* pRun = window.findChild<QPushButton*>("pushButtonRun");
+		const int width = pRun->width();
+		QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), pRun->mapToGlobal(QPointF(5, 5)));
+		QApplication::sendEvent(pRun, &enter);
+		CHECK_EQUAL(pRun->text().toStdString(), std::string("Stop"));
+		QEvent leave(QEvent::Leave);
+		QApplication::sendEvent(pRun, &leave);
+		CHECK_EQUAL(pRun->text().toStdString(), std::string("Running"));
+		CHECK_EQUAL(pRun->width(), width);
+
+		// The text stays readable when the theme changes
+		const QPalette palette = QApplication::palette();
+		for (const QColor& color : {QColor(Qt::white), QColor(Qt::black)})
+		{
+			QPalette other = palette;
+			other.setColor(QPalette::WindowText, color);
+			QApplication::setPalette(other);
+			bench.wait(20);
+			CHECK_EQUAL(pRun->palette().color(QPalette::ButtonText).name().toStdString(), color.name().toStdString());
+		}
+		QApplication::setPalette(palette);
+
+		// Metronome
+		Metronome* pMetronome = window.findChild<Metronome*>();
+		QToolButton* pSummary = window.findChild<QToolButton*>("buttonMetronome");
+		CHECK_EQUAL(pSummary->text().toStdString(), std::string("120 bpm  4/4"));
+		window.findChild<MetronomeWidget*>()->findChild<QDoubleSpinBox*>("spinBoxBpm")->setValue(95);
+		window.findChild<MetronomeWidget*>()->findChild<QSpinBox*>("spinBoxBeatCount")->setValue(3);
+		CHECK_EQUAL(pSummary->text().toStdString(), std::string("95 bpm  3/4"));
+		QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetMetronome");
+		CHECK(pDock->visibleRegion().isEmpty());
+		pSummary->click();
+		bench.wait(20);
+		CHECK(!pDock->visibleRegion().isEmpty());
+		window.findChild<QToolButton*>("buttonMetronomePlay")->click();
+		CHECK(pMetronome->isRunning());
+		window.findChild<QToolButton*>("buttonMetronomePlay")->click();
+		CHECK(!pMetronome->isRunning());
+
+		// Moved by the user, then saved
+		window.addDockWidget(Qt::LeftDockWidgetArea, pSlots);
+		pPads->hide();
+		bench.wait(20);
+		window.close();
+	}
+	WindowBench bench;
+	QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
+	QDockWidget* pPads = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+	CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pSlots)), int(Qt::LeftDockWidgetArea));
+	CHECK(pPads->isHidden());
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	pMetronome->setRunning(true);
+	bench.pWindow->findChild<QAction*>("actionDefaultLayout")->trigger();
+	bench.wait(20);
+	CHECK(pMetronome->isRunning());
+	pMetronome->setRunning(false);
+	CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(pSlots)), int(Qt::RightDockWidgetArea));
+	CHECK(!pPads->isHidden());
+	CHECK(!pSlots->visibleRegion().isEmpty());
+}
+
+/// The hits are read from the table of the dock
+static QStringList getTimingRows(WindowBench& bench)
+{
+	bench.pWindow->findChild<TimingWidget*>()->updateReport();
+	QStringList rows;
+	const QTreeWidget* pTree = bench.pWindow->findChild<QTreeWidget*>("treeTiming");
+	for (int i=0; i<pTree->topLevelItemCount(); ++i)
+	{
+		const QTreeWidgetItem* pItem = pTree->topLevelItem(i);
+		rows << QString("%1: %2, %3").arg(pItem->text(0), pItem->text(1), pItem->text(2));
+	}
+	return rows;
+}
+
+TEST(window, "sound delay computed with the average")
+{
+	WindowBench bench;
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("delay.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QTextStream stream(&file);
+		stream << "time_ms,status,data1,data2\n";
+		for (int i=0; i<32; ++i)
+		{
+			// 34 ms late with the sound, later in the silent measures
+			const int time = 1000+i*500;
+			stream << time << ",253," << (i%4 ? 1 : 0)+(i>=20 ? 16 : 0)+(i==0 ? 32 : 0) << ",1\n";
+			stream << time+(i>=20 ? 60 : i%2 ? 31 : 37) << ",153," << inputNote(Pad::SNARE) << ",100\n";
+		}
+	}
+	QSpinBox* pDelay = bench.pWindow->findChild<QSpinBox*>("spinBoxDelay");
+	QPushButton* pUseAverage = bench.pWindow->findChild<QPushButton*>("pushButtonDelay");
+	pUseAverage->click(); // No hit
+	CHECK_EQUAL(pDelay->value(), 0);
+
+	pDelay->setValue(10);
+	CHECK_EQUAL(bench.pWindow->findChild<MidiSession*>()->load(path).toStdString(), std::string());
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), std::string("With the sound: 20, 24 ms late|Silent measures: 12, 50 ms late|Snare: 32, 34 ms late"));
+	for (int i=0; i<2; ++i)
+	{
+		pUseAverage->click();
+		CHECK_EQUAL(pDelay->value(), 34); // The second time, nothing changes
+	}
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), std::string("With the sound: 20, On the beat|Silent measures: 12, 26 ms late|Snare: 32, 10 ms late"));
+	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 34);
+}
+
+TEST(window, "timing of the hits")
+{
+	WindowBench bench;
+	MainWindow& window = *bench.pWindow;
+	QLabel* pAverage = window.findChild<QLabel*>("labelTimingAverage");
+	QLabel* pDetails = window.findChild<QLabel*>("labelTimingDetails");
+	CHECK(pAverage->text()=="No result yet");
+	CHECK(pDetails->text().contains("Ctrl+M"));
+
+	// Session with a silent measure. The open hi-hat becomes a ride for the game, but it is still the hi-hat which is late
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("session.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QTextStream stream(&file);
+		stream << "time_ms,status,data1,data2\n";
+		stream << "900,185,4,0\n"; // Open
+		for (int i=0; i<8; ++i)
+		{
+			const int time = 1000+i*500;
+			stream << time-20 << ",153," << inputNote(Pad::BASS_DRUM) << ",100\n";
+			stream << time << ",253," << (i%4 ? 1 : 0)+(i>=4 ? 16 : 0)+(i==0 ? 32 : 0) << ",1\n";
+			stream << time+30 << ",153," << NOTE_HIHAT_EDGE << ",100\n";
+		}
+	}
+	MidiSession* pSession = window.findChild<MidiSession*>();
+	CHECK_EQUAL(pSession->load(path).toStdString(), std::string());
+	window.findChild<QAction*>("actionReplay_Session")->trigger();
+	const QString expected = "With the sound: 8, 5 ms late|Silent measures: 8, 5 ms late|Hi-hat: 8, 30 ms late|Bass Drum: 8, 20 ms early";
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), expected.toStdString());
+	CHECK(pAverage->text()=="5 ms late");
+	CHECK(pDetails->text()=="Compared with each click of the metronome.");
+
+	// The sound card plays the clicks 25 ms later: corrected at once, also in the saved sessions
+	QSpinBox* pDelay = window.findChild<QSpinBox*>("spinBoxDelay");
+	pDelay->setValue(25);
+	CHECK(getTimingRows(bench).contains("Hi-hat: 8, 5 ms late")); // The dock is hidden
+	CHECK_EQUAL(pAverage->text().toStdString(), std::string("20 ms early"));
+	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 25);
+
+	// Not with the 8 hits of the measure with the sound, there are not enough of them
+	window.findChild<QPushButton*>("pushButtonDelay")->click();
+	CHECK_EQUAL(pDelay->value(), 25);
+	pDelay->setValue(0);
+
+	// A setting changes: same result, nothing is counted twice
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
+	bench.wait(200);
+	CHECK_EQUAL(getTimingRows(bench).join("|").toStdString(), expected.toStdString());
+
+	window.findChild<QPushButton*>("pushButtonTimingClear")->click();
+	CHECK(getTimingRows(bench).isEmpty());
+
+	// Real hits with the metronome, refreshed while playing if the dock is visible
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	FakeAudioOutput::Installer installer;
+	QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetTiming");
+	pDock->raise();
+	bench.wait(20);
+	CHECK(!pDock->visibleRegion().isEmpty());
+	Metronome* pMetronome = window.findChild<Metronome*>();
+	pMetronome->setRunning(true);
+	FakeAudioOutput::pInstance.load()->play(48000*2, PortMidiLibrary::now()); // The next 2 seconds
+	QElapsedTimer clock;
+	clock.start();
+	for (int i=0; i<4; ++i)
+	{
+		bench.wait(std::max(0, 100+i*500-int(clock.elapsed()))); // On the clicks, without drifting
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+	}
+	bench.wait(485);
+	CHECK(pAverage->text().contains("ms") || pAverage->text()=="On the beat");
+	CHECK(getTimingRows(bench).join("|").startsWith("Snare: 4, "));
+
+	// New start of the engine. The metronome stops with it, but can be used alone
+	bench.clickOnRun("Running");
+	CHECK(!pMetronome->isRunning());
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	CHECK(getTimingRows(bench).isEmpty());
+	CHECK(!pMetronome->isRunning());
+	window.findChild<QCheckBox*>("checkBoxStopWithDrums")->click();
+	pMetronome->setRunning(true);
+	bench.clickOnRun("Running");
+	CHECK(pMetronome->isRunning());
+	pMetronome->setRunning(false);
+	window.findChild<QCheckBox*>("checkBoxStopWithDrums")->click();
+}
+
+TEST(window, "the timing dock is added to the previous layout")
+{
+	struct Closer
+	{
+		~Closer() {QSettings().remove("windowState"); QSettings().remove("windowDocks");}
+	} closer;
+	for (const char* szCurrent : {"dockWidgetSlots", "dockWidgetMetronome"})
+	{
+		QSettings().remove("windowState");
+		QSettings().remove("windowDocks");
+		{
+			// Same layout without this dock, on the left
+			WindowBench bench;
+			MainWindow& window = *bench.pWindow;
+			QDockWidget* pSlots = window.findChild<QDockWidget*>("dockWidgetSlots");
+			QDockWidget* pMetronome = window.findChild<QDockWidget*>("dockWidgetMetronome");
+			delete window.findChild<QDockWidget*>("dockWidgetTiming");
+			window.addDockWidget(Qt::LeftDockWidgetArea, pSlots);
+			window.tabifyDockWidget(pSlots, pMetronome);
+			window.findChild<QDockWidget*>(szCurrent)->raise();
+			bench.wait(20);
+			QSettings().setValue("windowState", window.saveState(1));
+			QSettings().sync();
+		}
+		{
+			WindowBench bench;
+			MainWindow& window = *bench.pWindow;
+			QDockWidget* pTiming = window.findChild<QDockWidget*>("dockWidgetTiming");
+			CHECK_EQUAL(int(window.dockWidgetArea(pTiming)), int(Qt::LeftDockWidgetArea));
+			CHECK(window.tabifiedDockWidgets(window.findChild<QDockWidget*>("dockWidgetSlots")).contains(pTiming));
+			CHECK(!window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty()); // The same tab is still selected
+			pTiming->close();
+			window.close();
+		}
+		WindowBench bench; // Closed by the user
+		CHECK(bench.pWindow->findChild<QDockWidget*>("dockWidgetTiming")->isHidden());
+		CHECK_EQUAL(int(bench.pWindow->dockWidgetArea(bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots"))), int(Qt::LeftDockWidgetArea));
+	}
+}
+
+TEST(window, "geometry of the first start")
+{
+	const QSize size(1280, 800);
+	CHECK(MainWindow::getFirstGeometry(size, QRect(0, 0, 1920, 1040)).size()==size);
+	for (const QRect& available : {QRect(0, 0, 1920, 1040), QRect(0, 0, 1280, 672), QRect(-1280, 40, 1280, 672)})
+	{
+		const QRect geometry = MainWindow::getFirstGeometry(size, available);
+		CHECK(available.contains(geometry.adjusted(0, 0, 16, 40))); // With its frame
+	}
+}
+
+TEST(window, "color of the Start button")
+{
+	MidiDevicesWidget widget;
+	widget.show();
+	QPushButton* pRun = widget.findChild<QPushButton*>("pushButtonRun");
+	const auto isGray = [&]() {return pRun->styleSheet().contains(widget.palette().color(QPalette::Disabled, QPalette::WindowText).name());};
+	CHECK(!pRun->isEnabled() && isGray());
+	const MidiDevice::List devices(1, MidiDevice("a", 0));
+	widget.setMidiInDevices(devices);
+	CHECK(!pRun->isEnabled() && isGray());
+	widget.setMidiOutDevices(devices);
+	CHECK(pRun->isEnabled() && !isGray());
+}
+
+TEST(window, "the last slot is selected at the next start")
+{
+	WindowBench bench;
+	const auto restart = [&]()
+	{
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		bench.pWindow->show();
+		bench.pSlots = bench.pWindow->findChild<SlotListView*>("listViewSlots");
+		bench.wait(20);
+	};
+	bench.send(0x99, NOTE_NEXT, 100);
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK_EQUAL(Settings().getLastSelectedSlotIndex(), 1);
+	restart();
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK_EQUAL(bench.pSlots->currentIndex().row(), 1);
+
+	// Moved with the keyboard, without a click before
+	bench.pSlots->setFocus(Qt::TabFocusReason);
+	for (QAction* pAction : bench.pSlots->actions())
+	{
+		if (pAction->text()=="Move Up")
+		{
+			pAction->trigger();
+		}
+	}
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	CHECK_EQUAL(Settings().getLastSelectedSlotIndex(), 0);
+}
+
+TEST(window, "time field")
+{
+	TimeSpinBox field;
+	int changed = -1;
+	QObject::connect(&field, &TimeSpinBox::signalValueChanged, [&](int time) {changed = time;});
+	field.setMilliseconds(59*1000+250);
+	CHECK_EQUAL(changed, 59250);
+	field.setCurrentSection(QDateTimeEdit::SecondSection);
+	field.stepBy(1); // The minutes follow
+	CHECK_EQUAL(field.getMilliseconds(), 60250);
+	CHECK_EQUAL(field.text().toStdString(), std::string("0:01:00.250"));
+	field.setCurrentSection(QDateTimeEdit::MinuteSection);
+	field.stepBy(-1);
+	CHECK_EQUAL(changed, 250);
+	field.stepBy(-1); // Not under 0
+	CHECK_EQUAL(changed, 0);
+}
+
 TEST(window, "metronome")
 {
 	FakeAudioOutput::Installer installer;
@@ -549,6 +1113,9 @@ TEST(window, "metronome")
 	CHECK_EQUAL(pTempo->value(), 120);
 	pTempo->setValue(90);
 	CHECK_EQUAL(pBpm->value(), 90.);
+	pBpm->setValue(300); // Faster than the slider
+	CHECK_EQUAL(pTempo->value(), pTempo->maximum());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, 300.);
 	pBpm->setValue(97.5); // Not rounded
 	CHECK_EQUAL(pTempo->value(), 98);
 	CHECK_EQUAL(pMetronome->getRhythm().bpm, 97.5);
@@ -614,7 +1181,10 @@ TEST(window, "metronome")
 	CHECK(pMetronome->isRunning());
 	bench.pWindow->showNormal();
 	bench.wait(50);
-	pDock->close();
+	pDock->close(); // The top bar has its own button
+	CHECK(pMetronome->isRunning());
+	QToolButton* pTopButton = bench.pWindow->findChild<QToolButton*>("buttonMetronomePlay");
+	pTopButton->click();
 	CHECK(!pMetronome->isRunning());
 	CHECK(!pButton->isChecked());
 
@@ -825,18 +1395,12 @@ TEST(window, "silent measures of the metronome")
 			}
 			return types;
 		};
-		const std::vector<int> expected = {0, 1, MidiSession::BEAT_SILENT, MidiSession::BEAT_SILENT+1};
+		const std::vector<int> expected = {MidiSession::BEAT_START, 1, MidiSession::BEAT_SILENT, MidiSession::BEAT_SILENT+1};
 		CHECK_EQUAL(getTypes(), expected);
 		pMetronome->setRunning(false);
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->close(); // Stops nothing else
 		bench.wait(20);
-		for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
-		{
-			if (p->text()=="Stop")
-			{
-				p->click();
-			}
-		}
+		bench.clickOnRun("Running");
 		bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
 		CHECK_EQUAL(getTypes(), expected);
 	}
@@ -958,6 +1522,114 @@ TEST(window, "tempo of the taps on the metronome")
 	CHECK_EQUAL(bench.pWindow->findChild<QComboBox*>("comboBoxPause")->currentData().toInt(), 5);
 }
 
+TEST(window, "the metronome uses the tempo of the song of YARG")
+{
+	const QTemporaryDir dir;
+	const auto writeSong = [&dir](const QByteArray& content)
+	{
+		QFile file(dir.filePath("currentSong.txt"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(content);
+	};
+	writeSong("My <b>Song</b>\nMy Band");
+	YargListener::defaultDirectory = dir.path();
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	MetronomeWidget* pWidget = bench.pWindow->findChild<MetronomeWidget*>();
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+	QLabel* pSong = pWidget->findChild<QLabel*>("labelSong");
+	QPushButton* pUse = pWidget->findChild<QPushButton*>("pushButtonSong");
+	QComboBox* pClock = pWidget->findChild<QComboBox*>("comboBoxClock");
+	const Rhythm& rhythm = bench.pWindow->findChild<Metronome*>()->getRhythm();
+	qint64 time = 1000;
+	const auto send = [&](int beat, float bpm, int scene=2, int pause=1)
+	{
+		QByteArray datagram(66, 0);
+		datagram.replace(0, 4, "GRAY");
+		datagram[4] = 5;
+		datagram[6] = char(scene);
+		datagram[7] = char(pause);
+		std::memcpy(datagram.data()+9, &bpm, sizeof(bpm));
+		datagram[40] = char(beat);
+		pListener->processDatagram(datagram, QHostAddress::LocalHost, time);
+	};
+	const auto play = [&](float bpm, int beatCount, int beatUnit, int measureCount)
+	{
+		for (int i=0; i<beatCount*measureCount; ++i)
+		{
+			const int beat = i%beatCount;
+			send(beat==0 ? 0 : beatUnit==8 && (beat%2 || beat==beatCount-1) ? 2 : 1, bpm);
+			time += qRound64(240000/bpm/beatUnit);
+		}
+		bench.wait(80); // The name is read in another thread
+	};
+	const auto stop = [&]() {send(3, 0, 1, 0);};
+	bench.wait(20);
+	CHECK(pUse->isHidden() && pSong->isHidden());
+
+	// The user decides
+	play(125, 3, 4, 1);
+	CHECK(pUse->isHidden());
+	play(125, 3, 4, 2);
+	CHECK(pUse->isVisible() && pUse->isEnabled());
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	CHECK_EQUAL(int(pSong->textFormat()), int(Qt::PlainText));
+	CHECK_EQUAL(rhythm.bpm, 120.);
+	int changeCount = 0;
+	QObject::connect(pWidget, &MetronomeWidget::signalRhythmChanged, [&changeCount]() {++changeCount;});
+	pUse->click();
+	CHECK_EQUAL(changeCount, 1);
+	CHECK_EQUAL(rhythm.bpm, 125.);
+	CHECK_EQUAL(rhythm.beatCount, 3);
+	CHECK_EQUAL(rhythm.beatUnit, 4);
+	CHECK_EQUAL(rhythm.basis, 1.);
+	CHECK_EQUAL(QString::fromStdString(rhythm.pattern).size(), 3);
+	CHECK_EQUAL(bench.pWindow->findChild<QToolButton*>("buttonMetronome")->text().toStdString(), std::string("125 bpm  3/4"));
+	CHECK(!pUse->isEnabled());
+	pWidget->findChild<QPushButton*>("pushButtonSlower")->click();
+	CHECK(pUse->isEnabled());
+
+	// The previous song is still displayed after a fail, and during the first measure of the next one
+	stop();
+	CHECK(pUse->isVisible());
+	writeSong("Next");
+	play(200, 6, 8, 1);
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	play(200, 6, 8, 2);
+	const QString bpm = QLocale().toString(133.33, 'g', 6);
+	CHECK_EQUAL(pSong->text().toStdString(), ("Next\n"+bpm+" bpm  6/8").toStdString());
+	pUse->click();
+	CHECK_EQUAL(rhythm.bpm, 133.33); // Dotted quarter notes
+	CHECK_EQUAL(rhythm.basis, 1.5);
+	CHECK_EQUAL(rhythm.beatUnit, 8);
+	CHECK(std::abs(rhythm.getBeatLength()-0.15)<0.0001);
+	CHECK(!pUse->isEnabled());
+
+	// Back to 4/4: the tempo counts the quarter notes again
+	play(90, 4, 4, 3);
+	pUse->click();
+	CHECK_EQUAL(rhythm.bpm, 90.);
+	CHECK_EQUAL(rhythm.basis, 1.);
+	pWidget->findChild<QPushButton*>("pushButtonFaster")->click();
+
+	// The name arrives after the tempo
+	stop();
+	pListener->setDirectory("");
+	writeSong("");
+	play(100, 4, 4, 3);
+	writeSong("Late");
+	bench.wait(700);
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("Late\n100 bpm  4/4"));
+	CHECK(pUse->isEnabled());
+
+	// Another device gives the tempo
+	pClock->setCurrentText("clock");
+	CHECK(!pUse->isEnabled());
+	pClock->setCurrentIndex(0);
+	CHECK(pUse->isEnabled());
+}
+
 TEST(window, "metronome with the midi clock of a device")
 {
 	FakeAudioOutput::Installer installer;
@@ -1030,34 +1702,28 @@ TEST(window, "metronome with the midi clock of a device")
 		CHECK_EQUAL(bench.getCurveSize("Snare"), hitCount+1);
 
 		// Also when the engine is stopped, and after a new start
-		const auto clickOn = [&](const char* szText)
-		{
-			for (QPushButton* p : bench.pWindow->findChild<QToolBar*>("toolBar")->findChildren<QPushButton*>())
-			{
-				if (p->text()==szText)
-				{
-					p->click();
-				}
-			}
-			bench.wait(30);
-		};
-		clickOn("Stop");
+		bench.clickOnRun("Running");
+		bench.wait(30);
 		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 1);
 		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
-		clickOn("Start");
+		bench.clickOnRun("Start");
+		bench.wait(30);
 		CHECK_EQUAL(FakePortMidi::openedCount-openedCount, 2);
 		CHECK(pLabel->text()=="No clock received");
 		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
 
-		// Closed dock
+		// The dock is not needed
 		pDock->close();
+		CHECK(pMetronome->isRunning());
+		FakePortMidi::input.push_back({0, 0xFC, 0, 0});
+		bench.wait(30);
 		CHECK(!pMetronome->isRunning());
+		CHECK(pMetronome->isClockMode());
 		play(FakePortMidi::input, 5);
-		CHECK(!pMetronome->isRunning());
+		CHECK(pMetronome->isRunning());
 		pDock->show();
-		play(FakePortMidi::input, 5);
 		CHECK(pMetronome->isRunning());
 
 		pClock->setCurrentIndex(0);
@@ -1105,35 +1771,1140 @@ private:
 	QTimer _timer;
 };
 
-TEST(window, "grid of the graph")
+TEST(graphwindow, "graph with one lane for each pad")
+{
+	{
+		WindowBench bench;
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		const auto getLane = [&](const char* szCurve) {return pPlot->getLane(bench.getCurve(szCurve));};
+		CHECK(pPlot->isLanesVisible()); // By default
+
+		// The three states of the hi-hat are in the same lane, over the pedal
+		CHECK_EQUAL(getLane("Left Crash"), 0);
+		CHECK_EQUAL(getLane("Hi-hat"), 3);
+		CHECK_EQUAL(getLane("Open Hi-hat"), 3);
+		CHECK_EQUAL(getLane("Hi Hat Position"), 4);
+		CHECK_EQUAL(getLane("Snare"), 8);
+		CHECK_EQUAL(getLane("Unknown"), -1); // Nothing to display
+		CHECK_EQUAL(getLane("Metronome"), -1); // Over all the lanes
+
+		// A hit is drawn in its lane, and lights its pad
+		PadMonitor* pPads = bench.pWindow->findChild<PadMonitor*>();
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.send(0x99, inputNote(Pad::TOM1), 64);
+		CHECK_EQUAL(pPads->getCells()[7].name.toStdString(), std::string("Snare"));
+		CHECK_EQUAL(pPads->getVelocity(7), 100);
+		CHECK_EQUAL(pPads->getVelocity(0), 0);
+		const auto getHitLane = [&](const char* szCurve)
+		{
+			QPointF pixel;
+			const EProPlotCurve* pCurve = dynamic_cast<const EProPlotCurve*>(bench.getCurve(szCurve));
+			CHECK(pCurve->toPixel(int(pCurve->dataSize())-1, pixel));
+			return pPlot->getLaneAt(pixel.y());
+		};
+		bench.wait(50);
+		pPlot->updateLayout();
+		CHECK_EQUAL(getHitLane("Snare"), 8);
+		CHECK_EQUAL(getHitLane("Tom 1"), getLane("Tom 1"));
+
+		// The lane of a hidden pad gives its place to the others
+		bench.getCurve("Left Crash")->setVisible(false);
+		pPlot->replot();
+		CHECK_EQUAL(getLane("Left Crash"), -1);
+		CHECK_EQUAL(getHitLane("Snare"), 7);
+		bench.getCurve("Left Crash")->setVisible(true);
+
+		// An ignored hit is in the lane of its pad
+		bench.getCurve("Ignored hits")->setVisible(true);
+		bench.send(0x99, inputNote(Pad::TOM2), 100);
+		bench.send(0x99, inputNote(Pad::TOM2), 30);
+		CHECK_EQUAL(getHitLane("Ignored hits"), getLane("Tom 2"));
+
+		// The pads go out
+		bench.wait(500);
+		CHECK_EQUAL(pPads->getVelocity(7), 0);
+
+		QPushButton* pClassic = bench.pWindow->findChild<QPushButton*>("buttonClassic");
+		CHECK(!pClassic->isChecked());
+		pClassic->click();
+		CHECK(!pPlot->isLanesVisible());
+		QPointF pixel;
+		const EProPlotCurve* pSnare = dynamic_cast<const EProPlotCurve*>(bench.getCurve("Snare"));
+		CHECK(pSnare->toPixel(0, pixel));
+		CHECK_EQUAL(int(pixel.y()), int(pPlot->transform(QwtPlot::yLeft, pSnare->y(0))));
+	}
+	WindowBench bench(QKeySequence(), true); // Next start
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	CHECK(!pPlot->isLanesVisible());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonClassic")->isChecked());
+	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
+	CHECK(pPlot->isLanesVisible());
+}
+
+TEST(graphwindow, "order of the lanes")
+{
+	const auto dragLane = [](EProPlot* pPlot, int from, int to, bool bRelease=true)
+	{
+		QWidget* pScale = pPlot->axisWidget(QwtPlot::yLeft);
+		const auto send = [&](QEvent::Type type, int lane)
+		{
+			const QwtScaleMap map = pPlot->getLaneMap(lane, pPlot->canvasMap(QwtPlot::yLeft));
+			const QPoint global = pPlot->canvas()->mapToGlobal(QPoint(0, int(map.transform(64))));
+			const QPoint position(5, pScale->mapFromGlobal(global).y());
+			QMouseEvent event(type, position, pScale->mapToGlobal(position), type==QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+				type==QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(pScale, &event);
+		};
+		send(QEvent::MouseButtonPress, from);
+		for (int lane=from; lane!=to; lane+=(to>from ? 1 : -1)) // The other lanes move at the same time
+		{
+			send(QEvent::MouseMove, lane+(to>from ? 1 : -1));
+		}
+		if (bRelease)
+		{
+			send(QEvent::MouseButtonRelease, to);
+		}
+	};
+	const auto getPad = [](const WindowBench& bench, int index) {return bench.pWindow->findChild<PadMonitor*>()->getCells()[index].name.toStdString();};
+	{
+		WindowBench bench;
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		bench.wait(50);
+		pPlot->updateLayout();
+
+		// The snare at the top: the other lanes go down, and the pads have the same order
+		dragLane(pPlot, 8, 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Left Crash")), 1);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Tom 3")), 8);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi Hat Position")), 5);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Open Hi-hat")), 4);
+		CHECK_EQUAL(getPad(bench, 0), std::string("Snare"));
+		CHECK_EQUAL(getPad(bench, 1), std::string("Left Crash"));
+		bench.send(0x99, inputNote(Pad::SNARE), 90);
+		CHECK_EQUAL(bench.pWindow->findChild<PadMonitor*>()->getVelocity(0), 90);
+
+		// A hidden lane does not change the result: the ride goes under the hi-hat
+		bench.getCurve("Left Crash")->setVisible(false);
+		pPlot->replot();
+		dragLane(pPlot, 2, 3);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi-hat")), 2);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Ride")), 3);
+	}
+	{
+		WindowBench bench(QKeySequence(), true); // Next start
+		EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(getPad(bench, 3), std::string("Hi-hat"));
+
+		// An unknown lane is not used, a new one is at its default position
+		pPlot->setLaneOrder({"Snare", "Cowbell", "LeftCrash", "RightCrash", "Ride", "Pedal", "Tom1", "Tom2", "Tom3", "BassDrum"});
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 0);
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Hi-hat")), 3);
+		pPlot->setLaneOrder(QStringList()); // Default order
+		CHECK_EQUAL(pPlot->getLane(bench.getCurve("Snare")), 8);
+	}
+	WindowBench bench(QKeySequence(), true);
+	CHECK_EQUAL(getPad(bench, 0), std::string("Left Crash"));
+}
+
+TEST(graphwindow, "numbers of the measures")
+{
+	WindowBench bench;
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Metronome"));
+	int time = 1000;
+	const auto add = [&](int type) {pCurve->addBeat(time, type); time += 500; return pCurve->getNumber(int(pCurve->dataSize())-1).toStdString();};
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string()); // Started in the middle of a measure
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_WEAK), std::string());
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string("1.2"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_SILENT), std::string("2.1"));
+	time += 10000; // Very slow
+	CHECK_EQUAL(add(MidiSession::BEAT_STRONG), std::string("2.2"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("3.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_START), std::string("1.1")); // Stopped, then started again
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE|MidiSession::BEAT_SILENT), std::string("2.1"));
+	pCurve->addSong(time, "Song");
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	pCurve->clear();
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+
+	// YARG does not tell when it starts
+	pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("2.1"));
+	time += 10000;
+	CHECK_EQUAL(add(MidiSession::BEAT_MEASURE), std::string("1.1"));
+
+	// The real metronome, started twice
+	FakeAudioOutput::Installer installer;
+	pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Metronome"));
+	pCurve->clear();
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	for (int start=0; start<2; ++start)
+	{
+		pMetronome->setRunning(true);
+		FakeAudioOutput::pInstance.load()->play(48000*3, PortMidiLibrary::now()); // 120 bpm, 6 beats
+		bench.wait(20);
+		pMetronome->setRunning(false);
+		bench.wait(50);
+	}
+	QStringList numbers;
+	for (int i=0; i<int(pCurve->dataSize()); ++i)
+	{
+		numbers << pCurve->getNumber(i);
+	}
+	CHECK_EQUAL(numbers.join(" ").toStdString(), std::string("1.1 1.2 1.3 1.4 2.1 2.2 1.1 1.2 1.3 1.4 2.1 2.2"));
+}
+
+/**
+ * @return Labels separated by commas, with their time, and a star for a reminder
+ */
+static std::string getLabels(const BeatCurve& curve, double begin, double end)
+{
+	bool bReminder = false;
+	QStringList result;
+	for (const BeatCurve::Label& label : curve.getRhythmLabels(begin, end, bReminder))
+	{
+		result << QString("%1%2 %3").arg(result.isEmpty() && bReminder ? "*" : "").arg(label.time).arg(label.text);
+	}
+	return result.join(", ").toStdString();
+}
+
+TEST(graphwindow, "tempo and time signature of the song in the graph")
 {
 	WindowBench bench;
 	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
-	const auto clickOnGrid = [&](bool bExpected) // In the menu of the graph
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	for (int i=0; i<40; ++i)
 	{
-		bool bFound = false;
+		pCurve->addBeat(1000+i*500, i%4 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE); // Measures every 2 s from 1000
+	}
+	CHECK_EQUAL(getLabels(*pCurve, 0, 30000), std::string());
+	pCurve->addRhythm(9000, SongRhythm(145, 7, 4));
+	pCurve->addRhythm(1000, SongRhythm(120, 4, 4)); // Always sorted
+	CHECK_EQUAL(getLabels(*pCurve, 0, 5000), std::string("1000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 0, 10000), std::string("1000 120 bpm  4/4, 9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 0, 900), std::string());
+
+	// Reminder on the first visible measure
+	CHECK_EQUAL(getLabels(*pCurve, 1001, 5000), std::string("*3000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 3000, 5000), std::string("*3000 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 3001, 4900), std::string());
+	CHECK_EQUAL(getLabels(*pCurve, 7001, 10000), std::string("9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 5001, 10000), std::string("*7000 120 bpm  4/4, 9000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 9001, 14000), std::string("*11000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 16900, 20000), std::string("*17000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 17001, 20000), std::string()); // The last measure is not finished
+	CHECK_EQUAL(getLabels(*pCurve, 50000, 60000), std::string());
+
+	// Next song: not known before the end of its first measure
+	pCurve->addRhythm(12000, SongRhythm());
+	CHECK_EQUAL(getLabels(*pCurve, 9001, 14000), std::string("*11000 145 bpm  7/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 12500, 18000), std::string());
+
+	pCurve->setOffset(-30);
+	CHECK_EQUAL(getLabels(*pCurve, 960, 5000), std::string("970 120 bpm  4/4"));
+	CHECK_EQUAL(getLabels(*pCurve, 971, 5000), std::string("*2970 120 bpm  4/4"));
+	pCurve->setOffset(0);
+
+	// Really drawn at the top of the line
+	const auto isDrawn = [&](int time)
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, 500, 5500);
+		pPlot->replot();
+		pPlot->updateLayout();
+		const QImage image = pPlot->canvas()->grab().toImage();
+		const QPoint position(int(pPlot->transform(QwtPlot::xBottom, time))+3, QFontMetrics(pPlot->canvas()->font()).height()+11); // Left border of the label
+		const QColor color = image.pixelColor(position*image.devicePixelRatio());
+		return std::abs(color.red()-40)<=4 && std::abs(color.green()-40)<=4 && std::abs(color.blue()-40)<=4;
+	};
+	CHECK(isDrawn(1000));
+	CHECK(!isDrawn(5000));
+	pCurve->clear();
+	CHECK_EQUAL(getLabels(*pCurve, 0, 30000), std::string());
+
+	// From the messages of the game to the session
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	qint64 now = 1000;
+	const auto play = [&](int beatCount, int measureCount, float bpm, bool bSong=true)
+	{
+		for (int i=0; i<beatCount*measureCount; ++i)
+		{
+			QByteArray datagram(66, 0);
+			datagram.replace(0, 4, "GRAY");
+			datagram[4] = 5;
+			datagram[6] = 2;
+			datagram[7] = bSong;
+			std::memcpy(datagram.data()+9, &bpm, sizeof(bpm));
+			datagram[40] = char(i%beatCount ? 1 : 0);
+			pListener->processDatagram(datagram, QHostAddress::LocalHost, now);
+			now += qRound64(60000/bpm);
+			bench.wait(5);
+		}
+	};
+	const auto getTexts = [&]()
+	{
+		QStringList result;
+		bool bReminder;
+		for (const BeatCurve::Label& label : pCurve->getRhythmLabels(-1, 1e9, bReminder))
+		{
+			int index = 0;
+			while (index<int(pCurve->dataSize()) && pCurve->x(index)!=label.time)
+			{
+				++index;
+			}
+			result << QString("%1: %2").arg(index).arg(label.text); // Exactly on this beat
+		}
+		return result.join(", ").toStdString();
+	};
+	play(4, 2, 150);
+	bench.send(0x99, inputNote(Pad::SNARE), 100); // The session begins here
+	play(4, 1, 152); // Too small to be displayed
+	play(7, 2, 150);
+	play(4, 2, 150);
+	const std::string expected = "0: 150 bpm  4/4, 12: 150 bpm  7/4, 26: 150 bpm  4/4";
+	CHECK_EQUAL(getTexts(), expected);
+	play(1, 1, 150, false); // Loading
+	play(4, 2, 150);
+	CHECK_EQUAL(getTexts(), expected+", 34: 150 bpm  4/4"); // Next song
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK_EQUAL(getTexts(), std::string("34: 150 bpm  4/4, 4: 150 bpm  7/4, 18: 150 bpm  4/4, 26: 150 bpm  4/4")); // The first beats are not in the session
+	pCurve->setVisible(false);
+}
+
+TEST(graphwindow, "verses and choruses in the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	qint64 now = 1000;
+	const auto send = [&](int beat, int light)
+	{
+		QByteArray datagram(66, 0);
+		datagram.replace(0, 4, "GRAY");
+		datagram[4] = 5;
+		datagram[6] = 2;
+		datagram[7] = 1;
+		datagram[13] = char(light);
+		datagram[40] = char(beat);
+		pListener->processDatagram(datagram, QHostAddress::LocalHost, now += 500);
+	};
+	send(3, 0);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	send(0, 5); // With the first beat of a measure
+	bench.wait(600);
+	send(0, 2);
+	CHECK_EQUAL(int(pCurve->getSections().size()), 2);
+	CHECK_EQUAL(pCurve->getSections()[0].second, int(MidiSession::SECTION_VERSE));
+	CHECK_EQUAL(pCurve->getSections()[1].second, int(MidiSession::SECTION_CHORUS));
+	for (int i=0; i<2; ++i)
+	{
+		CHECK(std::abs(pCurve->getSections()[i].first-pCurve->x(i))<=5);
+	}
+	const std::vector<std::pair<int, int>> sections = pCurve->getSections();
+	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK(pCurve->getSections()==sections);
+
+	// All the previous sections are sent at once when the song starts in the middle
+	pCurve->clear();
+	CHECK(pCurve->getSections().empty());
+	for (int i=0; i<9; ++i)
+	{
+		pCurve->addSection(1000+i*11, i%2);
+	}
+	pCurve->addSection(3000, MidiSession::SECTION_CHORUS);
+	pCurve->addSection(3600, 99);
+	CHECK(pCurve->getSections()==(std::vector<std::pair<int, int>>{{1088, MidiSession::SECTION_VERSE}, {3000, MidiSession::SECTION_CHORUS}}));
+
+	// Color of the lines, with the offset
+	pCurve->setOffset(200);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 5000);
+	pPlot->replot();
+	pPlot->updateLayout();
+	const QImage image = pPlot->canvas()->grab().toImage();
+	const auto hasColor = [&](int time, const QColor& color)
+	{
+		const int x = qRound(pPlot->transform(QwtPlot::xBottom, time));
+		const int y = image.height()/2+3;
+		return image.pixelColor(x, y)==color || image.pixelColor(x-1, y)==color || image.pixelColor(x+1, y)==color;
+	};
+	CHECK(hasColor(1288, QColor(110, 190, 255)));
+	CHECK(hasColor(3200, QColor(255, 120, 200)));
+	pCurve->setVisible(false);
+}
+
+TEST(graphwindow, "options of the songs in the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	BeatCurve* pCurve = dynamic_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	pCurve->setVisible(true);
+	for (int i=0; i<9; ++i)
+	{
+		pCurve->addBeat(1000+i*500, i%4 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE);
+	}
+	pCurve->addRhythm(1000, SongRhythm(120, 4, 4));
+	pCurve->addSection(3000, MidiSession::SECTION_CHORUS);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 5000);
+
+	const auto getDisplay = [&]() // "R" for the tempo, "S" for the chorus
+	{
+		pPlot->replot();
+		pPlot->updateLayout();
+		const QImage image = pPlot->canvas()->grab().toImage();
+		const QPoint label(int(pPlot->transform(QwtPlot::xBottom, 1000))+3, QFontMetrics(pPlot->canvas()->font()).height()+11);
+		const QColor background = image.pixelColor(label*image.devicePixelRatio());
+		std::string result;
+		if (std::abs(background.red()-40)<=4 && std::abs(background.green()-40)<=4 && std::abs(background.blue()-40)<=4)
+		{
+			result += "R";
+		}
+		const int x = qRound(pPlot->transform(QwtPlot::xBottom, 3000));
+		for (int i=x-1; i<=x+1; ++i)
+		{
+			if (image.pixelColor(i, image.height()/2+3)==QColor(255, 120, 200))
+			{
+				return result+"S";
+			}
+		}
+		return result;
+	};
+	std::vector<std::string> displays(1, getDisplay());
+
+	QTimer timer;
+	Test::isDialogExpected() = true;
+	QObject::connect(&timer, &QTimer::timeout, &timer, [&]()
+	{
+		if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
+			QCheckBox* pRhythms = pDialog->findChild<QCheckBox*>("checkBoxSongRhythms");
+			QCheckBox* pSections = pDialog->findChild<QCheckBox*>("checkBoxSongSections");
+			CHECK(pRhythms->isChecked() && pSections->isChecked());
+			for (QCheckBox* pBox : {pRhythms, pSections, pRhythms})
+			{
+				pBox->click();
+				displays.push_back(getDisplay());
+			}
+			pDialog->accept();
+		}
+	});
+	timer.start(5);
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(displays, (std::vector<std::string>{"RS", "S", "", "R"}));
+	CHECK(QSettings().value("SongRhythms").toBool());
+	CHECK(!QSettings().value("SongSections").toBool());
+	CHECK_EQUAL(int(pCurve->getSections().size()), 1); // Only hidden
+	pCurve->setVisible(false);
+}
+
+/**
+ * Plays in the window that learns the double hits, without waiting.
+ */
+struct DoubleHitPlayer
+{
+	std::function<void(const MidiMessage&)> send;
+	DoubleHitLearnDlg* pDialog;
+	int note;
+	int time;
+
+	void hit(int delay, int hitNote, int velocity)
+	{
+		send(MidiMessage(time+delay, 0x99, hitNote, velocity));
+	}
+
+	void silence()
+	{
+		QMetaObject::invokeMethod(pDialog, "onSilence");
+		time += 1200;
+	}
+
+	void playSingles(bool bFalseHits)
+	{
+		for (int i=0; i<DoubleHitLearnDlg::HIT_COUNT; ++i)
+		{
+			hit(0, note, 115);
+			if (bFalseHits) {hit(30+i%3, note, 24);}
+			silence();
+		}
+	}
+
+	void count()
+	{
+		while (pDialog->getStep()==DoubleHitLearnDlg::STEP_COUNT_ROLL) {QMetaObject::invokeMethod(pDialog, "onCount");}
+	}
+
+	std::string getText(const char* szName) const {return pDialog->findChild<QLabel*>(szName)->text().toStdString();}
+	QPushButton* getButton(const char* szName) const {return pDialog->findChild<QPushButton*>(szName);}
+};
+
+TEST(graphwindow, "learning of the double hits")
+{
+	const Trigger::List triggers = createKit().getTriggers(); // Copy, the kit is temporary
+	DoubleHitLearnDlg dialog(triggers, 0, Qt::red, nullptr, nullptr); // Snare, without metronome
+	dialog.show();
+	const int note = triggers[0].inputNotes.at(0).midiNote;
+	const int otherNote = triggers[1].inputNotes.at(0).midiNote;
+	DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, note, 1000};
+
+	player.hit(0, note, 100); // Not started
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_READY);
+	CHECK(!player.getButton("pushButtonApply")->isVisible());
+	player.getButton("pushButtonStart")->click();
+	CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+
+	// The false hits of the other pads are not mistakes, but another pad alone is one
+	player.hit(0, note, 40);
+	CHECK_EQUAL(player.getText("labelTitle"), std::string("Wait..."));
+	CHECK(player.getText("labelHint").find("Hit harder")==0);
+	player.hit(10, otherNote, 20);
+	CHECK(player.getText("labelHint").find("Hit harder")==0);
+	player.silence();
+	player.hit(0, otherNote, 100);
+	CHECK(player.getText("labelHint").find("You hit ")==0);
+	player.hit(300, 5, 100);
+	CHECK(player.getText("labelHint").find("note 5")!=std::string::npos);
+
+	player.playSingles(true);
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL); // The first hit is also counted, the last one is ignored
+	player.count();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+	for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT; ++i, player.time+=100) {player.hit(0, note, 90);}
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(dialog.getResult().bFound);
+	CHECK_EQUAL(dialog.getResult().removedCount, dialog.getResult().falseCount);
+	CHECK_EQUAL(dialog.getResult().rollCount, int(DoubleHitLearnDlg::ROLL_COUNT));
+	CHECK_EQUAL(dialog.getResult().rollIgnoredCount, 0);
+	CHECK(player.getButton("pushButtonApply")->isVisible() && player.getButton("pushButtonApply")->isEnabled());
+
+	// Without a false hit, no roll and nothing to apply
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(false);
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(player.getText("labelTitle").find("No false hit")==0);
+	CHECK(!player.getButton("pushButtonApply")->isEnabled());
+
+	// Without the roll
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(true);
+	player.getButton("pushButtonNext")->click();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK(dialog.getResult().bFound);
+	CHECK_EQUAL(dialog.getResult().rollCount, 0);
+}
+
+TEST(graphwindow, "double strokes instead of a roll with the foot")
+{
+	const Trigger::List triggers = createKit().getTriggers();
+	int bassDrum = 0;
+	while (triggers[bassDrum].padType!=Pad::BASS_DRUM) {++bassDrum;}
+	DoubleHitLearnDlg dialog(triggers, bassDrum, QColor("#ff8000"), nullptr, nullptr);
+	dialog.show();
+	const int note = triggers[bassDrum].inputNotes.at(0).midiNote;
+	DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, note, 1000};
+	CHECK_EQUAL(player.getText("labelPad"), triggers[bassDrum].name.toStdString());
+	CHECK(dialog.findChild<QLabel*>("labelPad")->styleSheet().contains("#ff8000"));
+	CHECK(player.getText("labelText").find("roll")==std::string::npos);
+
+	player.getButton("pushButtonStart")->click();
+	player.playSingles(true);
+	CHECK(player.getText("labelTitle").find("double strokes")!=std::string::npos);
+	CHECK(player.getButton("pushButtonNext")->text().contains("double strokes"));
+	player.count();
+	CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->maximum(), int(DoubleHitLearnDlg::DOUBLE_COUNT));
+	for (int i=0; i<DoubleHitLearnDlg::DOUBLE_COUNT; ++i)
+	{
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+		player.hit(0, note, 100);
+		player.time += i%2 ? 900 : 150; // The pauses do not begin the step again
+	}
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+	CHECK_EQUAL(dialog.getResult().removedCount, dialog.getResult().falseCount);
+	CHECK_EQUAL(dialog.getResult().rollCount, int(DoubleHitLearnDlg::DOUBLE_COUNT));
+	CHECK_EQUAL(dialog.getResult().rollIgnoredCount, 0);
+	CHECK(player.getText("labelText").find("double strokes")!=std::string::npos);
+}
+
+TEST(graphwindow, "learning of the double hits with the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	Metronome metronome;
+	Rhythm rhythm;
+	rhythm.bpm = 133;
+	rhythm.beatCount = 3;
+	rhythm.volume = -10;
+	metronome.setRhythm(rhythm);
+	metronome.setRunning(true);
+	const Trigger::List triggers = createKit().getTriggers();
+	{
+		DoubleHitLearnDlg dialog(triggers, 0, Qt::red, &metronome, nullptr);
+		dialog.show();
+		QDoubleSpinBox* pTempo = dialog.findChild<QDoubleSpinBox*>("spinBoxTempo");
+		DoubleHitPlayer player{[&](const MidiMessage& message) {dialog.onMidiIn(message);}, &dialog, triggers[0].inputNotes.at(0).midiNote, 1000};
+		const auto beats = [&](int count)
+		{
+			for (int i=0; i<count; ++i, player.time+=1000) 
+			{
+				dialog.onBeat(player.time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+				dialog.onBeat(player.time+500, MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME); // Not counted
+			}
+		};
+		CHECK_EQUAL(metronome.getRhythm().bpm, 133.); // Not started
+		CHECK(pTempo->isVisible());
+
+		player.getButton("pushButtonStart")->click();
+		WindowBench::wait(20);
+		CHECK(metronome.isRunning());
+		CHECK_EQUAL(metronome.getRhythm().bpm, 60.);
+		CHECK_EQUAL(metronome.getRhythm().beatCount, 4);
+		CHECK_EQUAL(int(metronome.getRhythm().getClicks().size()), 8); // With the soft clicks
+		CHECK_EQUAL(metronome.getRhythm().volume, -10);
+		pTempo->setValue(65); // Used at once
+		CHECK_EQUAL(metronome.getRhythm().bpm, 65.);
+		pTempo->setValue(60);
+		dialog.onBeat(player.time, 0, MidiSession::SOURCE_YARG);
+		player.hit(0, player.note, 110); // Too early
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Get ready..."));
+		for (int i=4; i>0; --i)
+		{
+			beats(1);
+			CHECK_EQUAL(player.getText("labelTitle"), "Get ready: "+std::to_string(i));
+		}
+		player.hit(-950, player.note, 110); // On the last click of the count
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_HITS);
+		WindowBench::wait(550); // The hits are on the next click
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("One strong hit on each beat"));
+
+		// Retry after a mistake, also when the count is not finished
+		for (int count : {4, 2})
+		{
+			player.hit(0, player.note, 110);
+			CHECK_EQUAL(player.getButton("pushButtonStart")->text().toStdString(), std::string("Retry"));
+			CHECK(player.getButton("pushButtonStart")->isVisible());
+			player.getButton("pushButtonStart")->click();
+			WindowBench::wait(20);
+			CHECK(metronome.isRunning());
+			CHECK_EQUAL(player.getText("labelTitle"), std::string("Get ready..."));
+			CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+			beats(count);
+		}
+		beats(2);
+		WindowBench::wait(550);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		player.playSingles(true);
+
+		// The metronome is only used for the count of the roll
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Well done! Stop, a roll is next"));
+		for (int i=4; i>0; --i)
+		{
+			beats(1);
+			CHECK_EQUAL(player.getText("labelTitle"), "Well done! Stop, a roll is next: "+std::to_string(i));
+		}
+		WindowBench::wait(200);
+		CHECK(metronome.isRunning()); // The last click is heard
+		WindowBench::wait(350);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_ROLL);
+		CHECK(!metronome.isRunning());
+		for (int i=0; i<DoubleHitLearnDlg::ROLL_COUNT; ++i, player.time+=100) {player.hit(0, player.note, 90);}
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_RESULT);
+		CHECK(dialog.getResult().bFound);
+		CHECK_EQUAL(dialog.getResult().hitCount, int(DoubleHitLearnDlg::HIT_COUNT));
+		CHECK_EQUAL(dialog.getResult().falseCount, int(DoubleHitLearnDlg::HIT_COUNT));
+
+		// Again with another tempo, then the sound device is lost: the window tells when to hit
+		pTempo->setValue(50);
+		player.getButton("pushButtonStart")->click();
+		CHECK_EQUAL(metronome.getRhythm().bpm, 50.);
+		beats(4);
+		WindowBench::wait(650); // Slower
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+		metronome.setRunning(false);
+		WindowBench::wait(20);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+		player.playSingles(true);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_ROLL);
+		player.count();
+		player.getButton("pushButtonNext")->click();
+		CHECK(dialog.getResult().bFound);
+
+		// Same thing during the count
+		player.getButton("pushButtonStart")->click();
+		WindowBench::wait(20);
+		CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_COUNT_HITS);
+		metronome.setRunning(false);
+		WindowBench::wait(20);
+		CHECK_EQUAL(player.getText("labelTitle"), std::string("Hit!"));
+	}
+	CHECK(metronome.isRunning());
+	CHECK_EQUAL(metronome.getRhythm().bpm, 133.);
+	CHECK_EQUAL(metronome.getRhythm().beatCount, 3);
+
+	// The user does not want the sound of the metronome
+	metronome.setRunning(false);
+	rhythm.bSound = false;
+	metronome.setRhythm(rhythm);
+	DoubleHitLearnDlg dialog(triggers, 0, Qt::red, &metronome, nullptr);
+	dialog.show();
+	CHECK(!dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->isVisible());
+	dialog.findChild<QPushButton*>("pushButtonStart")->click();
+	CHECK_EQUAL(dialog.getStep(), DoubleHitLearnDlg::STEP_HITS);
+	CHECK(!metronome.isRunning());
+}
+
+TEST(graphwindow, "the learned double hits change the selected trigger")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	const double tempo = pMetronome->getRhythm().bpm;
+	Test::isDialogExpected() = true;
+
+	// The drum kit is not started: its hits can't be received
+	bench.clickOnRun("Running");
+	bool bRefused = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+		pDialog->findChild<TriggerTableView*>()->selectRow(0);
 		QTimer::singleShot(50, [&]()
 		{
-			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+			if (QMessageBox* pMessage = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
 			{
-				if (pAction->text()=="Grid")
-				{
-					bFound = true;
-					CHECK_EQUAL(pAction->isChecked(), bExpected);
-					pAction->trigger();
-				}
+				bRefused = pMessage->text().contains("click on Start");
 			}
-			if (pMenu)
+			QApplication::activeModalWidget()->close();
+		});
+		pDialog->findChild<QPushButton*>("pushButtonLearn")->click();
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	CHECK(bRefused);
+	bench.clickOnRun("Start");
+	bench.wait(30);
+
+	bool bUsed = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+		TriggerTableView* pTable = pDialog->findChild<TriggerTableView*>();
+		const TriggerItemModel* pModel = static_cast<TriggerItemModel*>(pTable->model());
+		QPushButton* pButton = pDialog->findChild<QPushButton*>("pushButtonLearn");
+		pTable->setCurrentIndex(QModelIndex());
+		CHECK(!pButton->isEnabled());
+		int row = 0;
+		while (pModel->getTriggers()[row].padType!=Pad::TOM1) {++row;}
+		pTable->selectRow(row);
+		CHECK(pButton->isEnabled());
+
+		int count = 0;
+		const auto learn = [&](const char* szLastButton, const std::function<void()>& open)
+		{
+			QTimer::singleShot(50, [&]()
 			{
-				pMenu->close();
+				if (DoubleHitLearnDlg* pLearn = qobject_cast<DoubleHitLearnDlg*>(QApplication::activeModalWidget()))
+				{
+					++count;
+					DoubleHitPlayer player{[&](const MidiMessage& message) {pDialog->forwardMidiIn(message);}, pLearn, inputNote(Pad::TOM1), 100000};
+					player.getButton("pushButtonStart")->click();
+					CHECK_EQUAL(pMetronome->getRhythm().bpm, 60.);
+					FakeAudioOutput::pInstance.load()->play(48000*39/10, PortMidiLibrary::now()); // 4 real clicks
+					bench.wait(600);
+					CHECK_EQUAL(pLearn->getStep(), DoubleHitLearnDlg::STEP_HITS);
+					player.playSingles(true);
+					player.count();
+					player.getButton("pushButtonNext")->click();
+					player.getButton(szLastButton)->click();
+				}
+			});
+			open();
+		};
+		learn("pushButtonCancel", [&]() {pButton->click();});
+		CHECK_EQUAL(count, 1);
+		CHECK_EQUAL(pModel->getTriggers()[row].retrigLevel, 0);
+		learn("pushButtonApply", [&]() {emit pTable->learnRequested();}); // Same thing with the menu
+		CHECK_EQUAL(count, 2);
+		const Trigger& trigger = pModel->getTriggers()[row];
+		CHECK(trigger.retrigLevel>=25 && trigger.retrigWindow>=50 && trigger.maskTime==0);
+		for (const Trigger& other : pModel->getTriggers())
+		{
+			if (other.padType!=Pad::TOM1 && other.padType!=Pad::TOM2) {CHECK_EQUAL(other.retrigLevel, 0);} // TOM2: see WindowBench
+		}
+		bUsed = true;
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK(bUsed);
+	CHECK(!pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, tempo);
+}
+
+TEST(graphwindow, "points displayed in the graph")
+{
+	TimeIndex index;
+	CHECK(index.getRange(0, 100).isEmpty());
+
+	// Some points are late, like the beats of a song
+	std::vector<double> times;
+	for (int i=0; i<2000; ++i)
+	{
+		times.push_back(i*10-(i%7==3 ? 45 : 0));
+		index.add(times.back());
+	}
+	bool bComplete = true;
+	bool bNeighbours = true;
+	bool bShort = true;
+	for (int begin=-500; begin<21000; begin+=333)
+	{
+		for (int length : {0, 7, 100, 5000})
+		{
+			const TimeIndex::Range range = index.getRange(begin, begin+length);
+			for (int i=0; i<int(times.size()); ++i)
+			{
+				bComplete = bComplete && (times[i]<begin || times[i]>begin+length || (i>=range.from && i<=range.to));
+			}
+			bNeighbours = bNeighbours && (range.from==0 || times[range.from]<begin) && (range.to==int(times.size())-1 || times[range.to]>begin+length);
+			bShort = bShort && range.to-range.from<=length/10+20;
+		}
+	}
+	CHECK(bComplete);
+	CHECK(bNeighbours);
+	CHECK(bShort);
+	index.clear();
+	CHECK(index.getRange(0, 100).isEmpty());
+}
+
+TEST(graphwindow, "a long session is drawn like a short one")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	HiHatPositionCurve* pPosition = dynamic_cast<HiHatPositionCurve*>(bench.getCurve("Hi Hat Position"));
+	EProPlotCurve* pHiHat = dynamic_cast<EProPlotCurve*>(bench.getCurve("Hi-hat"));
+	EProPlotCurve* pSnare = dynamic_cast<EProPlotCurve*>(bench.getCurve("Snare"));
+	pPosition->activateFootCancel(true);
+	pPosition->showFootCancelLayers(true);
+	const auto getImage = [&](int begin, int end)
+	{
+		pPlot->clear();
+		pPosition->setHiHatState(HiHatPositionCurve::HHS_CLOSED);
+		for (int t=begin; t<end; t+=20)
+		{
+			pPosition->setHiHatState(HiHatPositionCurve::HiHatState(t/400%4));
+			pPosition->add(QPointF(t, 20+t/20%50*2));
+			if (t%400==0)
+			{
+				pPosition->addFootCancelInfo(t+100, 150, 90);
+				pHiHat->add(QPointF(t+50, 100));
+				pSnare->add(QPointF(t+7, 80));
+			}
+		}
+		pPlot->setAxisScale(QwtPlot::xBottom, 100007, 105007);
+		pPlot->replot();
+		pPlot->updateLayout();
+		return pPlot->canvas()->grab().toImage();
+	};
+
+	for (bool bLanes : {true, false})
+	{
+		pPlot->setLanesVisible(bLanes);
+		const QImage expected = getImage(97600, 107200); // A little more than the visible part
+		CHECK(getImage(0, 200000)==expected);
+		CHECK(getImage(0, 97600)!=expected);
+	}
+}
+
+TEST(graphwindow, "scrolling of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto getTimes = [&]() {return pPlot->axisScaleDiv(QwtPlot::xBottom).interval();};
+	const auto hit = [&]() // Returns its time
+	{
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(120);
+		for (const QwtPlotItem* pItem : pPlot->itemList(QwtPlotItem::Rtti_PlotCurve))
+		{
+			const QwtPlotCurve* pCurve = static_cast<const QwtPlotCurve*>(pItem);
+			if (pCurve->title().text()=="Snare" && pCurve->dataSize()>0)
+			{
+				return pCurve->sample(int(pCurve->dataSize())-1).x();
+			}
+		}
+		CHECK(false);
+		return 0.;
+	};
+
+	// In the settings, the wheel does not change it
+	const auto select = [&](int before, int after)
+	{
+		Test::isDialogExpected() = true;
+		bool bUsed = false;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&]()
+		{
+			if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+			{
+				timer.stop();
+				QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeWidget");
+				pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_CURVE));
+				QComboBox* pScrolling = pDialog->findChild<QComboBox*>("comboBoxScrolling");
+				CHECK(pScrolling->isVisible());
+				CHECK_EQUAL(pScrolling->currentIndex(), before);
+				for (int delta : {-120, 120})
+				{
+					QWheelEvent wheelEvent(QPointF(5, 5), pScrolling->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+					QApplication::sendEvent(pScrolling, &wheelEvent);
+					CHECK_EQUAL(pScrolling->currentIndex(), before);
+				}
+				pScrolling->setCurrentIndex(after);
+				emit pScrolling->activated(after);
+				bUsed = true;
+				pDialog->accept();
 			}
 		});
-		const QPoint position(300, 60);
-		QMouseEvent event(QEvent::MouseButtonPress, position, pPlot->mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
-		QApplication::sendEvent(pPlot, &event);
-		CHECK(bFound);
+		timer.start(5);
+		bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+		Test::isDialogExpected() = false;
+		CHECK(bUsed);
 	};
+
+	// By default a new page starts with the hit that does not fit
+	hit();
+	CHECK_EQUAL(getTimes().minValue(), 0.);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 50); // Zoom
+	pPlot->replot();
+	double time = hit();
+	CHECK_EQUAL(getTimes().minValue(), std::floor(time));
+	CHECK_EQUAL(getTimes().width(), 50.);
+
+	select(0, 1);
+	pPlot->setAxisScale(QwtPlot::xBottom, 0, 400);
+	pPlot->replot();
+	double previous = 0;
+	for (int i=0; i<6; ++i)
+	{
+		time = hit();
+		CHECK(getTimes().maxValue()>=time);
+		CHECK(std::abs(getTimes().width()-400)<0.01);
+		if (getTimes().minValue()>0)
+		{
+			CHECK(getTimes().maxValue()-time<=10); // On the right
+			CHECK(time-previous>350 || getTimes().contains(previous)); // Still visible, unless the computer is slow
+		}
+		else
+		{
+			CHECK(time<=400);
+		}
+		previous = time;
+	}
+	CHECK(time>400);
+
+	// The graph also moves when the pedal does not stop
+	struct PaintCounter : public QObject
+	{
+		int count = 0;
+		virtual bool eventFilter(QObject*, QEvent* pEvent) override {count += pEvent->type()==QEvent::Paint ? 1 : 0; return false;}
+	} counter;
+	pPlot->canvas()->installEventFilter(&counter);
+	const double before = getTimes().maxValue();
+	for (int i=0; i<60; ++i)
+	{
+		bench.send(0xB9, 4, i%2 ? 40+i : 80);
+		bench.wait(5);
+	}
+	CHECK(counter.count>=5);
+	CHECK(getTimes().maxValue()>before+200);
+	pPlot->canvas()->removeEventFilter(&counter);
+
+	// The hits are also on the right without zoom. At the beginning the graph is filled from the left
+	QMetaObject::invokeMethod(pPlot, "onResetZoom");
+	CHECK_EQUAL(getTimes().width(), 5000.);
+	CHECK(getTimes().contains(time));
+	bench.clickOnRun("Running");
+	bench.clickOnRun("Start");
+	bench.wait(30);
+	hit();
+	CHECK_EQUAL(getTimes().minValue(), 0.);
+	CHECK_EQUAL(getTimes().maxValue(), 5000.);
+
+	select(1, 0);
+	CHECK(!QSettings().value("ContinuousScrolling").toBool());
+}
+
+TEST(graphwindow, "times of a long session")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto getLabel = [&](double value) {return pPlot->axisScaleDraw(QwtPlot::xBottom)->label(value).text();};
+	const QLocale locale;
+	for (int time : {0, 5000, 999000, 1200000, 1201500, 1200050, 1234567, 36000000})
+	{
+		CHECK_EQUAL(getLabel(time).toStdString(), locale.toString(time).toStdString());
+	}
+	CHECK_EQUAL(getLabel(1200000.5).toStdString(), locale.toString(1200000.5, 'f', 1).toStdString());
+	CHECK_EQUAL(getLabel(0.1+0.2).toStdString(), locale.toString(0.3, 'f', 1).toStdString()); // Without rounding error
+
+	// All the labels of the axis are different
+	for (double length : {5000., 200., 5.})
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, 1200000, 1200000+length);
+		pPlot->replot();
+		QStringList labels;
+		for (double tick : pPlot->axisScaleDiv(QwtPlot::xBottom).ticks(QwtScaleDiv::MajorTick))
+		{
+			labels << getLabel(tick);
+		}
+		CHECK(labels.size()>=3);
+		CHECK_EQUAL(labels.removeDuplicates(), 0);
+	}
+}
+
+TEST(graphwindow, "zoom of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	QWidget* pCanvas = pPlot->canvas();
+	const auto getTimeAt = [&](double x) {return pPlot->canvasMap(QwtPlot::xBottom).invTransform(x);};
+	const auto getWidth = [&](QwtAxisId axis) {return pPlot->axisScaleDiv(axis).interval().width();};
+	const auto isNear = [](double a, double b) {return std::abs(a-b)<0.01;};
+	const auto turnWheel = [&](double x, int delta)
+	{
+		const QPointF position(x, pCanvas->height()/3);
+		QWheelEvent event(position, pCanvas->mapToGlobal(position), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(pCanvas, &event);
+		QApplication::processEvents();
+	};
+
+	for (const char* szMode : {"buttonLanes", "buttonClassic"})
+	{
+		bench.pWindow->findChild<QPushButton*>(szMode)->click();
+		bench.wait(30);
+		for (double position : {0.1, 0.5, 0.9})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+			pPlot->replot();
+			const double x = std::floor(pCanvas->width()*position);
+			const double time = getTimeAt(x);
+			for (int delta : {120, 120, -120, 60}) // Forward to zoom in
+			{
+				const double width = getWidth(QwtPlot::xBottom);
+				turnWheel(x, delta);
+				CHECK(isNear(getWidth(QwtPlot::xBottom), width*std::pow(0.9, delta/120.)));
+				CHECK(isNear(getTimeAt(x), time)); // The time under the mouse does not move
+				CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).lowerBound(), 0.);
+				CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).upperBound(), 127.);
+			}
+		}
+	}
+
+	// Ctrl + drag and middle button: only the time too
+	const auto drag = [&](Qt::MouseButton button, Qt::KeyboardModifiers modifiers, const QPoint& from, const QPoint& to)
+	{
+		const auto send = [&](QEvent::Type type, const QPoint& position, Qt::MouseButton changed, Qt::MouseButtons buttons)
+		{
+			QMouseEvent event(type, position, pCanvas->mapToGlobal(position), changed, buttons, modifiers);
+			QApplication::sendEvent(pCanvas, &event);
+		};
+		send(QEvent::MouseButtonPress, from, button, button);
+		send(QEvent::MouseMove, (from+to)/2, Qt::NoButton, button);
+		send(QEvent::MouseMove, to, Qt::NoButton, button);
+		send(QEvent::MouseButtonRelease, to, button, Qt::NoButton);
+		QApplication::processEvents();
+	};
+	for (const char* szMode : {"buttonLanes", "buttonClassic"})
+	{
+		bench.pWindow->findChild<QPushButton*>(szMode)->click();
+		bench.wait(30);
+		for (bool bZoom : {true, false})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+			pPlot->replot();
+			const QPoint from(100, 60);
+			const QPoint to(250, 200);
+			const double first = getTimeAt(from.x());
+			const double last = getTimeAt(to.x());
+			drag(bZoom ? Qt::LeftButton : Qt::MiddleButton, bZoom ? Qt::ControlModifier : Qt::NoModifier, from, to);
+			const QwtInterval times = pPlot->axisScaleDiv(QwtPlot::xBottom).interval();
+			CHECK(std::abs(times.minValue()-(bZoom ? first : 10000-(last-first)))<20);
+			CHECK(std::abs(times.width()-(bZoom ? last-first : 5000))<20);
+			CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).lowerBound(), 0.);
+			CHECK_EQUAL(pPlot->axisScaleDiv(QwtPlot::yLeft).upperBound(), 127.);
+		}
+	}
+
+	// Double-click: default length, around the mouse too
+	for (double start : {10000., 100.})
+	{
+		for (int x : {60, 300})
+		{
+			pPlot->setAxisScale(QwtPlot::xBottom, start, start+800);
+			pPlot->replot();
+			const double time = getTimeAt(x);
+			bench.sendMouse(QEvent::MouseButtonPress, QPoint(x, 60));
+			bench.sendMouse(QEvent::MouseButtonRelease, QPoint(x, 60));
+			CHECK(isNear(getWidth(QwtPlot::xBottom), 800));
+			bench.sendMouse(QEvent::MouseButtonDblClick, QPoint(x, 60));
+			bench.sendMouse(QEvent::MouseButtonRelease, QPoint(x, 60));
+			QApplication::processEvents();
+			CHECK(isNear(getWidth(QwtPlot::xBottom), 5000));
+			CHECK(isNear(getTimeAt(x), time) || start<1000);
+			CHECK((pPlot->axisScaleDiv(QwtPlot::xBottom).lowerBound()==0)==(start<1000)); // Nothing before 0
+			CHECK_EQUAL(getWidth(QwtPlot::yLeft), 127.);
+		}
+	}
+
+	// Same width everywhere, with or without a label on the border
+	pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+	pPlot->replot();
+	const double right = pPlot->canvasMap(QwtPlot::xBottom).p2();
+	for (int start=10000; start<=12000; start+=130)
+	{
+		pPlot->setAxisScale(QwtPlot::xBottom, start, start+5000);
+		pPlot->replot();
+		QApplication::processEvents();
+		CHECK_EQUAL(pPlot->canvasMap(QwtPlot::xBottom).p2(), right);
+	}
+
+	// With the keyboard, around the middle
+	pPlot->setAxisScale(QwtPlot::xBottom, 10000, 15000);
+	pPlot->replot();
+	QKeyEvent event(QEvent::KeyPress, Qt::Key_Plus, Qt::NoModifier, "+");
+	QApplication::sendEvent(pCanvas, &event);
+	CHECK(isNear(pPlot->axisScaleDiv(QwtPlot::xBottom).lowerBound(), 10250));
+	CHECK(isNear(pPlot->axisScaleDiv(QwtPlot::xBottom).upperBound(), 14750));
+	CHECK_EQUAL(getWidth(QwtPlot::yLeft), 127.);
+}
+
+TEST(graphwindow, "grid of the graph")
+{
+	WindowBench bench;
+	EProPlot* pPlot = bench.pWindow->findChild<EProPlot*>();
+	const auto clickOnGrid = [&](bool bExpected) {CHECK_EQUAL(bench.clickInGraphMenu("Grid"), int(bExpected));};
 	const auto loadFile = [&](bool bOldFile)
 	{
 		std::ifstream ifs(QSettings().value("UserSettingsFile").toString().toStdString().c_str());
@@ -1165,6 +2936,44 @@ TEST(window, "grid of the graph")
 	CHECK(!loadFile(false));
 }
 
+TEST(graphwindow, "the displayed curves are kept without saving the configuration")
+{
+	const QString BEATS = "Songs and beats (YARG)";
+	YargListener::listenAddress = QHostAddress::LocalHost;
+	YargListener::listenPort = 0;
+	{
+		WindowBench bench;
+		CHECK_EQUAL(bench.clickInGraphMenu(BEATS), 0);
+		CHECK_EQUAL(bench.clickInGraphMenu("Snare"), 1);
+		CHECK_EQUAL(bench.clickInGraphMenu("Grid"), 0);
+	}
+	{
+		// This file is new and has the default curves
+		WindowBench bench(QKeySequence(), false, true);
+		CHECK(bench.getCurve(BEATS)->isVisible());
+		CHECK(!bench.getCurve("Snare")->isVisible());
+		CHECK(bench.getCurve("Ride")->isVisible());
+		CHECK(bench.pWindow->findChild<EProPlot*>()->isGridVisible());
+		CHECK(bench.pWindow->findChild<YargListener*>()->isListening());
+		CHECK_EQUAL(bench.clickInGraphMenu(BEATS), 1);
+	}
+	{
+		WindowBench bench(QKeySequence(), false, true);
+		CHECK(!bench.getCurve(BEATS)->isVisible());
+		CHECK(!bench.getCurve("Snare")->isVisible());
+	}
+	WindowBench bench;
+	CHECK(bench.getCurve("Snare")->isVisible());
+
+	// Saved by a version with less curves: the new ones are not changed
+	UserSettings settings;
+	settings.restoreCurveVisibility("01");
+	CHECK(settings.isCurveVisible(UserSettings::CURVE_HIHAT_CONTROL));
+	CHECK(!settings.isCurveVisible(UserSettings::CURVE_HIHAT_ACCELERATION));
+	CHECK(settings.isCurveVisible(UserSettings::CURVE_HIHAT));
+	CHECK(!settings.isCurveVisible(UserSettings::CURVE_BEATS));
+}
+
 TEST(window, "a click on a cross shows the trigger that ignored the hit")
 {
 	WindowBench bench;
@@ -1189,15 +2998,9 @@ TEST(window, "a click on a cross shows the trigger that ignored the hit")
 	CHECK_EQUAL(settings.count, 1);
 
 	// The clock starts again at 0, but the history of the hits goes on
-	for (const char* text : {"Stop", "Start"})
+	for (const char* szText : {"Running", "Start"})
 	{
-		for (QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>())
-		{
-			if (pButton->text()==text)
-			{
-				pButton->click();
-			}
-		}
+		bench.clickOnRun(szText);
 		bench.wait(20);
 	}
 	bench.send(0x99, inputNote(Pad::TOM2), 110);
@@ -1221,13 +3024,97 @@ TEST(window, "a click on a cross shows the trigger that ignored the hit")
 	CHECK_EQUAL(settings.count, 3);
 }
 
+TEST(window, "the settings go back to the last hits, and are saved in their files")
+{
+	WindowBench bench;
+	Test::isDialogExpected() = true;
+	bool bUsed = false;
+	QTimer::singleShot(100, [&]()
+	{
+		SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+		if (!pDialog)
+		{
+			return;
+		}
+
+		// The last hit is visible again as soon as the user plays
+		for (int i=0; i<40; ++i)
+		{
+			FakePortMidi::input.push_back(FakePortMidi::Message{0, 0x99, inputNote(Pad::SNARE), 100});
+			bench.wait(5);
+		}
+		bench.wait(100);
+		QTableView* pList = pDialog->findChild<QTableView*>("tableViewHits");
+		HitGraphWidget* pGraph = pDialog->findChild<HitGraphWidget*>();
+		QScrollBar* pTime = pGraph->findChild<QScrollBar*>();
+		pDialog->findChild<QTabWidget*>("tabWidgetHits")->setCurrentWidget(pList);
+		bench.wait(30);
+		CHECK(pList->verticalScrollBar()->maximum()>0); // The list was hidden when it was filled
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), pList->verticalScrollBar()->maximum());
+		pGraph->showHit(0);
+		CHECK_EQUAL(pTime->value(), 0);
+		pList->scrollToTop();
+		pDialog->findChild<TriggerTableView*>()->selectRow(2);
+		bench.wait(100);
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), 0); // Not without a new hit
+		bench.wait(1500);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(100);
+		CHECK_EQUAL(pList->verticalScrollBar()->value(), pList->verticalScrollBar()->maximum());
+		const HitHistoryItemModel::Rows& rows = static_cast<HitHistoryItemModel*>(pList->model())->getRows();
+		const int last = rows.back().hit.time-rows.front().hit.time+200; // Empty space before the first hit
+		CHECK(pTime->value()>500);
+		CHECK_EQUAL(last-pTime->value(), 900); // 1000 ms are visible, with a small space after the last hit
+
+		// Save is enabled when there is something to save, without any question
+		QPushButton* pSaveTriggers = pDialog->findChild<QPushButton*>("pushButtonSaveTriggers");
+		QPushButton* pSaveKit = pDialog->findChild<QPushButton*>("pushButtonSave");
+		CHECK(!pSaveTriggers->isEnabled());
+		CHECK(!pSaveKit->isEnabled());
+		Settings settings;
+		TriggerItemModel* pTriggers = static_cast<TriggerItemModel*>(pDialog->findChild<TriggerTableView*>()->model());
+		pTriggers->setCorrection(1, 33, 0, 0);
+		CHECK(pSaveTriggers->isEnabled());
+		CHECK(!pSaveKit->isEnabled());
+		pSaveTriggers->click();
+		CHECK(!pSaveTriggers->isEnabled());
+		TriggerConfig config;
+		CHECK(config.load(settings.getTriggersConfigFile()).isEmpty());
+		CHECK_EQUAL(config.triggers[1].maskTime, 33);
+
+		QAbstractItemModel* pPads = pDialog->findChild<QTableView*>("tableViewDrumKit")->model();
+		const QModelIndex index = pPads->index(3, 1);
+		Pad::MidiDescription description = pPads->data(index, Qt::EditRole).value<Pad::MidiDescription>();
+		description.color = "#102030";
+		pPads->setData(index, QVariant::fromValue(description));
+		CHECK(pSaveKit->isEnabled());
+		CHECK(!pSaveTriggers->isEnabled());
+		const auto readKit = [&]()
+		{
+			QFile file(QString::fromStdString(settings.getDrumKitConfigPath().string()));
+			CHECK(file.open(QIODevice::ReadOnly));
+			return file.readAll();
+		};
+		const QByteArray before = readKit();
+		pSaveKit->click();
+		CHECK(!pSaveKit->isEnabled());
+		CHECK(readKit()!=before);
+		CHECK_EQUAL(pTriggers->getTriggers()[1].maskTime, 33);
+		bUsed = QApplication::activeModalWidget()==pDialog;
+		pDialog->reject();
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK(bUsed);
+}
+
 TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 {
 	WindowBench bench;
 	bench.getCurve("Ignored hits")->setVisible(true);
 	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
 	HiHatPedalElement& rPedal = getPedal(pSlot);
-	const QComboBox* pType = bench.pWindow->findChild<QComboBox*>("comboBoxPadSettingsType");
+	const QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 
 	for (int padType : {Pad::RIDE, Pad::HIHAT})
 	{
@@ -1236,7 +3123,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 		pSlot->getPads()[padType]->ghostVelocityLimit->set(20);
 		bench.send(0x99, inputNote(padType), 10);
 		bench.clickOnLastCross();
-		CHECK_EQUAL(pType->currentText().toStdString(), std::string("Ghost Notes"));
+		CHECK_EQUAL(pTabs->tabText(pTabs->currentIndex()).toStdString(), std::string("Ghost notes"));
 		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::Type(padType)).toStdString());
 	}
 
@@ -1245,7 +3132,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	rPedal.cancelOpenHitVelocity->set(50);
 	bench.send(0x99, NOTE_HIHAT_EDGE, 40);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(pType->currentText().toStdString(), std::string("Foot Splash Cancel"));
+	CHECK_EQUAL(pTabs->tabText(pTabs->currentIndex()).toStdString(), std::string("Foot splash"));
 	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel while open"));
 
 	bench.send(0xB9, 4, 127);
@@ -1255,7 +3142,7 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	bench.send(0x99, inputNote(Pad::HIHAT_PEDAL), 90);
 	bench.send(0x99, NOTE_HIHAT_EDGE, 45);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel after a pedal hit"));
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel after a pedal hit"));
 
 	rPedal.isFootCancelAfterPedalHit->set(false);
 	rPedal.isFootCancel->set(true);
@@ -1272,10 +3159,142 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	bench.send(0x99, NOTE_HIHAT_EDGE, 35);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), count+1);
 	bench.clickOnLastCross();
-	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Foot splash cancel from control speed"));
+	CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel from the pedal speed"));
+
+	// In the selected slot, also when slots are added
+	for (int row : {1, 2})
+	{
+		if (row==2)
+		{
+			bench.pSlots->actions().front()->trigger();
+		}
+		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(row, 0));
+		bench.pSlots->currentIndex().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>()->getPads()[Pad::TOM1]->ghostVelocityLimit->set(20);
+		bench.send(0x99, inputNote(Pad::TOM1), 10);
+		bench.clickOnLastCross();
+		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::TOM1).toStdString());
+	}
 }
 
 #ifdef _WIN32
+TEST(window, "the settings of a disabled detection are hidden")
+{
+	WindowBench bench;
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	HiHatPedalElement& rPedal = getPedal(pSlot);
+	QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
+	TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
+	const QAbstractItemModel* pModel = pTree->model();
+	CHECK_EQUAL(pTabs->count(), 5);
+
+	// Number of groups of each tab
+	const std::vector<int> groups = {7, 4, 3, int(Pad::TYPE_COUNT)-1, 1};
+	for (int i=pTabs->count()-1; i>=0; --i)
+	{
+		pTabs->setCurrentIndex(i);
+		CHECK_EQUAL(pModel->rowCount(), groups[i]);
+	}
+
+	// Only the groups that can be disabled are collapsed
+	const int POSITION(2);
+	const int SPEED(3);
+	rPedal.isBlueDetectionByPosition->set(false);
+	rPedal.isBlueDetectionBySpeed->set(true);
+	pTabs->setCurrentIndex(1);
+	pTabs->setCurrentIndex(0);
+	CHECK(pTree->isExpanded(pModel->index(0, 0)));
+	CHECK(pTree->isExpanded(pModel->index(1, 0)));
+	CHECK(!pTree->isExpanded(pModel->index(POSITION, 0)));
+	CHECK(pTree->isExpanded(pModel->index(SPEED, 0)));
+
+	// With the mouse on the switch, then with undo
+	QCheckBox* pSwitch = pTree->indexWidget(pModel->index(POSITION, 1))->findChild<QCheckBox*>();
+	const QColor off = pSwitch->grab().toImage().pixelColor(pSwitch->rect().center());
+	pSwitch->click();
+	CHECK_EQUAL(off.saturation(), 0);
+	CHECK(pSwitch->grab().toImage().pixelColor(pSwitch->rect().center()).saturation()>50);
+	CHECK(rPedal.isBlueDetectionByPosition->get());
+	CHECK(pTree->isExpanded(pModel->index(POSITION, 0)));
+	bench.pWindow->findChild<QUndoStack*>()->undo();
+	CHECK(!rPedal.isBlueDetectionByPosition->get());
+	CHECK(!pTree->isExpanded(pModel->index(POSITION, 0)));
+
+	// A group opened by the user stays opened when another one changes
+	pTree->expand(pModel->index(POSITION, 0));
+	pTree->indexWidget(pModel->index(SPEED, 1))->findChild<QCheckBox*>()->click();
+	CHECK(!pTree->isExpanded(pModel->index(SPEED, 0)));
+	CHECK(pTree->isExpanded(pModel->index(POSITION, 0)));
+}
+
+TEST(window, "theme and icons")
+{
+	WindowBench bench;
+	QMenu* pMenu = bench.pWindow->findChild<QMenu*>("menuTheme");
+	CHECK_EQUAL(pMenu->actions().size(), int(Theme::TYPE_COUNT));
+	CHECK(pMenu->actions()[Theme::SYSTEM]->isChecked());
+
+	const auto getInk = [](Icons::Type type, qreal ratio)
+	{
+		// Average brightness of the visible pixels
+		const QImage image = Icons::get(type).pixmap(QSize(20, 20), ratio).toImage();
+		CHECK_EQUAL(image.width(), int(20*ratio));
+		int count = 0;
+		int sum = 0;
+		for (int y=0; y<image.height(); ++y)
+		{
+			for (int x=0; x<image.width(); ++x)
+			{
+				const QColor color = image.pixelColor(x, y);
+				if (color.alpha()>100)
+				{
+					++count;
+					sum += color.lightness();
+				}
+			}
+		}
+		CHECK(count>5);
+		return count?sum/count:-1;
+	};
+
+	// Icon of the application: the drum is in the middle, the corners are transparent
+	const QIcon& icon = bench.pWindow->windowIcon();
+	CHECK_EQUAL(int(icon.availableSizes().size()), 9);
+	for (int size : {16, 32, 256})
+	{
+		const QImage image = icon.pixmap(QSize(size, size), 1.).toImage();
+		CHECK_EQUAL(image.width(), size);
+		CHECK(image.pixelColor(size/2, size/2).lightness()>150);
+		CHECK(image.pixelColor(0, 0).alpha()<50);
+	}
+
+	// In color, except when it is disabled
+	const auto getSaturation = [](QIcon::Mode mode)
+	{
+		return Icons::get(Icons::OPEN).pixmap(QSize(20, 20), 1., mode).toImage().pixelColor(10, 7).saturation();
+	};
+	CHECK(getSaturation(QIcon::Normal)>150);
+	CHECK(getSaturation(QIcon::Disabled)<60);
+
+	for (Theme::Type theme : {Theme::DARK, Theme::LIGHT})
+	{
+		pMenu->actions()[theme]->trigger();
+		CHECK_EQUAL(int(Theme::getSelected()), int(theme));
+
+		// The platform of the tests has no color scheme
+		QPalette palette;
+		palette.setColor(QPalette::WindowText, theme==Theme::DARK?Qt::white:Qt::black);
+		QApplication::setPalette(palette);
+		for (int type=0; type<Icons::TYPE_COUNT; ++type)
+		{
+			CHECK_EQUAL(getInk(Icons::Type(type), 1.)>135, theme==Theme::DARK);
+			CHECK_EQUAL(getInk(Icons::Type(type), 1.5)>135, theme==Theme::DARK);
+		}
+	}
+	QApplication::setPalette(QPalette());
+	pMenu->actions()[Theme::SYSTEM]->trigger();
+	CHECK_EQUAL(int(Theme::getSelected()), int(Theme::SYSTEM));
+}
+
 TEST(window, "global shortcuts")
 {
 	GlobalShortcuts shortcuts;
@@ -1310,3 +3329,1487 @@ TEST(window, "a global shortcut changes the slot")
 	}
 }
 #endif
+
+/**
+ * Click on Learn Hi-Hat, then use the dialog.
+ */
+static bool learnHiHat(const WindowBench& bench, const std::function<void(HiHatLearnDlg&)>& use)
+{
+	bool bUsed = false;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&]()
+	{
+		if (HiHatLearnDlg* pDialog = qobject_cast<HiHatLearnDlg*>(QApplication::activeModalWidget()))
+		{
+			timer.stop();
+			use(*pDialog);
+			bUsed = true;
+			if (pDialog->isVisible())
+			{
+				pDialog->reject();
+			}
+		}
+	});
+	timer.start(5);
+	Test::isDialogExpected() = true;
+	bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat")->click();
+	Test::isDialogExpected() = false;
+	return bUsed;
+}
+
+TEST(hihatwindow, "learn the hi-hat with the metronome")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	const auto getSlot = [&](int row) {return bench.pSlots->model()->index(row, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();};
+	HiHatPedalElement& rockBand = getPedal(getSlot(0));
+	HiHatPedalElement& elite = getPedal(getSlot(1));
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	QUndoStack* pUndoStack = bench.pWindow->findChild<QUndoStack*>();
+	const auto getTopTempo = [&]()
+	{
+		for (QAbstractButton* p : bench.pWindow->findChildren<QAbstractButton*>())
+		{
+			if (p->text().contains("bpm")) {return p->text().toStdString();}
+		}
+		return std::string("not found");
+	};
+	bench.pWindow->findChild<QDoubleSpinBox*>("spinBoxBpm")->setValue(133);
+	const double bpm = pMetronome->getRhythm().bpm;
+	CHECK_EQUAL(bpm, 133.);
+	const std::string topTempo = getTopTempo();
+	CHECK(topTempo.find("133 bpm")==0);
+
+	// Only in its tab
+	QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat");
+	QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
+	pTabs->setCurrentIndex(ParamItemProxyModel::TYPE_FLAMS);
+	CHECK(!pButton->isVisible());
+	pTabs->setCurrentIndex(ParamItemProxyModel::TYPE_HIHAT);
+	CHECK(pButton->isVisible());
+
+	const auto click = [](HiHatLearnDlg& dialog, const char* szName) {dialog.findChild<QPushButton*>(szName)->click();};
+	const auto getText = [](HiHatLearnDlg& dialog, const char* szName) {return dialog.findChild<QLabel*>(szName)->text().toStdString();};
+	const Foot foot = {"high closed position", 24, 88, 90, 50, 85, 8, 1, 1, 6};
+	std::mt19937 generator(5);
+
+	// The hits and the pedal of the drum kit
+	bench.send(0xB9, 4, 127-20);
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_READY));
+		CHECK_EQUAL(dialog.getLearner().getPosition(0), 20);
+		CHECK(!dialog.findChild<QPushButton*>("pushButtonApply")->isVisible());
+		click(dialog, "pushButtonStart");
+		CHECK(pMetronome->isRunning());
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 120.);
+		CHECK_EQUAL(getText(dialog, "labelTitle"), std::string("Get ready..."));
+		for (int i=0; i<8; ++i)
+		{
+			dialog.onBeat(PortMidiLibrary::now()/1000000, i%4==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+			CHECK_EQUAL(getText(dialog, "labelTitle"), i<4 ? "Get ready..." : "Closed hi-hat: "+std::to_string(8-i)); // The sticks first
+		}
+		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Too early
+		QElapsedTimer timer;
+		timer.start();
+		while (dialog.getStep()==HiHatLearnDlg::STEP_COUNT_CLOSED && timer.elapsed()<2000) {bench.wait(10);}
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_CLOSED));
+		CHECK(timer.elapsed()<600); // Half a beat, the first hit can be a bit early
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 0);
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		CHECK_EQUAL(getText(dialog, "labelHint"), std::string("You hit Snare, play on the hi-hat."));
+		const auto play = [&]()
+		{
+			for (int i=0; i<HiHatLearnDlg::STILL_COUNT; ++i)
+			{
+				bench.send(0x99, inputNote(Pad::HIHAT), 100);
+				bench.wait(170);
+			}
+		};
+		play();
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 8);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_OPEN));
+		QMetaObject::invokeMethod(&dialog, "onCountEnd");
+		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Still closed
+		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 0);
+		CHECK(getText(dialog, "labelHint").find("The pedal is not higher than before")==0);
+		bench.wait(170);
+		bench.send(0xB9, 4, 127-90);
+		play();
+		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 8);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_RHYTHM));
+
+		// The metronome is stopped from the main window
+		pMetronome->setRunning(false);
+		bench.wait(20);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_READY));
+		CHECK(getText(dialog, "labelHint").find("The metronome is stopped")==0);
+	}));
+	CHECK(!pMetronome->isRunning());
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, bpm);
+	CHECK_EQUAL(getTopTempo(), topTempo);
+	CHECK_EQUAL(pUndoStack->count(), 0);
+
+	// A mistake in the rhythm, then the result
+	HiHatLearner::Result result;
+	const int securityPosition = rockBand.securityPosition->get();
+	const int openSpeed = elite.openSpeed->get();
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		click(dialog, "pushButtonStart");
+		playHiHatLearning(dialog, foot, "xxxoxxx.", generator);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RHYTHM));
+		CHECK_EQUAL(dialog.getLearner().getMeasureCount(), 1);
+		CHECK(getText(dialog, "labelHint").find("This measure is not counted, a hit is missing")==0);
+		click(dialog, "pushButtonStart"); // Retry
+		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 0);
+		playHiHatLearning(dialog, foot, "xxxoxxxoxxxoxxxoxxxoxxxoxxxoxxxo", generator);
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RESULT));
+		CHECK(!pMetronome->isRunning());
+		result = dialog.getResult();
+		CHECK(result.bFound && !result.bUnchanged);
+		CHECK_EQUAL(result.hitCount, 32);
+		CHECK(result.rightCount>=31);
+		CHECK(result.previousRightCount<result.rightCount); // Closed above the secured position
+		CHECK_EQUAL(rockBand.securityPosition->get(), securityPosition);
+		dialog.findChild<QCheckBox*>("checkBoxAllSlots")->setChecked(true);
+		click(dialog, "pushButtonApply");
+	}));
+	CHECK_EQUAL(rockBand.securityPosition->get(), result.settings.securityPosition);
+	CHECK_EQUAL(rockBand.openSpeed->get(), result.settings.openSpeed);
+	CHECK_EQUAL(rockBand.closeSpeed->get(), result.settings.closeSpeed);
+	CHECK(!rockBand.isBlueDetectionByPosition->get());
+	CHECK(rockBand.isHalfOpenModeEnabled->get());
+	CHECK(elite.securityPosition->get()>24 && elite.securityPosition->get()<45);
+	CHECK(elite.controlPosThreshold->get()>elite.securityPosition->get());
+	CHECK(!elite.isHalfOpenModeEnabled->get());
+
+	// Only one command for all the slots
+	CHECK_EQUAL(pUndoStack->count(), 1);
+	pUndoStack->undo();
+	CHECK_EQUAL(rockBand.securityPosition->get(), securityPosition);
+	CHECK_EQUAL(elite.securityPosition->get(), securityPosition);
+	CHECK_EQUAL(elite.openSpeed->get(), openSpeed);
+	pUndoStack->redo();
+
+	// The settings are now right
+	CHECK(learnHiHat(bench, [&](HiHatLearnDlg& dialog)
+	{
+		click(dialog, "pushButtonStart");
+		playHiHatLearning(dialog, foot, "xxxoxxxoxxxoxxxo", generator);
+		QPushButton* pFinish = dialog.findChild<QPushButton*>("pushButtonNext");
+		CHECK(pFinish->isVisible()); // 4 measures are enough
+		pFinish->click();
+		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_RESULT));
+		CHECK_EQUAL(dialog.getResult().hitCount, 16);
+		CHECK(dialog.getResult().rightCount>=15);
+		CHECK_EQUAL(dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled(), !dialog.getResult().bUnchanged);
+	}));
+}
+
+TEST(window, "an exercise takes the place of the graph, its hits follow the settings")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	QWidget* pView = bench.pWindow->findChild<ScoreView*>();
+	QListWidget* pList = bench.pWindow->findChild<QListWidget*>("listExercises");
+	QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+	CHECK_EQUAL(pList->count(), int(Exercises::getProvidedFiles().size()));
+	CHECK(pView->isHidden() && !pPlay->isEnabled());
+
+	pList->setCurrentRow(0);
+	CHECK(!pView->isHidden() && bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->value(), 90);
+	bench.wait(30);
+
+	// The first notes are closed: the pedal is open
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	const HiHatPedalElement::Ptr pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	pPedal->isBlueDetectionByPosition->set(true);
+	pPedal->controlPosThreshold->set(40);
+	pPedal->controlPosDelayTime->set(0);
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	bench.send(0xB9, 4, 127-80);
+	bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->setValue(240);
+	pPlay->click();
+	CHECK_EQUAL(pPlay->text().toStdString(), "Stop");
+	CHECK_EQUAL(rPlayer.getPosition().count, 4);
+	FakeAudioOutput::pInstance.load()->play(48000*2, PortMidiLibrary::now()); // The count, and one measure: 2 s
+	QElapsedTimer count;
+	count.start();
+	while (rPlayer.getPosition().count>0 && count.elapsed()<3000)
+	{
+		bench.wait(1);
+	}
+	for (int i=0; i<4; ++i)
+	{
+		bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+		bench.wait(110);
+	}
+	bench.wait(50);
+	CHECK(rPlayer.getState()==ExercisePlayer::PLAYING);
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 4);
+	pPlay->click();
+	CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
+	CHECK(!bench.pWindow->findChild<Metronome*>()->isRunning());
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 4);
+	bench.wait(30);
+
+	// The same hits with another setting
+	pPedal->controlPosThreshold->set(100);
+	for (QSpinBox* pSpinBox : bench.pWindow->findChildren<QSpinBox*>())
+	{
+		if (pSpinBox->toolTip().startsWith("Midi input buffer"))
+		{
+			pSpinBox->setValue(5);
+		}
+	}
+	bench.wait(250);
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 0);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
+
+	// Back to the graph
+	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
+	CHECK(pView->isHidden() && !bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
+	pList->setCurrentRow(1);
+	pList->setCurrentRow(0); // The result is not lost
+	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
+}
+
+namespace
+{
+	/// Assistant connected to the window
+	class McpClient
+	{
+	public:
+		explicit McpClient(const QString& address): _url(address) {}
+
+		/// @return Status of the reply, 0 if there is none
+		int post(const QByteArray& body, QByteArray& rReply, const QByteArray& origin=QByteArray(), const QByteArray& type="application/json")
+		{
+			QNetworkRequest request(_url);
+			request.setHeader(QNetworkRequest::ContentTypeHeader, type);
+			request.setRawHeader("Accept", "application/json, text/event-stream");
+			if (!origin.isEmpty())
+			{
+				request.setRawHeader("Origin", origin);
+			}
+			QNetworkReply* pReply = _manager.post(request, body);
+			QElapsedTimer timer;
+			timer.start();
+			while (!pReply->isFinished() && timer.elapsed()<5000) {WindowBench::wait(5);}
+			rReply = pReply->readAll();
+			pReply->deleteLater();
+			return pReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		}
+
+		const QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject())
+		{
+			QByteArray reply;
+			const int id = ++_id; // Another call can be done while this one waits
+			CHECK_EQUAL(post(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).toJson(), reply), 200);
+			const QJsonObject object = QJsonDocument::fromJson(reply).object();
+			CHECK_EQUAL(object["id"].toInt(), id);
+			return object;
+		}
+
+		QJsonObject useTool(const QString& name, const QJsonObject& arguments, bool bError=false)
+		{
+			const QJsonObject result = call("tools/call", QJsonObject{{"name", name}, {"arguments", arguments}})["result"].toObject();
+			const QString text = result["content"][0]["text"].toString();
+			if (result["isError"].toBool()!=bError)
+			{
+				std::cerr << name.toStdString() << ": " << text.left(300).toStdString() << std::endl;
+			}
+			CHECK_EQUAL(result["isError"].toBool(), bError);
+			CHECK(!text.isEmpty());
+			return bError ? QJsonObject{{"error", text}} : QJsonDocument::fromJson(text.toUtf8()).object();
+		}
+
+	private:
+		QUrl					_url;
+		QNetworkAccessManager	_manager;
+		int						_id = 0;
+	};
+}
+
+TEST(mcp, "an assistant reads a result and proposes some settings")
+{
+	WindowBench bench;
+	Exercises* pExercises = bench.pWindow->findChild<Exercises*>();
+	CHECK(!pExercises->getServer().isRunning()); // Never without the agreement of the user
+	CHECK_EQUAL(pExercises->getServer().start(0).toStdString(), ""); // Any free port
+	McpClient client(pExercises->getServer().getAddress());
+
+	const QJsonObject info = client.call("initialize", QJsonObject{{"protocolVersion", "2025-03-26"}, {"capabilities", QJsonObject()}})["result"].toObject();
+	CHECK_EQUAL(info["protocolVersion"].toString().toStdString(), "2025-03-26");
+	CHECK(info["capabilities"].toObject().contains("tools") && !info["instructions"].toString().isEmpty());
+	QByteArray reply;
+	CHECK_EQUAL(client.post("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", reply), 202);
+	CHECK_EQUAL(client.post("{", reply), 200);
+	CHECK(reply.contains("-32700"));
+	CHECK(info["capabilities"].toObject().contains("resources") && !info["capabilities"]["resources"].toObject().contains("subscribe"));
+	CHECK(client.call("server/discover").contains("error")); // Only in the new version
+	CHECK(client.call("subscriptions/listen").contains("error"));
+	CHECK(!client.call("ping")["result"].toObject().contains("resultType"));
+	CHECK_EQUAL(client.call("resources/list")["result"]["resources"].toArray().size(), 5);
+	const QJsonValue content = client.call("resources/read", QJsonObject{{"uri", "eprodrums://state"}})["result"]["contents"][0];
+	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
+	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 32);
+
+	// The programs check the schemas, a tool which has been used must not change them
+	client.useTool("list_exercises", QJsonObject());
+	client.useTool("get_state", QJsonObject());
+	for (const QJsonValue& tool : client.call("tools/list")["result"]["tools"].toArray())
+	{
+		const QJsonObject schema = tool["inputSchema"].toObject();
+		CHECK(schema["type"]=="object" && schema["properties"].isObject());
+		CHECK(!schema.contains("required") || schema["required"].isArray());
+
+		// Only what can lose something without an undo
+		const QString name = tool["name"].toString();
+		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), name=="configuration" || name=="change_kit");
+		CHECK(!tool["annotations"]["destructiveHint"].toBool() || !tool["annotations"]["readOnlyHint"].toBool(true));
+	}
+
+	// Requests ready to use
+	CHECK(info["capabilities"].toObject().contains("prompts"));
+	const QJsonArray prompts = client.call("prompts/list")["result"]["prompts"].toArray();
+	CHECK_EQUAL(prompts.size(), 3);
+	const QJsonArray tools = client.call("tools/list")["result"]["tools"].toArray();
+	for (const QJsonValue& prompt : prompts)
+	{
+		CHECK(!prompt["title"].toString().isEmpty() && !prompt["description"].toString().isEmpty());
+		const QJsonValue message = client.call("prompts/get", QJsonObject{{"name", prompt["name"]}, {"arguments", QJsonObject{{"details", "Too many\nhits"}}}})["result"]["messages"][0];
+		CHECK_EQUAL(message["role"].toString().toStdString(), "user");
+		const QString text = message["content"]["text"].toString();
+		CHECK(text.contains("Too many hits") && !client.call("prompts/get", QJsonObject{{"name", prompt["name"]}})["result"]["messages"][0]["content"]["text"].toString().contains("noticed"));
+
+		// The tools that it names exist
+		QRegularExpressionMatchIterator it = QRegularExpression("\\b[a-z]+(_[a-z]+)+\\b").globalMatch(text);
+		while (it.hasNext())
+		{
+			const QString word = it.next().captured();
+			CHECK(word=="learn_flams" || word=="scan_values" || word=="max_interval_ms" || std::any_of(tools.begin(), tools.end(), [&word](const QJsonValue& tool) {return tool["name"]==word;}));
+		}
+	}
+	CHECK(client.call("prompts/get", QJsonObject{{"name", "analyze_session"}, {"arguments", QJsonObject{{"session", "evening.csv"}}}})["result"]["messages"][0]["content"]["text"].toString().contains("evening.csv"));
+	CHECK(client.call("prompts/get", QJsonObject{{"name", "unknown"}}).contains("error"));
+	CHECK(pExercises->getNames().contains("Hi-hat: closed and open")); // Used by tune_hihat
+
+	// Not from a web page
+	CHECK_EQUAL(client.post("{}", reply, "https://example.com"), 403);
+	CHECK_EQUAL(client.post("{}", reply, QByteArray(), "text/plain"), 415);
+	McpClient other(pExercises->getServer().getAddress().replace("/mcp", "/other"));
+	CHECK_EQUAL(other.post("{}", reply), 404);
+
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK(client.useTool("get_result", QJsonObject(), true)["error"].toString().contains("not played yet"));
+	CHECK(client.useTool("list_settings", QJsonObject{{"filter", "hihat"}})["settings"].toArray().size()>20);
+	CHECK(client.useTool("list_settings", QJsonObject{{"filtre", "hihat"}}, true)["error"].toString().contains("filter"));
+	QJsonObject exercise{{"title", "Test"}, {"instructions", "Play"}, {"lilypond", "hhc4 #(system \"dir\")"}, {"tempo", 90}};
+	CHECK(client.useTool("show_exercise", exercise, true)["error"].toString().contains("system"));
+
+	// Eight open hits, the threshold is too high
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	const HiHatPedalElement::Ptr pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	pPedal->isBlueDetectionByPosition->set(true);
+	pPedal->isBlueDetectionBySpeed->set(false);
+	pPedal->isBlueDetectionByAcceleration->set(false);
+	pPedal->isBlueDetectionByAccent->set(false);
+	pPedal->isHalfOpenModeEnabled->set(false);
+	pPedal->securityPosition->set(5);
+	pPedal->controlPosThreshold->set(100);
+	ExerciseTake take;
+	CHECK_EQUAL(take.score.load("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'/>", "music\nwritten 0.0 1 0.0 0 openhihat\nwritten 0.5 2 0.0 0 closedhihat\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.5\n").toStdString(), "");
+	take.tempo = 120;
+	take.begin = 2000;
+	take.end = 10000;
+	for (int time=2000; time<10000; time+=1000)
+	{
+		const bool bOpen = time%2000==0;
+		take.expected.push_back(ScoreMatcher::Expected{double(time), Pad::HIHAT, bOpen ? Score::HIHAT_OPEN : Score::HIHAT_CLOSED, false});
+		take.messages.push_back(MidiSession::Message{time-300, 0xB9, 4, bOpen ? 127-60 : 127, QString()});
+		take.messages.push_back(MidiSession::Message{time+10, 0x99, NOTE_HIHAT_EDGE, 100, QString()});
+	}
+	ExercisePlayer& rPlayer = pExercises->getPlayer();
+	rPlayer.setTake(take, take.play(*bench.getKit(), *pSlot, 0));
+	const QJsonObject result = client.useTool("get_result", QJsonObject());
+	CHECK_EQUAL(result["right"].toInt(), 4);
+	CHECK_EQUAL(result["wrong_hi-hat_state"].toInt(), 4);
+	CHECK_EQUAL(result["errors"].toArray().size(), 4);
+	CHECK_EQUAL(result["errors"][0]["pedal_around_hit"][3]["position"].toInt(), 60);
+	CHECK_EQUAL(result["pedal_at_hits"]["open"]["median"].toInt(), 60);
+	CHECK_EQUAL(result["pedal_at_hits"]["closed"]["max"].toInt(), 0);
+
+	const QJsonObject changes{{"hihat.position.threshold", 30}};
+	CHECK_EQUAL(client.useTool("try_settings", QJsonObject{{"changes", changes}})["right_after"].toInt(), 8);
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	CHECK(client.useTool("try_settings", QJsonObject{{"changes", QJsonObject{{"hihat.position.threshold", 300}}}}, true)["error"].toString().contains("127"));
+	CHECK(client.useTool("try_settings", QJsonObject{{"changes", QJsonObject{{"unknown", 3}}}}, true)["error"].toString().contains("unknown"));
+
+	const QJsonValue scan = client.useTool("try_settings", QJsonObject{{"scan_key", "hihat.position.threshold"}, {"scan_values", QJsonArray({20, 50, 70})}})["scan"];
+	CHECK_EQUAL(scan[0]["right"].toInt(), 8);
+	CHECK_EQUAL(scan[1]["right"].toInt(), 8);
+	CHECK_EQUAL(scan[2]["right"].toInt(), 4);
+	client.useTool("try_settings", QJsonObject{{"scan_key", "unknown"}, {"scan_values", QJsonArray({20})}}, true);
+	client.useTool("try_settings", QJsonObject(), true);
+
+	// The user decides
+	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
+	client.useTool("change_settings", QJsonObject{{"changes", changes}, {"reason", "<b>Open</b> at 60"}});
+	CHECK(!pGroup->isHidden());
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("&lt;b&gt;Open")); // Only text
+	bench.pWindow->findChild<QPushButton*>("buttonRejectProposal")->click();
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["changes"].toArray().last()["state"].toString().toStdString(), "rejected");
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	client.useTool("change_settings", QJsonObject{{"changes", changes}, {"reason", "Open at 60"}});
+	bench.pWindow->findChild<QPushButton*>("buttonApplyProposal")->click();
+	CHECK(pGroup->isHidden());
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["changes"].toArray().last()["state"].toString().toStdString(), "accepted");
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 30);
+	bench.wait(200);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 8);
+	QUndoStack* pUndo = bench.pWindow->findChild<QUndoStack*>();
+	pUndo->undo();
+	CHECK(pPedal->controlPosThreshold->get()!=30);
+	pPedal->controlPosThreshold->set(100);
+
+	// Without an assistant
+	bench.wait(200);
+	bench.pWindow->findChild<QPushButton*>("buttonFindSettings")->click();
+	CHECK(!pGroup->isHidden());
+	bench.pWindow->findChild<QPushButton*>("buttonApplyProposal")->click();
+	bench.wait(200);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 8);
+	const int threshold = pPedal->controlPosThreshold->get();
+	CHECK(threshold>10 && threshold<50); // Far from the two positions
+	pExercises->getServer().stop();
+	CHECK_EQUAL(client.post("{}", reply), 0);
+}
+
+TEST(mcp, "the command line gives the port")
+{
+	CHECK_EQUAL(CommandLine::parse({}).mcpPort, 0);
+	CHECK_EQUAL(CommandLine::parse({}).error, "");
+	CHECK_EQUAL(CommandLine::parse({"--mcp"}).mcpPort, int(McpServer::DEFAULT_PORT));
+	CHECK_EQUAL(CommandLine::parse({"--mcp", "47900"}).mcpPort, 47900);
+	CHECK_EQUAL(CommandLine::parse({"--mcp=47900"}).mcpPort, 47900);
+	const CommandLine& help = CommandLine::parse({"--mcp", "--help"});
+	CHECK(help.bHelp && help.mcpPort==McpServer::DEFAULT_PORT && help.error.empty());
+	CHECK(CommandLine::getHelp().find("--mcp")!=std::string::npos);
+	const std::vector<std::vector<std::string>> wrongs = {{"--mcp", "0"}, {"--mcp", "65536"}, {"--mcp=-1"}, {"--mcp", "abc"}, {"--unknown"}};
+	for (const std::vector<std::string>& wrong : wrongs)
+	{
+		const CommandLine& commandLine = CommandLine::parse(wrong);
+		CHECK(!commandLine.error.empty() && commandLine.mcpPort==0);
+	}
+}
+
+namespace
+{
+	/// A window with a connected assistant
+	struct ToolBench : public WindowBench
+	{
+		ToolBench():
+			rExercises(*pWindow->findChild<Exercises*>()),
+			error(rExercises.getServer().start(0)),
+			client(rExercises.getServer().getAddress())
+		{
+			CHECK_EQUAL(error.toStdString(), "");
+		}
+
+		~ToolBench() {QSettings().remove("ExerciseAssistantDirect");}
+
+		const QJsonObject use(const QString& name, const QJsonObject& arguments=QJsonObject()) {return client.useTool(name, arguments);}
+		QString refuse(const QString& name, const QJsonObject& arguments=QJsonObject()) {return client.useTool(name, arguments, true)["error"].toString();}
+		QString getLastChange() {return use("get_state")["changes"].toArray().last()["state"].toString();}
+		void answer(bool bAccepted) {pWindow->findChild<QPushButton*>(bAccepted ? "buttonApplyProposal" : "buttonRejectProposal")->click();}
+		QJsonValue getValue(const QString& key) {return use("list_settings")["application_values"][key];}
+		Slot::Ptr getSlot(int row) const {return pSlots->model()->index(row, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();}
+
+		Exercises&	rExercises;
+		QString		error;
+		McpClient	client;
+	};
+
+	/// Called while the next window is open, then this window is closed
+	void onNextWindow(const std::function<void(QWidget*)>& check)
+	{
+		QTimer::singleShot(200, qApp, [check]()
+		{
+			QWidget* pDialog = QApplication::activeModalWidget();
+			CHECK(pDialog!=nullptr);
+			if (pDialog)
+			{
+				check(pDialog);
+				pDialog->close();
+			}
+		});
+	}
+}
+
+TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
+{
+	ToolBench bench;
+	const QJsonObject state = bench.use("get_state");
+	CHECK(state["drum_kit_started"].toBool());
+	CHECK_EQUAL(state["slots"].toArray().size(), 2);
+	CHECK_EQUAL(state["midi_in"].toString().toStdString(), "in");
+	CHECK(state["changes_need_agreement"].toBool());
+
+	// The pattern is checked with the new time signature
+	const QJsonObject changes{{"metronome.tempo", 93.5}, {"metronome.time_signature", "3/4"}, {"metronome.pattern", "A(BC)B"}, {"metronome.silent_measures", "regularly"}, {"graph.lanes", false},
+			{"graph.curves.grid", true}, {"window.theme", "Dark"}, {"metronome.sounds.b.frequency_hz", 700}, {"buffer_ms", 30}, {"snare.ghost_velocity", 12}};
+	const QJsonObject result = bench.use("change_settings", QJsonObject{{"changes", changes}, {"reason", "Test"}});
+	CHECK_EQUAL(result["display_and_metronome"].toString().toStdString(), "done");
+	CHECK_EQUAL(result["state"].toString().toStdString(), "waiting for the user");
+	const Rhythm& rhythm = bench.pWindow->findChild<Metronome*>()->getRhythm();
+	CHECK_EQUAL(rhythm.bpm, 93.5);
+	CHECK_EQUAL(rhythm.beatCount, 3);
+	CHECK_EQUAL(rhythm.pattern, "A(BC)B");
+	CHECK_EQUAL(result["changed_values"]["metronome.pattern"].toString().toStdString(), "A(BC)B");
+	CHECK_EQUAL(rhythm.muting.mode, int(MeasureMuting::REGULAR));
+	CHECK_EQUAL(bench.pWindow->findChild<QDoubleSpinBox*>("spinBoxBpm")->value(), 93.5);
+	CHECK(!bench.pWindow->findChild<EProPlot*>()->isLanesVisible());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonClassic")->isChecked());
+	CHECK(bench.pWindow->findChild<EProPlot*>()->isGridVisible());
+	CHECK(Theme::getSelected()==Theme::DARK);
+	const Pad::Ptr pSnare = bench.getSlot(0)->getPads()[Pad::SNARE];
+	CHECK(bench.getValue("buffer_ms").toInt()!=30);
+	CHECK(pSnare->ghostVelocityLimit->get()!=12);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 30);
+	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+
+	// All the changes or none
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 1000}, {"metronome.volume_db", -20}}}, {"reason", "Test"}}).contains("400"));
+	CHECK(bench.getValue("metronome.volume_db").toInt()!=-20);
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"window.theme", "Pink"}}}, {"reason", "Test"}}).contains("Light"));
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 30}}}, {"reason", "Test"}}).contains("already"));
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 0}}}}).contains("reason"));
+	CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.pattern", "AB"}}}, {"reason", "Test"}})["display_and_metronome"].toString().contains("3 beats"));
+
+	// Another slot, without asking
+	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxAssistantDirect");
+	CHECK(!pCheckBox->isChecked());
+	pCheckBox->click();
+	CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.folder", "//computer/share"}}}, {"reason", "Test"}})["state"].toString().startsWith("not done"));
+	CHECK(bench.getValue("yarg.folder").toString().isEmpty());
+	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 9}, {"buffer_ms", 0}}}, {"slot", "YARG Elite"}, {"reason", "Test"}})["state"].toString().toStdString(), "done at once");
+	CHECK_EQUAL(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 9);
+	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 0);
+	bench.use("configuration", QJsonObject{{"action", "undo"}});
+	CHECK(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get()!=9);
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"window.theme", "Same as the System"}, {"graph.lanes", true}}}, {"reason", "Test"}});
+}
+
+TEST(mcp, "all the application settings can be written again")
+{
+	// Each value is accepted by its own setting, and the limits are the ones of the controls
+	ToolBench bench;
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	const QJsonObject values = bench.use("list_settings")["application_values"].toObject();
+	CHECK(values.size()>45);
+	const QJsonArray settings = bench.use("list_settings", QJsonObject{{"filter", "."}})["settings"].toArray();
+	for (const QJsonValue& setting : settings)
+	{
+		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock")
+		{
+			continue;
+		}
+		const QString key = setting["key"].toString();
+		QJsonValue other;
+		if (setting["type"].toString()=="switch")
+		{
+			other = !setting["value"].toBool();
+		}
+		else if (setting.toObject().contains("maximum"))
+		{
+			other = setting["value"]==setting["maximum"] ? setting["minimum"] : setting["maximum"];
+		}
+		else if (setting.toObject().contains("choices"))
+		{
+			other = setting["choices"][setting["value"]==setting["choices"][0] ? 1 : 0];
+		}
+		else
+		{
+			continue;
+		}
+		for (const QJsonValue& value : {other, setting["value"]})
+		{
+			bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{key, value}}}, {"reason", "Test"}});
+			if (bench.getValue(key)!=value)
+			{
+				std::cerr << key.toStdString() << std::endl;
+			}
+			CHECK(bench.getValue(key)==value);
+		}
+	}
+}
+
+TEST(mcp, "the slots and the configuration")
+{
+	ToolBench bench;
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "select"}, {"slot", "YARG Elite"}})["selected"].toString().toStdString(), "YARG Elite");
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK(bench.refuse("edit_slots", QJsonObject{{"action", "select"}, {"slot", "Unknown"}}).contains("Rock Band, YARG Elite"));
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "add"}, {"template", "Rock Band"}, {"name", "Trial"}})["added"].toString().toStdString(), "Trial");
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "copy"}, {"slot", "Rock Band"}, {"name", "Copy"}})["added"].toString().toStdString(), "Copy");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	CHECK_EQUAL(bench.getSlot(1)->getName().toStdString(), "Copy");
+	CHECK_EQUAL(bench.getSelectedSlot(), 2); // Still the same one
+	bench.refuse("edit_slots", QJsonObject{{"action", "add"}, {"name", "Copy"}});
+
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Copy"}});
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.answer(false);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Copy"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	bench.use("edit_slots", QJsonObject{{"action", "rename"}, {"slot", "3"}, {"name", "Renamed"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(2)->getName().toStdString(), "Renamed");
+	bench.use("edit_slots", QJsonObject{{"action", "move"}, {"slot", "Renamed"}, {"position", 1}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(0)->getName().toStdString(), "Renamed");
+
+	// Several changes wait, the user answers to each one
+	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
+	const int first = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 21}}}, {"slot", "Renamed"}, {"reason", "First"}})["change_id"].toInt();
+	const int second = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt();
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Renamed"}, {"reason", "Third"}});
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 22}}}, {"slot", "Renamed"}, {"reason", "Fourth"}});
+	const int count = bench.use("get_state")["changes"].toArray().size();
+	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt(), second); // Same one
+	CHECK_EQUAL(bench.use("get_state")["changes"].toArray().size(), count);
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("First"));
+	bench.use("open_exercise", QJsonObject{{"name", bench.use("list_exercises")["exercises"][0]}}); // Not lost
+	CHECK(!pGroup->isHidden());
+	CHECK_EQUAL(bench.use("cancel_change", QJsonObject{{"change_id", second}})["state"].toString().toStdString(), "cancelled");
+	bench.refuse("cancel_change", QJsonObject{{"change_id", second}});
+	bench.wait(700);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 21);
+	CHECK_EQUAL(bench.use("get_state")["changes"][count-4]["change_id"].toInt(), first);
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("Third"));
+	bench.answer(true); // Double click: too early
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	bench.wait(700);
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 2);
+	bench.wait(700);
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains("does not exist anymore"));});
+	Test::isDialogExpected() = true;
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(bench.getLastChange().startsWith("accepted, but not done"));
+	CHECK(pGroup->isHidden());
+	bench.pWindow->findChild<QUndoStack*>()->undo();
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+
+	// The files
+	QTemporaryDir dir;
+	const QString path = dir.filePath("new.epd");
+	bench.use("configuration", QJsonObject{{"action", "save_as"}, {"path", path}});
+	CHECK(QFile::exists(path));
+	CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", path}}).contains("already exists"));
+	const QString copy = dir.filePath("copy.epd");
+	CHECK_EQUAL(bench.use("configuration", QJsonObject{{"action", "save_copy"}, {"path", copy}})["current_configuration"].toString().toStdString(), path.toStdString());
+	CHECK(QFile::exists(copy));
+	for (const char* pWrong : {"new.epd", "//computer/share/new.epd", "\\\\computer\\share\\new.epd"})
+	{
+		CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", pWrong}}).contains("on this computer"));
+		CHECK(bench.refuse("open_exercise", QJsonObject{{"path", QString(pWrong).replace(".epd", ".ly")}}).contains("on this computer"));
+	}
+	CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", dir.filePath("new.exe")}}).contains("epd"));
+	bench.use("edit_slots", QJsonObject{{"action", "add"}, {"name", "Lost"}});
+
+	// It always asks: there is no undo
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	CHECK_EQUAL(bench.use("configuration", QJsonObject{{"action", "open"}, {"path", path}})["state"].toString().toStdString(), "waiting for the user");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	CHECK(bench.getSelectedSlot()>=0);
+}
+
+TEST(mcp, "a session is read and tried with other settings")
+{
+	QTemporaryDir recordings;
+	const QString path = QDir(recordings.path()).filePath("evening.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n");
+		const auto write = [&file](int time, int status, int data1, int data2) {file.write(QString("%1,%2,%3,%4\n").arg(time).arg(status).arg(data1).arg(data2).toLatin1());};
+		write(500, 0xB9, 4, 127-60);
+		for (int i=0; i<10; ++i)
+		{
+			write(1000+i*500, 0x99, NOTE_HIHAT_EDGE, 100);
+			write(1000+i*500, 0x99, inputNote(Pad::SNARE), 90);
+			write(1040+i*500, 0x99, inputNote(Pad::SNARE), 20); // Double hit
+			write(1100+i*500, 0x99, 56, 80); // Not in the drum kit
+		}
+	}
+	ToolBench bench;
+	QSettings().setValue("RecordingDir", recordings.path());
+	const QJsonObject list = bench.use("list_sessions");
+	CHECK_EQUAL(list["sessions"][0]["file"].toString().toStdString(), "evening.csv");
+
+	const QJsonObject changes{{"hihat.position.enabled", true}, {"hihat.position.threshold", 100}, {"hihat.speed.enabled", false}, {"hihat.acceleration.enabled", false}, {"hihat.half_open.enabled", false}, {"hihat.accent.enabled", false}};
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	bench.use("change_settings", QJsonObject{{"changes", changes}, {"reason", "Test"}});
+	const QJsonObject summary = bench.use("read_session", QJsonObject{{"file", "evening.csv"}});
+	CHECK_EQUAL(summary["pads"]["Snare"]["sent"].toInt(), 20);
+	CHECK_EQUAL(summary["pads"]["Snare"]["shortest_interval_ms"].toInt(), 40);
+	CHECK_EQUAL(summary["pads"]["Hi-hat"]["sent"].toInt(), 10);
+	CHECK_EQUAL(summary["unknown_notes"]["56"].toInt(), 10);
+	CHECK_EQUAL(summary["hits_for_each_10_s"][0].toInt(), 40);
+	const QJsonArray cowbell({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}, {"notes", QJsonArray({QJsonObject{{"note", 56}}})}}});
+	CHECK_EQUAL(bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"triggers", cowbell}})["changed_count"].toInt(), 10);
+	const QJsonArray hits = bench.use("read_session", QJsonObject{{"file", path}, {"content", "hits"}, {"pad", "Hi-hat"}, {"from_ms", 2000}, {"to_ms", 3000}})["hits"].toArray();
+	CHECK_EQUAL(hits.size(), 3);
+	CHECK_EQUAL(hits[0]["pedal"].toInt(), 60);
+	CHECK(hits[0]["state"].toString().startsWith("closed"));
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", path}, {"content", "pedal"}})["ms_and_position"][0][1].toInt(), 60);
+
+	// The snare is played by the first trigger
+	const QJsonArray triggers = bench.use("get_kit")["triggers"].toArray();
+	QString snare;
+	for (const QJsonValue& trigger : triggers)
+	{
+		snare = trigger["pad"].toString()=="Snare" ? trigger["trigger"].toString() : snare;
+	}
+	const QJsonArray newTriggers({QJsonObject{{"trigger", snare}, {"mask_time_ms", 60}}});
+	const QJsonObject trial = bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"changes", QJsonObject{{"hihat.position.threshold", 30}}}, {"triggers", newTriggers}});
+	CHECK_EQUAL(trial["hits"].toInt(), 40);
+	CHECK_EQUAL(trial["changed_count"].toInt(), 20); // 10 open hits and 10 double hits
+	CHECK_EQUAL(trial["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
+	CHECK(bench.getKit()->getTriggers().front().maskTime!=60);
+	bench.refuse("try_on_session", QJsonObject{{"file", "evening.csv"}});
+
+	// Another slot is compared with the selected one
+	const QJsonObject other = bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"slot", "YARG Elite"}});
+	CHECK(other["compared_with"].toString().endsWith("Rock Band") && other["slot"]=="YARG Elite");
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", "evening.csv"}, {"slot", "YARG Elite"}})["slot"].toString().toStdString(), "YARG Elite");
+
+	// The double hits, each one with the hit before
+	const QJsonArray doubles = bench.use("read_session", QJsonObject{{"file", "evening.csv"}, {"content", "hits"}, {"max_interval_ms", 41}})["hits"].toArray();
+	CHECK_EQUAL(doubles.size(), 20);
+	CHECK_EQUAL(doubles[1]["ms_after_previous"].toInt(), 40);
+	CHECK_EQUAL(doubles[1]["velocity"].toInt(), 20);
+	CHECK_EQUAL(summary["pads"]["Snare"]["short_intervals"]["30 to 49 ms"].toInt(), 10);
+	CHECK(!summary["pads"]["Hi-hat"].toObject().contains("short_intervals"));
+
+	// Several values at once: the pedal is at 60
+	const auto scan = [](const QString& key, const QJsonArray& values, QJsonObject more=QJsonObject())
+	{
+		more["file"] = "evening.csv";
+		more["scan_key"] = key;
+		more["scan_values"] = values;
+		return more;
+	};
+	const QJsonObject thresholds = bench.use("try_on_session", scan("hihat.position.threshold", QJsonArray({20, 50, 70, 100})));
+	CHECK_EQUAL(thresholds["scan"].toArray().size(), 4);
+	CHECK_EQUAL(thresholds["scan"][0]["changed_count"].toInt(), 10);
+	CHECK_EQUAL(thresholds["scan"][1]["changed_count"].toInt(), 10);
+	CHECK_EQUAL(thresholds["scan"][2]["changed_count"].toInt(), 0);
+	CHECK_EQUAL(thresholds["scan"][3]["changed_count"].toInt(), 0); // Current value
+	CHECK_EQUAL(thresholds["hits"].toInt(), 40);
+	CHECK_EQUAL(thresholds["sent_now"].toInt(), 30);
+	CHECK(!thresholds.contains("changed") && !thresholds.contains("note"));
+	const QJsonObject masks = bench.use("try_on_session", scan("mask_time_ms", QJsonArray({0, 30, 60}), QJsonObject{{"scan_trigger", snare}, {"changes", QJsonObject{{"hihat.position.threshold", 30}}}}));
+	CHECK_EQUAL(masks["changed_count"].toInt(), 10); // Only the changes, without the scan
+	CHECK_EQUAL(masks["scan"][1]["sent"].toInt(), 30);
+	CHECK_EQUAL(masks["scan"][2]["sent"].toInt(), 20);
+	CHECK_EQUAL(masks["scan"][2]["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
+	CHECK_EQUAL(bench.use("try_on_session", scan("buffer_ms", QJsonArray({0, 30})))["scan"].toArray().size(), 2);
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}))).contains("scan_trigger"));
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", snare}})).contains("mask_time_ms"));
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", "Unknown"}})).contains("Unknown"));
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({900}), QJsonObject{{"scan_trigger", snare}})).contains("200"));
+	CHECK(bench.refuse("try_on_session", scan("hihat.position.threshold", QJsonArray({20, 300}))).contains("127"));
+	CHECK(bench.refuse("try_on_session", scan("unknown", QJsonArray({20}))).contains("unknown"));
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", QJsonArray())).contains("together"));
+	QJsonArray tooMany;
+	for (int i=0; i<51; ++i) {tooMany.append(i);}
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", tooMany)).contains("50"));
+	bench.refuse("read_session", QJsonObject{{"file", "other.csv"}});
+	bench.refuse("list_settings", QJsonObject{{"filter", "nothing"}});
+	bench.refuse("read_session", QJsonObject{{"file", "../test.epd"}});
+
+	// In the graph
+	const QJsonObject opened = bench.use("open_session", QJsonObject{{"file", "evening.csv"}});
+	CHECK_EQUAL(opened["hits"].toInt(), 40);
+	CHECK_EQUAL(bench.use("get_state")["session_in_graph"].toString().toStdString(), "evening.csv");
+	CHECK(!bench.use("get_state")["drum_kit_started"].toBool());
+	CHECK_EQUAL(bench.use("read_session")["pads"]["Snare"]["sent"].toInt(), 20);
+	bench.use("show_view", QJsonObject{{"from_ms", 1000}, {"to_ms", 3000}, {"tab", "timing"}});
+	CHECK_EQUAL(bench.use("show_view")["graph_from_ms"].toInt(), 1000);
+	const QwtScaleDiv& scale = bench.pWindow->findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom);
+	CHECK_EQUAL(scale.interval().minValue(), 1000.);
+	CHECK_EQUAL(scale.interval().maxValue(), 3000.);
+	const QString copy = QDir(recordings.path()).filePath("copy.csv");
+	bench.use("save_session", QJsonObject{{"path", copy}});
+	CHECK(QFile::exists(copy));
+	bench.refuse("save_session", QJsonObject{{"path", copy}});
+
+	// The kit: always with the agreement
+	const QJsonObject change{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"mask_time_ms", 60}}, QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}, {"notes", QJsonArray({QJsonObject{{"note", 56}, {"zone", "bell"}}})}}})},
+			{"pads", QJsonArray({QJsonObject{{"pad", "Ride"}, {"output_note", 59}, {"color", "#123456"}}})}, {"reason", "Test"}};
+	CHECK_EQUAL(bench.use("change_kit", change)["state"].toString().toStdString(), "waiting for the user");
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	const QJsonObject kit = bench.use("get_kit");
+	CHECK_EQUAL(kit["triggers"].toArray().size(), triggers.size()+1);
+	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["notes"][0]["note"].toInt(), 56);
+	TriggerConfig saved;
+	CHECK(saved.load(kit["triggers_file"].toString()).isEmpty());
+	CHECK_EQUAL(int(saved.triggers.size()), int(triggers.size())+1);
+	bench.wait(200); // The session in the graph uses it
+	CHECK_EQUAL(bench.use("read_session")["pads"]["Snare"]["removed"]["mask time"].toInt(), 10);
+	CHECK(bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"mask_time_ms", 900}}})}, {"reason", "Test"}}).contains("200"));
+	CHECK(bench.refuse("change_kit", QJsonObject{{"pads", QJsonArray({QJsonObject{{"pad", "Ride"}, {"color", "red"}}})}, {"reason", "Test"}}).contains("color"));
+	bench.use("change_kit", QJsonObject{{"remove_triggers", QJsonArray({"Cowbell"})}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.use("get_kit")["triggers"].toArray().size(), triggers.size());
+	CHECK(bench.use("start_drum_kit")["started"].toBool());
+	CHECK_EQUAL(bench.use("get_state")["session_in_graph"].toString().toStdString(), "live");
+	bench.refuse("start_drum_kit", QJsonObject{{"midi_in", "nothing"}});
+	CHECK(!bench.use("stop_drum_kit")["started"].toBool());
+}
+
+TEST(mcpfiles, "a waiting change is not done if something else has changed")
+{
+	ToolBench bench;
+	const auto read = [](const QString& path) {QFile file(path); CHECK(file.open(QIODevice::ReadOnly)); return file.readAll();};
+	const auto change = [&bench](int velocity)
+	{
+		QSettings().setValue("ExerciseAssistantDirect", true);
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", velocity}}}, {"reason", "Test"}});
+		QSettings().setValue("ExerciseAssistantDirect", false);
+	};
+	const auto acceptButRefused = [&bench](const QString& text)
+	{
+		int count = 0;
+		onNextWindow([&](QWidget* pDialog) {++count; CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains(text));});
+		Test::isDialogExpected() = true;
+		bench.answer(true);
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(count, 1);
+		const QJsonArray changes = bench.use("get_state")["changes"].toArray();
+		CHECK(std::any_of(changes.begin(), changes.end(), [&text](const QJsonValue& state) {return state["state"].toString().startsWith("accepted, but not done") && state["state"].toString().contains(text);}));
+		bench.wait(700);
+	};
+	const auto pVelocity = bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit;
+	QUndoStack* pStack = bench.pWindow->findChild<QUndoStack*>();
+
+	// Same index and same text, but another command
+	change(9);
+	const int index = pStack->index();
+	bench.use("configuration", QJsonObject{{"action", "undo"}});
+	pStack->undo();
+	change(14);
+	CHECK_EQUAL(pStack->index(), index);
+	acceptButRefused("changed meanwhile");
+	CHECK_EQUAL(pVelocity->get(), 14);
+
+	pStack->undo();
+	bench.use("configuration", QJsonObject{{"action", "redo"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(pVelocity->get(), 14);
+	bench.wait(700);
+
+	// The slots of another configuration must not replace the ones of this file
+	QTemporaryDir dir;
+	const QString first = bench.use("get_state")["configuration_file"].toString();
+	CHECK(QFileInfo(first).isFile());
+	const QByteArray before = read(first);
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	bench.use("configuration", QJsonObject{{"action", "save_as"}, {"path", dir.filePath("second.epd")}});
+	acceptButRefused("Another configuration");
+	CHECK(read(first)==before);
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	bench.wait(700);
+
+	// The files which can't be written or read
+	const QString tooLong = dir.filePath(QString(300, 'a')+".epd");
+	for (const char* pAction : {"save_as", "save_copy"})
+	{
+		CHECK(bench.refuse("configuration", QJsonObject{{"action", pAction}, {"path", tooLong}}).contains("is not saved"));
+	}
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+	const QString second = dir.filePath("second.epd");
+	CHECK(QFile::setPermissions(second, QFileDevice::ReadOwner|QFileDevice::ReadUser));
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	acceptButRefused("is not saved");
+	CHECK(QFile::setPermissions(second, QFileDevice::ReadOwner|QFileDevice::ReadUser|QFileDevice::WriteOwner|QFileDevice::WriteUser));
+	const QString damaged = dir.filePath("damaged.epd");
+	{
+		QFile file(damaged);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(read(second).left(2000))==2000);
+	}
+	bench.use("configuration", QJsonObject{{"action", "open"}, {"path", damaged}});
+	acceptButRefused("is not opened");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 2); // Nothing is lost
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 14);
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+}
+
+TEST(mcpfiles, "the changes of the drum kit are in the files")
+{
+	ToolBench bench;
+	const QString kitFile = bench.use("get_kit")["kit_file"].toString();
+	const QString triggersFile = bench.use("get_kit")["triggers_file"].toString();
+	const auto getSnareNote = [](const DrumKitMidiMap& kit)
+	{
+		const DrumKitMidiMap::Description::Pads& pads = kit.getDescription().pads;
+		return std::find_if(pads.begin(), pads.end(), [](const Pad::MidiDescription& pad) {return pad.type==Pad::SNARE;})->outputNote;
+	};
+	const auto readTriggers = [&triggersFile]() {TriggerConfig config; CHECK(config.load(triggersFile).isEmpty()); return config;};
+
+	// The empty arguments are like missing ones
+	const QJsonObject change{{"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 40}}})}, {"save_kit_as", ""}, {"save_triggers_as", ""}, {"open_kit", ""}, {"open_triggers", ""}, {"reason", "Test"}};
+	CHECK(getSnareNote(*Settings().getDrumKitMidiMap())!=40);
+	bench.use("change_kit", change);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(getSnareNote(*Settings().getDrumKitMidiMap()), 40); // Read again, as at the next start
+	CHECK_EQUAL(bench.use("get_kit")["kit_file"].toString().toStdString(), kitFile.toStdString());
+	CHECK_EQUAL(bench.use("get_kit")["triggers_file"].toString().toStdString(), triggersFile.toStdString());
+	bench.wait(700);
+
+	// A note is for one trigger only
+	const auto getTrigger = [](const QString& name, int note, const QString& pad="Left Crash") {return QJsonObject{{"trigger", name}, {"pad", pad}, {"notes", QJsonArray({QJsonObject{{"note", note}}})}};};
+	QString snare;
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		snare = trigger["pad"].toString()=="Snare" ? trigger["trigger"].toString() : snare;
+	}
+	const QString& conflict = bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", inputNote(Pad::SNARE))})}, {"reason", "Test"}});
+	CHECK(conflict.contains(QString::number(inputNote(Pad::SNARE))) && conflict.contains("Splash") && conflict.contains(snare));
+	bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", 56), getTrigger("Bell", 56)})}, {"reason", "Test"}});
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", inputNote(Pad::SNARE)), getTrigger(snare, 57, "Snare")})}, {"reason", "The note moves"}});
+	bench.answer(false);
+	bench.wait(700);
+
+	// The file can't be written: nothing changes
+	const TriggerConfig before = readTriggers();
+	CHECK(QFile::setPermissions(kitFile, QFileDevice::ReadOwner|QFileDevice::ReadUser));
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", 56)})}, {"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 41}}})}, {"reason", "Test"}});
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains("is not saved"));});
+	Test::isDialogExpected() = true;
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(QFile::setPermissions(kitFile, QFileDevice::ReadOwner|QFileDevice::ReadUser|QFileDevice::WriteOwner|QFileDevice::WriteUser));
+	CHECK(bench.getLastChange().startsWith("accepted, but not done"));
+	CHECK(readTriggers().toXml()==before.toXml());
+	for (const QJsonValue& pad : bench.use("get_kit")["pads"].toArray())
+	{
+		CHECK(pad["pad"].toString()!="Snare" || pad["output_note"].toInt()==40);
+	}
+	CHECK_EQUAL(bench.use("get_kit")["kit_file"].toString().toStdString(), kitFile.toStdString());
+	CHECK_EQUAL(bench.use("get_kit")["triggers_file"].toString().toStdString(), triggersFile.toStdString());
+	bench.wait(700);
+
+	// Another kit keeps the triggers
+	QTemporaryDir dir;
+	const QString other = dir.filePath("other.kit");
+	CHECK(QFile::copy(kitFile, other));
+	bench.use("change_kit", QJsonObject{{"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 42}}})}, {"triggers", QJsonArray({getTrigger("Splash", 56)})}, {"reason", "Test"}});
+	bench.answer(true);
+	bench.wait(700);
+	bench.use("change_kit", QJsonObject{{"open_kit", other}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	const QJsonObject opened = bench.use("get_kit");
+	CHECK_EQUAL(opened["kit_file"].toString().toStdString(), other.toStdString());
+	CHECK_EQUAL(opened["triggers"].toArray().last()["trigger"].toString().toStdString(), "Splash");
+	CHECK_EQUAL(getSnareNote(*Settings().getDrumKitMidiMap()), 40);
+}
+
+TEST(mcpfiles, "the notes which are not in the drum kit are not double hits")
+{
+	QTemporaryDir recordings;
+	{
+		QFile file(QDir(recordings.path()).filePath("other kit.csv"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n1000,153,56,90\n1000,153,57,90\n2000,153,56,90\n2020,153,57,90\n3000,153,56,90\n3030,153,56,20\n");
+	}
+	ToolBench bench;
+	QSettings().setValue("RecordingDir", recordings.path());
+	const QJsonArray hits = bench.use("read_session", QJsonObject{{"file", "other kit.csv"}, {"content", "hits"}, {"max_interval_ms", 40}})["hits"].toArray();
+	CHECK_EQUAL(hits.size(), 2);
+	CHECK_EQUAL(hits[0]["ms"].toInt(), 3000);
+	CHECK_EQUAL(hits[1]["ms_after_previous"].toInt(), 30);
+}
+
+TEST(mcpfiles, "the server starts when all the tools are ready")
+{
+	WindowBench bench;
+	bench.pWindow.reset();
+	QTemporaryDir dir;
+	const QString damaged = dir.filePath("damaged.epd");
+	{
+		QFile file(damaged);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("damaged")>0);
+	}
+	{
+		Settings settings;
+		settings.setUserSettingsFile(damaged.toStdString());
+		settings.getQSettings()->sync();
+	}
+	bool bFree = false; // Maybe eProDrums is running on this computer
+	{
+		QTcpServer server;
+		bFree = server.listen(QHostAddress::LocalHost, McpServer::DEFAULT_PORT);
+	}
+	QSettings().setValue("ExerciseAssistant", true);
+	int count = 0;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++count;
+		Exercises* pExercises = pDialog->parent()->findChild<Exercises*>();
+		CHECK(pExercises && !pExercises->getServer().isRunning());
+	});
+	Test::isDialogExpected() = true;
+	bench.pWindow.reset(new MainWindow());
+	Test::isDialogExpected() = false;
+	QSettings().remove("ExerciseAssistant");
+	CHECK_EQUAL(count, 1);
+	McpServer& rServer = bench.pWindow->findChild<Exercises*>()->getServer();
+	CHECK_EQUAL(rServer.isRunning(), bFree);
+	if (bFree)
+	{
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 32);
+	}
+}
+
+TEST(mcp, "the exercises, the windows, the images and the help")
+{
+	ToolBench bench;
+	const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+	CHECK_EQUAL(names.size(), 8);
+	CHECK(bench.refuse("play_exercise").contains("show_exercise"));
+	bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), "score");
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 2}})["playing"].toBool());
+	CHECK_EQUAL(bench.use("get_state")["exercise_state"].toString().toStdString(), "playing");
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 90}}}, {"reason", "Test"}}).contains("playing"));
+	CHECK(bench.use("stop_exercise")["exercise_state"].toString()!="playing");
+	CHECK(bench.use("metronome", QJsonObject{{"action", "start"}})["playing"].toBool());
+	CHECK(!bench.use("metronome", QJsonObject{{"action", "stop"}})["playing"].toBool());
+	bench.refuse("metronome", QJsonObject{{"action", "use_song"}});
+	bench.refuse("metronome", QJsonObject{{"action", "use_my_average"}});
+	CHECK_EQUAL(bench.use("get_timing", QJsonObject{{"clear", true}})["all"]["hits"].toInt(), 0);
+
+	// The user must answer in the window: only what changes nothing can be used
+	Test::isDialogExpected() = true;
+	int count = 0;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++count;
+		CHECK_EQUAL(pDialog->findChild<QStackedWidget*>("stackedWidget")->currentIndex(), int(SettingsDlg::SETTING_YARG));
+		CHECK(!bench.use("get_state")["open_window"].toString().isEmpty());
+		CHECK(bench.refuse("metronome", QJsonObject{{"action", "start"}}).contains("is open"));
+	});
+	bench.use("open_window", QJsonObject{{"window", "settings_yarg"}});
+	bench.wait(400);
+	onNextWindow([&](QWidget* pDialog) {count += qobject_cast<QMessageBox*>(pDialog) ? 0 : 1;});
+	bench.use("open_window", QJsonObject{{"window", "learn_flams"}, {"pad", "Snare"}});
+	bench.wait(400);
+	CHECK_EQUAL(count, 2);
+	CHECK(!QApplication::activeModalWidget());
+	Test::isDialogExpected() = false;
+	bench.refuse("open_window", QJsonObject{{"window", "learn_flams"}});
+	bench.refuse("open_window", QJsonObject{{"window", "unknown"}});
+
+	// The image is not in the text
+	const QJsonObject image = bench.client.call("tools/call", QJsonObject{{"name", "take_screenshot"}, {"arguments", QJsonObject()}})["result"].toObject();
+	CHECK_EQUAL(image["content"].toArray().size(), 2);
+	CHECK_EQUAL(image["content"][1]["type"].toString().toStdString(), "image");
+	const QImage picture = QImage::fromData(QByteArray::fromBase64(image["content"][1]["data"].toString().toLatin1()));
+	CHECK(picture.width()>1000 && !image["content"][0]["text"].toString().contains("image_png"));
+	bench.refuse("take_screenshot", QJsonObject{{"part", "open_window"}});
+	bench.use("show_view", QJsonObject{{"tab", "logs"}});
+	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "logs"}})["width"].toInt()>0);
+	CHECK(bench.use("read_log").contains("lines"));
+	bench.use("show_view", QJsonObject{{"default_layout", true}, {"center", "graph"}});
+
+	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 10);
+	CHECK(bench.use("read_help", QJsonObject{{"page", "hi-hat"}})["text"].toString().size()>1000);
+	CHECK(bench.use("read_help", QJsonObject{{"search", "sound delay"}})["results"].toArray().size()>0);
+	bench.refuse("read_help", QJsonObject{{"page", "../../secret"}});
+}
+
+namespace
+{
+	/// Assistant with the version 2026-07-28 of the protocol
+	class ModernClient
+	{
+	public:
+		explicit ModernClient(const QString& address): _url(address) {}
+
+		/// @param changes Headers to replace, or to remove if they are null
+		QNetworkReply* send(const QString& method, QJsonObject params, const QJsonValue& id, const std::map<QByteArray, QByteArray>& changes=std::map<QByteArray, QByteArray>())
+		{
+			const QByteArray VERSION("2026-07-28");
+			std::map<QByteArray, QByteArray> headers{{"MCP-Protocol-Version", VERSION}, {"Mcp-Method", method.toUtf8()}};
+			const QString name = params[method=="resources/read" ? "uri" : "name"].toString();
+			if (!name.isEmpty())
+			{
+				headers["Mcp-Name"] = name.toUtf8();
+			}
+			for (const auto& change : changes)
+			{
+				headers[change.first] = change.second;
+			}
+			if (!params.contains("_meta"))
+			{
+				params["_meta"] = QJsonObject{{"io.modelcontextprotocol/protocolVersion", QString(VERSION)}, {"io.modelcontextprotocol/clientCapabilities", QJsonObject()}};
+			}
+			QNetworkRequest request(_url);
+			request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+			request.setRawHeader("Accept", "application/json, text/event-stream");
+			for (const auto& header : headers)
+			{
+				if (!header.second.isNull())
+				{
+					request.setRawHeader(header.first, header.second);
+				}
+			}
+			return _manager.post(request, QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).toJson());
+		}
+
+		/// @return Complete reply, with the status of http in "status"
+		const QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject(), const std::map<QByteArray, QByteArray>& changes=std::map<QByteArray, QByteArray>())
+		{
+			const std::unique_ptr<QNetworkReply> pReply(send(method, params, ++_id, changes));
+			QElapsedTimer timer;
+			timer.start();
+			while (!pReply->isFinished() && timer.elapsed()<5000) {WindowBench::wait(5);}
+			QJsonObject object = QJsonDocument::fromJson(pReply->readAll()).object();
+			CHECK_EQUAL(object["id"].toInt(), _id);
+			object["status"] = pReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			return object;
+		}
+
+	private:
+		QUrl					_url;
+		QNetworkAccessManager	_manager;
+		int						_id = 0;
+	};
+
+	/// Reply which is not finished
+	class EventStream
+	{
+	public:
+		explicit EventStream(QNetworkReply* pReply): _pReply(pReply) {}
+
+		/// @return Next message, empty if there is none
+		const QJsonObject next(int timeout=3000)
+		{
+			QElapsedTimer timer;
+			timer.start();
+			do
+			{
+				_buffer += _pReply->readAll();
+				const qsizetype end = _buffer.indexOf("\n\n");
+				if (end>=0)
+				{
+					const QByteArray message = _buffer.left(end);
+					_buffer.remove(0, end+2);
+					if (message.startsWith("data: "))
+					{
+						return QJsonDocument::fromJson(message.mid(6)).object();
+					}
+					continue;
+				}
+				WindowBench::wait(5);
+			}
+			while (timer.elapsed()<timeout);
+			return QJsonObject();
+		}
+
+		QNetworkReply* get() const {return _pReply.get();}
+		void close() {_pReply->abort();}
+
+	private:
+		std::unique_ptr<QNetworkReply>	_pReply;
+		QByteArray						_buffer;
+	};
+}
+
+TEST(mcpevents, "the assistant waits until something happens")
+{
+	ToolBench bench;
+	CHECK(bench.refuse("wait_for", QJsonObject{{"events", QJsonArray({"unknown"})}}).contains("exercise_finished"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"events", "exercise_finished"}}).contains("list"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"timeout_s", 3600}}).contains("50"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"after", 12}}).contains("started again"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"after", "0"}}).contains("number"));
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"timeout_s", 0}})["events"].toArray().size(), 0);
+
+	// The answer comes with the click
+	const QJsonObject changes{{"changes", QJsonObject{{"buffer_ms", 7}}}, {"reason", "Test"}};
+	const QJsonObject asked = bench.use("change_settings", changes);
+	CHECK(asked.contains("last_event"));
+	QTimer::singleShot(300, qApp, [&bench]() {bench.answer(true);});
+	QElapsedTimer timer;
+	timer.start();
+	const QJsonObject answer = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"change_answered"})}, {"after", asked["last_event"]}});
+	CHECK(timer.elapsed()>=250 && timer.elapsed()<2000);
+	CHECK_EQUAL(answer["events"][0]["change_id"].toInt(), asked["change_id"].toInt());
+	CHECK_EQUAL(answer["events"][0]["state"].toString().toStdString(), "accepted");
+
+	// It has happened before the call
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"after", asked["last_event"]}})["events"].toArray().size(), 1);
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"after", asked["last_event"]}, {"events", QJsonArray({"song_finished"})}, {"timeout_s", 0}})["events"].toArray().size(), 0);
+
+	// Nothing: the state is given
+	const QJsonObject nothing = bench.use("wait_for", QJsonObject{{"timeout_s", 1}});
+	CHECK_EQUAL(nothing["events"].toArray().size(), 0);
+	CHECK_EQUAL(nothing["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK_EQUAL(nothing["changes"].toArray().size(), 1);
+
+	// An exercise, played or only opened
+	FakeAudioOutput::Installer installer;
+	bench.pWindow->findChild<QListWidget*>("listExercises")->setCurrentRow(0);
+	CHECK_EQUAL(bench.use("get_state")["last_event"].toInt(), 1);
+	const QJsonObject played = bench.use("play_exercise", QJsonObject{{"tempo", 240}, {"times", 1}});
+	QTimer::singleShot(200, qApp, [&bench]() {bench.rExercises.getPlayer().stop();});
+	const QJsonObject finished = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"exercise_finished"})}, {"after", played["last_event"]}});
+	CHECK_EQUAL(finished["events"][0]["hits_compared"].toBool(true), false); // Stopped during the count
+	CHECK(!finished["events"][0]["exercise"].toString().isEmpty());
+	const QJsonObject opened = bench.use("open_exercise", QJsonObject{{"name", "Hi-hat: closed and open"}});
+	CHECK(!opened["instructions"].toString().isEmpty() && !opened["notes_each_time"].toObject().isEmpty());
+
+	// The session is written when the drum kit is stopped
+	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+	bench.wait(50);
+	QTimer::singleShot(200, qApp, [&bench]() {bench.use("stop_drum_kit");});
+	const QJsonObject recorded = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"session_recorded"})}})["events"][0].toObject();
+	CHECK_EQUAL(recorded["hits"].toInt(), 1);
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", recorded["file"]}})["hits_for_each_10_s"][0].toInt(), 1);
+
+	// The assistant does not wait anymore
+	{
+		ModernClient other(bench.rExercises.getServer().getAddress());
+		const std::unique_ptr<QNetworkReply> pReply(other.send("tools/call", QJsonObject{{"name", "wait_for"}, {"arguments", QJsonObject()}}, 1));
+		bench.wait(200);
+		pReply->abort();
+		bench.wait(100);
+	}
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 9}}}, {"reason", "Test"}});
+	bench.answer(false);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "rejected");
+}
+
+TEST(mcpevents, "the version 2026-07-28 of the protocol has no session")
+{
+	ToolBench bench;
+	ModernClient client(bench.rExercises.getServer().getAddress());
+	const QJsonObject info = client.call("server/discover")["result"].toObject();
+	CHECK_EQUAL(info["resultType"].toString().toStdString(), "complete");
+	CHECK_EQUAL(info["supportedVersions"][0].toString().toStdString(), "2026-07-28");
+	CHECK(info["capabilities"]["resources"]["subscribe"].toBool());
+	CHECK(info["capabilities"]["extensions"].toObject().contains("io.modelcontextprotocol/events"));
+	CHECK_EQUAL(info["_meta"]["io.modelcontextprotocol/serverInfo"]["name"].toString().toStdString(), "eProDrums");
+	CHECK(!info["instructions"].toString().isEmpty() && info.contains("ttlMs") && info.contains("cacheScope"));
+	const QJsonObject prompt = client.call("prompts/get", QJsonObject{{"name", "tune_hihat"}})["result"].toObject();
+	CHECK(prompt["resultType"]=="complete" && prompt["messages"].toArray().size()==1);
+	CHECK_EQUAL(client.call("prompts/get", QJsonObject{{"name", "tune_hihat"}}, {{"Mcp-Name", "check_flams"}})["status"].toInt(), 400);
+	for (const char* pMethod : {"tools/list", "prompts/list", "resources/list", "resources/templates/list"})
+	{
+		const QJsonObject list = client.call(pMethod)["result"].toObject();
+		CHECK(list["resultType"]=="complete" && list["ttlMs"].isDouble() && list["cacheScope"].isString());
+	}
+	const QJsonObject tool{{"name", "get_state"}, {"arguments", QJsonObject()}};
+	CHECK_EQUAL(client.call("tools/call", tool)["result"]["isError"].toBool(true), false);
+	CHECK_EQUAL(client.call("tools/call", tool, {{"Mcp-Name", "=?base64?Z2V0X3N0YXRl?="}})["status"].toInt(), 200);
+	const QJsonObject resource = client.call("resources/read", QJsonObject{{"uri", "eprodrums://settings"}})["result"].toObject();
+	CHECK(resource["contents"][0]["text"].toString().contains("hihat.position.threshold"));
+	CHECK_EQUAL(resource["ttlMs"].toInt(-1), 0);
+	CHECK_EQUAL(client.call("resources/read", QJsonObject{{"uri", "eprodrums://nothing"}})["error"]["data"]["uri"].toString().toStdString(), "eprodrums://nothing");
+
+	// The headers must be the same as the request
+	const std::map<QByteArray, QByteArray> wrongs[] = {{{"Mcp-Name", "stop_drum_kit"}}, {{"Mcp-Name", QByteArray()}}, {{"Mcp-Method", "tools/list"}}, {{"Mcp-Method", QByteArray()}},
+			{{"MCP-Protocol-Version", "2025-06-18"}}, {{"MCP-Protocol-Version", QByteArray()}}};
+	for (const auto& wrong : wrongs)
+	{
+		const QJsonObject reply = client.call("tools/call", tool, wrong);
+		CHECK_EQUAL(reply["status"].toInt(), 400);
+		CHECK_EQUAL(reply["error"]["code"].toInt(), -32020);
+	}
+	QJsonObject future = tool;
+	future["_meta"] = QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2030-01-01"}};
+	const QJsonObject unsupported = client.call("tools/call", future, {{"MCP-Protocol-Version", "2030-01-01"}});
+	CHECK_EQUAL(unsupported["status"].toInt(), 400);
+	CHECK_EQUAL(unsupported["error"]["code"].toInt(), -32022);
+	CHECK_EQUAL(unsupported["error"]["data"]["requested"].toString().toStdString(), "2030-01-01");
+	CHECK(unsupported["error"]["data"]["supported"].toArray().contains("2025-06-18"));
+	for (const char* pMethod : {"initialize", "ping", "events/unknown"})
+	{
+		const QJsonObject reply = client.call(pMethod);
+		CHECK_EQUAL(reply["status"].toInt(), 404);
+		CHECK_EQUAL(reply["error"]["code"].toInt(), -32601);
+	}
+}
+
+TEST(mcpevents, "the assistant follows the resources")
+{
+	const char* const SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId";
+	ToolBench bench;
+	bench.wait(700); // The devices are open
+	McpServer& rServer = bench.rExercises.getServer();
+	ModernClient client(rServer.getAddress());
+	const auto listen = [&client](const QJsonArray& uris, const QJsonValue& id)
+	{
+		return client.send("subscriptions/listen", QJsonObject{{"notifications", QJsonObject{{"toolsListChanged", true}, {"resourceSubscriptions", uris}}}}, id);
+	};
+	EventStream state(listen({"eprodrums://state", "eprodrums://nothing"}, "first"));
+	EventStream settings(listen({"eprodrums://settings", "eprodrums://sessions"}, 2));
+	const QJsonObject accepted = state.next();
+	CHECK(state.get()->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/event-stream"));
+	CHECK_EQUAL(accepted["method"].toString().toStdString(), "notifications/subscriptions/acknowledged");
+	CHECK_EQUAL(accepted["params"]["_meta"][SUBSCRIPTION].toString().toStdString(), "first");
+	CHECK(accepted["params"]["notifications"].toObject()==(QJsonObject{{"resourceSubscriptions", QJsonArray({"eprodrums://state"})}}));
+	CHECK_EQUAL(settings.next()["params"]["_meta"][SUBSCRIPTION].toInt(), 2);
+
+	// Nothing without a change, and only what is followed
+	CHECK(state.next(1300).isEmpty());
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 133}}}, {"reason", "Test"}});
+	const QJsonObject updated = state.next();
+	CHECK_EQUAL(updated["method"].toString().toStdString(), "notifications/resources/updated");
+	CHECK_EQUAL(updated["params"]["uri"].toString().toStdString(), "eprodrums://state");
+	CHECK_EQUAL(updated["params"]["_meta"][SUBSCRIPTION].toString().toStdString(), "first");
+	CHECK_EQUAL(settings.next()["params"]["uri"].toString().toStdString(), "eprodrums://settings");
+	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+	CHECK(state.next(1300).isEmpty()); // Not for a hit
+
+	bench.use("stop_drum_kit");
+	CHECK_EQUAL(settings.next()["params"]["uri"].toString().toStdString(), "eprodrums://sessions");
+	CHECK_EQUAL(state.next()["params"]["uri"].toString().toStdString(), "eprodrums://state");
+
+	// One of them leaves
+	CHECK(rServer.isFollowed("eprodrums://settings"));
+	settings.close();
+	bench.wait(100);
+	CHECK(!rServer.isFollowed("eprodrums://settings") && rServer.isFollowed("eprodrums://state"));
+
+	// Normal end
+	rServer.stop();
+	const QJsonObject end = state.next();
+	CHECK_EQUAL(end["id"].toString().toStdString(), "first");
+	CHECK_EQUAL(end["result"]["resultType"].toString().toStdString(), "complete");
+	bench.wait(100);
+	CHECK(state.get()->isFinished() && state.get()->error()==QNetworkReply::NoError);
+}
+
+TEST(mcpevents, "the assistant receives the events")
+{
+	ToolBench bench;
+	McpServer& rServer = bench.rExercises.getServer();
+	ModernClient client(rServer.getAddress());
+	const QJsonArray types = client.call("events/list")["result"]["events"].toArray();
+	CHECK_EQUAL(types.size(), 4);
+	for (const QJsonValue& type : types)
+	{
+		CHECK(type["delivery"].toArray()==QJsonArray({"push", "poll"}));
+		CHECK(!type["description"].toString().isEmpty() && type["inputSchema"].isObject() && type["payloadSchema"].isObject());
+	}
+	const auto answerOne = [&bench](int buffer)
+	{
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", buffer}}}, {"reason", "Test"}});
+		bench.answer(false);
+		bench.wait(650); // The buttons are disabled after an answer
+	};
+	const auto poll = [&client](const QJsonValue& cursor, const QJsonObject& more=QJsonObject())
+	{
+		QJsonObject params = more;
+		params["name"] = "change_answered";
+		params["cursor"] = cursor;
+		return client.call("events/poll", params)["result"].toObject();
+	};
+	answerOne(11);
+	const QJsonObject begin = poll(QJsonValue());
+	CHECK(begin["events"].toArray().isEmpty() && !begin["truncated"].toBool(true) && !begin["hasMore"].toBool(true));
+	CHECK(begin["nextPollMs"].toInt()>=1000 && begin["cursor"].isString());
+
+	EventStream stream(client.send("events/stream", QJsonObject{{"name", "change_answered"}, {"cursor", QJsonValue()}, {"heartbeatMs", 100}}, 77));
+	const QJsonObject active = stream.next();
+	CHECK_EQUAL(active["method"].toString().toStdString(), "notifications/events/active");
+	CHECK_EQUAL(active["params"]["heartbeatMs"].toInt(), 5000);
+	CHECK_EQUAL(active["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"].toInt(), 77);
+	answerOne(12);
+	answerOne(13);
+	const QJsonObject first = stream.next();
+	const QJsonObject second = stream.next();
+	CHECK_EQUAL(first["method"].toString().toStdString(), "notifications/events/event");
+	CHECK_EQUAL(first["params"]["data"]["state"].toString().toStdString(), "rejected");
+	CHECK(QDateTime::fromString(first["params"]["timestamp"].toString(), Qt::ISODateWithMs).isValid());
+	CHECK(first["params"]["eventId"]!=second["params"]["eventId"]);
+
+	// The same ones with the cursor
+	const QJsonObject both = poll(begin["cursor"]);
+	CHECK_EQUAL(both["events"].toArray().size(), 2);
+	CHECK(both["events"][0]["eventId"]==first["params"]["eventId"]);
+	CHECK(both["cursor"]==second["params"]["cursor"]);
+	const QJsonObject one = poll(begin["cursor"], QJsonObject{{"maxEvents", 1}});
+	CHECK(one["events"].toArray().size()==1 && one["hasMore"].toBool() && one["cursor"]==first["params"]["cursor"]);
+	CHECK(poll(both["cursor"])["events"].toArray().isEmpty());
+	const QJsonObject old = poll(begin["cursor"], QJsonObject{{"maxAgeMs", 1}});
+	CHECK(old["events"].toArray().isEmpty() && old["truncated"].toBool());
+	CHECK(poll("another.3")["truncated"].toBool()); // eProDrums has started again
+	EventStream again(client.send("events/stream", QJsonObject{{"name", "change_answered"}, {"cursor", first["params"]["cursor"]}}, 78));
+	CHECK_EQUAL(again.next()["params"]["cursor"].toString().toStdString(), first["params"]["cursor"].toString().toStdString());
+	CHECK(again.next()["params"]["eventId"]==second["params"]["eventId"]);
+
+	// The connection still works
+	const QJsonObject heartbeat = stream.next(6500);
+	CHECK_EQUAL(heartbeat["method"].toString().toStdString(), "notifications/events/heartbeat");
+	CHECK(heartbeat["params"]["cursor"]==second["params"]["cursor"]);
+
+	CHECK_EQUAL(client.call("events/poll", QJsonObject{{"name", "unknown"}})["error"]["code"].toInt(), -32023);
+	CHECK_EQUAL(client.call("events/stream", QJsonObject{{"name", "song_finished"}, {"arguments", QJsonObject{{"name", "x"}}}})["error"]["code"].toInt(), -32602);
+	CHECK_EQUAL(client.call("events/subscribe", QJsonObject{{"name", "song_finished"}})["error"]["code"].toInt(), -32026);
+}
+
+TEST(mcp, "the server started by the command line is not kept in the settings")
+{
+	WindowBench bench;
+	int port = 0;
+	{
+		QTcpServer free;
+		CHECK(free.listen(QHostAddress::LocalHost));
+		port = free.serverPort();
+	}
+	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxAssistant");
+	McpServer& rServer = bench.pWindow->findChild<Exercises*>()->getServer();
+	CHECK(!pCheckBox->isChecked());
+	bench.pWindow->startMcpServer(port);
+	CHECK(pCheckBox->isChecked());
+	CHECK_EQUAL(rServer.getAddress().toStdString(), "http://127.0.0.1:"+std::to_string(port)+"/mcp");
+	CHECK(!McpClient(rServer.getAddress()).useTool("get_state", QJsonObject()).isEmpty());
+	CHECK(!QSettings().value("ExerciseAssistant", false).toBool());
+
+	// The check box keeps this port
+	pCheckBox->click();
+	CHECK(!rServer.isRunning());
+	pCheckBox->click();
+	CHECK(rServer.getAddress().contains(QString::number(port)));
+	CHECK(QSettings().value("ExerciseAssistant", false).toBool());
+	pCheckBox->click();
+	CHECK(!QSettings().value("ExerciseAssistant", false).toBool());
+}

@@ -11,7 +11,7 @@
 <p>From the first start to the first song, in 5 steps. Your drum kit must be connected (<a href="hardware-requirements.html">Hardware</a>) and the midi devices chosen (<a href="software-installation.html">Installation</a>).</p>
 
 <h2>1. Start</h2>
-<p>Choose the midi in (1) and the midi out (2), then click on Start (3). Leave the buffer (4) at 0.</p>
+<p>Choose the midi in (1) and the midi out (2), then click on Start (3). Leave the buffer (4) at 0. The button becomes green and shows <b>Running</b>: click on it again to stop, for example to choose another device.</p>
 <p align="center"><img src="images/screen-toolbar.png" alt="Toolbar with the midi devices" /></p>
 <h2>2. Tell eProDrums which notes your drum kit sends</h2>
 <p>Each drum kit has its own notes, so you hit each element once and eProDrums learns its notes.</p>
@@ -49,10 +49,10 @@
 <p>The new slot is selected at once. Then open the menu File, then Save: the slots are saved in a file (.epd) that is opened again at the next start.</p>
 
 <h2>4. Check</h2>
-<p>Play something and look at the graph: each hit is a line with the color of its pad. Press and release the hi-hat pedal: the filled area goes down and up.</p>
+<p>Play something and look at the graph: the pads at the top light up, and each hit is a bar in the lane of its pad. Press and release the hi-hat pedal: in the lane Pedal, the area goes down and up.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Problem</th><th>Solution</th></tr>
-<tr><td>Nothing appears</td><td>Check the midi in, and that the button Start is disabled (eProDrums is running).</td></tr>
+<tr><td>Nothing appears</td><td>Check the midi in, and that the button at the top left shows Running.</td></tr>
 <tr><td>One element does not appear</td><td>Its note is not assigned. Go back to step 2 for this element.</td></tr>
 <tr><td>The pedal does not move</td><td>Change "Hi-Hat control CC#" in the page Triggers. It is 4 on most drum kits.</td></tr>
 <tr><td>The hits appear, but not in the game</td><td>Check the midi out, and the device used by the game.</td></tr>
@@ -62,11 +62,12 @@
 <p>With Rock Band there is nothing else to set. With YARG, assign the notes in the game first: see <a href="slots.html#yarg">Slots: one setup per game</a>.</p>
 <p>You can now improve one thing at a time:</p>
 <ul>
-<li>a drum sends two hits instead of one: <a href="triggers.html">Triggers and double hits</a></li>
-<li>open and closed notes are mixed up: <a href="hi-hat.html">Hi-hat</a></li>
+<li>a drum sends two hits instead of one: <a href="triggers.html#learn">Learn the settings by playing</a></li>
+<li>open and closed notes are mixed up on the hi-hat: <a href="hi-hat.html#learn">Learn the settings by playing</a></li>
 <li>two crashes, flams or soft hits break the combo: <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a></li>
+<li>your flams are not recognized: <a href="crashes-flams-ghosts.html#learn">Learn the settings by playing</a></li>
 <li>you want to understand what happened: <a href="graph-sessions.html">Graph and sessions</a></li>
-<li>you want to practice your timing: <a href="graph-sessions.html#metronome">Metronome</a></li>
+<li>you want to practice your timing: <a href="graph-sessions.html#metronome">Metronome</a> and <a href="graph-sessions.html#timing">Timing</a></li>
 </ul>
 <hr />
 <p>Previous: <a href="software-installation.html">Installation</a> | <a href="index.html">Contents</a> | Next: <a href="triggers.html">Triggers and double hits</a></p>

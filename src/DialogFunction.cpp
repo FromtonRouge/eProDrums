@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "DialogFunction.h"
+#include "EProPlot.h"
 
 #include <qwt_symbol.h>
 #include <qwt_plot_marker.h>
@@ -53,7 +54,7 @@ DialogFunction::DialogFunction( const LinearFunction::Description::Ptr& pDescrip
 	widgetPlot->setAxisScale(QwtPlot::yLeft, _pDescription->yMin, _pDescription->yMax);
 	widgetPlot->setAxisMaxMinor(QwtPlot::yLeft, 2);
 	widgetPlot->setAxisMaxMinor(QwtPlot::xBottom, 2);
-	widgetPlot->setCanvasBackground(QColor(Qt::black));
+	widgetPlot->setCanvasBackground(EProPlot::COLOR_BACKGROUND);
 	widgetPlot->setAxisTitle(QwtPlot::xBottom, _pDescription->szLabelX);
 	widgetPlot->setAxisTitle(QwtPlot::yLeft, _pDescription->szLabelY);
 

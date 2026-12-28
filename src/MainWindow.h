@@ -40,6 +40,9 @@
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
+class TimingWidget;
+class ApplicationTools;
+class Exercises;
 class MidiClockInput;
 class Settings;
 class HitHistory;
@@ -51,13 +54,15 @@ class TimeBar;
 class QTimer;
 class MidiDevicesWidget;
 class QSpinBox;
-class QDoubleSpinBox;
+class QToolButton;
 class QLabel;
 class QUndoStack;
 
 class MainWindow : public QMainWindow, private Ui::MainWindow
 {
     Q_OBJECT
+
+	friend class ApplicationTools; ///< It does what the user can do
 
 public:
 	typedef boost::recursive_mutex Mutex;
@@ -66,8 +71,14 @@ public:
 	mutable Mutex _mutex;
 
 public:
+	/// Position and size of the window at the first start: small screens are smaller than the default size
+	static QRect getFirstGeometry(const QSize& size, const QRect& available);
+
     MainWindow();
     ~MainWindow();
+
+	/// Until eProDrums is closed: the choice of the user in the tab Exercises is not changed
+	void startMcpServer(int port);
 
 signals:
 	void signalLog(const QString&);
@@ -78,12 +89,13 @@ private slots:
 	void on_actionSave_As_triggered();
 	void on_actionOpen_Session_triggered();
 	void on_actionSave_Session_triggered();
+	void on_actionShow_Recordings_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
 	void on_actionAbout_triggered();
 	void on_actionSettings_triggered();
-	void on_comboBoxPadSettingsType_currentIndexChanged(int index);
+	void on_tabBarPadSettings_currentChanged(int index);
 	void on_pushButtonClearLogs_clicked(bool checked=false);
 
 	void onInputBufferChanged(int);
@@ -97,20 +109,47 @@ private slots:
 protected:
 	void closeEvent(QCloseEvent*);
 
+	/// A session or a score can be dropped on the window
+	virtual void dragEnterEvent(QDragEnterEvent* pEvent);
+	virtual void dropEvent(QDropEvent* pEvent);
+
 private:
 	void toLog(const std::string&);
 
+	/// The errors are shown to the user
 	void saveUserSettings(const std::string& szFilePath);
 	void loadUserSettings(const std::string& szFilePath);
 
+	/**
+	 * @param bCopy The current configuration stays the same
+	 * @return Error message, empty if the file is written
+	 */
+	QString writeUserSettings(const std::string& szFilePath, bool bCopy=false);
+
+	/// @return Error message, the current configuration does not change if the file can't be read
+	QString readUserSettings(const std::string& szFilePath);
+	void saveGraphCurves();
+
 	Slot::Ptr	createDefaultSlot(const QString& szSlotName = QString("default"));
-	Slot::Ptr	getCurrentSlot() const;
+	Slot::Ptr	getSelectedSlot() const;
+	int			getSelectedSlotRow() const;
 	void		selectLastSlot();
+	void		openSession(const QString& filePath);
 	void		showSession(const QString& szName);
+	void saveRecording();
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
-	void		openSettings(const MidiMessage* pHit = nullptr);
+	void		updateMetronomeButtons();
+	void		resetLayout();
+	void		restoreLayout();
+	/// @param page See SettingsDlg::SettingIndex, -1 for the default one
+	void		openSettings(const MidiMessage* pHit = nullptr, int page = -1);
+	void		learnFlams(const AnyProperty::Ptr& pProperty);
+	void		learnHiHat();
+	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
+	void		showScore(bool state);	///< Or the graph
+	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
 private:
@@ -121,7 +160,6 @@ private:
 
 	std::unique_ptr<Settings> _pSettings;
 	UserSettings			_userSettings;
-	Slot::List::iterator	_currentSlot;
 
 	SlotItemModel*			_pSlotItemModel;
 	GraphSubWindow*			_pGrapSubWindow;
@@ -132,6 +170,9 @@ private:
 	YargListener*			_pYargListener;
 	Metronome*				_pMetronome;
 	MetronomeWidget*		_pMetronomeWidget;
+	TimingWidget*			_pTimingWidget;
+	Exercises*				_pExercises;
+	ApplicationTools*		_pTools;			///< For an assistant
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;
@@ -140,7 +181,9 @@ private:
 	GlobalShortcuts*		_pGlobalShortcuts;
 	std::unique_ptr<SlotOverlay> _pSlotOverlay;
 	QSpinBox*				_pSpinBoxInputBuffer;
-	QDoubleSpinBox*			_pAverageLatency;
+	QLabel*					_pLabelLatency;
+	QToolButton*			_pButtonMetronome;		///< Tempo and time signature, a click shows the dock
+	QToolButton*			_pButtonMetronomePlay;
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
 };

@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "Icons.h"
 #include "Slot.h"
 #include "SlotTemplate.h"
 
@@ -59,7 +60,7 @@ private slots:
 
 private:
 	void addSlot(SlotTemplate::Type type);
-	QAction* createAction(const QString& szIcon, const QString& szText, const char* szSlot, const QKeySequence& shortcut = QKeySequence());
+	QAction* createAction(Icons::Type icon, const QString& szText, const char* szSlot, const QKeySequence& shortcut = QKeySequence());
 	void moveSelectedSlot(int offset);
 
 private:

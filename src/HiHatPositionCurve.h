@@ -24,6 +24,9 @@
 #include "EProPlotCurve.h"
 #include <QtGui/QColor>
 
+#include <utility>
+#include <vector>
+
 class QwtPlotIntervalCurve;
 class QwtPlotHistogram;
 
@@ -47,6 +50,7 @@ public:
 
 	virtual void setVisible(bool state);
 	virtual void clear();
+	virtual std::vector<const QwtPlotItem*> getItems() const override;
 	virtual void add(const QPointF& point, const boost::any& userData = boost::any());
 
 	void setHiHatState(HiHatState state) {_hiHatState = state;}
@@ -63,6 +67,9 @@ public:
 	void setClosedColor(const QColor& color);
 	void setOpenedColor(const QColor& color);
 
+protected:
+	virtual void drawSeries(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvasRect, int from, int to) const override;
+
 private:
 	void updateHiHatLayers();
 	void updateFootCancelLayers();
@@ -76,6 +83,7 @@ private:
 	QwtPlotIntervalCurve* _pLayerStateClosed;
 	QwtPlotIntervalCurve* _pLayerStateHalfOpen;
 	QwtPlotIntervalCurve* _pLayerStateOpen;
+	std::vector<std::pair<double, double>> _openTimes; ///< Begin and end
 	HiHatState _hiHatState;
 	HiHatState _previousHiHatState;
 

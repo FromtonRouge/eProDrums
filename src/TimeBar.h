@@ -24,6 +24,8 @@
 #include <QtWidgets/QWidget>
 
 class MidiMessage;
+class QLabel;
+class QPushButton;
 class TimeSlider;
 class TimeSpinBox;
 
@@ -34,12 +36,20 @@ class TimeBar : public QWidget
 signals:
 	void signalTimeChanged(int);
 
+	/// The user has chosen the graph with or without lanes
+	void signalLanesChanged(bool);
+
+	/// The user has chosen the score or a graph
+	void signalScoreChanged(bool);
+
 public:
 	TimeBar(QWidget* pParent);
 	virtual ~TimeBar();
 
 	/// No signal is emitted
 	void setTimes(int value, int maximum);
+	void setLanes(bool state);	///< Also hides the score
+	void setScore();
 
 public slots:
 	void onTimeSliderChanged(int);
@@ -48,7 +58,14 @@ public slots:
 	void onTimeOffset(int);
 
 private:
+	void setMaximum(int maximum);
+
+private:
 	TimeSlider*		_pTimeSlider;
 	TimeSpinBox*	_pTimeSpinBox;
+	QLabel*			_pLabelEnd;		///< Last time that can be displayed
+	QPushButton*	_pButtonLanes;
+	QPushButton*	_pButtonClassic;
+	QPushButton*	_pButtonScore;
 };
 

@@ -24,20 +24,62 @@
 #include "TimeSpinBox.h"
 #include "MidiMessage.h"
 
+#include <QtCore/QTime>
+#include <QtWidgets/QButtonGroup>
 #include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QPushButton>
 
 TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 {
 	QHBoxLayout* pLayout = new QHBoxLayout;
-	pLayout->setContentsMargins(0,0,0,0);
-
-	_pTimeSlider = new TimeSlider(this);
-	connect(_pTimeSlider, SIGNAL(valueChanged(int)), this, SLOT(onTimeSliderChanged(int)));
-	pLayout->addWidget(_pTimeSlider);
+	pLayout->setContentsMargins(8, 6, 8, 6);
+	pLayout->setSpacing(10);
 
 	_pTimeSpinBox = new TimeSpinBox(this);
 	connect(_pTimeSpinBox, SIGNAL(signalValueChanged(int)), this, SLOT(onTimeSpinBoxChanged(int)));
 	pLayout->addWidget(_pTimeSpinBox);
+
+	_pTimeSlider = new TimeSlider(this);
+	connect(_pTimeSlider, SIGNAL(valueChanged(int)), this, SLOT(onTimeSliderChanged(int)));
+	pLayout->addWidget(_pTimeSlider, 1);
+
+	_pLabelEnd = new QLabel(this);
+	_pLabelEnd->setToolTip(tr("End of the session"));
+	pLayout->addWidget(_pLabelEnd);
+	setMaximum(_pTimeSlider->maximum());
+
+	_pButtonLanes = new QPushButton(tr("Lanes"), this);
+	_pButtonLanes->setObjectName("buttonLanes");
+	_pButtonLanes->setToolTip(tr("Graph with one lane for each pad"));
+	_pButtonClassic = new QPushButton(tr("Classic"), this);
+	_pButtonClassic->setObjectName("buttonClassic");
+	_pButtonClassic->setToolTip(tr("Graph with all the pads on the same scale, to compare the velocities"));
+	_pButtonScore = new QPushButton(tr("Score"), this);
+	_pButtonScore->setObjectName("buttonScore");
+	_pButtonScore->setToolTip(tr("Score of the exercise"));
+	QButtonGroup* pGroup = new QButtonGroup(this);
+	QHBoxLayout* pButtonLayout = new QHBoxLayout;
+	pButtonLayout->setSpacing(0);
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore})
+	{
+		pButton->setCheckable(true);
+		pGroup->addButton(pButton);
+		pButtonLayout->addWidget(pButton);
+	}
+	pLayout->addLayout(pButtonLayout);
+	const auto onChosen = [this]()
+	{
+		if (!_pButtonScore->isChecked())
+		{
+			emit signalLanesChanged(_pButtonLanes->isChecked());
+		}
+		emit signalScoreChanged(_pButtonScore->isChecked());
+	};
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore})
+	{
+		connect(pButton, &QPushButton::clicked, this, onChosen);
+	}
 
 	setLayout(pLayout);
 }
@@ -46,15 +88,32 @@ TimeBar::~TimeBar()
 {
 }
 
+void TimeBar::setMaximum(int maximum)
+{
+	_pTimeSlider->setMaximum(maximum);
+	const QTime end = QTime::fromMSecsSinceStartOfDay(maximum);
+	_pLabelEnd->setText(end.toString(end.hour()>0 ? "h:mm:ss" : "mm:ss"));
+}
+
+void TimeBar::setLanes(bool state)
+{
+	(state ? _pButtonLanes : _pButtonClassic)->setChecked(true);
+}
+
+void TimeBar::setScore()
+{
+	_pButtonScore->setChecked(true);
+}
+
 void TimeBar::setTimes(int value, int maximum)
 {
 	_pTimeSlider->blockSignals(true);
-	_pTimeSlider->setMaximum(maximum);
+	setMaximum(maximum);
 	_pTimeSlider->setValue(value);
 	_pTimeSlider->blockSignals(false);
 
 	_pTimeSpinBox->blockSignals(true);
-	_pTimeSpinBox->setTime(_pTimeSlider->value());
+	_pTimeSpinBox->setMilliseconds(_pTimeSlider->value());
 	_pTimeSpinBox->blockSignals(false);
 }
 
@@ -71,7 +130,7 @@ void TimeBar::onTimeOffset(int offset)
 void TimeBar::onTimeSliderChanged(int t)
 {
 	_pTimeSpinBox->blockSignals(true);
-	_pTimeSpinBox->setTime(t);
+	_pTimeSpinBox->setMilliseconds(t);
 	_pTimeSpinBox->blockSignals(false);
 
 	emit signalTimeChanged(t);

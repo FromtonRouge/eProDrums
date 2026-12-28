@@ -29,6 +29,9 @@ class ParamItemDelegate : public QStyledItemDelegate
 {
 	Q_OBJECT
 
+signals:
+	void signalLearn(const AnyProperty::Ptr& pProperty) const; ///< The user wants to find the value of this property by playing
+
 public:
 	ParamItemDelegate(QObject* pParent=NULL);
 	~ParamItemDelegate();

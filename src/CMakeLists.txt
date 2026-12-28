@@ -30,6 +30,7 @@ find_package(unofficial-qwt CONFIG REQUIRED)
 set(EPRODRUMS_HEADERS
     AbstractItemModel.h
     AddMidiNote.h
+    ApplicationTools.h
     AnyProperty.h
     AudioOutput.h
     BeatCurve.h
@@ -38,8 +39,23 @@ set(EPRODRUMS_HEADERS
     CmdMoveSlot.h
     CmdRemoveSlots.h
     CmdSetData.h
+    CommandLine.h
     DialogAbout.h
     DialogFunction.h
+    DoubleHitLearner.h
+    DoubleHitLearnDlg.h
+    ExercisePlayer.h
+    Exercises.h
+    ExercisesWidget.h
+    FlamLearner.h
+    HiHatLearnDlg.h
+    HiHatLearner.h
+    LearnMetronome.h
+    Lilypond.h
+    LilypondDlg.h
+    McpServer.h
+    PadLabel.h
+    FlamLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
@@ -52,6 +68,14 @@ set(EPRODRUMS_HEADERS
     EProPlotCurve.h
     EProPlotData.h
     EProPlotIntervalData.h
+    IntervalLayer.h
+    Score.h
+    ScoreMatcher.h
+    ScoreView.h
+    SettingsProposal.h
+    SessionReplay.h
+    SlotParameter.h
+    TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
     GraphSubWindow.h
@@ -61,9 +85,12 @@ set(EPRODRUMS_HEADERS
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
+    HitText.h
     HitHistoryItemModel.h
+    Icons.h
     HiHatPedalElement.h
     HiHatPositionCurve.h
+    LaneScaleDraw.h
     MainWindow.h
     ClickPattern.h
     ClickPatternWidget.h
@@ -72,7 +99,11 @@ set(EPRODRUMS_HEADERS
     MetronomeSounds.h
     MetronomeSoundsDlg.h
     MetronomeWidget.h
+    SongTempo.h
     TapTempo.h
+    TimingStats.h
+    TimingWidget.h
+    Theme.h
     MidiClock.h
     MidiClockInput.h
     MidiDevicesWidget.h
@@ -83,6 +114,7 @@ set(EPRODRUMS_HEADERS
     PortMidiLibrary.h
     Pad.h
     PadHandler.h
+    PadMonitor.h
     PadNotesWidget.h
     ParameterData.h
     ParamItemDelegate.h
@@ -98,6 +130,7 @@ set(EPRODRUMS_HEADERS
     SlotOverlay.h
     SlotTemplate.h
     TimeBar.h
+    ToggleSwitch.h
     TimeSlider.h
     TimeSpinBox.h
     TreeNode.h
@@ -118,6 +151,7 @@ set(EPRODRUMS_HEADERS
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    ApplicationTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
     CmdInsertRows.cpp
@@ -125,14 +159,36 @@ set(EPRODRUMS_SOURCES
     CmdMoveSlot.cpp
     CmdRemoveSlots.cpp
     CmdSetData.cpp
+    CommandLine.cpp
     DialogAbout.cpp
     DialogFunction.cpp
+    DoubleHitLearner.cpp
+    DoubleHitLearnDlg.cpp
+    ExercisePlayer.cpp
+    Exercises.cpp
+    ExercisesWidget.cpp
+    FlamLearner.cpp
+    HiHatLearnDlg.cpp
+    HiHatLearner.cpp
+    LearnMetronome.cpp
+    FlamLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp
     EProPlotCurve.cpp
     EProPlotData.cpp
     EProPlotIntervalData.cpp
+    IntervalLayer.cpp
+    Lilypond.cpp
+    LilypondDlg.cpp
+    McpServer.cpp
+    Score.cpp
+    ScoreMatcher.cpp
+    ScoreView.cpp
+    SettingsProposal.cpp
+    SessionReplay.cpp
+    SlotParameter.cpp
+    TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
     GraphSubWindow.cpp
@@ -141,9 +197,12 @@ set(EPRODRUMS_SOURCES
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp
+    HitText.cpp
     HitHistoryItemModel.cpp
+    Icons.cpp
     HiHatPedalElement.cpp
     HiHatPositionCurve.cpp
+    LaneScaleDraw.cpp
     LinearFunction.cpp
     main.cpp
     MainWindow.cpp
@@ -154,6 +213,8 @@ set(EPRODRUMS_SOURCES
     MetronomeSounds.cpp
     MetronomeSoundsDlg.cpp
     MetronomeWidget.cpp
+    TimingStats.cpp
+    TimingWidget.cpp
     MidiClock.cpp
     MidiClockInput.cpp
     MidiDevicesWidget.cpp
@@ -161,6 +222,7 @@ set(EPRODRUMS_SOURCES
     MidiMessage.cpp
     MidiSession.cpp
     Pad.cpp
+    PadMonitor.cpp
     PadNotesWidget.cpp
     Parameter.cpp
     ParameterData.cpp
@@ -175,7 +237,10 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    SongTempo.cpp
+    Theme.cpp
     TimeBar.cpp
+    ToggleSwitch.cpp
     TimeSlider.cpp
     TimeSpinBox.cpp
     TreeNode.cpp

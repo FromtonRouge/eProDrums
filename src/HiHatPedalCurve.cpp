@@ -21,8 +21,7 @@
 
 #include "HiHatPedalCurve.h"
 #include "EProPlotIntervalData.h"
-#include "qwt_plot_intervalcurve.h"
-#include "qwt_plot_histogram.h"
+#include "IntervalLayer.h"
 #include "qwt_plot.h"
 
 HiHatPedalCurve::HiHatPedalCurve(QwtPlot* pPlot): EProPlotCurve("Hi Hat Pedal", QColor(Qt::white), 2, pPlot),
@@ -35,7 +34,7 @@ HiHatPedalCurve::HiHatPedalCurve(QwtPlot* pPlot): EProPlotCurve("Hi Hat Pedal", 
 
 	QColor colorMask(Qt::magenta);
 	colorMask.setAlpha(150);
-	_pLayerFootCancelMask = new QwtPlotHistogram("Foot Cancel Mask Time");
+	_pLayerFootCancelMask = new MaskLayer("Foot Cancel Mask Time");
 	_pLayerFootCancelMask->setPen(QPen(QColor(Qt::magenta)));
 	_pLayerFootCancelMask->setBrush(colorMask);
 	_pLayerFootCancelMask->setStyle(QwtPlotHistogram::Outline);
@@ -46,6 +45,13 @@ HiHatPedalCurve::HiHatPedalCurve(QwtPlot* pPlot): EProPlotCurve("Hi Hat Pedal", 
 
 HiHatPedalCurve::~HiHatPedalCurve()
 {
+}
+
+std::vector<const QwtPlotItem*> HiHatPedalCurve::getItems() const
+{
+	std::vector<const QwtPlotItem*> result = EProPlotCurve::getItems();
+	result.push_back(_pLayerFootCancelMask);
+	return result;
 }
 
 void HiHatPedalCurve::updateMaskLayer()

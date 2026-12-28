@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "Icons.h"
+
 #include <QtWidgets/QTableView>
 
 class QAction;
@@ -47,6 +49,10 @@ public:
 	 */
 	int getSelectedRow() const;
 
+signals:
+	/// Find the correction of the double hits of the selected trigger
+	void learnRequested();
+
 protected:
 	virtual void contextMenuEvent(QContextMenuEvent* pEvent);
 
@@ -59,11 +65,12 @@ private slots:
 	void onRemove();
 
 private:
-	QAction* createAction(const QString& icon, const QString& text, const char* szSlot, const QKeySequence& shortcut);
+	QAction* createAction(Icons::Type icon, const QString& text, const char* szSlot, const QKeySequence& shortcut);
 	TriggerItemModel* getTriggerModel() const;
 	void moveSelected(int offset);
 
 private:
+	QAction*	_pActionLearn;
 	QAction*	_pActionAdd;
 	QAction*	_pActionCopy;
 	QAction*	_pActionPaste;

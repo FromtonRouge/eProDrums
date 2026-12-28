@@ -20,6 +20,9 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "ApplicationTools.h"
+#include "Icons.h"
+#include "Theme.h"
 #include "TimeBar.h"
 #include "DialogAbout.h"
 #include "Settings.h"
@@ -43,12 +46,21 @@
 #include "HiHatDiagram.h"
 #include "Metronome.h"
 #include "MetronomeWidget.h"
+#include "TimingWidget.h"
+#include "Exercises.h"
+#include "ExercisesWidget.h"
+#include "ScoreView.h"
 #include "MidiClockInput.h"
+#include "FlamLearnDlg.h"
+#include "HiHatLearnDlg.h"
+#include "ParamItemDelegate.h"
 #include "YargListener.h"
 
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollArea>
+#include <QtWidgets/QScrollBar>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSpinBox>
@@ -57,8 +69,15 @@
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
+#include <QtCore/QMimeData>
+#include <QtCore/QUrl>
+#include <QtGui/QDropEvent>
+#include <QtGui/QDesktopServices>
 #include <QtCore/QFileInfo>
 #include <QtCore/QTimer>
+#include <QtGui/QActionGroup>
+#include <QtGui/QScreen>
+#include <QtGui/QStyleHints>
 
 #include <chrono>
 
@@ -76,6 +95,12 @@ namespace fs = boost::filesystem;
 
 BOOST_CLASS_EXPORT(HiHatPedalElement); 
 
+namespace
+{
+	/// To change when a saved layout would hide the new one
+	const int LAYOUT_VERSION(1);
+}
+
 void MainWindow::toLog(const std::string& szText)
 {
 	emit signalLog(boost::algorithm::trim_copy_if(szText, boost::is_any_of("\n")).c_str());
@@ -84,23 +109,45 @@ void MainWindow::toLog(const std::string& szText)
 MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
 	_pSettings(new Settings()),
-	_currentSlot(_userSettings.configSlots.end())
+	_pExercises(nullptr),
+	_pTools(nullptr)
 {
 	qRegisterMetaType<Slot::Ptr>();
 	qRegisterMetaType<MidiMessage>();
 
 	setupUi(this);
+	setAcceptDrops(true);
 	setWindowTitle(QApplication::applicationName());
+	setWindowIcon(Icons::getApplication());
 
 	// Proxy model for Pad Settings
 	_pProxyModel = new ParamItemProxyModel(this);
 	treeViewPadSettings->setModel(_pProxyModel);
+	pushButtonLearnHiHat->setIcon(Icons::get(Icons::METRONOME));
+	connect(pushButtonLearnHiHat, &QPushButton::clicked, this, &MainWindow::learnHiHat);
+	tabBarPadSettings->setDrawBase(false);
+	tabBarPadSettings->setExpanding(false);
+	{
+		// Same order as ParamItemProxyModel::PadSettingsType
+		const QSignalBlocker blocker(tabBarPadSettings);
+		tabBarPadSettings->addTab(tr("Hi-hat"));
+		tabBarPadSettings->addTab(tr("Crashes"));
+		tabBarPadSettings->addTab(tr("Foot splash"));
+		tabBarPadSettings->addTab(tr("Flams"));
+		tabBarPadSettings->addTab(tr("Ghost notes"));
+	}
 
-	// Docks
-	dockWidgetLogs->hide();
-	tabifyDockWidget(dockWidgetUndo, dockWidgetMetronome);
-	tabifyDockWidget(dockWidgetMetronome, dockWidgetSlots);
-	tabifyDockWidget(dockWidgetLogs, dockWidgetPadSettings);
+	actionOpen->setIcon(Icons::get(Icons::OPEN));
+	actionSave->setIcon(Icons::get(Icons::SAVE));
+	actionSave_As->setIcon(Icons::get(Icons::SAVE_AS));
+	actionOpen_Session->setIcon(Icons::get(Icons::SESSION_OPEN));
+	actionSave_Session->setIcon(Icons::get(Icons::SESSION_SAVE));
+	actionReplay_Session->setIcon(Icons::get(Icons::SESSION_REPLAY));
+	actionShow_Recordings->setIcon(Icons::get(Icons::OPEN));
+	actionQuit->setIcon(Icons::get(Icons::CLOSE));
+	actionAbout->setIcon(Icons::get(Icons::ABOUT));
+	actionAssistant->setIcon(Icons::get(Icons::HELP));
+	actionSettings->setIcon(Icons::get(Icons::SETTINGS));
 
 	// Undo stack creation
 	_pUndoStack = new QUndoStack(this);
@@ -113,11 +160,8 @@ MainWindow::MainWindow():
 
 	// Building the first toolbar
 	toolBar->setWindowTitle(tr("Main toolbar"));
-	toolBar->setIconSize(QSize(16, 16));
-	toolBar->addAction(actionOpen);
-	toolBar->addAction(actionSave);
-	toolBar->addAction(actionSettings);
-	toolBar->addSeparator();
+	toolBar->setIconSize(QSize(20, 20));
+	toolBar->setMovable(false);
 	_pMidiDevicesWidget = new MidiDevicesWidget(this);
 	_pClockInput = new MidiClockInput(this);
 	connect(_pMidiDevicesWidget, SIGNAL(signalStart(QString,QString,int,int)), _pClockInput, SLOT(close())); // First: it can be the same device, and the list of the devices must be updated
@@ -127,29 +171,56 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, SIGNAL(signalStartFailed()), _pMidiDevicesWidget, SLOT(onEngineStartFailed()));
 	connect(&_midiEngine, SIGNAL(signalStopped()), _pMidiDevicesWidget, SLOT(onEngineStopped()));
 	toolBar->addWidget(_pMidiDevicesWidget);
-	toolBar->addSeparator();
 
 	QWidget* pBufferWidget = new QWidget(this);
 	QHBoxLayout* pLayout = new QHBoxLayout;
-	pLayout->setContentsMargins(0,0,0,0);
+	pLayout->setContentsMargins(12, 0, 4, 0);
+	pLayout->setSpacing(8);
 
 	pLayout->addWidget(new QLabel(tr("Buffer")));
 	_pSpinBoxInputBuffer = new QSpinBox(this);
 	_pSpinBoxInputBuffer->setToolTip(tr("Midi input buffer in milliseconds, improve specific features (Chameleon cymbal), affects the latency"));
 	_pSpinBoxInputBuffer->setMaximum(300);
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), this, SLOT(onInputBufferChanged(int)));
+	_pSpinBoxInputBuffer->setSuffix(tr(" ms"));
 	pLayout->addWidget(_pSpinBoxInputBuffer);
 
-	pLayout->addWidget(new QLabel(tr("Latency")));
-	_pAverageLatency = new QDoubleSpinBox(this);
-	_pAverageLatency->setToolTip(tr("Average latency in milliseconds"));
-	_pAverageLatency->setAlignment(Qt::AlignHCenter);
-	_pAverageLatency->setMaximum(999);
-	_pAverageLatency->setReadOnly(true);
-	_pAverageLatency->setButtonSymbols(QDoubleSpinBox::NoButtons);
-	pLayout->addWidget(_pAverageLatency);
+	_pLabelLatency = new QLabel(this);
+	_pLabelLatency->setObjectName("labelLatency");
+	_pLabelLatency->setToolTip(tr("Average time spent in eProDrums by a hit, with the buffer"));
+	const auto showLatency = [this](double latency) {_pLabelLatency->setText(tr("Latency %1 ms").arg(latency, 0, 'f', 1));};
+	showLatency(188.8);
+	_pLabelLatency->setMinimumWidth(_pLabelLatency->sizeHint().width()); // The other widgets do not move
+	showLatency(0);
+	connect(&_midiEngine, &MidiEngine::signalAverageLatency, this, showLatency);
+	pLayout->addWidget(_pLabelLatency);
 	pBufferWidget->setLayout(pLayout);
 	toolBar->addWidget(pBufferWidget);
+
+	QWidget* pSpacer = new QWidget(this);
+	pSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+	toolBar->addWidget(pSpacer);
+
+	// Always visible, even if the dock is behind another one
+	_pButtonMetronome = new QToolButton(this);
+	_pButtonMetronome->setObjectName("buttonMetronome");
+	_pButtonMetronome->setIcon(Icons::get(Icons::METRONOME));
+	_pButtonMetronome->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	_pButtonMetronome->setToolTip(tr("Show the settings of the metronome"));
+	connect(_pButtonMetronome, &QToolButton::clicked, this, [this]()
+	{
+		dockWidgetMetronome->show();
+		dockWidgetMetronome->raise();
+	});
+	toolBar->addWidget(_pButtonMetronome);
+	_pButtonMetronomePlay = new QToolButton(this);
+	_pButtonMetronomePlay->setObjectName("buttonMetronomePlay");
+	connect(_pButtonMetronomePlay, &QToolButton::clicked, this, [this]() {_pMetronome->setRunning(!_pMetronome->isRunning());});
+	toolBar->addWidget(_pButtonMetronomePlay);
+	toolBar->addSeparator();
+
+	toolBar->addAction(actionSettings);
+	qobject_cast<QToolButton*>(toolBar->widgetForAction(actionSettings))->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
 	// The hits are always recorded
 	_pHitHistory = new HitHistory(this);
@@ -188,7 +259,7 @@ MainWindow::MainWindow():
 		}
 	}
 
-	// Building the time toolbar
+	// Building the time bar, under the graph
 	_pTimeBar = new TimeBar(this);
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pTimeBar, [this](const MidiMessage& midiMessage)
 	{
@@ -197,16 +268,25 @@ MainWindow::MainWindow():
 			_pTimeBar->onMidiOut(midiMessage);
 		}
 	});
-	toolBarTime->setWindowTitle(tr("Time toolbar"));
-	toolBarTime->addWidget(_pTimeBar);
 
 	// Process "assistant" for help
 	_pProcessAssistant = new QProcess(this);
 
-	// Building the graph subwindow
+	// Building the graph
 	_pGrapSubWindow = new GraphSubWindow(&_userSettings, this);
 	connect(_pTimeBar, SIGNAL(signalTimeChanged(int)), _pGrapSubWindow, SLOT(onTimeChange(int)));
 	connect(_pGrapSubWindow, SIGNAL(signalTimeOffset(int)), _pTimeBar, SLOT(onTimeOffset(int)));
+	_pTimeBar->setLanes(_pSettings->isGraphLanes());
+	_pGrapSubWindow->setLaneOrder(_pSettings->getGraphLaneOrder());
+	_pGrapSubWindow->setLanesVisible(_pSettings->isGraphLanes());
+	_pGrapSubWindow->setPadsVisible(_pSettings->isGraphPads());
+	connect(_pTimeBar, &TimeBar::signalLanesChanged, this, [this](bool state)
+	{
+		_pSettings->setGraphLanes(state);
+		_pGrapSubWindow->setLanesVisible(state);
+	});
+	connect(_pGrapSubWindow, &GraphSubWindow::signalLaneOrderChanged, this, [this](const QStringList& keys) {_pSettings->setGraphLaneOrder(keys);});
+	connect(_pGrapSubWindow, &GraphSubWindow::signalPadsVisible, this, [this](bool state) {_pSettings->setGraphPads(state);});
 
 	_pSettings->signalKitDefined.connect(boost::bind(&GraphSubWindow::onDrumKitLoaded, _pGrapSubWindow, _1, _2));
 	_pSettings->signalKitDefined.connect(boost::bind(&MidiEngine::onDrumKitLoaded, &_midiEngine, _1, _2));
@@ -222,6 +302,24 @@ MainWindow::MainWindow():
 	connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
 	connect(_pYargListener, SIGNAL(signalBeat(int)), &_midiEngine, SLOT(onBeat(int)));
 	connect(&_midiEngine, SIGNAL(signalBeat(int, int, int)), _pGrapSubWindow, SLOT(onBeat(int, int, int)));
+	connect(_pYargListener, &YargListener::signalSection, &_midiEngine, &MidiEngine::onSection);
+	connect(&_midiEngine, &MidiEngine::signalSection, _pGrapSubWindow, &GraphSubWindow::onSection);
+	connect(&_midiEngine, &MidiEngine::signalSection, _pSession, [this](int time, int type)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onSection(time, type);
+		}
+	});
+	connect(_pYargListener, &YargListener::signalMeasure, &_midiEngine, &MidiEngine::onMeasure);
+	connect(&_midiEngine, &MidiEngine::signalRhythm, _pGrapSubWindow, &GraphSubWindow::onRhythm);
+	connect(&_midiEngine, &MidiEngine::signalRhythm, _pSession, [this](int time, const SongRhythm& rhythm)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onRhythm(time, rhythm);
+		}
+	});
 	connect(_pYargListener, SIGNAL(signalSong(const QString&)), &_midiEngine, SLOT(onSong(const QString&)));
 	connect(&_midiEngine, SIGNAL(signalSong(int, const QString&)), _pGrapSubWindow, SLOT(onSong(int, const QString&)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), _pYargListener, SLOT(repeatSong()), Qt::QueuedConnection); // After the graph is cleared
@@ -248,6 +346,12 @@ MainWindow::MainWindow():
 	delete dockWidgetMetronome->widget();
 	_pMetronomeWidget->setPatterns(_pSettings->getMetronomePatterns());
 	_pMetronomeWidget->setTapOptions(_pSettings->isMetronomeTapExact(), _pSettings->getMetronomeTapPause());
+	_pMetronomeWidget->setOptions(_pSettings->getMetronomeDelay(), _pSettings->isMetronomeStopped());
+	connect(_pMetronomeWidget, &MetronomeWidget::signalOptionsChanged, this, [this](int delay, bool bStopWithDrums)
+	{
+		_pSettings->setMetronomeDelay(delay);
+		_pSettings->setMetronomeStopped(bStopWithDrums);
+	});
 	QScrollArea* pScrollArea = new QScrollArea(dockWidgetMetronome); // The docks on the same side stay small
 	pScrollArea->setFrameShape(QFrame::NoFrame);
 	pScrollArea->setWidgetResizable(true);
@@ -255,14 +359,35 @@ MainWindow::MainWindow():
 	pScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	pScrollArea->setMinimumWidth(_pMetronomeWidget->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
 	dockWidgetMetronome->setWidget(pScrollArea);
-	connect(dockWidgetMetronome->toggleViewAction(), &QAction::toggled, _pMetronome, [this]()
+
+	// Timing of the hits, live or in a replay
+	_pTimingWidget = new TimingWidget(this);
+	delete dockWidgetTiming->widget();
+	dockWidgetTiming->setWidget(_pTimingWidget);
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pTimingWidget, &TimingWidget::onHit);
+	connect(&_midiEngine, &MidiEngine::signalBeat, _pTimingWidget, &TimingWidget::onBeat);
+	connect(&_midiEngine, &MidiEngine::signalSong, _pTimingWidget, &TimingWidget::onSong);
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap* pKit, const fs::path&)
 	{
-		// Closed, not only behind another tab or minimized: a sound without its button is annoying
-		if (dockWidgetMetronome->isHidden())
+		std::map<int, QColor> colors;
+		for (const Pad::MidiDescription& description : pKit->getDescription().pads)
 		{
-			_pMetronome->setRunning(false);
+			colors[description.type] = QColor(description.color);
 		}
-		updateMetronomeClock();
+		_pTimingWidget->setPadColors(colors);
+	});
+
+	connect(_pMetronomeWidget, &MetronomeWidget::signalAverageRequested, this, [this]()
+	{
+		double average = 0;
+		if (_pTimingWidget->getMetronomeAverage(average))
+		{
+			_pMetronomeWidget->addDelay(qRound(average));
+		}
+		else
+		{
+			_pMetronomeWidget->showDelayMessage(tr("Click on Start, then play at least %1 hits with the metronome").arg(int(TimingWidget::MIN_DELAY_HITS)));
+		}
 	});
 
 	// Not the shortcut of the button: it must work when the dock is behind another one
@@ -271,7 +396,21 @@ MainWindow::MainWindow():
 	pActionMetronome->setShortcut(tr("Ctrl+M"));
 	connect(pActionMetronome, &QAction::triggered, _pMetronome, [this]() {_pMetronome->setRunning(!_pMetronome->isRunning());});
 	addAction(pActionMetronome);
-	connect(_pMetronomeWidget, &MetronomeWidget::signalRhythmChanged, this, [this](const Rhythm& rhythm) {_pSettings->setMetronomeRhythm(rhythm);});
+	connect(_pMetronomeWidget, &MetronomeWidget::signalRhythmChanged, this, [this](const Rhythm& rhythm) 
+	{
+		_pSettings->setMetronomeRhythm(rhythm);
+		updateMetronomeButtons();
+	});
+	connect(_pYargListener, &YargListener::signalSong, _pMetronomeWidget, &MetronomeWidget::setSongName); // Even if the drum kit is not started
+	connect(_pYargListener, &YargListener::signalRhythm, _pMetronomeWidget, &MetronomeWidget::setSongRhythm);
+	connect(_pMetronome, &Metronome::signalRunning, this, &MainWindow::updateMetronomeButtons);
+	connect(_pMetronome, &Metronome::signalTempo, this, &MainWindow::updateMetronomeButtons);
+	updateMetronomeButtons();
+	connect(static_cast<ParamItemDelegate*>(treeViewPadSettings->itemDelegate()), &ParamItemDelegate::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
+	{
+		// The editor can be deleted while the dialog is opened, for example if the slot changes
+		QTimer::singleShot(0, this, [this, pProperty]() {learnFlams(pProperty);});
+	});
 	connect(_pMetronomeWidget, &MetronomeWidget::signalSoundsChanged, this, [this](const MetronomeSounds& sounds) {_pSettings->setMetronomeSounds(sounds);});
 	connect(_pMetronomeWidget, &MetronomeWidget::signalPatternsChanged, this, [this](const QVariantMap& patterns) {_pSettings->setMetronomePatterns(patterns);});
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, _pMetronomeWidget, [this](const MidiMessage& message)
@@ -303,15 +442,45 @@ MainWindow::MainWindow():
 
 	// A dialog can be opened: the graph must have finished to process the click
 	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
-	connect(&_midiEngine, SIGNAL(signalAverageLatency(double)), _pAverageLatency, SLOT(setValue(double)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), this, SLOT(onMidiEngineStarted()));
 	connect(&_midiEngine, SIGNAL(signalStopped()), this, SLOT(onMidiEngineStopped()));
 	connect(listViewSlots, SIGNAL(signalSlotChanged(const Slot::Ptr&)), this, SLOT(onSlotChanged(const Slot::Ptr&)));
 	connect(listViewSlots, SIGNAL(signalSlotChanged(const Slot::Ptr&)), &_midiEngine, SLOT(onSlotChanged(const Slot::Ptr&)));
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), &_midiEngine, SLOT(onInputBufferChanged(int)));
 
-	mdiArea->addSubWindow(_pGrapSubWindow);
-	_pGrapSubWindow->showMaximized();
+	// Exercises: the score takes the place of the graph
+	Exercises::Environment environment;
+	environment.pSettings = _pSettings->getQSettings();
+	environment.getSlot = [this]() {return getSelectedSlot();};
+	environment.getKit = [this]() -> DrumKitMidiMap& {return *_pSettings->getDrumKitMidiMap();};
+	environment.getBuffer = [this]() {return _pSpinBoxInputBuffer->value();};
+	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
+	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
+	_pExercises = new Exercises(environment, _pMetronome, &_midiEngine, this);
+	delete dockWidgetExercises->widget();
+	QScrollArea* pScrollExercises = new QScrollArea(dockWidgetExercises);
+	pScrollExercises->setFrameShape(QFrame::NoFrame);
+	pScrollExercises->setWidgetResizable(true);
+	pScrollExercises->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	pScrollExercises->setWidget(_pExercises->getWidget());
+	pScrollExercises->setMinimumWidth(_pExercises->getWidget()->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+	dockWidgetExercises->setWidget(pScrollExercises);
+	connect(&_midiEngine, &MidiEngine::signalMidiIn, &_pExercises->getPlayer(), &ExercisePlayer::onMidiIn);
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
+	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
+	connect(_pExercises, &Exercises::signalProposed, this, [this, pScrollExercises]()
+	{
+		dockWidgetExercises->show();
+		dockWidgetExercises->raise();
+		pScrollExercises->verticalScrollBar()->setValue(0); // It is at the top
+	});
+	connect(_pTimeBar, &TimeBar::signalScoreChanged, this, &MainWindow::showScore);
+
+	layoutGraph->addWidget(_pGrapSubWindow, 1);
+	layoutGraph->addWidget(_pExercises->getView(), 1);
+	_pExercises->getView()->hide();
+	layoutGraph->addWidget(_pTimeBar);
 
 	// Create the slot model
 	_pSlotItemModel = new SlotItemModel(_pSettings.get(), NULL, this);
@@ -330,11 +499,16 @@ MainWindow::MainWindow():
 	connect(_pSlotItemModel, &SlotItemModel::rowsMoved, this, [this]()
 	{
 		// The selected slot can have a new index
-		_pSettings->setLastSelectedSlotIndex(listViewSlots->currentIndex().row());
+		_pSettings->setLastSelectedSlotIndex(getSelectedSlotRow());
 	});
 
 	// Loading last user settings
 	loadUserSettings(_pSettings->getUserSettingsFile().generic_string());
+
+	// The last displayed curves, even if the configuration was not saved
+	_userSettings.restoreCurveVisibility(_pSettings->getGraphCurves().toStdString());
+	_pGrapSubWindow->loadCurveVisibility();
+	connect(_pGrapSubWindow, &GraphSubWindow::signalCurveVisibilityChanged, this, &MainWindow::saveGraphCurves);
 
 	// Building the default config if empty
 	if (_userSettings.configSlots.empty())
@@ -343,8 +517,6 @@ MainWindow::MainWindow():
 	}
 
 	_pSlotItemModel->setSlots(&_userSettings.configSlots);
-
-	_currentSlot = _userSettings.configSlots.begin();
 
 	selectLastSlot();
 
@@ -365,32 +537,45 @@ MainWindow::MainWindow():
 	// Settings connections
 	_pSettings->signalRedrawPeriodChanged.connect(boost::bind(&GraphSubWindow::onRedrawPeriodChanged, _pGrapSubWindow, _1));
 	_pSettings->signalCurveWindowLengthChanged.connect(boost::bind(&GraphSubWindow::onCurveWindowLengthChanged, _pGrapSubWindow, _1));
+	_pSettings->signalContinuousScrollingChanged.connect(boost::bind(&GraphSubWindow::onContinuousScrollingChanged, _pGrapSubWindow, _1));
 	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&GraphSubWindow::onBeatOffsetChanged, _pGrapSubWindow, _1));
+	_pSettings->signalBeatOffsetChanged.connect(boost::bind(&TimingWidget::setSongOffset, _pTimingWidget, _1));
+	_pTimingWidget->setSongOffset(_pSettings->getBeatOffset());
+	_pSettings->signalMetronomeDelayChanged.connect(boost::bind(&GraphSubWindow::onMetronomeDelayChanged, _pGrapSubWindow, _1));
+	_pSettings->signalMetronomeDelayChanged.connect(boost::bind(&TimingWidget::setMetronomeOffset, _pTimingWidget, _1));
+	_pTimingWidget->setMetronomeOffset(_pSettings->getMetronomeDelay());
+	_pGrapSubWindow->onMetronomeDelayChanged(_pSettings->getMetronomeDelay());
+	_pSettings->signalSongRhythmsChanged.connect(boost::bind(&GraphSubWindow::onSongRhythmsChanged, _pGrapSubWindow, _1));
+	_pSettings->signalSongSectionsChanged.connect(boost::bind(&GraphSubWindow::onSongSectionsChanged, _pGrapSubWindow, _1));
+	_pGrapSubWindow->onSongRhythmsChanged(_pSettings->isSongRhythms());
+	_pGrapSubWindow->onSongSectionsChanged(_pSettings->isSongSections());
 	_pGrapSubWindow->onRedrawPeriodChanged(_pSettings->getRedrawPeriod());
 	_pGrapSubWindow->onBeatOffsetChanged(_pSettings->getBeatOffset());
 	_pGrapSubWindow->onCurveWindowLengthChanged(_pSettings->getCurveWindowLength());
+	_pGrapSubWindow->onContinuousScrollingChanged(_pSettings->isContinuousScrolling());
 
 	// Restore saved docks, toolbars, geometry etc.
 	QSettings* pSettings = _pSettings->getQSettings();
-	restoreGeometry(pSettings->value("geometry").toByteArray());
-	removeDockWidget(dockWidgetMetronome);
-	restoreState(pSettings->value("windowState").toByteArray());
-	if (!restoreDockWidget(dockWidgetMetronome))
+	if (!restoreGeometry(pSettings->value("geometry").toByteArray()))
 	{
-		// First start, or settings of an older version
-		tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
-		dockWidgetMetronome->show();
-		dockWidgetSlots->raise();
+		const QRect& geometry = getFirstGeometry(size(), screen()->availableGeometry());
+		resize(geometry.size());
+		move(geometry.topLeft());
 	}
+	resetLayout();
+	restoreLayout();
 	updateMetronomeClock();
+
+	_pTools = new ApplicationTools(this);
+	_pExercises->startSavedServer(); // Not before: an assistant must find all the tools
 
 	// Create redo/undo actions and add them to the main menu
 	QAction* pUndoAction = _pUndoStack->createUndoAction(this);
-	pUndoAction->setIcon(QIcon(":/icons/arrow-circle-225-left.png"));
+	pUndoAction->setIcon(Icons::get(Icons::UNDO));
 	pUndoAction->setShortcut(tr("Ctrl+z"));
 	menuEdit->insertAction(actionSettings, pUndoAction);
 	QAction* pRedoAction = _pUndoStack->createRedoAction(this);
-	pRedoAction->setIcon(QIcon(":/icons/arrow-circle-315.png"));
+	pRedoAction->setIcon(Icons::get(Icons::REDO));
 	pRedoAction->setShortcut(tr("Ctrl+y"));
 	menuEdit->insertAction(actionSettings, pRedoAction);
 	QAction* pSeparator = new QAction(this);
@@ -400,15 +585,47 @@ MainWindow::MainWindow():
 	// Add the docks and toolbars menu to the main menu
 	QMenu* pDocksMenu = createPopupMenu();
 	pDocksMenu->setTitle(tr("Docks and Toolbars"));
-	pDocksMenu->setIcon(QIcon(":/icons/application-dock-270.png"));
+	pDocksMenu->setIcon(Icons::get(Icons::LAYOUT));
 	menuWindows->addMenu(pDocksMenu);
+	QAction* pActionLayout = menuWindows->addAction(tr("Default Layout"), this, &MainWindow::resetLayout);
+	pActionLayout->setObjectName("actionDefaultLayout");
+
+	QMenu* pThemeMenu = menuWindows->addMenu(Icons::get(Icons::THEME), tr("Theme"));
+	pThemeMenu->setObjectName("menuTheme");
+	QActionGroup* pThemes = new QActionGroup(this);
+	for (int i=0; i<Theme::TYPE_COUNT; ++i)
+	{
+		QAction* pAction = pThemeMenu->addAction(Theme::getName(Theme::Type(i)));
+		pAction->setCheckable(true);
+		pAction->setChecked(i==Theme::getSelected());
+		pThemes->addAction(pAction);
+		connect(pAction, &QAction::triggered, this, [i]() {Theme::select(Theme::Type(i));});
+	}
+
+	// Qt keeps the icons of the previous theme in the title of the docks (queued: the style must be up to date)
+	connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this]()
+	{
+		for (QDockWidget* pDock : findChildren<QDockWidget*>())
+		{
+			const QDockWidget::DockWidgetFeatures features = pDock->features();
+			pDock->setFeatures(features & ~QDockWidget::DockWidgetFloatable);
+			pDock->setFeatures(features);
+		}
+	}, Qt::QueuedConnection);
 }
 
 MainWindow::~MainWindow()
 {
 	// Not during the destruction, some members are already deleted
 	_midiEngine.disconnect(this);
-	dockWidgetMetronome->toggleViewAction()->disconnect(_pMetronome);
+
+	// File > Quit does not close the window
+	saveRecording();
+
+	// Before the metronome and the engine
+	delete _pTools;
+	delete _pExercises;
+	_pExercises = nullptr;
 
 	// Restoring the std::cout streambuf
 	std::cout.rdbuf(_pOldStreambuf);
@@ -426,10 +643,16 @@ void MainWindow::onMidiEngineStarted()
 
 	_pGrapSubWindow->clearPlots();
 	_pGrapSubWindow->replot();
+	_pTimingWidget->clear();
 }
 
 void MainWindow::onMidiEngineStopped()
 {
+	saveRecording();
+	if (_pSettings->isMetronomeStopped() && _pMetronome->isRunning())
+	{
+		_pMetronome->setRunning(false);
+	}
 }
 
 void MainWindow::on_actionSave_As_triggered()
@@ -458,14 +681,7 @@ void MainWindow::selectLastSlot()
 	{
 		int slotIndex = _pSettings->getLastSelectedSlotIndex();
 		const QModelIndex& index = _pSlotItemModel->index(slotIndex, 0);
-		if (index.isValid())
-		{
-			pSelectionModel->select(index, QItemSelectionModel::ClearAndSelect);
-		}
-		else
-		{
-			pSelectionModel->select(_pSlotItemModel->index(0,0), QItemSelectionModel::ClearAndSelect);
-		}
+		pSelectionModel->setCurrentIndex(index.isValid() ? index : _pSlotItemModel->index(0, 0), QItemSelectionModel::ClearAndSelect);
 	}
 }
 
@@ -485,52 +701,81 @@ void MainWindow::on_actionOpen_triggered()
 	}
 
 	loadUserSettings(filePath.toStdString());
+	saveGraphCurves();
 	selectLastSlot();
+}
+
+void MainWindow::saveGraphCurves()
+{
+	_pSettings->setGraphCurves(QString::fromStdString(_userSettings.curveVisibility.to_string()));
 }
 
 void MainWindow::loadUserSettings(const std::string& szFilePath)
 {
-	if (!fs::exists(szFilePath))
+	if (!fs::is_regular_file(szFilePath))
 	{
 		return;
 	}
 
+	const QString& error = readUserSettings(szFilePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, "Error while loading configuration", QString("Error while loading configuration. Reason : %1").arg(error));
+		_userSettings.configSlots.clear();
+		_pSettings->setUserSettingsFile("./");
+	}
+}
+
+QString MainWindow::readUserSettings(const std::string& szFilePath)
+{
 	Mutex::scoped_lock lock(_mutex);
 
 	try
 	{
 		fs::path pathConfig(szFilePath);
 		std::ifstream ifs(pathConfig.generic_string().c_str());
-		if (ifs.good())
+		if (!ifs.good())
+		{
+			return tr("This file can't be read");
+		}
+
+		UserSettings userSettings(_userSettings);
 		{
 			boost::archive::xml_iarchive ia(ifs);
-			ia >> BOOST_SERIALIZATION_NVP(_userSettings);
-			_userSettings.filePath = pathConfig.generic_string();
-
-			_pSlotItemModel->setSlots(&_userSettings.configSlots);
-
-			// Global settings and all slots are connected, we can reload/load the drum kit map
-			_pSettings->reloadDrumKitMidiMap();
-			_pSettings->setUserSettingsFile(pathConfig.generic_string());
-
-			setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
-			_pSpinBoxInputBuffer->setValue(_userSettings.bufferLength);
-
-			// Set curve visibility
-			_pGrapSubWindow->loadCurveVisibility();
+			ia >> boost::serialization::make_nvp("_userSettings", userSettings);
 		}
+		_userSettings = userSettings;
+		_userSettings.filePath = pathConfig.generic_string();
+
+		_pSlotItemModel->setSlots(&_userSettings.configSlots);
+
+		// Global settings and all slots are connected, we can reload/load the drum kit map
+		_pSettings->reloadDrumKitMidiMap();
+		_pSettings->setUserSettingsFile(pathConfig.generic_string());
+
+		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
+		_pSpinBoxInputBuffer->setValue(_userSettings.bufferLength);
+
+		// Set curve visibility
+		_pGrapSubWindow->loadCurveVisibility();
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while loading configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(this,"Error while loading configuration", fmtMsg.str().c_str());
-		_userSettings.configSlots.clear();
-		_pSettings->setUserSettingsFile("./");
+		return e.what();
 	}
+	return QString();
 }
 
 void MainWindow::saveUserSettings(const std::string& szFilePath)
+{
+	const QString& error = writeUserSettings(szFilePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, "Error while saving configuration", QString("Error while saving configuration. Reason : %1").arg(error));
+	}
+}
+
+QString MainWindow::writeUserSettings(const std::string& szFilePath, bool bCopy)
 {
 	try
 	{
@@ -538,18 +783,32 @@ void MainWindow::saveUserSettings(const std::string& szFilePath)
 
 		fs::path pathConfig(szFilePath);
 		std::ofstream ofs(pathConfig.generic_string().c_str());
-		boost::archive::xml_oarchive oa(ofs);
-		oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		if (!ofs.good())
+		{
+			return tr("This file can't be written");
+		}
+		{
+			boost::archive::xml_oarchive oa(ofs);
+			oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		} // The end of the archive is written by the destructor
+		ofs.close();
+		if (ofs.fail())
+		{
+			return tr("The file is not complete, the disk may be full");
+		}
+		if (bCopy)
+		{
+			return QString();
+		}
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
 		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while saving configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(this,"Error while loading configuration", fmtMsg.str().c_str());
+		return e.what();
 	}
+	return QString();
 }
 
 void MainWindow::on_actionSave_triggered()
@@ -566,15 +825,20 @@ void MainWindow::on_actionSave_triggered()
 
 void MainWindow::on_actionOpen_Session_triggered()
 {
-	if (_pSession->isModified() && QMessageBox::question(this, tr("Open Session"),
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open session"), _pSettings->getOpenedSessionDir(), tr("Session or hit recording (*.csv)"));
+	if (!filePath.isEmpty())
+	{
+		openSession(filePath);
+	}
+}
+
+void MainWindow::openSession(const QString& filePath)
+{
+	// Only modified if it can't be recorded
+	saveRecording();
+	if (_pSession->isModified() && _pSession->getHitCount()>0 && QMessageBox::question(this, tr("Open Session"),
 			tr("The last session is not saved. Replace it?"),
 			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-	{
-		return;
-	}
-
-	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open session"), _pSettings->getSessionDir(), tr("Session or hit recording (*.csv)"));
-	if (filePath.isEmpty())
 	{
 		return;
 	}
@@ -586,7 +850,7 @@ void MainWindow::on_actionOpen_Session_triggered()
 		return;
 	}
 
-	_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	_pSettings->setOpenedSessionDir(QFileInfo(filePath).absolutePath());
 	_midiEngine.stop();
 	_pHitHistory->setHits(*_pSession);
 	showSession(QFileInfo(filePath).fileName());
@@ -611,6 +875,26 @@ void MainWindow::on_actionSave_Session_triggered()
 			return;
 		}
 		_pSettings->setSessionDir(QFileInfo(filePath).absolutePath());
+	}
+}
+
+void MainWindow::on_actionShow_Recordings_triggered()
+{
+	saveRecording();
+	const QString& directory = _pSettings->getRecordingDir();
+	QDir().mkpath(directory);
+	QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+}
+
+/**
+ * The session is never lost, even if the user forgets to save it.
+ */
+void MainWindow::saveRecording()
+{
+	const QString& error = _pSession->saveRecording(_pSettings->getRecordingDir());
+	if (!error.isEmpty())
+	{
+		statusbar->showMessage(tr("The session is not recorded: %1").arg(error));
 	}
 }
 
@@ -639,10 +923,12 @@ void MainWindow::showSession(const QString& szName)
 	_pLabelSession->setText(tr("Session: %1 (%2:%3, %4 hits). Click on Start to go back to the drum kit").arg(szName)
 			.arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(_pSession->getHitCount()));
 	_pLabelSession->show();
+	showScore(false);
 
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
 	_pGrapSubWindow->beginReplay();
+	_pTimingWidget->clear();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
 }
@@ -667,7 +953,7 @@ void MainWindow::onSlotRequested(int offset)
 
 void MainWindow::scheduleReplay()
 {
-	if (!_szSessionName.isEmpty())
+	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
 	{
 		_pTimerReplay->start();
 	}
@@ -678,7 +964,13 @@ void MainWindow::scheduleReplay()
  */
 void MainWindow::onReplayTimeout()
 {
+	_pExercises->refresh();
+	if (_szSessionName.isEmpty())
+	{
+		return;
+	}
 	_pGrapSubWindow->beginReplay();
+	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
 	_pGrapSubWindow->endReplay(-1);
 }
@@ -744,6 +1036,11 @@ Slot::Ptr MainWindow::createDefaultSlot(const QString& szSlotName)
 	return pDefaultSlot;
 }
 
+void MainWindow::startMcpServer(int port)
+{
+	_pExercises->startServer(port);
+}
+
 void MainWindow::on_actionAssistant_triggered()
 {
 	QString applicationPath(QApplication::applicationDirPath());
@@ -793,18 +1090,18 @@ void MainWindow::on_pushButtonClearLogs_clicked(bool)
 	textEditLog->clear();
 }
 
-void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
+void MainWindow::on_tabBarPadSettings_currentChanged(int index)
 {
 	switch(index)
 	{
-	case 0:
+	case ParamItemProxyModel::TYPE_HIHAT:
 		{
 			_pGrapSubWindow->showHiHatLayers(true);
 			_pGrapSubWindow->showFootCancelLayers(false);
 			_pGrapSubWindow->showHiHatPedalMaskLayer(false);
 			break;
 		}
-	case 1:
+	case ParamItemProxyModel::TYPE_FOOT_CANCEL:
 		{
 			_pGrapSubWindow->showHiHatLayers(false);
 			_pGrapSubWindow->showFootCancelLayers(true);
@@ -817,10 +1114,10 @@ void MainWindow::on_comboBoxPadSettingsType_currentIndexChanged(int index)
 		}
 	}
 
+	pushButtonLearnHiHat->setVisible(index==ParamItemProxyModel::TYPE_HIHAT);
 	_pProxyModel->setPadSettingsType(index);
 	_pProxyModel->invalidate();
 	treeViewPadSettings->openEditors();
-	treeViewPadSettings->resizeColumnToContents(0);
 }
 
 void MainWindow::on_actionSettings_triggered()
@@ -840,7 +1137,7 @@ void MainWindow::onIgnoredHitClicked(const MidiMessage& midiMessage)
 		return;
 	}
 
-	const Slot::Ptr& pSlot = getCurrentSlot();
+	const Slot::Ptr& pSlot = getSelectedSlot();
 	if (!pSlot.get())
 	{
 		return;
@@ -889,18 +1186,189 @@ void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pPr
 {
 	dockWidgetPadSettings->show();
 	dockWidgetPadSettings->raise();
-	comboBoxPadSettingsType->setCurrentIndex(padSettingsType);
+	tabBarPadSettings->setCurrentIndex(padSettingsType);
 	treeViewPadSettings->selectProperty(pProperty);
 	treeViewPadSettings->setFocus();
+}
+
+/// @return false if the property is not in this model
+static bool setParameter(ParamItemModel& rModel, const AnyProperty::Ptr& pProperty, const AnyProperty::Value& value, const QModelIndex& parent=QModelIndex())
+{
+	for (int i=0; i<rModel.rowCount(parent); ++i)
+	{
+		const QModelIndex& index = rModel.index(i, 1, parent);
+		Parameter parameter = index.data(Qt::EditRole).value<Parameter>();
+		if (parameter.getProperty()==pProperty)
+		{
+			parameter.setValue(value);
+			return rModel.setData(index, QVariant::fromValue(parameter), Qt::EditRole);
+		}
+		if (setParameter(rModel, pProperty, value, rModel.index(i, 0, parent)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Find the settings of the flams from what the user plays.
+ * @param pProperty Function of the flams of a pad of the selected slot
+ */
+void MainWindow::learnFlams(const AnyProperty::Ptr& pProperty)
+{
+	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
+	if (!pSlot || !pSlot->model)
+	{
+		return;
+	}
+	const Pad::List& pads = pSlot->getPads();
+	const Pad::List::const_iterator it = std::find_if(pads.begin(), pads.end(), [&](const Pad::Ptr& p) {return p->funcFlams==pProperty;});
+	if (it==pads.end())
+	{
+		return;
+	}
+	if (!_midiEngine.isRunning())
+	{
+		QMessageBox::information(this, tr("Learn the flams"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+
+	const Pad::Ptr pPad = *it;
+	bool bAccepted = false;
+	FlamLearner::Result result;
+	{
+		FlamLearnDlg dialog(_pMetronome, pPad->type->get(), pPad->getName(), QColor(pPad->color->get()), pPad->flamCancelDuringRoll->get(), this);
+		connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &FlamLearnDlg::onHit);
+		connect(&_midiEngine, &MidiEngine::signalHitIgnored, &dialog, &FlamLearnDlg::onHit);
+		connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &FlamLearnDlg::onBeat);
+		bAccepted = dialog.exec()==QDialog::Accepted;
+		result = dialog.getResult();
+	}
+	updateMetronomeButtons(); // The tempo has been restored
+
+	if (bAccepted && !result.curve.isEmpty())
+	{
+		pSlot->model->beginUndoMacro(tr("Flams learned: %1").arg(pPad->getName()));
+		setParameter(*pSlot->model, pPad->isFlamActivated, true);
+		setParameter(*pSlot->model, pPad->funcFlams, result.curve);
+		setParameter(*pSlot->model, pPad->flamCancelDuringRoll, result.roll);
+		pSlot->model->endUndoMacro();
+	}
+}
+
+/**
+ * Find the settings of the hi-hat pedal from what the user plays.
+ */
+void MainWindow::applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes)
+{
+	createSlotModel(pSlot);
+	if (pSlot->model)
+	{
+		_pUndoStack->beginMacro(tr("Proposed settings"));
+		for (const std::pair<AnyProperty::Ptr, AnyProperty::Value>& change : changes)
+		{
+			setParameter(*pSlot->model, change.first, change.second);
+		}
+		_pUndoStack->endMacro();
+	}
+}
+
+void MainWindow::showScore(bool state)
+{
+	if (state)
+	{
+		_pTimeBar->setScore();
+	}
+	else
+	{
+		_pTimeBar->setLanes(_pSettings->isGraphLanes());
+	}
+	_pGrapSubWindow->setVisible(!state);
+	_pExercises->getView()->setVisible(state);
+}
+
+void MainWindow::learnHiHat()
+{
+	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
+	if (!pSlot || !pSlot->model)
+	{
+		return;
+	}
+	if (!_midiEngine.isRunning())
+	{
+		QMessageBox::information(this, tr("Learn the hi-hat"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+
+	const HiHatPedalElement& pedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	const QAbstractItemModel* pSlots = listViewSlots->model();
+	HiHatLearnDlg dialog(pSlot, _pMetronome, pedal.getCurrentControlPos(), pSlots->rowCount()>1, this);
+	connect(&dialog, &QObject::destroyed, this, [this]() {updateMetronomeButtons();}); // The tempo has been restored
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &HiHatLearnDlg::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &dialog, &HiHatLearnDlg::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &HiHatLearnDlg::onBeat);
+	if (dialog.exec()!=QDialog::Accepted || !dialog.getResult().bFound)
+	{
+		return;
+	}
+
+	// The detections are not the same ones in each slot
+	QApplication::setOverrideCursor(Qt::WaitCursor);
+	std::vector<std::pair<Slot::Ptr, HiHatLearner::Result>> changes(1, std::make_pair(pSlot, dialog.getResult()));
+	for (int i=0; i<pSlots->rowCount() && dialog.isForAllSlots(); ++i)
+	{
+		const Slot::Ptr pOther = pSlots->index(i, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+		if (pOther && pOther!=pSlot)
+		{
+			changes.push_back(std::make_pair(pOther, dialog.getLearner().compute(*pOther)));
+			createSlotModel(pOther); // It does not exist if the slot was never selected
+		}
+	}
+	changes.erase(std::remove_if(changes.begin(), changes.end(), [](const std::pair<Slot::Ptr, HiHatLearner::Result>& change)
+	{
+		return !change.second.bFound || change.second.bUnchanged || !change.first->model;
+	}), changes.end());
+
+	if (!changes.empty())
+	{
+		_pUndoStack->beginMacro(tr("Hi-hat learned"));
+		for (const std::pair<Slot::Ptr, HiHatLearner::Result>& change : changes)
+		{
+			const HiHatLearner::Result& result = change.second;
+			const HiHatPedalElement& changedPedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(change.first->getPads()[Pad::HIHAT_PEDAL]);
+			ParamItemModel& rModel = *change.first->model;
+			setParameter(rModel, changedPedal.securityPosition, result.settings.securityPosition);
+			if (result.bPositionUsed)
+			{
+				setParameter(rModel, changedPedal.controlPosThreshold, result.settings.controlPosition);
+			}
+			if (result.bSpeedUsed)
+			{
+				setParameter(rModel, changedPedal.isBlueDetectionBySpeed, true);
+				setParameter(rModel, changedPedal.openSpeed, result.settings.openSpeed);
+				setParameter(rModel, changedPedal.closeSpeed, result.settings.closeSpeed);
+			}
+		}
+		_pUndoStack->endMacro();
+	}
+	QApplication::restoreOverrideCursor();
 }
 
 /**
  * @param pHit Hit to show, optional
  */
-void MainWindow::openSettings(const MidiMessage* pHit)
+void MainWindow::openSettings(const MidiMessage* pHit, int page)
 {
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
+	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
+	settings.setMetronome(_pMetronome);
+	settings.setHitsReceived(_midiEngine.isRunning());
+	if (page>=0)
+	{
+		settings.showPage(SettingsDlg::SettingIndex(page));
+	}
 	if (pHit)
 	{
 		// When the dialog is visible, otherwise the lists can't scroll
@@ -908,20 +1376,23 @@ void MainWindow::openSettings(const MidiMessage* pHit)
 		QTimer::singleShot(0, &settings, [&settings, hit]() {settings.showHit(hit);});
 	}
 	settings.exec();
+	updateMetronomeButtons(); // The tempo can have been changed, then restored
 	_pYargListener->setDirectory(_pSettings->getYargDir());
 }
 
-Slot::Ptr MainWindow::getCurrentSlot() const
+/**
+ * @return -1 if there is no slot
+ */
+int MainWindow::getSelectedSlotRow() const
 {
-	Mutex::scoped_lock lock(_mutex);
-	if (_currentSlot!=_userSettings.configSlots.end())
-	{
-		return *_currentSlot;
-	}
-	else
-	{
-		return Slot::Ptr();
-	}
+	// Not the current index: it is updated after the selection
+	const QModelIndexList& selected = listViewSlots->selectionModel()->selectedIndexes();
+	return selected.isEmpty() ? -1 : selected.front().row();
+}
+
+Slot::Ptr MainWindow::getSelectedSlot() const
+{
+	return _pSlotItemModel->index(getSelectedSlotRow(), 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
 }
 
 /**
@@ -930,7 +1401,7 @@ Slot::Ptr MainWindow::getCurrentSlot() const
 void MainWindow::updateMetronomeClock()
 {
 	const QString& deviceName = _pSettings->getMetronomeClock();
-	const bool bClock = !deviceName.isEmpty() && !dockWidgetMetronome->isHidden();
+	const bool bClock = !deviceName.isEmpty();
 	const bool bDrumKit = bClock && _midiEngine.isRunning() && deviceName==QString::fromStdString(_pMidiDevicesWidget->getMidiInString());
 	_midiEngine.setClockEnabled(bDrumKit);
 
@@ -946,33 +1417,205 @@ void MainWindow::updateMetronomeClock()
 		_pMetronome->resetClock(); // Some messages are lost: wait for the next start
 	}
 	_pMetronome->setClockMode(bClock);
+	updateMetronomeButtons();
 	_pMetronomeWidget->setClockError(error);
+}
+
+/**
+ * Tempo of the metronome or of its midi clock.
+ */
+void MainWindow::updateMetronomeButtons()
+{
+	const Rhythm& rhythm = _pMetronome->getRhythm();
+	const bool bRunning = _pMetronome->isRunning();
+	const QString tempo = _pMetronome->isClockMode() ? tr("Midi clock") : tr("%1 bpm").arg(rhythm.bpm);
+	_pButtonMetronome->setText(QString("%1  %2/%3").arg(tempo).arg(rhythm.beatCount).arg(rhythm.beatUnit));
+	_pButtonMetronomePlay->setIcon(Icons::get(bRunning ? Icons::STOP : Icons::PLAY));
+	_pButtonMetronomePlay->setToolTip(bRunning ? tr("Stop the metronome (Ctrl+M)") : tr("Play the metronome (Ctrl+M)"));
+}
+
+/**
+ * @param available Part of the screen without the taskbar
+ * @return centered position with the frame, and size without the frame
+ */
+QRect MainWindow::getFirstGeometry(const QSize& size, const QRect& available)
+{
+	const QSize FRAME(16, 40); // Title and borders, not known before the window is displayed
+	const QSize result = size.boundedTo(available.size()-FRAME);
+	const QSize margins = (available.size()-FRAME-result)/2;
+	return QRect(available.topLeft()+QPoint(margins.width(), margins.height()), result);
+}
+
+/**
+ * The graph uses the full height, the slots and the settings are on the right.
+ */
+void MainWindow::resetLayout()
+{
+	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetExercises, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	{
+		pDock->setFloating(false);
+	}
+	addDockWidget(Qt::RightDockWidgetArea, dockWidgetSlots);
+	addDockWidget(Qt::RightDockWidgetArea, dockWidgetPadSettings);
+	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
+	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
+	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
+	tabifyDockWidget(dockWidgetTiming, dockWidgetExercises);
+	tabifyDockWidget(dockWidgetExercises, dockWidgetUndo);
+	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
+	addToolBar(Qt::TopToolBarArea, toolBar);
+
+	toolBar->show();
+	dockWidgetSlots->show();
+	dockWidgetMetronome->show();
+	dockWidgetTiming->show();
+	dockWidgetExercises->show();
+	dockWidgetPadSettings->show();
+	dockWidgetUndo->hide();
+	dockWidgetLogs->hide();
+	dockWidgetSlots->raise();
+	resizeDocks({dockWidgetSlots, dockWidgetPadSettings}, {300, 400}, Qt::Vertical);
+	resizeDocks({dockWidgetPadSettings}, {400}, Qt::Horizontal);
+}
+
+/**
+ * Layout of the last time. A dock which did not exist yet is added next to the others.
+ */
+void MainWindow::restoreLayout()
+{
+	QSettings* pSettings = _pSettings->getQSettings();
+	const QByteArray& state = pSettings->value("windowState").toByteArray();
+	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
+	QList<QDockWidget*> newDocks;
+	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetExercises})
+	{
+		if (!savedDocks.contains(pDock->objectName()))
+		{
+			newDocks << pDock;
+		}
+	}
+	if (newDocks.isEmpty())
+	{
+		restoreState(state, LAYOUT_VERSION); // Does nothing with the layout of an older version
+		return;
+	}
+
+	// Removed before: Qt keeps a deleted item for a dock which is not in the state
+	for (QDockWidget* pDock : newDocks)
+	{
+		removeDockWidget(pDock);
+	}
+	if (!restoreState(state, LAYOUT_VERSION))
+	{
+		resetLayout();
+		return;
+	}
+
+	QDockWidget* pNeighbor = nullptr;
+	for (QDockWidget* pDock : {dockWidgetMetronome, dockWidgetSlots, dockWidgetPadSettings})
+	{
+		if (!pNeighbor && !pDock->isHidden() && !pDock->isFloating())
+		{
+			pNeighbor = pDock;
+		}
+	}
+	if (!pNeighbor)
+	{
+		for (QDockWidget* pDock : newDocks)
+		{
+			addDockWidget(Qt::RightDockWidgetArea, pDock);
+			pDock->show();
+		}
+		return;
+	}
+
+	// The same tab stays selected. The tabs of the default layout are not deleted yet: the last ones are the right ones
+	QDockWidget* pSelected = pNeighbor;
+	QList<QDockWidget*> tabs = tabifiedDockWidgets(pNeighbor);
+	tabs << pNeighbor;
+	for (const QTabBar* pTabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		for (QDockWidget* pTab : tabs)
+		{
+			if (pTab->windowTitle()==pTabBar->tabText(pTabBar->currentIndex()))
+			{
+				pSelected = pTab;
+			}
+		}
+	}
+	for (QDockWidget* pDock : newDocks)
+	{
+		tabifyDockWidget(pNeighbor, pDock);
+		pDock->show();
+	}
+	pSelected->raise();
+}
+
+/// @return First session of the dragged files, empty if there is none
+static QString getDroppedFile(const QMimeData* pData)
+{
+	for (const QUrl& url : pData->urls())
+	{
+		if (url.isLocalFile() && (url.toLocalFile().endsWith(".csv", Qt::CaseInsensitive) || Exercises::isExerciseFile(url.toLocalFile())))
+		{
+			return url.toLocalFile();
+		}
+	}
+	return QString();
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
+{
+	if (!getDroppedFile(pEvent->mimeData()).isEmpty())
+	{
+		pEvent->setDropAction(Qt::CopyAction); // The file is not moved
+		pEvent->accept();
+	}
+}
+
+void MainWindow::dropEvent(QDropEvent* pEvent)
+{
+	const QString filePath = getDroppedFile(pEvent->mimeData());
+	if (!filePath.isEmpty())
+	{
+		pEvent->setDropAction(Qt::CopyAction);
+		pEvent->accept();
+		QTimer::singleShot(0, this, [this, filePath]() // The file explorer waits for the end of this function
+		{
+			if (Exercises::isExerciseFile(filePath))
+			{
+				_pExercises->open(filePath);
+			}
+			else
+			{
+				openSession(filePath);
+			}
+		});
+	}
 }
 
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
 	QSettings* pSettings = _pSettings->getQSettings();
     pSettings->setValue("geometry", saveGeometry());
-    pSettings->setValue("windowState", saveState());
+    pSettings->setValue("windowState", saveState(LAYOUT_VERSION));
+	QStringList docks;
+	for (const QDockWidget* pDock : findChildren<QDockWidget*>())
+	{
+		docks << pDock->objectName();
+	}
+	pSettings->setValue("windowDocks", docks);
+	saveRecording();
     QMainWindow::closeEvent(pEvent);
 }
 
-void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
+/**
+ * Parameters of the slot displayed in Pad Settings.
+ */
+void MainWindow::createSlotModel(const Slot::Ptr& pSlot)
 {
-	// Save last selected slot
-	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
-	if (pSelectionModel)
-	{
-		const QModelIndex& index = pSelectionModel->currentIndex();
-		if (index.isValid())
-		{
-			_pSettings->setLastSelectedSlotIndex(index.row());
-
-			// Hi Hat Curve default states
-			on_comboBoxPadSettingsType_currentIndexChanged(comboBoxPadSettingsType->currentIndex());
-		}
-	}
-
 	// If the ParamItemModel does not exist we create it
 	if (!pSlot->model && !pSlot->getPads().empty())
 	{
@@ -1001,39 +1644,39 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			padColors[pPad->type->get()] = pPad->color;
 		}
 
-		TreeNode* pGroupHiHat = pRoot->addChild(new GroupData(tr("Hi-hat conversion")));
+		TreeNode* pGroupHiHat = pRoot->addChild(new GroupData(tr("Conversion")));
 		{
 			Parameter::DictEnums targets = Pad::DICT_NAMES;
 			targets.erase(Pad::HIHAT_PEDAL);
 
-			Parameter* pOpen = new Parameter(	tr("Open hi-hat becomes"),
+			Parameter* pOpen = new Parameter(	tr("Open becomes"),
 												tr("The hi-hat hits in open color are converted to this pad.\nRide for Rock Band, Open Hi-hat for YARG Elite Drums"),
 												pElHihatPedal->typeOpen, 0, Pad::TYPE_COUNT, targets);
 			pOpen->setEnumColors(padColors);
 			pGroupHiHat->addChild(new ParameterData(pOpen));
 
-			Parameter* pHalfOpen = new Parameter(	tr("Half-open hi-hat becomes"),
-													tr("The hi-hat hits in half-open mode are converted to this pad, [Hi-hat half-open mode] must be checked.\nKeep Hi-hat for Rock Band"),
+			Parameter* pHalfOpen = new Parameter(	tr("Half-open becomes"),
+													tr("The hi-hat hits in half-open mode are converted to this pad, [Half-open mode] must be checked.\nKeep Hi-hat for Rock Band"),
 													pElHihatPedal->typeHalfOpen, 0, Pad::TYPE_COUNT, targets);
 			pHalfOpen->setEnumColors(padColors);
 			pGroupHiHat->addChild(new ParameterData(pHalfOpen));
 		}
 
-		TreeNode* pGroup1 = pRoot->addChild(new GroupData(tr("Hi-hat secured positions"),
+		TreeNode* pGroup1 = pRoot->addChild(new GroupData(tr("Secured positions"),
 											HiHatDiagram::createToolTip(HiHatDiagram::ZONES, tr("The pedal has 3 zones.\nUnder the secured close position: always closed, it wins over all the detections below.\nAbove the control position (detection by position): open.\nBetween them: the speed and the acceleration decide. Without a clear movement the state does not change"))));
 		{
-			pGroup1->addChild(new ParameterData(new Parameter(	tr("Secured close position (unit)"),
+			pGroup1->addChild(new ParameterData(new Parameter(	tr("Secured close position"),
 																tr("Under this position the hi-hat is always in close color.\nSet it a little under the control position: a slow closing movement ends here"),
 																pElHihatPedal->securityPosition, 0, 127)));
-			pGroup1->addChild(new ParameterData(new Parameter(	tr("Bow hits always in close color"),
+			pGroup1->addChild(new ParameterData(new Parameter(	tr("Bow always closed"),
 																tr("If checked, bow hits are always in close color"),
 																pElHihatPedal->isBowAlwaysYellow)));
 		}
 
-		TreeNode* pGroup2 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by position"),
+		TreeNode* pGroup2 = pRoot->addChild(new GroupData(tr("Open by position"),
 											HiHatDiagram::createToolTip(HiHatDiagram::POSITION, tr("Open above the control position, it wins over the speed and the acceleration.\nUnder it the speed and the acceleration decide if they are checked, otherwise the hi-hat is closed")), pElHihatPedal->isBlueDetectionByPosition));
 		{
-			pGroup2->addChild(new ParameterData(new Parameter(	tr("Control Position (unit)"),
+			pGroup2->addChild(new ParameterData(new Parameter(	tr("Control position"),
 																tr("Above this position the hi-hat is converted to open color"),
 																pElHihatPedal->controlPosThreshold, 0, 127)));
 			pGroup2->addChild(new ParameterData(new Parameter(	tr("Delay time (ms)"),
@@ -1041,49 +1684,49 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 																pElHihatPedal->controlPosDelayTime, 0, 5000)));
 		}
 
-		TreeNode* pGroup3 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by speed"),
+		TreeNode* pGroup3 = pRoot->addChild(new GroupData(tr("Open by speed"),
 											HiHatDiagram::createToolTip(HiHatDiagram::SPEED, tr("Opens and closes the hi-hat from the speed of the pedal, between the secured close position and the control position.\nIt wins over the acceleration")), pElHihatPedal->isBlueDetectionBySpeed));
 		{
-			pGroup3->addChild(new ParameterData(new Parameter(	tr("Open speed (unit/s)"),
+			pGroup3->addChild(new ParameterData(new Parameter(	tr("Open speed"),
 																tr("Above this speed the hi-hat is converted to open color"),
 																pElHihatPedal->openSpeed, 0, 5000, false, true)));
-			pGroup3->addChild(new ParameterData(new Parameter(	tr("Close speed (unit/s)"),
+			pGroup3->addChild(new ParameterData(new Parameter(	tr("Close speed"),
 																tr("Under this speed the hi-hat is converted to close color"),
 																pElHihatPedal->closeSpeed, -5000, 0)));
 		}
 
-		TreeNode* pGroup4 = pRoot->addChild(new GroupData(tr("Hi-hat open color detection by acceleration"),
+		TreeNode* pGroup4 = pRoot->addChild(new GroupData(tr("Open by acceleration"),
 											HiHatDiagram::createToolTip(HiHatDiagram::ACCELERATION, tr("Opens and closes the hi-hat from the acceleration of the pedal, between the secured close position and the control position.\nThe speed wins if they disagree")), pElHihatPedal->isBlueDetectionByAcceleration));
 		{
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open acceleration (unit/s2)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open acceleration"),
 																tr("Above this acceleration the hi-hat is converted to open color"),
 																pElHihatPedal->openAcceleration, 0, 50000, false, true)));
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open position delta (unit)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Open position delta"),
 																tr("Minimum open delta position"),
 																pElHihatPedal->openPositionDelta, 0, 127)));
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close acceleration (unit/s2)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close acceleration"),
 																tr("Under this acceleration the hi-hat is converted to close color"),
 																pElHihatPedal->closeAcceleration, -50000, 0, true, false)));
-			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close position delta (unit)"),
+			pGroup4->addChild(new ParameterData(new Parameter(	tr("Close position delta"),
 																tr("Minimum close delta position"),
 																pElHihatPedal->closePositionDelta, -127, 0)));
 		}
 
-		TreeNode* pGroup5 = pRoot->addChild(new GroupData(tr("Hi-hat half-open mode"),
+		TreeNode* pGroup5 = pRoot->addChild(new GroupData(tr("Half-open mode"),
 											HiHatDiagram::createToolTip(HiHatDiagram::HALF_OPEN, tr("To play closed (yellow) notes in Rock Band while the hi-hat is half-open or open.\nOnce active, the detections by position, speed and acceleration are ignored until the hi-hat is closed.\nNot needed for YARG Elite Drums")), pElHihatPedal->isHalfOpenModeEnabled));
 		{
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Half open maximum position (unit)"),
-																tr("Half open detection algorithm starts between [Security close position] and this position"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Maximum position"),
+																tr("Half open detection algorithm starts between [Secured close position] and this position"),
 																pElHihatPedal->halfOpenMaximumPosition, 0, 127)));
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Half open detection time (ms)"),
-																tr("Afters the specified time (ms), if the hi-hat is still in close color, it goes in half open mode. It will leave this mode if the control position go back under [Security close position]"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Detection time (ms)"),
+																tr("Afters the specified time (ms), if the hi-hat is still in close color, it goes in half open mode. It will leave this mode if the control position go back under [Secured close position]"),
 																pElHihatPedal->halfOpenActivationTime, 0, 5000)));
-			pGroup5->addChild(new ParameterData(new Parameter(	tr("Always open above the maximum position"),
-																tr("If checked, the hi-hat is open above [Half open maximum position] and goes back in half-open mode under it.\nIf not checked, the hi-hat stays in half-open mode until it is closed"),
+			pGroup5->addChild(new ParameterData(new Parameter(	tr("Open above the maximum"),
+																tr("If checked, the hi-hat is open above [Maximum position] and goes back in half-open mode under it.\nIf not checked, the hi-hat stays in half-open mode until it is closed"),
 																pElHihatPedal->isOpenAboveHalfOpen)));
 		}
 
-		TreeNode* pGroup6 = pRoot->addChild(new GroupData(tr("Hi-hat open color on edge accent"),
+		TreeNode* pGroup6 = pRoot->addChild(new GroupData(tr("Open on edge accent"),
 											HiHatDiagram::createToolTip(HiHatDiagram::ACCENT, tr("Tested last, when the hi-hat is hit on the edge, only if it is neither open nor half-open.\nThe pedal state does not change, only this hit is in open color")), pElHihatPedal->isBlueDetectionByAccent));
 		{
 			LinearFunction::Description::Ptr pFuncDesc(new LinearFunction::Description());
@@ -1108,7 +1751,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 				continue;
 			}
 
-			TreeNode* pGroup = pRoot->addChild(new GroupData(	tr("Chameleon conversion: %1").arg(pPad->getName()),
+			TreeNode* pGroup = pRoot->addChild(new GroupData(	pPad->getName(),
 																tr("This crash is converted to another pad if one of the checked pads is hit at the same time"),
 																pPad->isChameleon));
 
@@ -1136,30 +1779,30 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			}
 		}
 
-		TreeNode* pGroup8 = pRoot->addChild(new GroupData(tr("Foot splash cancel from control speed"), tr("A hi-hat mask window is created if conditions below are met"), pElHihatPedal->isFootCancel));
+		TreeNode* pGroup8 = pRoot->addChild(new GroupData(tr("Cancel from the pedal speed"), tr("A hi-hat mask window is created if conditions below are met"), pElHihatPedal->isFootCancel));
 		// TODO: pElHihatPedal->connectFootCancelActivated(boost::bind(&GraphSubWindow::onFootCancelActivated, _pGrapSubWindow, _1));
 		{
-			pGroup8->addChild(new ParameterData(new Parameter(	tr("Control speed (unit/s)"),
+			pGroup8->addChild(new ParameterData(new Parameter(	tr("Control speed"),
 																tr("Under this speed the mask window can start if other conditions are met"),
 																pElHihatPedal->footCancelClosingSpeed, HiHatPedalElement::MIN_FOOT_SPEED, 0)));
-			pGroup8->addChild(new ParameterData(new Parameter(	tr("Maximum hi-hat position (unit)"),
+			pGroup8->addChild(new ParameterData(new Parameter(	tr("Maximum position"),
 																tr("Under this position the mask window can start if other conditions are met"),
 																pElHihatPedal->footCancelPos, 0, 127)));
-			pGroup8->addChild(new ParameterData(new Parameter(	tr("Control Position delta (unit)"),
+			pGroup8->addChild(new ParameterData(new Parameter(	tr("Control position delta"),
 																tr("The delta must be greater than the entered value to activate the mask window.\nThe delta position is between the beginning of the close movement (the green point on the curve) and the current position."),
 																pElHihatPedal->footCancelPosDiff, 0, 127)));
-			pGroup8->addChild(new ParameterData(new Parameter(	tr("Mask Time (ms)"),
+			pGroup8->addChild(new ParameterData(new Parameter(	tr("Mask time (ms)"),
 																tr("Time length of the mask window (ms)"),
 																pElHihatPedal->footCancelMaskTime, 0, 200)));
 			// TODO: pElHihatPedal->connectFootCancelMaskTime(boost::bind(&GraphSubWindow::onFootCancelMaskTime, _pGrapSubWindow, _1));
 
-			pGroup8->addChild(new ParameterData(new Parameter(	tr("Velocity to ignore (unit)"),
+			pGroup8->addChild(new ParameterData(new Parameter(	tr("Velocity to ignore"),
 																tr("Height of the mask window. All hi-hat hits under this velocity are ignored"),
 																pElHihatPedal->footCancelVelocity, 0, 127)));
 			// TODO: pElHihatPedal->connectFootCancelVelocity(boost::bind(&GraphSubWindow::onFootCancelVelocity, _pGrapSubWindow, _1));
 		}
 
-		TreeNode* pGroup9 = pRoot->addChild(new GroupData(tr("Foot splash cancel after a pedal hit"), tr("A hi-hat mask window is created when a hi-hat pedal hit is detected"), pElHihatPedal->isFootCancelAfterPedalHit));
+		TreeNode* pGroup9 = pRoot->addChild(new GroupData(tr("Cancel after a pedal hit"), tr("A hi-hat mask window is created when a hi-hat pedal hit is detected"), pElHihatPedal->isFootCancelAfterPedalHit));
 		// TODO: pElHihatPedal->connectFootCancelAfterPedalHitActivated(boost::bind(&GraphSubWindow::onFootCancelAfterPedalHitActivated, _pGrapSubWindow, _1));
 		{
 			pGroup9->addChild(new ParameterData(new Parameter(	tr("Mask time (ms)"),
@@ -1167,7 +1810,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 																pElHihatPedal->footCancelAfterPedalHitMaskTime, 0, 200)));
 			// TODO: pElHihatPedal->connectFootCancelAfterPedalHitMaskTime(boost::bind(&GraphSubWindow::onFootCancelAfterPedalHitMaskTime, _pGrapSubWindow, _1));
 
-			pGroup9->addChild(new ParameterData(new Parameter(	tr("Velocity to ignore (unit)"),
+			pGroup9->addChild(new ParameterData(new Parameter(	tr("Velocity to ignore"),
 																tr("Height of the mask window. All hi-hat hits under this velocity are ignored"),
 																pElHihatPedal->footCancelAfterPedalHitVelocity, 0, 127)));
 			// TODO: pElHihatPedal->connectFootCancelAfterPedalHitVelocity(boost::bind(&GraphSubWindow::onFootCancelAfterPedalHitVelocity, _pGrapSubWindow, _1));
@@ -1175,10 +1818,10 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 
 		TreeNode* pGroup10 = pRoot->addChild(new GroupData(tr("Cancel while open"), tr(""), pElHihatPedal->isCancelHitWhileOpen));
 		{
-			pGroup10->addChild(new ParameterData(new Parameter(	tr("Control Position (unit)"),
+			pGroup10->addChild(new ParameterData(new Parameter(	tr("Control position"),
 																tr("If the current control pos is >= [Position] and hi-hat hit is < [Velocity] the hi-hat hit is ignored"),
 																pElHihatPedal->cancelOpenHitThreshold, 0, 127)));
-			pGroup10->addChild(new ParameterData(new Parameter(	tr("Velocity (unit)"),
+			pGroup10->addChild(new ParameterData(new Parameter(	tr("Velocity"),
 																tr("If the current control pos is >= [Position] and hi-hat hit is < [Velocity] the hi-hat hit is ignored"),
 																pElHihatPedal->cancelOpenHitVelocity, 0, 127)));
 		}
@@ -1195,7 +1838,7 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			TreeNode* pGroup = pRoot->addChild(new GroupData(pPad->getName(), tr(""), pPad->isFlamActivated));
 			// TODO: pPad->getColor()
 
-			Parameter* pFlam = new Parameter(	tr("Pad Type of the second hit"),
+			Parameter* pFlam = new Parameter(	tr("Second hit becomes"),
 												tr("Specify the Pad type of the second hit of the flam"),
 												pPad->typeFlam, 0, Pad::TYPE_COUNT, Pad::DICT_NAMES);
 			pFlam->setEnumColors(padColors);
@@ -1216,12 +1859,13 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pFuncDesc->aStep = 0.001f;
 			pFuncDesc->bStep = 0.01f;
 			pFuncDesc->aDecimals = 3;
+			pFuncDesc->bLearn = true;
 
 			pGroup->addChild(new ParameterData(new Parameter(	tr("Parameters"),
 																tr("List of linear functions used to determine when to convert a flam in 2 different colors"),
 																pPad->funcFlams, pFuncDesc)));
 
-			pGroup->addChild(new ParameterData(new Parameter(	tr("Flam cancel detection (ms)"),
+			pGroup->addChild(new ParameterData(new Parameter(	tr("Cancel in a roll (ms)"),
 																tr("If the previous hit before the flam is under this value the flam is cancelled"),
 																pPad->flamCancelDuringRoll, 0, 250)));
 		}
@@ -1240,11 +1884,28 @@ void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
 			pGroup11->addChild(new ParameterData(pParameter));
 		}
 	}
+}
 
+void MainWindow::onSlotChanged(const Slot::Ptr& pSlot)
+{
+	// Save last selected slot
+	QItemSelectionModel* pSelectionModel = listViewSlots->selectionModel();
+	if (pSelectionModel)
+	{
+		const int row = getSelectedSlotRow();
+		if (row>=0)
+		{
+			_pSettings->setLastSelectedSlotIndex(row);
+
+			// Hi Hat Curve default states
+			on_tabBarPadSettings_currentChanged(tabBarPadSettings->currentIndex());
+		}
+	}
+
+	createSlotModel(pSlot);
 	_pProxyModel->setSourceModel(pSlot->model.get());
 
-	_pProxyModel->setPadSettingsType(comboBoxPadSettingsType->currentIndex());
+	_pProxyModel->setPadSettingsType(tabBarPadSettings->currentIndex());
 	_pProxyModel->invalidate();
 	treeViewPadSettings->openEditors();
-	treeViewPadSettings->resizeColumnToContents(0);
 }

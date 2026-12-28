@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "GraphSubWindow.h"
+#include "HitText.h"
 
 #include "DrumKitMidiMap.h"
 #include "EProPlot.h"
@@ -27,6 +28,7 @@
 #include "HiHatPositionCurve.h"
 #include "MidiSession.h"
 #include "EProPlotZoomer.h"
+#include "PadMonitor.h"
 #include "EProPlotMarker.h"
 #include "HiHatPedalCurve.h"
 #include "UserSettings.h"
@@ -37,14 +39,19 @@
 #include <qwt_scale_div.h>
 #include <qwt_plot_canvas.h>
 
-#include <QtWidgets/QMdiArea>
-#include <QtGui/QCloseEvent>
+#include <qwt_text.h>
+#include <qwt_scale_map.h>
+#include <QtGui/QAction>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QVBoxLayout>
+#include <QtGui/QKeyEvent>
 #include <QtCore/QTimer>
 
 #include <boost/format.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <iterator>
 
 namespace
 {
@@ -56,47 +63,6 @@ namespace
 		int		state;
 		int		reason;
 	};
-
-	QString getIgnoreReasonText(int reason)
-	{
-		switch (reason)
-		{
-		case MidiMessage::IGNORED_BECAUSE_GHOST: return QObject::tr("ghost note");
-		case MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL: return QObject::tr("foot splash cancel");
-		case MidiMessage::IGNORED_BECAUSE_PEDAL_HIT: return QObject::tr("foot splash cancel after a pedal hit");
-		case MidiMessage::IGNORED_BECAUSE_OPEN: return QObject::tr("cancel while open");
-		case MidiMessage::IGNORED_BECAUSE_MASK_TIME: return QObject::tr("mask time");
-		case MidiMessage::IGNORED_BECAUSE_RETRIG: return QObject::tr("retrig");
-		default: return QObject::tr("unknown reason");
-		}
-	}
-
-	QString getHiHatStateText(const HiHatInfo& info)
-	{
-		QString szState;
-		switch (info.state)
-		{
-		case HiHatPositionCurve::HHS_OPEN: szState = QObject::tr("open"); break;
-		case HiHatPositionCurve::HHS_HALF_OPEN: szState = QObject::tr("half-open"); break;
-		default: szState = QObject::tr("closed"); break;
-		}
-
-		QString szReason;
-		switch (info.reason)
-		{
-		case HiHatPedalElement::REASON_SECURED: szReason = QObject::tr("secured position"); break;
-		case HiHatPedalElement::REASON_POSITION: szReason = info.state==HiHatPositionCurve::HHS_OPEN ? QObject::tr("position") : QObject::tr("under the position threshold"); break;
-		case HiHatPedalElement::REASON_POSITION_DELAY: szReason = QObject::tr("position, waiting for the delay"); break;
-		case HiHatPedalElement::REASON_SPEED: szReason = QObject::tr("speed"); break;
-		case HiHatPedalElement::REASON_ACCELERATION: szReason = QObject::tr("acceleration"); break;
-		case HiHatPedalElement::REASON_HALF_OPEN: szReason = QObject::tr("half-open mode"); break;
-		case HiHatPedalElement::REASON_ABOVE_HALF_OPEN: szReason = QObject::tr("above the half-open maximum position"); break;
-		case HiHatPedalElement::REASON_ACCENT: szReason = QObject::tr("edge accent"); break;
-		case HiHatPedalElement::REASON_BOW: szReason = QObject::tr("bow always closed"); break;
-		default: szReason = QObject::tr("nothing detected"); break;
-		}
-		return QObject::tr("%1 (%2)").arg(szState, szReason);
-	}
 
 	/// First point of a curve whose time is after t, the points are sorted by time
 	int upperPoint(const EProPlotCurve* pCurve, double t)
@@ -120,29 +86,81 @@ namespace
 	}
 }
 
-GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QMdiSubWindow(pParent),
+namespace
+{
+	struct PadLane
+	{
+		Pad::Type	type;
+		const char*	szKey; ///< Saved in the settings, do not change it
+	};
+
+	/// Default order of the pads and of the lanes
+	const PadLane PADS[] =
+	{
+		{Pad::LEFT_CRASH, "LeftCrash"},
+		{Pad::RIGHT_CRASH, "RightCrash"},
+		{Pad::RIDE, "Ride"},
+		{Pad::HIHAT, "HiHat"},
+		{Pad::TOM1, "Tom1"},
+		{Pad::TOM2, "Tom2"},
+		{Pad::TOM3, "Tom3"},
+		{Pad::SNARE, "Snare"},
+		{Pad::BASS_DRUM, "BassDrum"}
+	};
+}
+
+GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QWidget(pParent),
 	_pUserSettings(pUserSettings),
 	_bRedrawState(true),
 	_bReplay(false),
 	_replayStartTime(0),
+	_bContinuousScrolling(false),
+	_latestTime(0),
 	_redrawPeriod(25)
 {
-	setAttribute(Qt::WA_DeleteOnClose);
+	setFocusPolicy(Qt::StrongFocus);
+	setMinimumSize(420, 260); // Enough space for the lanes
 
 	// Timer used to redraw plots
 	_pRedrawTimer = new QTimer(this);
 	connect(_pRedrawTimer, SIGNAL(timeout()), this, SLOT(onRedrawCurves()));
 
     _pPlot = new EProPlot(this);
-	setWidget(_pPlot);
+	_pPadMonitor = new PadMonitor(this);
+	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	pLayout->setContentsMargins(0, 0, 0, 0);
+	pLayout->setSpacing(0);
+	pLayout->addWidget(_pPadMonitor);
+	pLayout->addWidget(_pPlot, 1);
+	connect(_pPlot, &EProPlot::signalMenu, this, [this](QMenu* pMenu)
+	{
+		QAction* pAction = pMenu->addAction(tr("Pads"), this, [this](bool state)
+		{
+			setPadsVisible(state);
+			emit signalPadsVisible(state);
+		});
+		pAction->setCheckable(true);
+		pAction->setChecked(!_pPadMonitor->isHidden());
+	});
 
     // Plot zoomer
     _pPlotZoomer = new EProPlotZoomer(static_cast<QwtPlotCanvas*>(_pPlot->canvas()));
 	connect(_pPlotZoomer, SIGNAL(inRectSelection(bool)), this, SLOT(onRectSelection(bool)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseClicked(const QPoint&)), this, SLOT(onLeftMouseClicked(const QPoint&)));
 	connect(_pPlotZoomer, SIGNAL(leftMouseReleased(const QPoint&)), this, SLOT(onLeftMouseReleased(const QPoint&)));
+	connect(_pPlotZoomer, &EProPlotZoomer::leftMouseDoubleClicked, this, [this](const QPoint& position)
+	{
+		_pPlot->resetZoomAround(position.x());
+		_pPlotZoomer->refreshTracker();
+	});
 	_pPlotZoomer->setEnabled(true);
 	_pPlotZoomer->setInfoProvider([this](const QPointF& point, const QPoint& pointInPixel) {return getInfo(point, pointInPixel);});
+
+	_pPlotZoomer->setLaneValueProvider([this](const QPoint& pointInPixel)
+	{
+		const int lane = _pPlot->getLaneAt(pointInPixel.y());
+		return lane<0 ? -1. : qBound(0., _pPlot->getLaneMap(lane, _pPlot->canvasMap(QwtPlot::yLeft)).invTransform(pointInPixel.y()), 127.);
+	});
 
     // Curve CC#4
 	QColor colorAccel(245, 0, 150);
@@ -180,9 +198,18 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_curveIgnored = new EProPlotCurve("Ignored hits", QColor(130, 130, 130), 2, _pPlot);
 	_curveIgnored->setSymbol(new QwtSymbol(QwtSymbol::XCross, QBrush(Qt::NoBrush), QPen(QColor(255, 70, 70), 2), QSize(8,8)));
 
+	_curveIgnored->setOwnerProvider([this](int index) -> const EProPlotCurve*
+	{
+		const MidiMessage& rMessage = boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(index));
+		const EProPlotCurve::Dict::const_iterator it = _curves.find(rMessage.padType);
+		return it!=_curves.end() ? it->second : NULL;
+	});
+
 	_curveBeats = new BeatCurve("Songs and beats (YARG)", QColor(225, 225, 225), _pPlot);
 	_curveMetronome = new BeatCurve("Metronome", QColor(120, 235, 235), _pPlot);
+	_curveMetronome->setNewStartAfterSilence(false);
 
+	createLanes();
     _pPlot->showAll();
 
 	// By default we hide accels and latency
@@ -201,6 +228,77 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QM
 	_pPlotMarker->setLinePen(QPen(QColor(Qt::white), 0, Qt::DashDotLine));
 	_pPlotMarker->attach(_pPlot);
 	_pPlotMarker->setVisible(false);
+	updatePads();
+}
+
+void GraphSubWindow::createLanes()
+{
+	EProPlot::Lanes lanes;
+	for (const PadLane& pad : PADS)
+	{
+		const Pad::Type type = pad.type;
+		EProPlot::Lane lane{pad.szKey, {_curves[type]}, QString(), false};
+		if (type==Pad::HIHAT)
+		{
+			// Recognized by their colors
+			lane.curves.push_back(_curves[Pad::OPEN_HIHAT]);
+			lane.curves.push_back(_curves[Pad::SIZZLE_HIHAT]);
+		}
+		lanes.push_back(lane);
+		if (type==Pad::HIHAT)
+		{
+			lanes.push_back(EProPlot::Lane{"Pedal", {_curveHiHatPosition, _curves[Pad::HIHAT_PEDAL], _curveHiHatAcceleration}, tr("Pedal"), false});
+		}
+	}
+	lanes.push_back(EProPlot::Lane{"Unknown", {_curves[Pad::UNKNOWN]}, QString(), true});
+	lanes.push_back(EProPlot::Lane{"Latency", {_curveLatency}, QString(), false});
+	_pPlot->setLanes(lanes);
+	connect(_pPlot, &EProPlot::signalLaneOrderChanged, this, [this]()
+	{
+		updatePads();
+		emit signalLaneOrderChanged(_pPlot->getLaneOrder());
+	});
+	connect(_pPlot, &EProPlot::signalVisibilityChanged, this, [this]()
+	{
+		saveCurveVisibility();
+		emit signalCurveVisibilityChanged();
+	});
+}
+
+void GraphSubWindow::updatePads()
+{
+	PadMonitor::Cells cells;
+	_padTypes.clear();
+	for (const QString& key : _pPlot->getLaneOrder())
+	{
+		const PadLane* pPad = std::find_if(std::begin(PADS), std::end(PADS), [&](const PadLane& pad) {return key==pad.szKey;});
+		if (pPad!=std::end(PADS)) // Not a pad: pedal, latency...
+		{
+			const EProPlotCurve* pCurve = _curves[pPad->type];
+			_padTypes.push_back(pPad->type);
+			cells.push_back(PadMonitor::Cell{pCurve->title().text(), pCurve->pen().color()});
+		}
+	}
+	_pPadMonitor->setCells(cells);
+}
+
+void GraphSubWindow::setLanesVisible(bool state)
+{
+	_pPlot->setAxisScale(QwtPlot::yLeft, 0, 127);
+	_pPlotZoomer->setLanesVisible(state);
+	_curveIgnored->showMarkers(false); // Its marker is in a lane
+	_pPlot->setLanesVisible(state);
+	replot();
+}
+
+void GraphSubWindow::setLaneOrder(const QStringList& keys)
+{
+	_pPlot->setLaneOrder(keys);
+}
+
+void GraphSubWindow::setPadsVisible(bool state)
+{
+	_pPadMonitor->setVisible(state);
 }
 
 GraphSubWindow::~GraphSubWindow()
@@ -209,6 +307,8 @@ GraphSubWindow::~GraphSubWindow()
 
 void GraphSubWindow::clearPlots()
 {
+	_latestTime = 0;
+
 	// Reset axis scale
 	_pPlot->setAxisScale(QwtPlot::xBottom, 0, _pPlot->getDefaultScaleLength());
 	_pPlot->setAxisScale(QwtPlot::yLeft, 0, 127);
@@ -250,6 +350,12 @@ void GraphSubWindow::endReplay(int startTime)
 	replot();
 }
 
+void GraphSubWindow::showZone(int begin, int end)
+{
+	_pPlot->setAxisScale(QwtPlot::xBottom, begin, end);
+	replot();
+}
+
 void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
 {
 	pCurve->setVisible(state);
@@ -257,6 +363,8 @@ void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
 
 void GraphSubWindow::replot()
 {
+	// Only one series of numbers
+	_curveBeats->setNumbersVisible(!_curveMetronome->isVisible() || _curveMetronome->dataSize()==0);
 	_pPlot->replot();
 	_pPlotZoomer->refreshTracker(); // The curves may have moved under the mouse
 }
@@ -275,8 +383,13 @@ int GraphSubWindow::findHit(const EProPlotCurve* pCurve, const QPointF& point, c
 		const int after = upperPoint(pCurve, point.x());
 		for (int i=std::max(0, after-1); i<=after && i<int(pCurve->dataSize()); ++i)
 		{
-			const int distance = std::abs(int(_pPlot->transform(QwtPlot::xBottom, pCurve->x(i)))-pointInPixel.x());
-			const bool bUnderTop = pointInPixel.y()>=_pPlot->transform(QwtPlot::yLeft, pCurve->y(i))-TOP_MARGIN;
+			QPointF pixel;
+			if (!pCurve->toPixel(i, pixel) || (_pPlot->isLanesVisible() && pCurve->getLane(i)!=_pPlot->getLaneAt(pointInPixel.y())))
+			{
+				continue;
+			}
+			const int distance = std::abs(int(pixel.x())-pointInPixel.x());
+			const bool bUnderTop = pointInPixel.y()>=pixel.y()-TOP_MARGIN;
 			if (distance<rMinDistance && bUnderTop)
 			{
 				rMinDistance = distance;
@@ -302,9 +415,12 @@ int GraphSubWindow::findCross(const QPoint& pointInPixel) const
 		for (int i=upperPoint(_curveIgnored, _pPlot->invTransform(QwtPlot::xBottom, pointInPixel.x()-MAX_DISTANCE));
 			i<int(_curveIgnored->dataSize()) && _curveIgnored->x(i)<=end; ++i)
 		{
-			const int x = int(_pPlot->transform(QwtPlot::xBottom, _curveIgnored->x(i)));
-			const int y = int(_pPlot->transform(QwtPlot::yLeft, _curveIgnored->y(i)));
-			const int distance = std::max(std::abs(x-pointInPixel.x()), std::abs(y-pointInPixel.y()));
+			QPointF pixel;
+			if (!_curveIgnored->toPixel(i, pixel))
+			{
+				continue;
+			}
+			const int distance = std::max(std::abs(int(pixel.x())-pointInPixel.x()), std::abs(int(pixel.y())-pointInPixel.y()));
 			if (distance<minDistance)
 			{
 				minDistance = distance;
@@ -325,12 +441,14 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 
 	// The state is valid until the next point
 	const int next = upperPoint(_curveHiHatPosition, point.x());
-	if (_curveHiHatPosition->isVisible() && next>0 && next<int(_curveHiHatPosition->dataSize()))
+	const int lane = _pPlot->getLaneAt(pointInPixel.y());
+	const bool bHiHat = !_pPlot->isLanesVisible() || (lane>=0 && (lane==_pPlot->getLane(_curveHiHatPosition) || lane==_pPlot->getLane(_curves.at(Pad::HIHAT))));
+	if (bHiHat && _curveHiHatPosition->isVisible() && next>0 && next<int(_curveHiHatPosition->dataSize()))
 	{
 		const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&_curveHiHatPosition->getUserData(next-1));
 		if (pInfo && pInfo->state>=0)
 		{
-			lines << tr("Pedal: %1").arg(getHiHatStateText(*pInfo));
+			lines << tr("Pedal: %1").arg(HitText::getHiHat(pInfo->state, pInfo->reason));
 		}
 	}
 
@@ -345,7 +463,7 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 		if (pInfo)
 		{
 			minDistance = distance;
-			szHit = tr("Hit: %1, velocity %2").arg(getHiHatStateText(*pInfo)).arg(int(v.second->y(hit)));
+			szHit = tr("Hit: %1, velocity %2").arg(HitText::getHiHat(pInfo->state, pInfo->reason)).arg(int(v.second->y(hit)));
 		}
 	}
 	if (!szHit.isEmpty())
@@ -359,7 +477,7 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 	if (ignored>=0)
 	{
 		const MidiMessage& rMessage = boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(ignored));
-		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(rMessage.padType)), getIgnoreReasonText(rMessage.getIgnoreReason())).arg(rMessage.getValue());
+		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(rMessage.padType)), HitText::getIgnoreReason(rMessage.getIgnoreReason())).arg(rMessage.getValue());
 		lines << tr("Click on the cross to see its setting");
 	}
 	return lines.join("\n");
@@ -368,6 +486,24 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 void GraphSubWindow::onCurveWindowLengthChanged(int value)
 {
 	_pPlot->setDefaultScaleLength(value*1000);
+	if (_bContinuousScrolling && _latestTime>0)
+	{
+		updateResetTime(_latestTime);
+	}
+}
+
+void GraphSubWindow::onContinuousScrollingChanged(bool state)
+{
+	_bContinuousScrolling = state;
+	if (_latestTime>0) // Not a session, the user is reading it
+	{
+		updateResetTime(_latestTime);
+		if (state)
+		{
+			showTime(_latestTime);
+			replot();
+		}
+	}
 }
 
 void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
@@ -405,6 +541,19 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 				userData = HiHatInfo{hiHatControlSpeed, hiHatAcceleration, midiMessage.hiHatState, midiMessage.hiHatReason};
 			}
 			it->second->add(QPointF(sentTime, msgVelocity), userData);
+
+			if (!_bReplay && msgVelocity>0)
+			{
+				// The pad received by the game. The open hi-hat and the pedal light the hi-hat with their own color
+				const bool bHiHat = midiMessage.padType==Pad::OPEN_HIHAT || midiMessage.padType==Pad::SIZZLE_HIHAT || midiMessage.padType==Pad::HIHAT_PEDAL;
+				for (int i=0; i<int(_padTypes.size()); ++i)
+				{
+					if (_curves[_padTypes[i]]==it->second || (bHiHat && _padTypes[i]==Pad::HIHAT))
+					{
+						_pPadMonitor->hit(i, msgVelocity, it->second->pen().color());
+					}
+				}
+			}
 		}
     }
 
@@ -412,13 +561,36 @@ void GraphSubWindow::onUpdatePlot(const MidiMessage& midiMessage)
 	int latency = sentTime - receiveTime;
 	_curveLatency->add(QPointF(sentTime, latency));
 
-	// Redraw order, plots are redrawn after an idle time
-	if (_bRedrawState)
+	scheduleRedraw();
+	updateResetTime(sentTime);
+}
+
+/**
+ * The plots are redrawn after an idle time. A graph that scrolls does not wait, otherwise it would stop while the pedal is moving.
+ */
+void GraphSubWindow::scheduleRedraw()
+{
+	if (_bRedrawState && !(_bContinuousScrolling && _pRedrawTimer->isActive()))
 	{
 		_pRedrawTimer->start(_redrawPeriod);
 	}
+}
 
-	_pPlot->setLastTime(sentTime);
+/**
+ * The graph is filled from the left at the beginning, there is nothing before 0.
+ */
+double GraphSubWindow::getScrollingStart(double length) const
+{
+	const double MARGIN = 0.02; // The latest hit is entirely visible
+	return std::max(0., _latestTime-length*(1-MARGIN));
+}
+
+/**
+ * Zone displayed by "Reset Zoom".
+ */
+void GraphSubWindow::updateResetTime(int time)
+{
+	_pPlot->setLastTime(_bContinuousScrolling ? int(getScrollingStart(_pPlot->getDefaultScaleLength())) : time);
 }
 
 void GraphSubWindow::showTime(int time)
@@ -428,9 +600,20 @@ void GraphSubWindow::showTime(int time)
 		return;
 	}
 
-	// Auto pan if the time of the midi message is above the maximum axis value
-	// Note: Should be configurable
 	const QwtScaleDiv& scaleDiv = _pPlot->axisScaleDiv(QwtPlot::xBottom);
+	_latestTime = std::max(_latestTime, time); // The beats can be known in advance
+	if (_bContinuousScrolling)
+	{
+		if (!_pPlotZoomer->isActive()) // The user is measuring or selecting a zone
+		{
+			const double length = scaleDiv.interval().width();
+			const double start = getScrollingStart(length);
+			_pPlot->setAxisScale(QwtPlot::xBottom, start, start+length);
+		}
+		return;
+	}
+
+	// Auto pan if the time of the midi message is above the maximum axis value
 	const int minValue = scaleDiv.interval().minValue();
 	const int maxValue = scaleDiv.interval().maxValue();
 	if (time>=maxValue)
@@ -477,16 +660,34 @@ void GraphSubWindow::onSong(int time, const QString& name)
 }
 
 /**
+ * Its measure is already displayed, sometimes on the previous page: the graph does not move.
+ */
+void GraphSubWindow::onRhythm(int time, const SongRhythm& rhythm)
+{
+	_curveBeats->addRhythm(time, rhythm);
+	if (_curveBeats->isVisible() && !_bReplay)
+	{
+		scheduleRedraw();
+	}
+}
+
+void GraphSubWindow::onSection(int time, int type)
+{
+	_curveBeats->addSection(time, type);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
+/**
  * Something visible was added at this time.
  */
 void GraphSubWindow::showLastTime(int time)
 {
 	showTime(time);
-	_pPlot->setLastTime(time);
-	if (_bRedrawState)
-	{
-		_pRedrawTimer->start(_redrawPeriod);
-	}
+	updateResetTime(time);
+	scheduleRedraw();
 }
 
 void GraphSubWindow::onLeftMouseClicked(const QPoint& pos)
@@ -563,6 +764,24 @@ void GraphSubWindow::hideEvent(QHideEvent* pEvent)
 void GraphSubWindow::onBeatOffsetChanged(int value)
 {
 	_curveBeats->setOffset(value);
+	replot();
+}
+
+void GraphSubWindow::onMetronomeDelayChanged(int value)
+{
+	_curveMetronome->setOffset(value);
+	replot();
+}
+
+void GraphSubWindow::onSongRhythmsChanged(bool state)
+{
+	_curveBeats->setRhythmsVisible(state);
+	replot();
+}
+
+void GraphSubWindow::onSongSectionsChanged(bool state)
+{
+	_curveBeats->setSectionsVisible(state);
 	replot();
 }
 
@@ -717,18 +936,6 @@ void GraphSubWindow::onRectSelection(bool bState)
 	}
 }
 
-void GraphSubWindow::closeEvent(QCloseEvent* pEvent)
-{
-	if (mdiArea()->subWindowList().size()==1)
-	{
-		pEvent->ignore();
-	}
-	else
-	{
-		pEvent->accept();
-	}
-}
-
 void GraphSubWindow::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)
 {
 	const DrumKitMidiMap::Description::Pads& pads = pDrumKit->getDescription().pads;
@@ -748,6 +955,8 @@ void GraphSubWindow::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::file
 			itCurve->second->setTitle(Pad::getName(padDesc.type));
 		}
 	}
+
+	updatePads();
 
 	DrumKitMidiMap::Description::Pads::const_iterator itClosedHiHat = std::find_if(pads.begin(), pads.end(), boost::bind(&Pad::MidiDescription::type, _1)==Pad::HIHAT);
 	if (itClosedHiHat!=pads.end())
@@ -804,5 +1013,5 @@ void GraphSubWindow::keyPressEvent(QKeyEvent* pEvent)
 			break;
 		}
 	}
-	QMdiSubWindow::keyPressEvent(pEvent);
+	QWidget::keyPressEvent(pEvent);
 }

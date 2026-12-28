@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "TimeIndex.h"
+
 #include <qwt_series_data.h>
 
 #include <vector>
@@ -45,7 +47,11 @@ public:
 	virtual QwtIntervalSample sample(size_t i) const {return _data[i];}
 	virtual QRectF boundingRect() const;
 
+	/// Only if the times are the values of the samples, see IntervalLayer
+	TimeIndex::Range getRange(double begin, double end) const {return _index.getRange(begin, end);}
+
 private:
 	Data _data;
+	TimeIndex _index;
 };
 

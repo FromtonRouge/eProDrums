@@ -34,10 +34,10 @@ SlotListView::SlotListView(QWidget* pParent)
 {
 	setItemDelegate(new QStyledItemDelegate(this));
 
-	_pActionAdd = createAction(":/icons/blue-document--plus.png", tr("Add"), SLOT(onAddSlot()), QKeySequence(Qt::CTRL | Qt::Key_N));
+	_pActionAdd = createAction(Icons::ADD, tr("Add"), SLOT(onAddSlot()), QKeySequence(Qt::CTRL | Qt::Key_N));
 
 	_pMenuTemplates = new QMenu(tr("Add From Template"), this);
-	_pMenuTemplates->setIcon(QIcon(":/icons/blue-document-template.png"));
+	_pMenuTemplates->setIcon(Icons::get(Icons::TEMPLATE));
 	_pMenuTemplates->setToolTipsVisible(true);
 	for (int type=SlotTemplate::EMPTY+1; type<SlotTemplate::TYPE_COUNT; ++type)
 	{
@@ -47,11 +47,11 @@ SlotListView::SlotListView(QWidget* pParent)
 	}
 	connect(_pMenuTemplates, SIGNAL(triggered(QAction*)), this, SLOT(onAddSlotTemplate(QAction*)));
 
-	_pActionCopy = createAction(":/icons/blue-documents.png", tr("Copy"), SLOT(onCopySlot()), QKeySequence::Copy);
-	_pActionPaste = createAction(":/icons/clipboard-paste.png", tr("Paste"), SLOT(onPasteSlot()), QKeySequence::Paste);
-	_pActionMoveUp = createAction(":/icons/arrow-090.png", tr("Move Up"), SLOT(onMoveSlotUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
-	_pActionMoveDown = createAction(":/icons/arrow-270.png", tr("Move Down"), SLOT(onMoveSlotDown()), QKeySequence(Qt::CTRL | Qt::Key_Down));
-	_pActionRemove = createAction(":/icons/blue-document--minus.png", tr("Remove"), SLOT(onRemoveSlot()), QKeySequence::Delete);
+	_pActionCopy = createAction(Icons::COPY, tr("Copy"), SLOT(onCopySlot()), QKeySequence::Copy);
+	_pActionPaste = createAction(Icons::PASTE, tr("Paste"), SLOT(onPasteSlot()), QKeySequence::Paste);
+	_pActionMoveUp = createAction(Icons::MOVE_UP, tr("Move Up"), SLOT(onMoveSlotUp()), QKeySequence(Qt::CTRL | Qt::Key_Up));
+	_pActionMoveDown = createAction(Icons::MOVE_DOWN, tr("Move Down"), SLOT(onMoveSlotDown()), QKeySequence(Qt::CTRL | Qt::Key_Down));
+	_pActionRemove = createAction(Icons::TRASH, tr("Remove"), SLOT(onRemoveSlot()), QKeySequence::Delete);
 }
 
 SlotListView::~SlotListView()
@@ -61,9 +61,9 @@ SlotListView::~SlotListView()
 /**
  * The shortcuts only work when the list has the focus, not when a slot is being renamed.
  */
-QAction* SlotListView::createAction(const QString& szIcon, const QString& szText, const char* szSlot, const QKeySequence& shortcut)
+QAction* SlotListView::createAction(Icons::Type icon, const QString& szText, const char* szSlot, const QKeySequence& shortcut)
 {
-	QAction* pAction = new QAction(QIcon(szIcon), szText, this);
+	QAction* pAction = new QAction(Icons::get(icon), szText, this);
 	pAction->setShortcut(shortcut);
 	pAction->setShortcutContext(Qt::WidgetShortcut);
 	pAction->setShortcutVisibleInContextMenu(true);

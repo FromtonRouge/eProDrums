@@ -27,6 +27,7 @@
 #include <QtCore/QVariantMap>
 #include <QtWidgets/QWidget>
 
+#include "SongTempo.h"
 #include "TapTempo.h"
 
 struct ClickPattern;
@@ -57,6 +58,8 @@ signals:
 	void signalSoundsChanged(const MetronomeSounds&);
 	void signalPatternsChanged(const QVariantMap&);
 	void signalTapOptionsChanged(bool bExact, int pause);
+	void signalOptionsChanged(int delay, bool bStopWithDrums);
+	void signalAverageRequested(); ///< To compute the sound delay, see addDelay()
 	void signalClockChanged(const QString& deviceName); ///< Empty if the midi clock is not used
 
 public:
@@ -66,11 +69,25 @@ public:
 	/// Patterns changed by the user, for each time signature. No signal is emitted
 	void setPatterns(const QVariantMap& patterns);
 
+	/// Same thing as the user in all the controls. An empty pattern keeps the one of this time signature
+	void setRhythm(const Rhythm& rhythm);
+	void setSounds(const MetronomeSounds& sounds);
+	void useSong() {onUseSong();}	///< Its rhythm must be valid
+	void showSounds() {onSounds();}
+
 	/// No signal is emitted
 	void setClockDevices(const QStringList& deviceNames, const QString& current);
 
 	/// Why the clock can't be received, empty if there is no error
 	void setClockError(const QString& error);
+
+	/// Name of the song which starts in the game, can be empty
+	void setSongName(const QString& name);
+
+	/// Its tempo, only used by the metronome when the user asks it. Not valid when a song starts
+	void setSongRhythm(const SongRhythm& rhythm);
+	const QString& getSongName() const {return _songName;}
+	const SongRhythm& getSongRhythm() const {return _songRhythm;}
 
 	/// @param state false if the hits on the drum kit are not received
 	void setPadsAvailable(bool state);
@@ -87,6 +104,19 @@ public:
 	/// @param bExact true to use the average, false to use the nearest whole number. No signal is emitted
 	void setTapOptions(bool bExact, int pause);
 
+	/**
+	 * No signal is emitted.
+	 * @param delay In ms, see Settings::getMetronomeDelay()
+	 * @param bStopWithDrums See Settings::isMetronomeStopped()
+	 */
+	void setOptions(int delay, bool bStopWithDrums);
+
+	/// Add the average of the user to the sound delay
+	void addDelay(int average);
+
+	/// Displayed near the button of the sound delay
+	void showDelayMessage(const QString& text);
+
 private slots:
 	void onChanged();
 	void onTap();
@@ -101,11 +131,13 @@ private slots:
 	void onDivision();
 	void onDefaultPattern();
 	void onSounds();
+	void onUseSong();
 
 private:
 	Rhythm readRhythm() const;
 	void showPattern();
 	void showTempo();
+	void showSong();
 	void showMuting();
 	void updatePatternHeight();
 	void addTap(double time, bool bPad);
@@ -135,12 +167,21 @@ private:
 	QSpinBox*			_pSpinBoxPlayed;
 	QSpinBox*			_pSpinBoxMuted;
 	QSpinBox*			_pSpinBoxPercent;
+	QSpinBox*			_pSpinBoxDelay;
+	QPushButton*		_pButtonDelay;
+	QCheckBox*			_pCheckBoxStop;
 	QPointer<MetronomeSoundsDlg> _pSoundsDlg;
 	QSlider*			_pSliderVolume;
 	QPushButton*		_pButtonTap;
 	QComboBox*			_pComboBoxClock;
 	QLabel*				_pLabelClock;
 	QString				_clockError;
+	QLabel*				_pLabelSongTitle;
+	QLabel*				_pLabelSong;
+	QPushButton*		_pButtonSong;
+	QString				_songName;
+	QString				_nextSongName;	///< Its tempo is not known yet
+	SongRhythm			_songRhythm;
 	double				_tempo;			///< Of the midi clock, 0 if nothing is received
 	QElapsedTimer		_tapTimer;
 	TapTempo			_tapTempo;
@@ -148,6 +189,7 @@ private:
 	bool				_bPadTaps;		///< The current taps are hits on the drum kit
 	QTimer				_padTimer;		///< End of the taps
 	bool				_bListeningPads;
+	bool				_bCurrentSong;	///< The tempo displayed is the one of the current song
 	QLabel*				_pLabelTapHint;	///< Before the second tap
 	QWidget*			_pTapPanel;		///< Only visible after a tap
 	QLabel*				_pLabelTaps;

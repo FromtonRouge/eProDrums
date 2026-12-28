@@ -29,7 +29,6 @@
 
 class QwtPlotCanvas;
 class QwtPlotPanner;
-class QwtPlotMagnifier;
 
 class EProPlotZoomer : public QwtPlotZoomer
 {
@@ -43,6 +42,16 @@ public:
 	typedef std::function<QString (const QPointF&, const QPoint&)> InfoProvider;
 	void setInfoProvider(const InfoProvider& provider) {_infoProvider = provider;}
 
+	/// With lanes, the value displayed under the mouse is the one of the lane
+	void setLanesVisible(bool state);
+	/// Value under the mouse in the lane, negative if there is no lane
+	typedef std::function<double (const QPoint&)> ValueProvider;
+	void setLaneValueProvider(const ValueProvider& provider) {_laneValueProvider = provider;}
+
+	/// Only the time can be zoomed or moved, the vertical scale never changes
+	virtual void zoom(const QRectF& rect) override;
+	using QwtPlotZoomer::zoom;
+
 	/// To call when the plot changes under the mouse
 	void refreshTracker() {updateDisplay();}
 
@@ -53,6 +62,9 @@ signals:
 	/// The left button is released where it was pressed, without modifier
 	void leftMouseReleased(const QPoint&);
 
+	/// Without modifier
+	void leftMouseDoubleClicked(const QPoint&);
+
 protected slots:
 	void onPlotSelectionMoved(const QPoint& point);
 	void onPlotSelectionAppended(const QPoint& point);
@@ -62,15 +74,19 @@ protected:
     virtual void widgetKeyReleaseEvent(QKeyEvent*	pKeyEvent);
     virtual void widgetMousePressEvent(QMouseEvent* pMouseEvent);
     virtual void widgetMouseReleaseEvent(QMouseEvent* pMouseEvent);
+	virtual void widgetMouseDoubleClickEvent(QMouseEvent* pMouseEvent) override;
     virtual bool accept(QPolygon&	polygon) const;
 	virtual QwtText trackerText(const QPoint &) const;
 
 private:
+	class TimeMagnifier;
+
     mutable bool			_bModifierPressed;
     std::vector<QPointF>	_plotSelectionPoints;
 	std::pair<int, int>		_rect;
 	QPoint					_pressPosition;
 	InfoProvider			_infoProvider;
+	ValueProvider			_laneValueProvider;
+	bool					_bLanesVisible;
 	QwtPlotPanner*			_plotPanner;
-	QwtPlotMagnifier*		_pPlotMagnifier;
 };

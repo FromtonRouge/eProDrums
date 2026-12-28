@@ -16,7 +16,7 @@
 <p>To use it:</p>
 <ol>
 <li>In the settings, page Triggers, choose the pad <b>Left Chameleon Crash</b> for the trigger of your left crash.</li>
-<li>In Pad Settings, type Cymbals / Hi-Hat, find the group <b>Chameleon conversion: Left Chameleon Crash</b> and check it. It is already checked in the Rock Band template.</li>
+<li>In Pad Settings, open the tab <b>Crashes</b> and turn on <b>Left Chameleon Crash</b>. It is already on in the Rock Band template.</li>
 </ol>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Setting</th><th>Meaning</th></tr>
@@ -27,29 +27,45 @@
 <p>Alone, a chameleon crash is a normal crash. If you never want a conversion, use the pads Left Crash and Right Crash.</p>
 
 <h3>The buffer</h3>
-<p>Two hits are never exactly at the same time. If the crash is the first one, it is already sent to the game when the second hit arrives. The <b>Buffer</b> of the toolbar makes eProDrums wait a little to see both:</p>
+<p>Two hits are never exactly at the same time. If the crash is the first one, it is already sent to the game when the second hit arrives. The <b>Buffer</b>, at the top of the window, makes eProDrums wait a little to see both:</p>
 <p align="center"><img src="images/diagram-buffer.png" alt="With a buffer, eProDrums sees both hits before sending the first one" /></p>
 <p>With two crashes the buffer is not needed: eProDrums changes the second one. With the ride or a tom, a buffer of 20 or 30 ms gives a better result. But <b>everything is sent later by the same time</b>: keep 0 if you don't need it, and adjust the calibration of your game if you use it. The buffer is the same for all the slots.</p>
 
 <h2>Flams</h2>
 <p>A flam is a soft hit immediately followed by a strong one. On the snare, Rock Band writes it red + yellow.</p>
 <p align="center"><img src="images/diagram-flam.png" alt="The second hit of a snare flam is sent as Tom 1" /></p>
-<p>Choose the type <b>Flams</b> in Pad Settings. Each pad has its own group:</p>
+<p>Open the tab <b>Flams</b> in Pad Settings. Each pad has its own group:</p>
 <p align="center"><img src="images/screen-pad-flams.png" alt="Settings of the flams" /></p>
 <ul>
-<li><b>Pad Type of the second hit</b>: the pad sent for the second hit, Tom 1 for the snare.</li>
-<li><b>Flam cancel detection (ms)</b>: if there is another hit less than this time before the flam, you are playing a roll and nothing is converted.</li>
-<li><b>Parameters</b>: how much stronger the second hit must be.</li>
+<li><b>Second hit becomes</b>: the pad sent for the second hit, Tom 1 for the snare.</li>
+<li><b>Cancel in a roll (ms)</b>: if there is another hit less than this time before the flam, you are playing a roll and nothing is converted.</li>
+<li><b>Parameters</b>: how much stronger the second hit must be. <b>Learn...</b> finds it <a href="#learn">from what you play</a>, <b>Edit...</b> opens the function below.</li>
 </ul>
 <p align="center"><img src="images/screen-flam-function.png" alt="Minimum strength of the second hit" /></p>
-<p>In this example the second hit must be at least as strong as the first one (factor 1) if it arrives within 45 ms, and 1.15 to 1.2 times stronger between 45 and 80 ms. After 80 ms it is not a flam. Drag a point to move it, right-click to add or remove one.</p>
+<p>In this example the second hit must be at least as strong as the first one (factor 1) if it arrives within 45 ms, and 1.15 to 1.2 times stronger between 45 and 80 ms. After 80 ms it is not a flam. A second hit at 127, the maximum, is always strong enough. Drag a point to move it, right-click to add or remove one.</p>
+
+<h3><a name="learn"></a>Learn the settings by playing</h3>
+<p>You don't need to understand the function: eProDrums can find it from your own flams. Click on Start in the main window, open the group of the pad with its arrow (its flams can be off), then click on <b>Learn...</b> in <b>Parameters</b>.</p>
+<ol>
+<li>Click on <b>Start</b>. The metronome counts 4, 3, 2, 1, then play <b>one flam on each beat</b> (the loud clicks), 12 times, like in your songs. The soft clicks between them only help you to stay on the beat. The name of the pad stays at the top of the window, on its color.</li>
+<li>Stop, the metronome counts 4, 3, 2, 1 again, then you play a <b>fast roll</b> until the bar is full. It shows what must <i>not</i> be converted. To do without it, click on <b>Skip the roll</b>.</li>
+<li>Look at the result, then click on <b>Apply</b>, or on <b>Retry</b> if it is not good. Nothing changes before Apply.</li>
+</ol>
+<p align="center"><img src="images/screen-flam-learn.png" alt="Result of the learning: the flams are in the green zone" /></p>
+<p>Each circle is one of your flams, each cross is two hits of your roll. The hits in the green zone are converted. A cross can be in this zone: <b>Cancel in a roll</b> is then adjusted to keep the roll on its pad.</p>
+<ul>
+<li>The steps follow each other: keep your sticks in your hands. If you make a mistake, click on <b>Retry</b> at any time to begin again. The tempo can be changed, it is only used to leave enough time between the flams.</li>
+<li>Apply changes <b>Parameters</b> and <b>Cancel in a roll</b>, and turns on the flams of this pad, in the selected slot only. Choose <b>Second hit becomes</b> yourself.</li>
+<li>If only one hit is received for each flam, the first one is too soft for your drum module, or it is removed by the settings of the <a href="triggers.html">trigger</a>. If more than two are received, <a href="triggers.html#learn">remove the double hits</a> of this trigger first.</li>
+<li>The metronome comes back to your own tempo at the end, and Edit &gt; Undo restores the previous settings.</li>
+</ul>
 
 <h2>Ghost notes</h2>
 <p>Ghost notes are very soft hits between the main notes. They make a rhythm sound better, but they are rarely in the chart. eProDrums can keep them for you and hide them from the game.</p>
 <p align="center"><img src="images/diagram-ghost.png" alt="The hits under the velocity limit are ignored" /></p>
-<p>Choose the type <b>Ghost Notes</b> in Pad Settings and set a velocity for each pad: the hits up to this velocity are not sent to the game. 0 = off.</p>
+<p>Open the tab <b>Ghost notes</b> in Pad Settings and set a velocity for each pad: the hits up to this velocity are not sent to the game. 0 = off.</p>
 <p align="center"><img src="images/screen-pad-ghost.png" alt="Settings of the ghost notes" /></p>
-<p>To find the right value, play a few ghost notes and read their height in the graph. Do not use this setting against the double hits: the retrig is made for that and keeps your real soft hits, see <a href="triggers.html">Triggers and double hits</a>.</p>
+<p>To find the right value, play a few ghost notes and read their velocity on the pads over the graph. Do not use this setting against the double hits: the retrig is made for that and keeps your real soft hits, see <a href="triggers.html">Triggers and double hits</a>.</p>
 <hr />
 <p>Previous: <a href="slots.html">Slots: one setup per game</a> | <a href="index.html">Contents</a> | Next: <a href="graph-sessions.html">Graph and sessions</a></p>
 </body>

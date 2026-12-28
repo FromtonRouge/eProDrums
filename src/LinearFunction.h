@@ -43,7 +43,8 @@ struct LinearFunction
 			y1Default(50), y2Default(50),
 			xStep(1), yStep(1),
 			aStep(0.01f), bStep(1),
-			aDecimals(2)
+			aDecimals(2),
+			bLearn(false)
 		{}
 
 		QString szLabelX;
@@ -55,6 +56,7 @@ struct LinearFunction
 		float xStep, yStep;
 		float aStep, bStep;
 		int aDecimals;
+		bool bLearn;	///< The values can be found from what the user plays
 	};
 
 	static bool apply(const QPolygonF& curveSamples, float x, float& y);

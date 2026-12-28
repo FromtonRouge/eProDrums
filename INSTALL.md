@@ -20,7 +20,7 @@ $env:VCPKG_ROOT = "D:\Dev\vcpkg"
 Build
 -----
 
-Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
+Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
 
 ```powershell
 cd D:\Dev\eProDrums
@@ -79,7 +79,7 @@ Windows installer (Inno Setup)
 
 Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`iscc` in PATH or default install path).
 
-Builds the app, deploys DLLs, generates Qt Help (`collection.qhc`, `doc.qch`), bundles Qt Assistant, and compiles the setup executable:
+Builds the app, deploys DLLs, generates Qt Help (`collection.qhc`, `doc.qch`), bundles Qt Assistant and the Visual C++ runtime, and compiles the setup executable:
 
 ```powershell
 $env:VCPKG_ROOT = "D:\Dev\vcpkg"
@@ -91,6 +91,8 @@ cmake --build --preset release
 Output: `installer\output\eProDrums-2.0.0-setup.exe`
 
 Use `-SkipBuild` if the Release binary is already built. The first run installs `qttools[assistant]` via vcpkg classic mode (extra time, one-time; requires `VCPKG_ROOT`).
+
+The Visual C++ runtime comes from the Visual Studio used by the build. Its DLLs are installed next to `eProDrums.exe`: nothing else has to be installed on the target computer.
 
 Qt Creator
 ----------

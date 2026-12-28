@@ -102,6 +102,15 @@ struct UserSettings
 	bool isCurveVisible(const CurveVisibility& bit) const {return (curveVisibility & bit) == bit; }
 	void setCurveVisibility(const CurveVisibility& bit, bool state) { curveVisibility = state?curveVisibility|bit:(curveVisibility|bit)^bit; }
 
+	/// @param bits Result of curveVisibility.to_string(), the curves added since then are not changed
+	void restoreCurveVisibility(const std::string& bits)
+	{
+		for (size_t i=0; i<bits.size() && i<curveVisibility.size(); ++i)
+		{
+			curveVisibility[i] = bits[bits.size()-1-i]=='1';
+		}
+	}
+
 	bool isLogs() const {return isLog(LOG_ACTIVATED);}
 	bool isLog(const LogActivation& bit) const {return (logActivation & bit) == bit; }
 	void setLog(const LogActivation& bit, bool state) { logActivation = state?logActivation|bit:logActivation^bit; }

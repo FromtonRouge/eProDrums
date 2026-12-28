@@ -26,8 +26,12 @@
 #include <QtWidgets/QWidget>
 
 class QComboBox;
+class QLabel;
 class QPushButton;
 
+/**
+ * One button to start and stop. The devices are only selected when eProDrums is stopped, then they are displayed as a text.
+ */
 class MidiDevicesWidget : public QWidget
 {
 	Q_OBJECT
@@ -57,7 +61,14 @@ public slots:
 	void onEngineStartFailed();
 	void onEngineStopped();
 
+protected:
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent) override;
+	virtual void changeEvent(QEvent* pEvent) override;
+
 private:
+	/// @param bHover The button tells what a click does
+	void updateButton(bool bHover);
+	void updateStartable();
 	void setEngineReadyState();
 	void setEngineRunningState();
 
@@ -67,6 +78,7 @@ private:
 private:
 	QComboBox*		_pComboBoxMidiIn;
 	QComboBox*		_pComboBoxMidiOut;
-	QPushButton*	_pPushButtonStart;
-	QPushButton*	_pPushButtonStop;
+	QPushButton*	_pPushButtonRun;
+	QLabel*			_pLabelDevices;
+	bool			_bRunning;
 };

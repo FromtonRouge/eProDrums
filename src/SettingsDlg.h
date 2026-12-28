@@ -37,6 +37,7 @@
 class DrumKitItemModel;
 class DrumKitItemDelegate;
 class HitHistoryItemModel;
+class Metronome;
 class TriggerItemDelegate;
 class TriggerItemModel;
 class QTimer;
@@ -63,6 +64,9 @@ public:
 signals:
 	void onMidiIn(const MidiMessage&);
 
+	/// See MidiEngine::signalBeat
+	void onBeat(int time, int type, int source);
+
 public:
 	SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent=NULL);
 	virtual ~SettingsDlg();
@@ -71,6 +75,14 @@ public:
 	 * Select the trigger of a hit and show this hit. The dialog must be visible.
 	 */
 	void showHit(const HitHistory::Hit& hit);
+
+	void showPage(SettingIndex page);
+
+	/// Used to learn the double hits
+	void setMetronome(Metronome* pMetronome) {_pMetronome = pMetronome;}
+
+	/// false: the drum kit is not started, its hits are not received
+	void setHitsReceived(bool state) {_bHitsReceived = state;}
 
 	virtual void accept();
 	virtual void reject();
@@ -87,9 +99,11 @@ private Q_SLOTS:
 	void on_stackedWidget_currentChanged(int);
 	void on_pushButtonOpenTriggers_clicked(bool checked=false);
 	void on_pushButtonSaveTriggers_clicked(bool checked=false);
+	void on_pushButtonSaveTriggersAs_clicked(bool checked=false);
 	void on_pushButtonSetupNotes_clicked(bool checked=false);
 	void on_pushButtonClearNotes_clicked(bool checked=false);
 	void on_checkBoxSelectedTrigger_toggled(bool checked);
+	void on_pushButtonLearn_clicked(bool checked=false);
 	void on_pushButtonLoadHits_clicked(bool checked=false);
 	void on_pushButtonSaveHits_clicked(bool checked=false);
 	void on_pushButtonClearHits_clicked(bool checked=false);
@@ -98,13 +112,18 @@ private Q_SLOTS:
 	void updateHits();
 	void on_pushButtonOpen_clicked(bool checked=false);
 	void on_pushButtonSave_clicked(bool checked=false);
+	void on_pushButtonSaveAs_clicked(bool checked=false);
+	void updateSaveButtons();
 	void on_spinBoxRefreshPeriod_valueChanged(int value);
 	void on_spinBoxCurveWindowLength_valueChanged(int value);
+	void on_comboBoxScrolling_activated(int index);
 	void on_keySequenceEditNextSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_keySequenceEditPreviousSlot_keySequenceChanged(const QKeySequence& shortcut);
 	void on_lineEditYargDir_textChanged(const QString& text);
 	void on_pushButtonBrowseYargDir_clicked(bool checked=false);
 	void on_spinBoxBeatOffset_valueChanged(int value);
+	void on_checkBoxSongRhythms_clicked(bool state);
+	void on_checkBoxSongSections_clicked(bool state);
 	void checkYargDir();
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);
@@ -121,6 +140,8 @@ private:
 	bool confirmTriggersSaved();
 	bool openTriggers(const QString& filePath);
 	bool saveTriggers(const QString& filePath);
+	QByteArray getDrumKitXml() const;
+	void saveDrumKit(const QString& filePath);
 	void onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path& pathConfig = boost::filesystem::path());
 
 private:
@@ -128,6 +149,8 @@ private:
 	boost::scoped_ptr<DrumKitItemModel>		_pDrumKitItemModel;
 	boost::scoped_ptr<DrumKitItemDelegate>	_pDrumKitItemDelegate;
 	HitHistory*								_pHitHistory;
+	Metronome*								_pMetronome;	///< Can be NULL
+	bool									_bHitsReceived;
 	boost::scoped_ptr<TriggerItemModel>		_pTriggerItemModel;
 	boost::scoped_ptr<TriggerItemDelegate>	_pTriggerItemDelegate;
 	boost::scoped_ptr<HitHistoryItemModel>	_pHitHistoryItemModel;
@@ -136,6 +159,9 @@ private:
 	int										_yargDirCheck;	///< Number of the last check, the older ones are ignored
 	QString									_triggersFile;		///< Used by the engine only after accept()
 	QByteArray								_savedTriggers;		///< To know if the triggers are modified
+	QByteArray								_savedDrumKit;		///< Same thing for the drum kit mapping
+	bool									_bNewHits;			///< The hits have changed since the last updateHits()
+	bool									_bListAtEnd;		///< The last hit of the list is visible
 	bool									_bKitApplied;		///< Some changes are already used by the engine
 	boost::signals2::connection				_connectionToSettings;
 };

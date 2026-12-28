@@ -7,23 +7,34 @@ eProDrums sits between your electronic drum kit and the game. It receives what y
 
 ![The drum kit sends midi notes to eProDrums, which sends corrected notes to the game](src/doc/images/diagram-flow.png)
 
-![Main window of eProDrums](src/doc/images/screen-main.png)
+![Main window of eProDrums](src/doc/images/readme-main.png)
 
 Features
 --------
 
-- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. You see your hits and the effect of the settings at once.
+- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. eProDrums can find these settings while you play with the metronome. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
 
-  ![Hits of a snare, the false ones have a red cross](src/doc/images/screen-double-hits-after.png)
+  ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 
-- **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal.
+- **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal. eProDrums can find the settings of your pedal and of your foot while you play with the metronome.
 
-  ![Hi-hat opened quickly, then slowly](src/doc/images/screen-hi-hat-rock-band.png)
+  ![Hi-hat opened quickly, then slowly](src/doc/images/readme-hi-hat.png)
 
 - **One slot per game**: ready-to-use settings for Rock Band and for YARG Elite Drums. Change the slot without leaving the game, with the keyboard or with the drum kit.
-- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo.
-- **Sessions**: record a song and replay it with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it.
+- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo. eProDrums can find the settings of your flams while you play them with the metronome.
+- **Sessions**: everything you play is recorded. Replay a song with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it.
 - **Metronome**: tempo, time signature, tap tempo, pattern of clicks with your own sounds, silent measures to practice your timing, or the midi clock of another device. Its clicks are displayed behind your hits.
+- **Timing**: are you early or late? The average and the regularity of your hits, for each pad.
+
+  ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
+
+- **Exercises**: play a score with the metronome, and see each note that was not right. eProDrums can then look for better hi-hat settings with your own hits. Eight exercises are included, and you can open your own LilyPond drum scores.
+
+  ![Score of an exercise after it was played: the right notes are green, the wrong ones are red](src/doc/images/readme-exercises.png)
+
+- **Your assistant can help** (Claude, Gemini... with the MCP protocol): it can use all the features of eProDrums: show you an exercise, read what you played in a recorded session, try other settings (many values at once) with the same hits, prepare a slot or the metronome... It knows when you have finished to play, without a word from you. Your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open, on the port of your choice.
+- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.
+- **Light and dark themes**, or the same as your system.
 
 Documentation
 -------------
@@ -36,8 +47,3 @@ Installation
 There is no installer to download at the moment. [INSTALL.md](INSTALL.md) explains how to build the application and its Windows installer from the source code.
 
 For a game on the same computer, such as YARG, you also need a virtual midi cable: [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
-
-Icons
------
-
-Fugue Icons (C) 2013 Yusuke Kamiyamane, and [Aha-Soft](http://www.aha-soft.com). See [about.txt](src/doc/about.txt).

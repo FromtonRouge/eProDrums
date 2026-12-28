@@ -24,26 +24,68 @@
 #include "qwt_plot_magnifier.h"
 #include "qwt_plot_canvas.h"
 #include "qwt_plot.h"
+#include <qwt_scale_map.h>
 #include <qwt_text.h>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPen>
 #include <boost/format.hpp>
 #include <cmath>
 #include <iostream>
 
+/**
+ * Only the time is zoomed. With the wheel, the time under the mouse does not move.
+ */
+class EProPlotZoomer::TimeMagnifier : public QwtPlotMagnifier
+{
+public:
+	TimeMagnifier(QwtPlotCanvas* pCanvas, EProPlotZoomer* pZoomer)
+		: QwtPlotMagnifier(pCanvas)
+		, _pZoomer(pZoomer)
+		, _wheelPosition(-1)
+	{
+		setMouseButton(Qt::NoButton); // Zoom when clicking Qt::RightButton disabled
+		setWheelFactor(1/wheelFactor()); // Forward to zoom in, it is the opposite in Qwt
+	}
+
+protected:
+	virtual void widgetWheelEvent(QWheelEvent* pEvent) override
+	{
+		_wheelPosition = pEvent->position().x();
+		QwtPlotMagnifier::widgetWheelEvent(pEvent);
+		_wheelPosition = -1;
+	}
+
+	virtual void rescale(double factor) override
+	{
+		if (factor<=0)
+		{
+			return;
+		}
+		const QwtScaleMap& map = plot()->canvasMap(QwtPlot::xBottom);
+		const double time = _wheelPosition>=0 ? map.invTransform(_wheelPosition) : (map.s1()+map.s2())/2; // Middle with the keyboard
+		plot()->setAxisScale(QwtPlot::xBottom, time-(time-map.s1())*factor, time+(map.s2()-time)*factor);
+		plot()->replot();
+		_pZoomer->refreshTracker();
+	}
+
+private:
+	EProPlotZoomer*	_pZoomer;
+	double			_wheelPosition;	///< In the canvas, negative without the wheel
+};
+
 EProPlotZoomer::EProPlotZoomer(QwtPlotCanvas* pCanvas)
 	: QwtPlotZoomer( QwtPlot::xBottom, QwtPlot::yLeft, pCanvas)
 	, _bModifierPressed(false)
+	, _bLanesVisible(false)
 {
 	_plotPanner = new QwtPlotPanner(pCanvas);
 	_plotPanner->setAxisEnabled(QwtPlot::xBottom, true);
-	_plotPanner->setAxisEnabled(QwtPlot::yLeft, true);
+	_plotPanner->setAxisEnabled(QwtPlot::yLeft, false);
 	_plotPanner->setMouseButton(Qt::MiddleButton);
 	_plotPanner->setEnabled(true);
 
-	// Plot magnifier, allow zooming by wheel
-	_pPlotMagnifier = new QwtPlotMagnifier(pCanvas);
-	_pPlotMagnifier->setMouseButton(Qt::NoButton); // Zoom when clicking Qt::RightButton disabled
+	new TimeMagnifier(pCanvas, this); // Zoom with the wheel, deleted with the canvas
 
 	setRubberBandPen(QPen(QColor(Qt::white)));
 	setTrackerPen(QPen(QColor(Qt::white)));
@@ -51,6 +93,17 @@ EProPlotZoomer::EProPlotZoomer(QwtPlotCanvas* pCanvas)
 
 	connect(this, SIGNAL(appended(const QPoint&)), this, SLOT(onPlotSelectionAppended(const QPoint&)));
 	connect(this, SIGNAL(moved(const QPoint&)), this, SLOT(onPlotSelectionMoved(const QPoint&)));
+}
+
+void EProPlotZoomer::setLanesVisible(bool state)
+{
+	_bLanesVisible = state;
+}
+
+void EProPlotZoomer::zoom(const QRectF& rect)
+{
+	const QRectF current = scaleRect();
+	QwtPlotZoomer::zoom(QRectF(rect.left(), current.top(), rect.width(), current.height()));
 }
 
 EProPlotZoomer::~EProPlotZoomer()
@@ -143,6 +196,15 @@ void EProPlotZoomer::widgetMouseReleaseEvent(QMouseEvent* pMouseEvent)
 	}
 }
 
+void EProPlotZoomer::widgetMouseDoubleClickEvent(QMouseEvent* pMouseEvent)
+{
+	if (pMouseEvent->button()==Qt::LeftButton && pMouseEvent->modifiers()==Qt::NoModifier)
+	{
+		_pressPosition = QPoint(-1000, -1000); // The next release is not a click
+		emit leftMouseDoubleClicked(pMouseEvent->pos());
+	}
+}
+
 bool EProPlotZoomer::accept(QPolygon&	polygon) const
 {
 	if (_bModifierPressed)
@@ -177,15 +239,26 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 {
 	boost::format fmtMsg("%.1f (ms), %.1f (unit)");
 	const QPointF& point = invTransform(pointInPixel);
+	std::string szPoint;
+	if (_bLanesVisible)
+	{
+		const double value = _laneValueProvider ? _laneValueProvider(pointInPixel) : -1;
+		szPoint = value>=0 ? (fmtMsg%point.x()%value).str() : (boost::format("%.1f (ms)")%point.x()).str();
+	}
+	else
+	{
+		szPoint = (fmtMsg%point.x()%point.y()).str();
+	}
+
 	if (_bModifierPressed)
 	{
-		return QwtText((fmtMsg%point.x()%point.y()).str().c_str());
+		return QwtText(szPoint.c_str());
 	}
 	else
 	{
 		if (_rect.first==0 && _rect.second==0)
 		{
-			const QString szPosition((fmtMsg%point.x()%point.y()).str().c_str());
+			const QString szPosition(szPoint.c_str());
 			const QString szInfo = _infoProvider ? _infoProvider(point, pointInPixel) : QString();
 			if (szInfo.isEmpty())
 			{
@@ -204,6 +277,10 @@ QwtText EProPlotZoomer::trackerText(const QPoint& pointInPixel) const
 		}
 		else
 		{
+			if (_bLanesVisible)
+			{
+				return QwtText((boost::format("%.1f (ms)")%_rect.first).str().c_str());
+			}
 			return QwtText((fmtMsg%_rect.first%_rect.second).str().c_str());
 		}
 	}

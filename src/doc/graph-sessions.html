@@ -14,18 +14,37 @@
 <p align="center"><img src="images/screen-hi-hat-rock-band.png" alt="Graph of the main window" /></p>
 <ul>
 <li>From left to right: the time in milliseconds.</li>
-<li>Each <b>vertical line</b> is a hit sent to the game. Its color is the pad, its height is the velocity.</li>
-<li>The <b>curve</b> is the hi-hat pedal: 0 = closed, 127 = open. The color under it is the state of the hi-hat: yellow = closed, green = half-open, blue = open.</li>
+<li>Each pad has its own <b>lane</b>, with its name on the left. Each <b>vertical bar</b> is a hit sent to the game: its height in the lane is the velocity.</li>
+<li>All the hits of the hi-hat are in the same lane. If the open hi-hat is another pad in your slot, for example the ride in Rock Band, its hits are in the lane of this pad: you see what the game receives.</li>
+<li>The curve in the lane <b>Pedal</b> is the hi-hat pedal: low = closed, high = open. The color under it is the state of the hi-hat: yellow = closed, green = half-open, blue = open.</li>
 <li>Keep the <b>mouse</b> on the graph to read the state of the hi-hat and the setting that decided it. On a hi-hat hit, you also see the state of this hit.</li>
+<li>The numbers at the top are the measures and the beats, when the <a href="#beats">song</a> or the <a href="#metronome">metronome</a> is displayed: 2.3 is the third beat of the second measure.</li>
 </ul>
+<p>The <b>pads</b> over the graph light up when you hit them, with the velocity: with one look you know which pad the game received. To hide them, right-click on the graph and uncheck <b>Pads</b>.</p>
+<p>To change the <b>order of the lanes</b>, drag the name of a lane up or down. The pads over the graph have the same order. To go back to the default order, use the menu of the graph (right-click).</p>
+<h3><a name="classic"></a>Lanes or Classic</h3>
+<p>The buttons under the graph, at the end of the time bar, change it. <b>Lanes</b> is the easiest one to read. <b>Classic</b> draws all the pads on the same scale, on the full height: small differences of velocity are easier to see. <b>Score</b> shows the score of an <a href="exercises.html">exercise</a> instead of the graph.</p>
+<p align="center"><img src="images/screen-graph-classic.png" alt="Graph with all the pads on the same scale" /></p>
+<h3><a name="scrolling"></a>Scrolling</h3>
+<p>The graph shows the last seconds that you played. Open the <b>Settings</b>, page <b>Curve</b>, to choose how it moves:</p>
+<p align="center"><img src="images/screen-settings-curve.png" alt="Page Curve of the settings" /></p>
+<ul>
+<li><b>Page by page</b>: the graph is filled from left to right. When it is full, it starts again with an empty page. This is the default mode. The graph is drawn when nothing is received for a short time: while the hi-hat pedal moves, it can wait.</li>
+<li><b>Continuous, the latest hit on the right</b>: the graph moves with your hits. The latest one is always on the right, and the previous ones stay visible on the left. At the start the graph is empty: it is filled from the left, then it begins to move. It is the best mode if you move the hi-hat pedal all the time: the graph never waits.</li>
+</ul>
+<p>The change is immediate. If you zoom, the graph keeps your zoom while it moves. <b>Curve window length</b> is the number of seconds displayed without zoom: a new length is used after <b>Reset Zoom</b>, in the menu of the graph, or at the next start. <b>Refresh period</b> is the time between two drawings, or the time to wait in the mode page by page: 25 ms is right for most computers.</p>
+<p>The duration of the session does not change the speed of the graph: you can play for several hours. When the window is minimized, the graph is not drawn, but your hits are still corrected, sent to the game and recorded.</p>
+<h3>Mouse</h3>
+<p>Only the time can be zoomed or moved: the full height of the graph is always visible.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Action</th><th>Result</th></tr>
-<tr><td>Mouse wheel</td><td>Zoom</td></tr>
-<tr><td>Ctrl + drag</td><td>Zoom on a zone</td></tr>
-<tr><td>Middle button + drag</td><td>Move</td></tr>
+<tr><td>Mouse wheel</td><td>Zoom on the time, around the mouse: forward to zoom in, backward to zoom out</td></tr>
+<tr><td>Double-click</td><td>Back to the initial zoom, around the mouse</td></tr>
+<tr><td>Ctrl + drag</td><td>Zoom on the selected time</td></tr>
+<tr><td>Middle button + drag</td><td>Move in the time</td></tr>
 <tr><td>Drag</td><td>Measure the time between two points</td></tr>
 <tr><td>Click on the pedal curve</td><td>Position, speed and acceleration of the pedal at this point, useful to set the <a href="hi-hat.html">hi-hat</a></td></tr>
-<tr><td>Right-click</td><td>Menu: reset the zoom, show the grid (hidden by default), show or hide a curve</td></tr>
+<tr><td>Right-click</td><td>Menu: reset the zoom, show the grid (hidden by default), show or hide the pads and the curves. A pad without curve has no lane, the other ones are higher. These choices are kept when you close eProDrums; opening a configuration displays the curves saved in it</td></tr>
 <tr><td>Time bar</td><td>Go back to an older moment</td></tr>
 </table>
 
@@ -39,7 +58,7 @@
 <tr><th>Reason</th><th>Where to change it</th></tr>
 <tr><td>mask time, retrig</td><td><a href="triggers.html">Triggers</a>, in the settings</td></tr>
 <tr><td>ghost note</td><td><a href="crashes-flams-ghosts.html">Ghost Notes</a>, in Pad Settings</td></tr>
-<tr><td>foot splash cancel, foot splash cancel after a pedal hit, cancel while open</td><td><a href="hi-hat.html">Foot Splash Cancel</a>, in Pad Settings</td></tr>
+<tr><td>foot splash cancel, foot splash cancel after a pedal hit, cancel while open</td><td><a href="hi-hat.html">Foot splash</a>, in Pad Settings</td></tr>
 </table>
 
 <h2><a name="beats"></a>See the songs and their beats (YARG)</h2>
@@ -51,8 +70,11 @@
 </ol>
 <p align="center"><img src="images/screen-beats.png" alt="Beats of the song behind the hits" /></p>
 <p>The orange line is the beginning of a song, or a restart. The bright line is the first beat of a measure, the darker ones are the other beats. On this image the last two hits on the snare are late.</p>
+<p>The tempo and the time signature are displayed at the top of the first beat of a measure: where they change, and on the first measure of the graph. A measure must be finished to know them, so they appear one measure later. The very small changes of the tempo, usual in the live songs, are not displayed. To practice at this tempo, see <a href="#song-tempo">Practice a song of YARG</a>.</p>
+<p>The blue line is the beginning of a <b>verse</b>, the pink one the beginning of a <b>chorus</b>. YARG takes them from the lights of the stage, not from the names of the sections: some songs have none, and the other parts (intro, bridge, solo...) are not displayed. The start of a part can be missing, for example the second verse if there is no chorus between them.</p>
+<p>To hide the tempo or the verses and choruses, uncheck them in the settings, page <b>YARG</b>. They are still saved in the sessions.</p>
 <ul>
-<li>The songs and beats are saved in the <a href="#sessions">session</a>, from your first hit or the first move of the pedal.</li>
+<li>The songs, their beats, their tempo, the verses and the choruses are saved in the <a href="#sessions">session</a>, from your first hit or the first move of the pedal.</li>
 <li>YARG can be on <b>another computer</b> of the same network, there is nothing to set for the beats. For the name of the song, see below. If no line appears, check that the firewall of the computer with eProDrums allows it, and that both computers are on the same network (not a guest Wi-Fi).</li>
 <li>If several YARG are running on the network, only one is used, first the one on the same computer as eProDrums. The Logs window tells you which one.</li>
 <li>Rock Band does not send its beats.</li>
@@ -71,12 +93,12 @@
 <p>Use this page too if you start YARG with another data folder on the same computer.</p>
 
 <h2><a name="metronome"></a>Practice with the metronome</h2>
-<p>The metronome has its own dock, behind the slots: click on the tab <b>Metronome</b>. You can move it with the mouse, for example next to the graph, so that it stays visible. If you closed it, it is in the menu Windows, then Docks and Toolbars.</p>
+<p>The top of the window always shows its tempo and its time signature: click on them to see all the settings, or on the arrow to play it. The settings are in a dock behind the slots. You can move it with the mouse, so that it stays visible, or close it: the metronome goes on without it.</p>
 <p align="center"><img src="images/screen-metronome.png" alt="Dock of the metronome" /></p>
 <ul>
 <li><b>Play</b> starts it and <b>Stop</b> stops it. Ctrl+M does the same, even if the dock is behind another one. The sound comes out of the default sound device of the computer.</li>
 <li>Change the <b>tempo</b> with its value, the slider, or the buttons <b>-5</b> and <b>+5</b>: useful to play an exercise faster and faster. The slider goes from 40 to 240, type the other tempos.</li>
-<li>If you do not know the tempo, use <b>Tap</b>: see below.</li>
+<li>If you do not know the tempo, use the one of the <a href="#song-tempo">song of YARG</a>, or <b>Tap</b>: see below.</li>
 <li>The <b>time signature</b> can be 4/4, 7/8, 31/4... The first number is the count of beats in a measure, the second one the note of a beat.</li>
 <li>The list next to the tempo is the <b>BPM basis</b>: the note counted by the tempo. It becomes a dotted quarter note in 6/8, 9/8 or 12/8, and a quarter note again in the other time signatures. You can select another one afterwards.</li>
 <li>The <b>grid</b> has one column per beat and one row per sound: <b>A</b>, <b>B</b>, <b>C</b> and <b>D</b>. Click in a row to select the sound of a beat, click on its dot to make it silent. By default A is the first beat of a measure.</li>
@@ -85,11 +107,30 @@
 <li>Each time signature keeps its own pattern. Right-click on the grid to go back to the default one. The silent clicks are still in the graph: mute some of them to check that you keep the tempo alone.</li>
 <li><b>Sounds...</b> changes the sounds, see below.</li>
 <li>Uncheck <b>Sound</b> to only have the lines in the graph, without any sound: for example if your drum module already has its own click.</li>
+<li><b>Stop with the drum kit</b>: the metronome also stops when you stop eProDrums in the main window. You can still play it alone afterwards. Uncheck it to never stop the metronome.</li>
+<li><b>Sound delay</b>: see <a href="#sound-delay">The clicks are heard late</a>.</li>
 </ul>
 <p>Click also on Start to see the clicks in the graph, behind your hits: you see if you play early or late. They are saved in the session. To hide them, right-click on the graph and uncheck <b>Metronome</b>.</p>
 <p align="center"><img src="images/screen-metronome-graph.png" alt="Clicks of the metronome behind the hits" /></p>
-<p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones.</p>
-<h3><a name="tap-tempo"></a>Find the tempo of a song</h3>
+<p>On this image the hits come closer and closer to the clicks. With Bluetooth headphones the sound is heard much later than the lines: use wired ones. To have the numbers, see <a href="#timing">Are you early or late?</a></p>
+<h3><a name="song-tempo"></a>Practice a song of YARG</h3>
+<p>You have failed a song? eProDrums knows its tempo and its time signature: practice it with the metronome, then try again.</p>
+<p align="center"><img src="images/screen-metronome-song.png" alt="Tempo of the last song in the metronome" /></p>
+<ol>
+<li>Display the <a href="#beats">beats of the song</a> in the graph: without them eProDrums does not listen to YARG. You need it only once.</li>
+<li>Play the song in YARG. Its name, its tempo and its time signature appear in the metronome after the first measure, and stay there when you leave the song.</li>
+<li>Click on <b>Use</b>, then on <b>Play</b>. The buttons <b>-5</b> and <b>+5</b> are useful to begin slower.</li>
+</ol>
+<ul>
+<li>If the tempo or the time signature changes during the song, you have the ones of the last part that you played: the part where you failed. A single different measure is ignored.</li>
+<li>It is the real tempo of the song, even if you play it slower in the game. YARG rounds it to a whole number.</li>
+<li>In 6/8, 9/8 or 12/8 the tempo counts the dotted quarter notes, as usual in the metronome.</li>
+<li>YARG does not send the time signature: eProDrums finds it with the first beats of the measures and the accents. It can be wrong in some charts, for example 4/4 instead of 2/2. Change it if necessary.</li>
+<li>The metronome never changes alone, and it is not synchronized with the game: do not use it while you play in YARG.</li>
+<li>Rock Band does not send its tempo: use Tap.</li>
+</ul>
+
+<h3><a name="tap-tempo"></a>Find the tempo of another song</h3>
 <p>Listen to the song and click on <b>Tap</b> on each beat. After the first click, you can also use any key of the keyboard, or hit a pad of your drum kit.</p>
 <p align="center"><img src="images/screen-metronome-tap.png" alt="Tempo found with the taps" /></p>
 <ul>
@@ -127,10 +168,37 @@
 <li>The dock displays the received tempo, or "No clock received". The volume and the clicks between the beats are still yours. The midi clock does not contain the <b>time signature</b>: select the same one as your device.</li>
 <li>The first beat has no click: when eProDrums receives the start, this beat is already past. The next ones are on the beat.</li>
 <li>If the device sends its tempo but does not start the metronome, click on <b>Play</b> on the first beat of a measure.</li>
-<li>The metronome stops if the clock stops, for example if the cable is unplugged, or if you close the dock.</li>
+<li>The metronome stops if the clock stops, for example if the cable is unplugged.</li>
 </ul>
 
-<p>The metronome does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
+<p>The metronome can <a href="#song-tempo">use the tempo of a song of YARG</a>, but it does not follow YARG or Rock Band: both can be used at the same time, but the clicks are not on the beats of the song.</p>
+
+<h2><a name="timing"></a>Are you early or late?</h2>
+<p>The dock <b>Timing</b>, behind the slots and the metronome, compares your hits with the clicks of the metronome. Click on Start, play the metronome and hit your pads: the result is updated while you play.</p>
+<p align="center"><img src="images/screen-timing.png" alt="Dock Timing after an exercise" /></p>
+<ul>
+<li>The big text is your <b>average</b>. Here the player is a bit early.</li>
+<li>The <b>regularity</b> says if your hits are always at the same place: about two thirds of them are within this distance of your average. The smaller it is, the better. Work on it first: a drummer who is always 10 ms late sounds good, a drummer who is sometimes early and sometimes late does not.</li>
+<li>The <b>drawing</b> shows all the hits around the beat: early on the left, late on the right, less than about 10 ms in green. The dashed line is the average.</li>
+<li>The <b>table</b> gives the result of each pad. Here the snare is late and the bass drum is early. The pad is always the one that you hit, even if a setting changes its note.</li>
+<li>With <a href="#silent-measures">silent measures</a>, two more lines compare your hits with and without the sound: here the player goes too fast when nothing is heard.</li>
+</ul>
+<p>You can play eighth notes, triplets or sixteenth notes: eProDrums finds it from your hits, and the text under the table says how many notes are used for each click. A hit too far from all the notes is a mistake or an ornament, it is not counted. The first note of a flam is a normal hit: it makes the average a bit earlier.</p>
+<ul>
+<li>Each start of the metronome is a new exercise: the previous hits are forgotten. <b>Clear</b> does the same.</li>
+<li>With a <a href="#sessions">session</a>, the result is the one of the last exercise. The ignored hits are not counted.</li>
+<li>The drum kit and the computer need a few milliseconds to send a hit: do not look for 0, compare your results with the previous ones.</li>
+<li>It also works with a song of YARG, if its <a href="#beats">beats</a> are displayed in the graph. The result is less precise: the beats arrive some milliseconds late, and not always the same. Adjust the offset of the beats first.</li>
+</ul>
+
+<h3><a name="sound-delay"></a>The clicks are heard late</h3>
+<p>The sound card needs some time to play a click, eProDrums does not know exactly how much. If you follow what you hear, all your hits are then too late by the same time. To correct it:</p>
+<ol>
+<li>Click on Start, then play a simple rhythm with the metronome, exactly on the clicks that you hear: at least 16 hits, a minute is better.</li>
+<li>Click on <b>Use my average</b>, next to <b>Sound delay</b> at the bottom of the metronome. Your average becomes 0.</li>
+</ol>
+<p>The lines of the metronome move in the graph and the result changes at once, also with the sessions already recorded. The sound itself does not change. The hits of the silent measures are not used.</p>
+<p>Do it only once for each sound card, when you play well: afterwards, the average shows your real progress. If you use the button after each exercise, it hides your own delay. To check the value, compare your average with a song that you play well in YARG: both must be almost the same.</p>
 
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>
@@ -141,9 +209,10 @@
 <li>Look for a mistake, then change a setting, the slot or the buffer: <b>the graph is updated at once</b>, at the same place.</li>
 <li>When you are satisfied, click on <b>Start</b> to go back to the drum kit.</li>
 </ol>
-<p>Menu File, then <b>Save Session...</b> writes the session in a file, and <b>Open Session...</b> displays it later, without the drum kit. So you can record at your drum kit and work on the settings somewhere else. Nothing is sent to the game during a replay.</p>
-<p>A new session begins with the first message received after a click on Start: save the previous one before if you want to keep it.</p>
+<p>Menu File, then <b>Save Session...</b> writes the session in a file, and <b>Open Session...</b> displays it later, without the drum kit. You can also <b>drop the file</b> on the main window. So you can record at your drum kit and work on the settings somewhere else. Nothing is sent to the game during a replay.</p>
+<p>You have forgotten to save? The sessions are also <b>recorded automatically</b> when you stop eProDrums or close it. Menu File, then <b>Automatic Recordings</b> opens their folder: the name of each file is the date and the time of its first hit, for example <code>auto-20261227-213005.csv</code>. Only the last 30 are kept. To keep one of them, rename it or use Save Session: these files are never deleted.</p>
+<p>A new session begins with the first message received after a click on Start. A session keeps up to 1 million messages, several hours if the pedal does not move all the time. After that you can still play, but the end is not recorded: for a very long evening, click on Stop, then on Start from time to time.</p>
 <hr />
-<p>Previous: <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a> | <a href="index.html">Contents</a></p>
+<p>Previous: <a href="crashes-flams-ghosts.html">Crashes, flams and ghost notes</a> | <a href="index.html">Contents</a> | Next: <a href="exercises.html">Exercises</a></p>
 </body>
 </html>

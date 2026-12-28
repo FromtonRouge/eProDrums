@@ -57,22 +57,30 @@ endfunction()
 
 eprodrums_add_program(eProDrumsTests
     FakeAudioOutput.h
+    Foot.h
+    HiHatLearnDrummer.h
     Test.h
     main.cpp
     testChameleon.cpp
+    testDoubleHitLearner.cpp
+    testExercise.cpp
+    testFlamLearner.cpp
+    testFlams.cpp
     testHiHat.cpp
+    testHiHatLearner.cpp
     testIgnoredHits.cpp
     testMetronome.cpp
     testMidiClock.cpp
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
+    testTiming.cpp
     testTriggers.cpp
     testWindow.cpp
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon clock hihat ignored metronome replay slotchange slots triggers window yarg)
+foreach(TEST_NAME chameleon clock doublehits exercise flamlearner flams graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles metronome replay slotchange slots timing triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

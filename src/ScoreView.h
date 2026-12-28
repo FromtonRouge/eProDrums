@@ -1,0 +1,97 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "ExercisePlayer.h"
+
+#include <QtCore/QTimer>
+#include <QtGui/QPixmap>
+#include <QtWidgets/QAbstractScrollArea>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+class QPrinter;
+class QSvgRenderer;
+
+/**
+ * Score of the exercise with a cursor, and the color of each note after it is played. The paper is always white.
+ */
+class ScoreView : public QAbstractScrollArea
+{
+	Q_OBJECT
+
+public:
+	explicit ScoreView(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
+	virtual ~ScoreView();
+
+	/// Colors of the notes during the exercise. They are always visible when it is finished
+	void setLiveColors(bool state);
+
+	void print(QPrinter& rPrinter) const;
+
+	/// @return Line of the cursor in the drawing, null if this moment is not found
+	QLineF getCursor(double drawnMoment) const;
+
+	static QColor getColor(ScoreMatcher::Status status);
+
+public slots:
+	void onScoreChanged();
+	void onStateChanged();
+
+protected:
+	virtual void paintEvent(QPaintEvent* pEvent);
+	virtual void resizeEvent(QResizeEvent* pEvent);
+	virtual bool viewportEvent(QEvent* pEvent);
+
+private:
+	/// One line of the drawing
+	struct System
+	{
+		QRectF						staff;
+		double						begin;	///< Moments
+		double						end;
+		std::vector<QPointF>		points;	///< x: moment, y: horizontal position
+	};
+
+	void readDrawing();
+	void updateLayout();
+	int getSystem(double drawnMoment) const;
+	QRectF toView(const QRectF& rect) const;	///< From the drawing
+	const QPixmap& getColoredNote(int index, ScoreMatcher::Status status);
+	void showSystem(int system);
+	QString getToolTip(const QPoint& position) const;
+
+private:
+	ExercisePlayer*					_pPlayer;
+	std::unique_ptr<QSvgRenderer>	_pRenderer;
+	std::map<int, QRectF>			_notes;		///< Position of the note heads, by index
+	std::vector<System>				_systems;
+	QPixmap							_page;
+	std::map<std::pair<int, int>, QPixmap> _coloredNotes;
+	QTimer							_timer;
+	double							_scale;
+	int								_left;		///< Of the paper
+	int								_top;		///< Of the drawing, under the title
+	bool							_bLiveColors;
+	int								_lastSystem;
+};

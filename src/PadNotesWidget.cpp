@@ -21,12 +21,15 @@
 
 #include "PadNotesWidget.h"
 #include "AddMidiNote.h"
+#include "Icons.h"
 
 #include <boost/lexical_cast.hpp>
 
 PadNotesWidget::PadNotesWidget(QWidget* pParent): QWidget(pParent)
 {
 	setupUi(this);
+	pushButtonAdd->setIcon(Icons::get(Icons::ADD));
+	pushButtonRemove->setIcon(Icons::get(Icons::REMOVE));
 }
 
 PadNotesWidget::~PadNotesWidget()

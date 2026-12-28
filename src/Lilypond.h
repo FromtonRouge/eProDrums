@@ -1,0 +1,83 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "Score.h"
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QObject>
+#include <QtCore/QProcess>
+#include <QtCore/QTimer>
+
+#include <functional>
+#include <memory>
+
+class QTemporaryDir;
+
+/**
+ * Draws the scores with LilyPond, which is another program: it can be missing.
+ */
+class Lilypond : public QObject
+{
+	Q_OBJECT
+
+signals:
+	void signalRunning(bool);
+
+public:
+	/// @param error Empty if the score is drawn
+	typedef std::function<void(const Score& score, const QString& error)> Callback;
+
+	explicit Lilypond(QObject* pParent=nullptr);
+	virtual ~Lilypond();
+
+	/// @param path Chosen by the user, empty to only search in the usual places
+	void setProgram(const QString& path);
+
+	/// @return Empty if LilyPond is not found
+	QString getProgram() const;
+
+	/// Folder where eProDrums can put LilyPond
+	static QString getDownloadDir();
+
+	bool isRunning() const {return _pProcess!=nullptr;}
+
+	/**
+	 * The previous drawing is cancelled if it is not finished: its callback receives an error.
+	 * @param includeDir Folder of the file, empty if there is none
+	 */
+	void draw(const QString& source, const QString& includeDir, const Callback& callback);
+	void cancel();
+
+private:
+	void onFinished(int exitCode);
+	void finish(const Score& score, const QString& error);
+
+	static const int TIMEOUT = 120000; ///< In ms
+
+private:
+	QString							_path;
+	QString							_source;
+	Callback						_callback;
+	std::unique_ptr<QTemporaryDir>	_pDir;
+	QProcess*						_pProcess;
+	QTimer							_timer;
+};

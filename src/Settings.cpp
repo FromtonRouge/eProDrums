@@ -77,6 +77,27 @@ void Settings::setSessionDir(const QString& dir)
 	_qSettings.setValue("SessionDir", dir);
 }
 
+QString Settings::getRecordingDir() const
+{
+	const QStringList& paths = QStandardPaths::standardLocations(QStandardPaths::AppDataLocation);
+	return _qSettings.value("RecordingDir", paths.front() + "/Sessions").toString();
+}
+
+void Settings::setRecordingDir(const QString& dir)
+{
+	_qSettings.setValue("RecordingDir", dir);
+}
+
+QString Settings::getOpenedSessionDir() const
+{
+	return _qSettings.value("OpenedSessionDir", getRecordingDir()).toString();
+}
+
+void Settings::setOpenedSessionDir(const QString& dir)
+{
+	_qSettings.setValue("OpenedSessionDir", dir);
+}
+
 QString Settings::getYargDir() const
 {
 	return _qSettings.value("YargDir").toString();
@@ -85,6 +106,46 @@ QString Settings::getYargDir() const
 void Settings::setYargDir(const QString& dir)
 {
 	_qSettings.setValue("YargDir", dir);
+}
+
+bool Settings::isGraphLanes() const
+{
+	return _qSettings.value("GraphLanes", true).toBool();
+}
+
+void Settings::setGraphLanes(bool state)
+{
+	_qSettings.setValue("GraphLanes", state);
+}
+
+QStringList Settings::getGraphLaneOrder() const
+{
+	return _qSettings.value("GraphLaneOrder").toStringList();
+}
+
+void Settings::setGraphLaneOrder(const QStringList& keys)
+{
+	_qSettings.setValue("GraphLaneOrder", keys);
+}
+
+QString Settings::getGraphCurves() const
+{
+	return _qSettings.value("GraphCurves").toString();
+}
+
+void Settings::setGraphCurves(const QString& bits)
+{
+	_qSettings.setValue("GraphCurves", bits);
+}
+
+bool Settings::isGraphPads() const
+{
+	return _qSettings.value("GraphPads", true).toBool();
+}
+
+void Settings::setGraphPads(bool state)
+{
+	_qSettings.setValue("GraphPads", state);
 }
 
 int Settings::getBeatOffset() const
@@ -96,6 +157,28 @@ void Settings::setBeatOffset(int offset)
 {
 	_qSettings.setValue("BeatOffset", offset);
 	signalBeatOffsetChanged(offset);
+}
+
+bool Settings::isSongRhythms() const
+{
+	return _qSettings.value("SongRhythms", true).toBool();
+}
+
+void Settings::setSongRhythms(bool state)
+{
+	_qSettings.setValue("SongRhythms", state);
+	signalSongRhythmsChanged(state);
+}
+
+bool Settings::isSongSections() const
+{
+	return _qSettings.value("SongSections", true).toBool();
+}
+
+void Settings::setSongSections(bool state)
+{
+	_qSettings.setValue("SongSections", state);
+	signalSongSectionsChanged(state);
 }
 
 Rhythm Settings::getMetronomeRhythm() const
@@ -172,6 +255,27 @@ QVariantMap Settings::getMetronomePatterns() const
 void Settings::setMetronomePatterns(const QVariantMap& patterns)
 {
 	_qSettings.setValue("Metronome/Patterns", patterns);
+}
+
+int Settings::getMetronomeDelay() const
+{
+	return _qSettings.value("Metronome/Delay", 0).toInt();
+}
+
+void Settings::setMetronomeDelay(int delay)
+{
+	_qSettings.setValue("Metronome/Delay", delay);
+	signalMetronomeDelayChanged(delay);
+}
+
+bool Settings::isMetronomeStopped() const
+{
+	return _qSettings.value("Metronome/StopWithDrums", true).toBool();
+}
+
+void Settings::setMetronomeStopped(bool state)
+{
+	_qSettings.setValue("Metronome/StopWithDrums", state);
 }
 
 bool Settings::isMetronomeTapExact() const
@@ -256,22 +360,41 @@ void Settings::saveDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 		return;
 	}
 
+	const QString& error = writeDrumKitMidiMap(pathConfig);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(QApplication::activeWindow(), "Error while saving configuration", QString("Error while saving drumkit configuration. Reason : %1").arg(error));
+
+		setDrumKitConfigFile("");
+	}
+}
+
+QString Settings::writeDrumKitMidiMap(const boost::filesystem::path& pathConfig)
+{
 	try
 	{
 		std::ofstream ofs(pathConfig.generic_string().c_str());
-		boost::archive::xml_oarchive oa(ofs);
-		oa << BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
+		if (!ofs.good())
+		{
+			return QObject::tr("This file can't be written");
+		}
+		{
+			boost::archive::xml_oarchive oa(ofs);
+			oa << BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
+		} // The end of the archive is written by the destructor
+		ofs.close();
+		if (ofs.fail())
+		{
+			return QObject::tr("The file is not complete, the disk may be full");
+		}
 		setDrumKitConfigFile(pathConfig.generic_string());
 		signalKitDefined(&_drumKitMidiMap, pathConfig);
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while saving drumkit configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(QApplication::activeWindow(),"Error while saving configuration", fmtMsg.str().c_str());
-
-		setDrumKitConfigFile("");
+		return e.what();
 	}
+	return QString();
 }
 
 void Settings::reloadDrumKitMidiMap()
@@ -378,4 +501,15 @@ void Settings::setCurveWindowLength(int value)
 {
 	_qSettings.setValue("CurveWindowLenthInSeconds", value);
 	signalCurveWindowLengthChanged(value);
+}
+
+bool Settings::isContinuousScrolling() const
+{
+	return _qSettings.value("ContinuousScrolling", false).toBool();
+}
+
+void Settings::setContinuousScrolling(bool state)
+{
+	_qSettings.setValue("ContinuousScrolling", state);
+	signalContinuousScrollingChanged(state);
 }

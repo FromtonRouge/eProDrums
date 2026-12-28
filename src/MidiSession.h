@@ -22,11 +22,13 @@
 #pragma once
 
 #include <QtCore/QObject>
+#include <QtCore/QDateTime>
 #include <QtCore/QString>
 
 #include <vector>
 
 class MidiMessage;
+struct SongRhythm;
 
 /**
  * All the messages received from the drum kit since the last start, before any processing (the pedal of the hi-hat included).
@@ -36,6 +38,10 @@ class MidiSession : public QObject
 {
 	Q_OBJECT
 
+signals:
+	/// Written by saveRecording()
+	void signalRecorded(const QString& path);
+
 public:
 	struct Message
 	{
@@ -43,7 +49,7 @@ public:
 		int status;
 		int data1;
 		int data2;
-		QString text;	///< Only for a song
+		QString text;	///< Only for a song and its rhythm
 	};
 	typedef std::vector<Message> List;
 
@@ -58,10 +64,23 @@ public:
 	/// Added to the type of a beat of the metronome in a silent measure
 	static const int BEAT_SILENT = 0x10;
 
+	/// Added to the type of the first beat after a start of the metronome
+	static const int BEAT_START = 0x20;
+
+	static BeatType getBeatType(int type) {return BeatType(type&~(BEAT_SILENT|BEAT_START));}
+
 	enum BeatSource
 	{
 		SOURCE_YARG,
 		SOURCE_METRONOME
+	};
+
+	/// Part of the song
+	enum SectionType
+	{
+		SECTION_VERSE,
+		SECTION_CHORUS,
+		SECTION_COUNT
 	};
 
 	static const size_t MAX_MESSAGES = 1000000;
@@ -71,6 +90,12 @@ public:
 
 	/// Beginning of a song, text is its name. Not defined in the midi norm either
 	static const int STATUS_SONG = 0xF9;
+
+	/// Tempo and time signature of the song from this time, see SongRhythm::toString(). Not defined in the midi norm either
+	static const int STATUS_RHYTHM = 0xF5;
+
+	/// Beginning of a verse or a chorus, data1 is its SectionType. Not defined in the midi norm either
+	static const int STATUS_SECTION = 0xF4;
 
 public:
 	MidiSession(QObject* pParent=NULL);
@@ -91,6 +116,16 @@ public:
 	QString save(const QString& filePath);
 	QString load(const QString& filePath);
 
+	/// Number of automatic recordings kept by saveRecording()
+	static const int MAX_RECORDINGS = 30;
+
+	/**
+	 * Write the session in a file named with the date of its first message, if it is not saved yet. The oldest automatic
+	 * recordings are deleted, never the other files. Nothing is done if there is no hit and almost no message.
+	 * @return error message, empty if there is no error
+	 */
+	QString saveRecording(const QString& directory);
+
 public slots:
 	/**
 	 * The next message begins a new session. The current one is kept until then.
@@ -104,13 +139,24 @@ public slots:
 	/// The song which starts just before the first message is recorded with it
 	void onSong(int time, const QString& name);
 
+	/// The rhythm known before the first message is recorded with it
+	void onRhythm(int time, const SongRhythm& rhythm);
+
+	/// The last section before the first message is recorded with it
+	void onSection(int time, int type);
+
 private:
 	/// The messages stay sorted by time: a click of the metronome is known before it is heard
 	void add(const Message& message);
 
+	/// Forget what is not recorded yet
+	void removeWaiting(int status);
+
 private:
 	List	_messages;
-	List	_waitingSong;	///< Last song started before the first message, empty if there is none
+	List	_waitingSong;	///< Last song started before the first message, its last rhythm and its last section, empty if there is none
+	QDateTime	_startDate;		///< Date of the first message
+	QString		_recordingPath;	///< File written by saveRecording() for this session
 	bool	_bNewSession;
 	bool	_bModified;
 };

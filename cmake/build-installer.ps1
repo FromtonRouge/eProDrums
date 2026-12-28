@@ -141,6 +141,35 @@ function Stage-Assistant {
     }
 }
 
+# The Visual C++ runtime is copied next to the application: nothing to install on the computer of the user
+function Stage-VisualCppRuntime {
+    param(
+        [string]$CMakeCache,
+        [string]$StagingRoot
+    )
+
+    # Runtime of the Visual Studio used by the build
+    $match = Select-String -LiteralPath $CMakeCache -Pattern '^CMAKE_GENERATOR_INSTANCE:INTERNAL=([^,]+)' | Select-Object -First 1
+    if (-not $match) {
+        throw "Visual Studio not found in $CMakeCache"
+    }
+    $redist = Join-Path $match.Matches[0].Groups[1].Value "VC\Redist\MSVC"
+
+    $source = Get-ChildItem (Join-Path $redist "*\x64\Microsoft.VC*.CRT") -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+    if (-not $source) {
+        throw "Visual C++ runtime not found in $redist. Add the C++ build tools in the Visual Studio Installer."
+    }
+
+    Write-Host "Staging the Visual C++ runtime from $($source.FullName) ..."
+    Copy-Item (Join-Path $source.FullName "*.dll") -Destination $StagingRoot -Force
+    foreach ($dllName in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll")) {
+        if (-not (Test-Path (Join-Path $StagingRoot $dllName))) {
+            throw "Missing $dllName in $($source.FullName)"
+        }
+    }
+}
+
 if (-not $env:VCPKG_ROOT) {
     throw "VCPKG_ROOT is not set."
 }
@@ -176,6 +205,8 @@ try {
 
     $installedRoots = @(Get-VcpkgInstalledCandidates -Root $repoRoot -Triplet $Triplet)
     Stage-Assistant -InstalledRoots $installedRoots -StagingRoot $stagingDir
+
+    Stage-VisualCppRuntime -CMakeCache (Join-Path $repoRoot "build\release\CMakeCache.txt") -StagingRoot $stagingDir
 
     $iscc = Find-Iscc
     Write-Host "Compiling installer with $iscc ..."

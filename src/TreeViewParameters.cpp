@@ -29,14 +29,44 @@ TreeViewParameters::TreeViewParameters(	QWidget* pParent)
 {
 	setItemDelegate(new ParamItemDelegate(this));
 	setEditTriggers(NoEditTriggers); // The editors are always opened, see openEditors()
-	//setIndentation(0);
-	//setRootIsDecorated(false);
+	setHeaderHidden(true);
+	setAnimated(false); // The editors do not follow
 }
 
 void TreeViewParameters::openEditors()
 {
 	expandAll();
 	openEditors(QModelIndex());
+
+	// The width does not change when a group is expanded
+	resizeColumnToContents(0);
+
+	for (int i=0; i<model()->rowCount(); ++i)
+	{
+		updateExpanded(model()->index(i, 1));
+	}
+}
+
+void TreeViewParameters::updateExpanded(const QModelIndex& valueIndex)
+{
+	const Parameter& parameter = valueIndex.data(Qt::EditRole).value<Parameter>();
+	const AnyProperty::Value& value = parameter.getValue();
+	if (value.type()==typeid(bool)) // Some groups can't be disabled
+	{
+		setExpanded(valueIndex.siblingAtColumn(0), boost::any_cast<bool>(value));
+	}
+}
+
+void TreeViewParameters::dataChanged(const QModelIndex& topLeft, const QModelIndex& bottomRight, const QList<int>& roles)
+{
+	QTreeView::dataChanged(topLeft, bottomRight, roles);
+
+	// Only for the group that has just been changed, not when the whole model is updated
+	if (topLeft==bottomRight && topLeft.column()==1 && !topLeft.parent().isValid())
+	{
+		updateExpanded(topLeft);
+		viewport()->update(); // The name is grayed when it is disabled
+	}
 }
 
 bool TreeViewParameters::selectProperty(const AnyProperty::Ptr& pProperty, const QModelIndex& parent)

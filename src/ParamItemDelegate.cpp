@@ -39,7 +39,7 @@ ParamItemDelegate::~ParamItemDelegate()
 
 QSize ParamItemDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-	const int EDITOR_HEIGHT(24); // The editors are always opened
+	const int EDITOR_HEIGHT(26); // The editors are always opened
 	QSize result = QStyledItemDelegate::sizeHint(option, index);
 	result.setHeight(qMax(result.height(), EDITOR_HEIGHT));
 	return result;
@@ -48,6 +48,22 @@ QSize ParamItemDelegate::sizeHint(const QStyleOptionViewItem& option, const QMod
 void ParamItemDelegate::initStyleOption(QStyleOptionViewItem* pOption, const QModelIndex& index) const
 {
 	QStyledItemDelegate::initStyleOption(pOption, index);
+
+	if (index.column()==0 && !index.parent().isValid())
+	{
+		// Groups
+		const Parameter& parameter = index.siblingAtColumn(1).data(Qt::EditRole).value<Parameter>();
+		const AnyProperty::Value& value = parameter.getValue();
+		if (value.type()==typeid(bool) && !boost::any_cast<bool>(value))
+		{
+			pOption->palette.setBrush(QPalette::Text, pOption->palette.brush(QPalette::Disabled, QPalette::Text));
+		}
+		else
+		{
+			pOption->font.setBold(true);
+			pOption->fontMetrics = QFontMetrics(pOption->font);
+		}
+	}
 
 	const QVariant& variant = index.data(Qt::EditRole);
 	if (!variant.isNull())
@@ -216,6 +232,7 @@ QWidget* ParamItemDelegate::createEditor(QWidget* parent, const QStyleOptionView
 	{
 		ParamItemEditor* pEditor = new ParamItemEditor(parent);
 		connect(pEditor, SIGNAL(editFinished(QWidget*)), this, SIGNAL(commitData(QWidget*)));
+		connect(pEditor, &ParamItemEditor::signalLearn, this, [this, pEditor]() {emit signalLearn(pEditor->getData().getProperty());});
 		return pEditor;
 	}
 

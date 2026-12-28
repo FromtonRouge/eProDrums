@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "HitGraphWidget.h"
+#include "EProPlot.h"
 
 #include <qwt_plot.h>
 #include <qwt_plot_canvas.h>
@@ -37,6 +38,7 @@
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QScrollBar>
 
 #include <algorithm>
@@ -45,7 +47,6 @@
 typedef HitHistoryItemModel::Row Row;
 typedef HitHistoryItemModel::Rows Rows;
 
-static const QColor COLOR_BACKGROUND(24, 28, 32);
 static const QColor COLOR_LIMIT(255, 200, 60);
 static const QColor COLOR_IGNORED(255, 70, 70);
 static const QColor COLOR_IGNORED_BAR(130, 130, 130);
@@ -254,7 +255,7 @@ public:
 			}
 			else
 			{
-				pPainter->setPen(QPen(COLOR_BACKGROUND, 1));
+				pPainter->setPen(QPen(EProPlot::COLOR_BACKGROUND, 1));
 				pPainter->setBrush(row.color);
 				pPainter->drawEllipse(center, 4, 4);
 			}
@@ -412,7 +413,7 @@ QwtPlot* HitGraphWidget::createPlot(const QString& toolTip)
 	QwtPlot* pPlot = new QwtPlot(this);
 	pPlot->setMinimumSize(1, 1);
 	pPlot->setAutoReplot(false);
-	pPlot->setCanvasBackground(COLOR_BACKGROUND);
+	pPlot->setCanvasBackground(EProPlot::COLOR_BACKGROUND);
 	pPlot->plotLayout()->setAlignCanvasToScales(true);
 	pPlot->canvas()->setToolTip(toolTip);
 	static_cast<QwtPlotCanvas*>(pPlot->canvas())->setFrameStyle(QFrame::NoFrame);
@@ -434,7 +435,7 @@ QwtPlot* HitGraphWidget::createPlot(const QString& toolTip)
 	return pPlot;
 }
 
-void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger)
+void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemModel& triggers, int selectedTrigger, bool bNewHits)
 {
 	const Trigger::List& list = triggers.getTriggers();
 	const Rows& rows = hits.getRows();
@@ -471,14 +472,16 @@ void HitGraphWidget::update(const HitHistoryItemModel& hits, const TriggerItemMo
 	_pPlotMeter->setAxisScaleDiv(QwtPlot::xBottom, QwtScaleDiv(-0.6, std::max<double>(list.size(), 1)-0.4, QList<double>(), QList<double>(), ticks));
 	_pPlotMeter->replot();
 
-	// Hits over time, stay on the last hit unless the user is looking at an older one
+	// Hits over time, go back to the last hit as soon as the user plays (but not while the graph is moved with the mouse)
 	const bool bAtEnd = _pScrollBar->value()==_pScrollBar->maximum();
+	const bool bFollow = bNewHits && QApplication::mouseButtons()==Qt::NoButton;
 	_pTimeItem->rows = rows;
 	_pTimeItem->trigger = trigger;
 	_pTimeItem->selectedTrigger = bSelected?selectedTrigger:-2; // Not -1, used by the unknown notes
 	_firstTime = rows.empty()?0:rows.front().hit.time-MARGIN;
 	_lastTime = rows.empty()?0:rows.back().hit.time+MARGIN;
-	setTimeRange(bAtEnd?_lastTime-_length:_start, _length);
+	// The space after the last hit is smaller than the visible part
+	setTimeRange(bFollow || bAtEnd?_lastTime-MARGIN+std::min(MARGIN, _length/10)-_length:_start, _length);
 
 	// Hits relative to the previous one
 	_pRetrigItem->trigger = trigger;
@@ -508,6 +511,7 @@ void HitGraphWidget::setTimeRange(double start, double length)
 	_length = std::min(std::max(length, MIN_LENGTH), total);
 	_start = std::max(_firstTime, std::min(start, _firstTime+total-_length));
 	_pPlotTime->setAxisScale(QwtPlot::xBottom, _start, _start+_length);
+	EProPlot::setRightMargin(_pPlotTime, QString::number(int(_lastTime/1000))+".88"); // The graph can be zoomed down to 200 ms
 	updateScrollBar();
 	_pPlotTime->replot();
 }
@@ -584,7 +588,9 @@ bool HitGraphWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 		}
 	case QEvent::MouseButtonDblClick:
 		{
-			setTimeRange(_start+(_length-DEFAULT_LENGTH)/2, DEFAULT_LENGTH);
+			// Like the wheel, the time under the cursor does not move
+			const double time = xMap.invTransform(static_cast<QMouseEvent*>(pEvent)->pos().x());
+			setTimeRange(time-(time-_start)/_length*DEFAULT_LENGTH, DEFAULT_LENGTH);
 			break;
 		}
 	default:

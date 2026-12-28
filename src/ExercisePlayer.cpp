@@ -1,0 +1,486 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#include "ExercisePlayer.h"
+#include "DrumKitMidiMap.h"
+#include "MidiEngine.h"
+#include "MidiMessage.h"
+#include "Pad.h"
+#include "PortMidiLibrary.h"
+
+#include <QtCore/QJsonArray>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+	const int TIMER_PERIOD(30);		// ms
+	const int CLICK_MARGIN(60);		// ms, the first click after the exercise must not be heard
+	const int PEDAL_CC(4);			// Same number for all the drum kits after the engine
+	const int FORMAT_VERSION(1);
+	const size_t MAX_MESSAGES(500000);
+
+	QJsonObject noteToJson(const ScoreMatcher::Expected& note)
+	{
+		return QJsonObject{{"time", note.time}, {"pad", note.padType}, {"hihat", int(note.hiHat)}, {"grace", note.bGrace}};
+	}
+}
+
+std::vector<ScoreMatcher::Hit> ExerciseTake::play(DrumKitMidiMap& rKit, const Slot& slot, int buffer, std::vector<QPoint>* pPedal) const
+{
+	std::vector<ScoreMatcher::Hit> hits;
+	const Slot::Ptr pSlot(new Slot(slot)); // The state of the pedal is in the slot
+	MidiEngine engine; // Never started: nothing is sent
+	pSlot->onDrumKitLoaded(&rKit, "");
+	engine.onDrumKitLoaded(&rKit, "");
+	engine.onSlotChanged(pSlot);
+	engine.onInputBufferChanged(buffer);
+	const auto onMessage = [this, &hits, pPedal](const MidiMessage& message)
+	{
+		if (pPedal && message.isControllerMsg() && message.getOutputNote()==PEDAL_CC)
+		{
+			pPedal->push_back(QPoint(int(message.getTimestamp()), 127-message.getValue()));
+		}
+		ScoreMatcher::Hit hit;
+		if (ScoreMatcher::read(message, hit) && hit.time>=begin-ScoreMatcher::WINDOW && hit.time<=end+ScoreMatcher::WINDOW)
+		{
+			hits.push_back(hit);
+		}
+	};
+	QObject::connect(&engine, &MidiEngine::signalMidiOut, &engine, onMessage);
+	QObject::connect(&engine, &MidiEngine::signalHitIgnored, &engine, onMessage);
+	engine.replay(messages);
+	return hits;
+}
+
+ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>& hits) const
+{
+	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW);
+}
+
+QJsonObject ExerciseTake::toJson() const
+{
+	QJsonArray notes, list;
+	for (const ScoreMatcher::Expected& note : expected) {notes.append(noteToJson(note));}
+	for (const MidiSession::Message& message : messages) {list.append(QJsonArray({message.time, message.status, message.data1, message.data2}));}
+	return QJsonObject{{"format", "eProDrums exercise"}, {"version", FORMAT_VERSION}, {"score", score.toJson()}, {"tempo", tempo},
+		{"begin", begin}, {"end", end}, {"notes", notes}, {"messages", list}};
+}
+
+QString ExerciseTake::fromJson(const QJsonObject& object)
+{
+	if (object["format"].toString()!="eProDrums exercise" || object["version"].toInt()>FORMAT_VERSION)
+	{
+		return QObject::tr("This file is not an exercise of eProDrums, or it comes from a newer version.");
+	}
+	const QString& error = score.fromJson(object["score"].toObject());
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+	tempo = object["tempo"].toDouble();
+	begin = object["begin"].toInt();
+	end = object["end"].toInt();
+	expected.clear();
+	for (const QJsonValue& note : object["notes"].toArray())
+	{
+		expected.push_back(ScoreMatcher::Expected{note["time"].toDouble(), std::clamp(note["pad"].toInt(), int(Pad::UNKNOWN), Pad::TYPE_COUNT-1),
+				Score::HiHat(std::clamp(note["hihat"].toInt(), int(Score::HIHAT_ANY), int(Score::HIHAT_OPEN))), note["grace"].toBool()});
+	}
+	messages.clear();
+	int time = 0;
+	for (const QJsonValue& message : object["messages"].toArray())
+	{
+		time = std::max(time, message[0].toInt()); // Never decreases
+		messages.push_back(MidiSession::Message{time, message[1].toInt() & 0xFF, message[2].toInt() & 0x7F, message[3].toInt() & 0x7F, QString()});
+	}
+	if (expected.empty() || expected.size()%score.getNotes().size()!=0)
+	{
+		return QObject::tr("The notes of this exercise are not complete.");
+	}
+	return QString();
+}
+
+ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObject* pParent):
+	QObject(pParent),
+	_metronome(pMetronome),
+	_pMetronome(pMetronome),
+	_pEngine(pEngine),
+	_state(EMPTY),
+	_bEngine(false),
+	_metronomeDelay(0),
+	_tempo(0),
+	_passCount(0),
+	_startedPasses(0),
+	_bReportDirty(false)
+{
+	_timer.setInterval(TIMER_PERIOD);
+	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
+	connect(pMetronome, &Metronome::signalBeat, this, &ExercisePlayer::onBeat);
+	connect(pMetronome, &Metronome::signalRunning, this, [this](bool state)
+	{
+		if (!state && isPlaying() && _metronome.isUsed()) // The user has stopped the metronome, or it has no sound
+		{
+			stop();
+		}
+	});
+	connect(pEngine, &MidiEngine::signalStarted, this, &ExercisePlayer::stop); // Its clock is not the same
+	connect(pEngine, &MidiEngine::signalStopped, this, &ExercisePlayer::stop);
+}
+
+ExercisePlayer::~ExercisePlayer()
+{
+	_pMetronome->disconnect(this);
+}
+
+void ExercisePlayer::setState(State state)
+{
+	if (state!=_state)
+	{
+		_state = state;
+		emit signalStateChanged();
+	}
+}
+
+void ExercisePlayer::setScore(const Score& score)
+{
+	stop();
+	_score = score;
+	_take = ExerciseTake();
+	_hits.clear();
+	_report = ScoreMatcher::Report();
+	_startedPasses = 0;
+	_state = score.isEmpty() ? EMPTY : READY;
+	emit signalScoreChanged();
+	emit signalStateChanged();
+	emit signalReportChanged();
+}
+
+void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits)
+{
+	stop();
+	const bool bSameScore = &take==&_take || take.score.getSvg()==_score.getSvg();
+	const ExerciseTake newTake = take;
+	_score = newTake.score;
+	_tempo = newTake.tempo;
+	_take = newTake;
+	_hits = hits;
+	_startedPasses = int(_take.expected.size()/_score.getNotes().size());
+	_bEngine = true;
+	_state = FINISHED;
+	_report = _take.compare(_hits);
+	if (!bSameScore)
+	{
+		emit signalScoreChanged();
+	}
+	emit signalStateChanged();
+	emit signalReportChanged();
+}
+
+int ExercisePlayer::getNow() const
+{
+	return _bEngine ? _pEngine->getTime() : int(_clock.elapsed());
+}
+
+bool ExercisePlayer::isEngineRunning() const
+{
+	return _pEngine->isRunning();
+}
+
+double ExercisePlayer::getMeasureDuration() const
+{
+	return _score.getMeasureLength()*4*60000/_tempo;
+}
+
+double ExercisePlayer::getMeasureTime(int measure) const
+{
+	if (_measures.empty())
+	{
+		return getNow()+(measure+1)*getMeasureDuration(); // The sound is not started yet
+	}
+	const int last = int(_measures.size())-1;
+	return measure<=last ? _measures[std::max(0, measure)] : _measures[last]+(measure-last)*getMeasureDuration();
+}
+
+double ExercisePlayer::getTime(int pass, double moment) const
+{
+	const double position = 1+pass*_score.getMeasureCount()+(_score.getOffset()+moment)/_score.getMeasureLength();
+	const int measure = int(std::floor(position+1e-9));
+	const double time = getMeasureTime(measure);
+	return time+(position-measure)*(getMeasureTime(measure+1)-time);
+}
+
+void ExercisePlayer::start(double tempo, int passCount)
+{
+	stop();
+	if (_score.isEmpty())
+	{
+		return;
+	}
+
+	_tempo = std::clamp(tempo, double(MIN_TEMPO), double(MAX_TEMPO));
+	_passCount = passCount;
+	_startedPasses = 0;
+	_measures.clear();
+	_hits.clear();
+	_report = ScoreMatcher::Report();
+	_bReportDirty = false;
+	_take = ExerciseTake();
+	_take.score = _score;
+	_take.tempo = _tempo;
+	_bEngine = _pEngine->isRunning();
+	_clock.start();
+	for (const auto& control : _controls) // The first position of the pedal
+	{
+		MidiSession::Message message = control.second;
+		message.time = getNow();
+		_take.messages.push_back(message);
+	}
+
+	Rhythm rhythm;
+	rhythm.bpm = _tempo;
+	rhythm.beatCount = _score.getBeatCount();
+	rhythm.beatUnit = _score.getBeatUnit();
+	_metronome.start(rhythm);
+	if (!_pMetronome->isRunning())
+	{
+		_metronome.restore();
+		return;
+	}
+	_timer.start();
+	setState(COUNTING);
+	emit signalReportChanged();
+}
+
+void ExercisePlayer::stop()
+{
+	if (isPlaying())
+	{
+		finish();
+	}
+}
+
+void ExercisePlayer::finish()
+{
+	_timer.stop();
+	const bool bPlayed = _state==PLAYING;
+	const int now = getNow();
+	updateReport();
+	_state = bPlayed && _bEngine ? FINISHED : READY; // First: the metronome sends a signal
+	_metronome.restore();
+	if (_state==FINISHED)
+	{
+		_take.begin = int(getTime(0, -_score.getOffset()));
+		_take.end = now;
+		if (_passCount>0)
+		{
+			_take.end = std::min(now, int(getMeasureTime(1+_passCount*_score.getMeasureCount())));
+		}
+
+		// Stopped before the end: the last notes were not played
+		const size_t noteCount = _score.getNotes().size();
+		size_t played = _take.expected.size();
+		if (_take.end>=now)
+		{
+			while (played>0 && _take.expected[played-1].time>now-ScoreMatcher::WINDOW) {--played;}
+		}
+		_take.expected.resize((played+noteCount-1)/noteCount*noteCount);
+		for (size_t i=played; i<_take.expected.size(); ++i)
+		{
+			_take.expected[i].padType = Pad::UNKNOWN; // Not compared
+		}
+		_startedPasses = int(_take.expected.size()/noteCount);
+		if (played==0)
+		{
+			_take = ExerciseTake();
+			_startedPasses = 0;
+			_state = READY;
+		}
+		_report = _take.compare(_hits);
+	}
+	else
+	{
+		_take = ExerciseTake();
+		_startedPasses = 0;
+		_report = ScoreMatcher::Report();
+	}
+	emit signalStateChanged();
+	emit signalReportChanged();
+}
+
+void ExercisePlayer::addPass()
+{
+	const std::vector<Score::Note>& notes = _score.getNotes();
+	for (size_t i=0; i<notes.size(); ++i)
+	{
+		double time = getTime(_startedPasses, notes[i].moment);
+		if (notes[i].bGrace)
+		{
+			time -= ScoreMatcher::GRACE_TIME;
+		}
+		_take.expected.push_back(ScoreMatcher::Expected{time, notes[i].padType, notes[i].hiHat, notes[i].bGrace});
+	}
+	++_startedPasses;
+}
+
+void ExercisePlayer::onBeat(qint64 time, int type)
+{
+	if (isPlaying() && MidiSession::getBeatType(type)==MidiSession::BEAT_MEASURE)
+	{
+		if ((type & MidiSession::BEAT_START)!=0)
+		{
+			_measures.clear();
+		}
+		else if (_measures.empty())
+		{
+			return;
+		}
+		_measures.push_back(getNow()+(time-PortMidiLibrary::now())/1e6+_metronomeDelay);
+	}
+}
+
+void ExercisePlayer::onMidiIn(const MidiMessage& message)
+{
+	const MidiSession::Message raw = {int(message.getTimestamp()), int(message.getStatus()), message.getOriginalNote(), message.getValue(), QString()};
+	if (message.isControllerMsg())
+	{
+		_controls[message.getStatus()<<8 | message.getOriginalNote()] = raw;
+	}
+	if (isPlaying() && _bEngine && _take.messages.size()<MAX_MESSAGES)
+	{
+		_take.messages.push_back(raw);
+		_take.messages.back().time = std::max(raw.time, _take.messages.size()>1 ? _take.messages[_take.messages.size()-2].time : 0);
+	}
+}
+
+void ExercisePlayer::onMessage(const MidiMessage& message)
+{
+	ScoreMatcher::Hit hit;
+	if (isPlaying() && _bEngine && !_measures.empty() && ScoreMatcher::read(message, hit) && hit.time>=getMeasureTime(1)-ScoreMatcher::WINDOW) // Not the hits of the count
+	{
+		_hits.push_back(hit);
+		_bReportDirty = true;
+	}
+}
+
+void ExercisePlayer::updateReport()
+{
+	_bReportDirty = false;
+	if (_bEngine)
+	{
+		_report = ScoreMatcher::compare(_take.expected, _hits, getNow());
+	}
+}
+
+void ExercisePlayer::onTimeout()
+{
+	if (_measures.empty())
+	{
+		return;
+	}
+
+	// The notes of the next repetition are known before their first hit
+	const int now = getNow();
+	while ((_passCount==0 || _startedPasses<_passCount) && now>=getMeasureTime(1+_startedPasses*_score.getMeasureCount())-3*ScoreMatcher::WINDOW)
+	{
+		addPass();
+		_bReportDirty = true;
+	}
+	if (_state==COUNTING && now>=getMeasureTime(1)-ScoreMatcher::WINDOW)
+	{
+		setState(PLAYING);
+	}
+
+	if (_passCount>0)
+	{
+		const double end = getMeasureTime(1+_passCount*_score.getMeasureCount());
+		if (now>=end-CLICK_MARGIN && _metronome.isUsed() && _pMetronome->isRunning())
+		{
+			const State state = _state;
+			_state = READY; // The end of the sound is not a stop from the user
+			_pMetronome->setRunning(false);
+			_state = state;
+		}
+		if (now>=end+2*ScoreMatcher::WINDOW)
+		{
+			finish();
+			return;
+		}
+	}
+	if (_bEngine && (_bReportDirty || (_report.counts[ScoreMatcher::PENDING]>0 && _state==PLAYING)))
+	{
+		updateReport();
+		emit signalReportChanged();
+	}
+}
+
+ExercisePlayer::Position ExercisePlayer::getPosition() const
+{
+	if (!isPlaying())
+	{
+		return Position{0, 0, 0};
+	}
+
+	const double now = getNow();
+	const int beatCount = _score.getBeatCount();
+	const double start = getMeasureTime(1);
+	if (_measures.empty() || now<start)
+	{
+		const double beat = getMeasureDuration()/beatCount;
+		return Position{_measures.empty() ? beatCount : std::clamp(int(std::ceil((start-now)/beat)), 1, beatCount), 0, 0};
+	}
+
+	int measure = int(std::upper_bound(_measures.begin(), _measures.end(), now)-_measures.begin())-1;
+	measure = std::max(1, measure);
+	double position = measure-1+(now-_measures[std::min(measure, int(_measures.size())-1)])/getMeasureDuration();
+	if (measure>=int(_measures.size())) // The click is late
+	{
+		position = (now-start)/getMeasureDuration();
+	}
+	int pass = int(position/_score.getMeasureCount());
+	if (_passCount>0 && pass>=_passCount)
+	{
+		return Position{0, _passCount-1, _score.getLength()};
+	}
+	return Position{0, pass, std::max(0., (position-pass*_score.getMeasureCount())*_score.getMeasureLength()-_score.getOffset())};
+}
+
+std::vector<ScoreMatcher::Result> ExercisePlayer::getLastResults() const
+{
+	const size_t count = _score.getNotes().size();
+	if (_startedPasses==0 || _report.notes.size()<count)
+	{
+		return std::vector<ScoreMatcher::Result>();
+	}
+	const size_t passes = _report.notes.size()/count;
+	std::vector<ScoreMatcher::Result> results(_report.notes.begin()+(passes-1)*count, _report.notes.end());
+	if (passes>1 && isPlaying())
+	{
+		for (size_t i=0; i<count; ++i) // The last repetition stays visible until the notes are played again
+		{
+			if (results[i].status==ScoreMatcher::PENDING)
+			{
+				results[i] = _report.notes[(passes-2)*count+i];
+			}
+		}
+	}
+	return results;
+}
