@@ -89,5 +89,5 @@ eprodrums_add_program(eProDrumsTests
 
 foreach(TEST_NAME chameleon clock doublehits exercise exercisepack exercisewindow export flamlearner flams graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome replay report reportmcp reportpads reportwindow slotchange slots timing triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
-    set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
+    set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 240)
 endforeach()

@@ -667,6 +667,9 @@ MainWindow::~MainWindow()
 	delete _pExercises;
 	_pExercises = nullptr;
 
+	// The views are deleted after the members: a last change of their size must not read the slots
+	listViewSlots->setModel(nullptr);
+
 	// Restoring the std::cout streambuf
 	std::cout.rdbuf(_pOldStreambuf);
 }
