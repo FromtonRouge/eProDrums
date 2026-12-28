@@ -38,7 +38,7 @@ class QTcpSocket;
 class QTimer;
 
 /**
- * Server of the Model Context Protocol (streamable HTTP): an assistant like Claude or Gemini can use some tools.
+ * Server of the Model Context Protocol (streamable HTTP): an assistant like Claude, ChatGPT or Gemini can use some tools.
  * It knows the versions with a session (2025-06-18 and before), and the version 2026-07-28: the assistant can then subscribe to the resources, and to the events
  * with the extension io.modelcontextprotocol/events.
  * Only the programs of this computer can connect, a web page can't.

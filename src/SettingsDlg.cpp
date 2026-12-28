@@ -39,6 +39,13 @@
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollBar>
 #include <QtCore/QTimer>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtWidgets/QCheckBox>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QVBoxLayout>
 
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/bind.hpp>
@@ -65,9 +72,10 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_bKitApplied(false)
 {
 	setupUi(this);
+	createAssistantPage();
 
 	// Setting item index data, same order as SettingIndex
-	const Icons::Type icons[] = {Icons::TRIGGER, Icons::DRUM, Icons::GRAPH, Icons::SLOTS, Icons::GAME};
+	const Icons::Type icons[] = {Icons::TRIGGER, Icons::DRUM, Icons::GRAPH, Icons::SLOTS, Icons::GAME, Icons::ASSISTANT};
 	treeWidget->setRootIsDecorated(false); // No child
 	treeWidget->setIconSize(QSize(18, 18));
 	for (int i=0;i<treeWidget->topLevelItemCount();++i)
@@ -166,6 +174,66 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 SettingsDlg::~SettingsDlg()
 {
 	_connectionToSettings.disconnect();
+}
+
+void SettingsDlg::createAssistantPage()
+{
+	new QTreeWidgetItem(treeWidget, QStringList(tr("Assistant")));
+	QWidget* pPage = new QWidget(this);
+	pPage->setObjectName("pageAssistant");
+	QVBoxLayout* pLayout = new QVBoxLayout(pPage);
+	QLabel* pLabel = new QLabel(tr("An assistant on this computer (Claude, ChatGPT, Gemini...) can use eProDrums with the MCP protocol: exercises, sessions, metronome, settings... "
+			"It can't change your settings or your files without your agreement."), this);
+	pLabel->setWordWrap(true);
+	pLayout->addWidget(pLabel);
+	_pCheckBoxAssistant = new QCheckBox(tr("Connect an assistant"), this);
+	_pCheckBoxAssistant->setObjectName("checkBoxAssistant");
+	pLayout->addWidget(_pCheckBoxAssistant);
+
+	_pAddress = new QWidget(this);
+	QHBoxLayout* pAddress = new QHBoxLayout(_pAddress);
+	pAddress->addWidget(new QLabel(tr("Address:"), this));
+	_pLabelAddress = new QLabel(this);
+	_pLabelAddress->setObjectName("labelAddress");
+	_pLabelAddress->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	pAddress->addWidget(_pLabelAddress);
+	QPushButton* pButtonCopy = new QPushButton(Icons::get(Icons::COPY), tr("Copy Address"), this);
+	pButtonCopy->setObjectName("buttonCopyAddress");
+	pButtonCopy->setAutoDefault(false);
+	connect(pButtonCopy, &QPushButton::clicked, this, [this]() {QGuiApplication::clipboard()->setText(_pLabelAddress->text());});
+	pAddress->addWidget(pButtonCopy);
+	pAddress->addStretch(1);
+	pLayout->addWidget(_pAddress);
+
+	_pCheckBoxDirect = new QCheckBox(tr("It can change the settings without asking"), this);
+	_pCheckBoxDirect->setObjectName("checkBoxAssistantDirect");
+	_pCheckBoxDirect->setToolTip(tr("Unchecked: you accept or reject each change, at the top of the main window.\n"
+			"Checked: the settings are changed at once. eProDrums still asks before it replaces a file or the drum kit"));
+	pLayout->addWidget(_pCheckBoxDirect);
+	_pLabelAssistantError = new QLabel(this);
+	_pLabelAssistantError->setObjectName("labelAssistantError");
+	_pLabelAssistantError->setTextFormat(Qt::PlainText);
+	_pLabelAssistantError->setWordWrap(true);
+	pLayout->addWidget(_pLabelAssistantError);
+	pLayout->addStretch(1);
+	stackedWidget->addWidget(pPage);
+	for (QCheckBox* pCheckBox : {_pCheckBoxAssistant, _pCheckBoxDirect})
+	{
+		connect(pCheckBox, &QCheckBox::clicked, this, [this]() {emit signalAssistant(_pCheckBoxAssistant->isChecked(), _pCheckBoxDirect->isChecked());});
+	}
+	setAssistant(QString(), false);
+}
+
+void SettingsDlg::setAssistant(const QString& address, bool bDirect, const QString& error)
+{
+	const bool bEnabled = !address.isEmpty();
+	_pCheckBoxAssistant->setChecked(bEnabled);
+	_pCheckBoxDirect->setChecked(bDirect);
+	_pCheckBoxDirect->setEnabled(bEnabled);
+	_pLabelAddress->setText(address);
+	_pAddress->setVisible(bEnabled);
+	_pLabelAssistantError->setText(error);
+	_pLabelAssistantError->setVisible(!error.isEmpty());
 }
 
 void SettingsDlg::forwardMidiIn(const MidiMessage& msg)

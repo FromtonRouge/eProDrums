@@ -21,9 +21,13 @@
 #pragma once
 
 #include "ExerciseList.h"
+#include "ExerciseReport.h"
 
 #include <QtWidgets/QTreeWidget>
 
+#include <map>
+#include <set>
+#include <utility>
 #include <vector>
 
 /**
@@ -36,6 +40,8 @@ class ExerciseTree : public QTreeWidget
 signals:
 	void signalMoved(const std::vector<int>& ids, int folder, int position);
 	void signalFilesDropped(const QStringList& paths, int folder, int position);
+	void signalUndo();
+	void signalRedo();
 
 public:
 	explicit ExerciseTree(QWidget* pParent=nullptr);
@@ -43,6 +49,47 @@ public:
 
 	/// The selection does not change if it is still in the list
 	void setList(const ExerciseList& list);
+
+	/// Best attempt of an exercise
+	struct Result
+	{
+		ExerciseReport::Grade	grade;
+		QString					text;
+		bool					bMarked;	///< By the user, see Exercises::setDone()
+	};
+
+	/// Color of each exercise, and number of the ones which are done in each folder
+	void setResults(const std::map<int, Result>& results);
+
+	enum StateFilter
+	{
+		ALL,
+		TO_WORK_ON,		///< Red or orange
+		NOT_PLAYED,
+		DONE
+	};
+
+	/// Hides the other exercises, and opens the folders. They are closed again without a filter
+	/// @param text Words in any order: name, folder, instructions
+	void setFilter(const QString& text, StateFilter state);
+	bool isFiltered() const {return !_words.isEmpty() || _stateFilter!=ALL;}
+
+	/// @return false if the filter hides it, or if it does not exist
+	bool isListed(int id) const {return _listed.count(id)>0;}
+	bool isEmpty() const {return _listed.empty();}	///< No exercise is visible
+
+	/// Their score is being drawn
+	void setDrawnExercises(const std::set<int>& ids);
+
+	/// What can be done with the selection
+	struct Selection
+	{
+		bool	bNotDone;	///< An exercise is not green
+		bool	bMarked;
+		bool	bResult;	///< An exercise is played or marked
+		int		count;		///< Exercises
+	};
+	Selection getSelection() const;
 
 	/// Exercise which is displayed: its name is bold
 	void setCurrentExercise(int id);
@@ -58,6 +105,8 @@ public:
 	std::vector<int> getSelectedIds() const;
 
 protected:
+	virtual bool event(QEvent* pEvent);
+	virtual void keyPressEvent(QKeyEvent* pEvent);
 	virtual void dragEnterEvent(QDragEnterEvent* pEvent);
 	virtual void dragMoveEvent(QDragMoveEvent* pEvent);
 	virtual void dropEvent(QDropEvent* pEvent);
@@ -65,7 +114,25 @@ protected:
 private:
 	void addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& folder);
 	void updateFonts();
+	void updateIcon(QTreeWidgetItem* pItem) const;
+
+	/// Also in the tab, if it is too small for the whole list
+	void showItem(QTreeWidgetItem* pItem);
+	void updateResults();
+
+	/// @param bChanged false: the exercise which is displayed stays visible, even if its state has changed
+	void applyFilter(bool bChanged);
+	bool applyFilter(QTreeWidgetItem* pFolder, bool bChanged, std::set<int>& rListed);
+	bool isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const;
+
+	/// @return Number of exercises in this folder and in its sub-folders, and of the ones which are done
+	std::pair<int, int> updateFolder(QTreeWidgetItem* pFolder);
 
 private:
-	int _current;
+	int						_current;
+	std::map<int, Result>	_results;
+	QStringList				_words;			///< Of the filter
+	StateFilter				_stateFilter;
+	std::set<int>			_listed;		///< Visible exercises
+	std::set<int>			_drawn;			///< See setDrawnExercises()
 };

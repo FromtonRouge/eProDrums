@@ -26,6 +26,7 @@ find_package(Boost REQUIRED COMPONENTS
 
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 set(EPRODRUMS_HEADERS
     AbstractItemModel.h
@@ -46,6 +47,8 @@ set(EPRODRUMS_HEADERS
     DoubleHitLearnDlg.h
     ExerciseList.h
     ExercisePlayer.h
+    ExerciseReport.h
+    ExerciseReportView.h
     Exercises.h
     ExercisesWidget.h
     ExerciseTree.h
@@ -57,6 +60,8 @@ set(EPRODRUMS_HEADERS
     LearnMetronome.h
     Lilypond.h
     LilypondDlg.h
+    MarkdownView.h
+    ProposalBanner.h
     McpServer.h
     PadLabel.h
     FlamLearnDlg.h
@@ -81,6 +86,7 @@ set(EPRODRUMS_HEADERS
     SettingsProposal.h
     SessionReplay.h
     SlotParameter.h
+    Statistics.h
     TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
@@ -174,6 +180,8 @@ set(EPRODRUMS_SOURCES
     DoubleHitLearnDlg.cpp
     ExerciseList.cpp
     ExercisePlayer.cpp
+    ExerciseReport.cpp
+    ExerciseReportView.cpp
     Exercises.cpp
     ExercisesWidget.cpp
     ExerciseTree.cpp
@@ -193,6 +201,8 @@ set(EPRODRUMS_SOURCES
     IntervalLayer.cpp
     Lilypond.cpp
     LilypondDlg.cpp
+    MarkdownView.cpp
+    ProposalBanner.cpp
     McpServer.cpp
     Score.cpp
     ScoreCache.cpp
@@ -202,6 +212,7 @@ set(EPRODRUMS_SOURCES
     SettingsProposal.cpp
     SessionReplay.cpp
     SlotParameter.cpp
+    Statistics.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
@@ -330,6 +341,7 @@ target_link_libraries(eProDrums PRIVATE
     Boost::iostreams
     PortMidi::portmidi
     unofficial::qwt::qwt
+    unofficial::sqlite3::sqlite3
     eProDrumsAudio
 )
 

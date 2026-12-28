@@ -139,6 +139,7 @@ private:
 	void		selectLastSlot();
 	void		openSession(const QString& filePath);
 	void		showSession(const QString& szName);
+	void updateSessionLabel();
 	void saveRecording();
 
 	/// @return Error message, empty if everything which was played is in the list
@@ -158,6 +159,7 @@ private:
 	void		learnHiHat();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
+	void setGraphLanes(bool state);	///< The pads on separate lines, or all together
 	void		showFullScreenScore(bool state);
 	bool		isFullScreenScore() const;
 	void		createSlotModel(const Slot::Ptr& pSlot);
@@ -188,6 +190,9 @@ private:
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;
+	QWidget*				_pWidgetOtherKit;	///< The session was played on another drum kit
+	QLabel*					_pLabelOtherKit;
+	QToolButton*			_pButtonAssistant;	///< Visible if an assistant can connect
 	QTimer*					_pTimerReplay;
 	TimeBar*				_pTimeBar;
 	GlobalShortcuts*		_pGlobalShortcuts;

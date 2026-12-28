@@ -1,10 +1,10 @@
 [
 	{
 		"title": "Drum lessons",
-		"description": "Drum lessons, from the first hit to complete songs. Play 15 minutes each day, one folder after the other.\nStart at the tempo of the score. When 90 % of the notes are right, add 5 bpm, until the goal of the exercise. Then go to the next one.\nThe folder Check your kit is for the settings: play it first with a new drum kit.",
+		"description": "# Drum lessons\nFrom the first note to complete songs. **15 minutes each day** are better than two hours on Sunday.\n\n- Play one folder after the other, and start at the tempo of the score.\n- When **90 %** of the notes are right, add 5 bpm, until the goal of the exercise: its line becomes green. Then go to the next one.\n- You know something already? Right click, *Mark as Done*.\n- *Fills*: one from time to time from the level 2, there is no hurry.\n\n*Check your kit* is optional: its exercises help to set a new drum kit.",
 		"folders": [
 			{
-				"folder": "Check your kit",
+				"folder": "Check your kit (optional)",
 				"exercises": [
 					"4-all-pads",
 					"1-hihat-closed-open",
@@ -18,8 +18,21 @@
 				]
 			},
 			{
-				"folder": "Level 1: first steps",
+				"folder": "Read a drum score",
 				"expanded": true,
+				"exercises": [
+					"read-1-lines",
+					"read-2-measure",
+					"read-3-eighth-notes",
+					"read-4-rests",
+					"read-5-together",
+					"read-6-hi-hat-signs",
+					"read-7-repeat-bars",
+					"read-8-review"
+				]
+			},
+			{
+				"folder": "Level 1: first steps",
 				"exercises": [
 					"level1-01-find-the-beat",
 					"level1-02-rests",
@@ -33,6 +46,19 @@
 					"level1-10-first-beat",
 					"level1-11-first-crash",
 					"level1-12-study"
+				]
+			},
+			{
+				"folder": "Find your way in a score",
+				"exercises": [
+					"way-1-repeats",
+					"way-2-three-or-four-times",
+					"way-3-endings",
+					"way-4-same-measure",
+					"way-5-da-capo",
+					"way-6-dal-segno",
+					"way-7-coda",
+					"way-8-complete-song"
 				]
 			},
 			{
@@ -51,12 +77,74 @@
 					"level2-11-first-accents",
 					"level2-12-study"
 				]
+			},
+			{
+				"folder": "Fills",
+				"folders": [
+					{
+						"folder": "First fills",
+						"exercises": [
+							"fill-first-1-one-beat",
+							"fill-first-2-half-measure",
+							"fill-first-3-question-and-answer",
+							"fill-first-4-the-foot-answers",
+							"fill-first-5-before-the-beat",
+							"fill-first-6-silence"
+						]
+					},
+					{
+						"folder": "Sixteenth notes",
+						"exercises": [
+							"fill-sixteenth-1-one-beat",
+							"fill-sixteenth-2-gallop",
+							"fill-sixteenth-3-leave-space",
+							"fill-sixteenth-4-going-up",
+							"fill-sixteenth-5-three-three-two"
+						]
+					},
+					{
+						"folder": "Accents and ghost notes",
+						"exercises": [
+							"fill-accents-1-moving-accents",
+							"fill-accents-2-ghost-notes",
+							"fill-accents-3-flams",
+							"fill-accents-4-paradiddle"
+						]
+					},
+					{
+						"folder": "Hands and feet",
+						"exercises": [
+							"fill-feet-1-three-against-four",
+							"fill-feet-2-hands-then-feet",
+							"fill-feet-3-triplets",
+							"fill-feet-4-the-foot-pushes"
+						]
+					},
+					{
+						"folder": "Cymbals",
+						"exercises": [
+							"fill-cymbals-1-open-hi-hat",
+							"fill-cymbals-2-crashes-inside",
+							"fill-cymbals-3-crash-before-the-1",
+							"fill-cymbals-4-snare-and-hi-hat"
+						]
+					},
+					{
+						"folder": "Styles",
+						"exercises": [
+							"fill-style-1-shuffle",
+							"fill-style-2-swing",
+							"fill-style-3-funk",
+							"fill-style-4-bossa-nova"
+						]
+					}
+				]
 			}
 		]
 	},
 	{
 		"title": "Rock and metal",
-		"description": "From the first rock beat to the blast beat. You can play a simple beat with a fill? Then you are ready: if not, begin with the Drum lessons.\nStart at the tempo of the score, add 5 bpm when 90 % of the notes are right. Stop if an arm or a leg becomes hard.\nMost of the metal exercises need a double pedal: the list Double pedal teaches it.",
+		"description": "# Rock and metal\nFrom the first rock beat to the blast beat. You can play a simple beat with a fill? Then you are ready: if not, begin with the *Drum lessons*.\n\n- Start at the tempo of the score, add 5 bpm when **90 %** of the notes are right.\n- **Stop** if an arm or a leg becomes hard.\n- Most of the metal exercises need a double pedal: the pack *Double pedal* teaches it.",
 		"folders": [
 			{
 				"folder": "1. Rock",
@@ -76,14 +164,23 @@
 				"exercises": [
 					"rock-sixteenth-bass-drum",
 					"rock-half-time",
-					"rock-big-fills",
 					"rock-stops",
 					"rock-punk",
 					"rock-study"
 				]
 			},
 			{
-				"folder": "3. Metal: the foundations",
+				"folder": "3. Fills",
+				"exercises": [
+					"rock-big-fills",
+					"rock-fill-three-three-two",
+					"rock-fill-flams",
+					"rock-fill-triplets",
+					"metal-fill-over-double-bass"
+				]
+			},
+			{
+				"folder": "4. Metal: the foundations",
 				"exercises": [
 					"metal-gallop",
 					"metal-double-bass-beat",
@@ -92,7 +189,7 @@
 				]
 			},
 			{
-				"folder": "4. Metal: speed",
+				"folder": "5. Metal: speed",
 				"exercises": [
 					"metal-thrash",
 					"metal-hands-and-feet",
@@ -104,7 +201,7 @@
 	},
 	{
 		"title": "Double pedal",
-		"description": "The double pedal, from the first steps of the left foot to the speed. Ten minutes each day are better than two hours on Sunday.\nOn the scores the right foot is in the first space, and the left one is just under it, on the bottom line.\nWarm up with the first folder each time. Start at the tempo of the score, and stop at the first pain.\neProDrums hears one bass drum: it checks the time of each hit, not the foot. Listen to the difference between your two feet.",
+		"description": "# Double pedal\nFrom the first steps of the left foot to the speed. **Ten minutes each day** are better than two hours on Sunday.\n\n- Warm up with the first folder each time. Start at the tempo of the score, and **stop at the first pain**.\n- On the scores the right foot is in the first space, and the left one is just under it, on the bottom line.\n- eProDrums hears one bass drum: it checks the time of each hit, not the foot. *Listen* to the difference between your two feet.",
 		"folders": [
 			{
 				"folder": "1. The left foot",

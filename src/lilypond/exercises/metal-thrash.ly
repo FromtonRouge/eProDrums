@@ -4,17 +4,13 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 100
-    hhc8 <hhc sn> hhc <hhc sn> hhc <hhc sn> hhc <hhc sn> | hhc8 <hhc sn> hhc <hhc sn> hhc <hhc sn> hhc <hhc sn> | hhc8 <hhc sn> hhc <hhc sn> hhc <hhc sn> hhc <hhc sn> | hhc8 <hhc sn> hhc <hhc sn> hhc <hhc sn> hhc <hhc sn> | \break
-    hhc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | \break
-    cymc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | cymc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | cymc1 |
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 100
+    \repeat volta 4 { hhc8 <hhc sn> hhc <hhc sn> hhc <hhc sn> hhc <hhc sn> | \textEndMark "x 4" } \repeat volta 4 { hhc8 sn hhc sn hhc sn hhc sn | \textEndMark "x 4" } \repeat volta 2 { cymc8 sn hhc sn hhc sn hhc sn | hhc8 sn hhc sn hhc sn hhc sn | } cymc1 |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | bd1 |
+    \repeat volta 4 { bd4 bd bd bd | } \repeat volta 4 { bd4 bd bd bd | } \repeat volta 2 { bd4 bd bd bd | bd4 bd bd bd | } bd1 |
     }
   >>
   \layout { }

@@ -40,6 +40,8 @@ class HitHistoryItemModel;
 class Metronome;
 class TriggerItemDelegate;
 class TriggerItemModel;
+class QCheckBox;
+class QLabel;
 class QTimer;
 class Settings;
 class MidiMessage;
@@ -58,7 +60,8 @@ public:
 		SETTING_DRUM_KIT,
 		SETTING_CURVE,
 		SETTING_SLOTS,
-		SETTING_YARG
+		SETTING_YARG,
+		SETTING_ASSISTANT
 	};
 
 signals:
@@ -66,6 +69,9 @@ signals:
 
 	/// See MidiEngine::signalBeat
 	void onBeat(int time, int type, int source);
+
+	/// The user has changed the page of the assistant: it is applied at once, see setAssistant()
+	void signalAssistant(bool bEnabled, bool bDirect);
 
 public:
 	SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* pParent=NULL);
@@ -77,6 +83,10 @@ public:
 	void showHit(const HitHistory::Hit& hit);
 
 	void showPage(SettingIndex page);
+
+	/// @param address Empty if the server is stopped
+	/// @param bDirect The assistant can change the settings without asking
+	void setAssistant(const QString& address, bool bDirect, const QString& error=QString());
 
 	/// Used to learn the double hits
 	void setMetronome(Metronome* pMetronome) {_pMetronome = pMetronome;}
@@ -128,6 +138,14 @@ private Q_SLOTS:
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);
 	void on_radioButtonCustom_toggled(bool checked);
+
+private:
+	void createAssistantPage();
+	QCheckBox*	_pCheckBoxAssistant;
+	QCheckBox*	_pCheckBoxDirect;
+	QWidget*	_pAddress;
+	QLabel*		_pLabelAddress;
+	QLabel*		_pLabelAssistantError;
 
 private:
 

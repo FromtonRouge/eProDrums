@@ -87,6 +87,25 @@ private:
 };
 
 /**
+ * Rhythm of each measure: the time signature and the tempo can change in a score.
+ */
+struct RhythmProgram
+{
+	RhythmProgram(): loopStart(0) {}
+	explicit RhythmProgram(const Rhythm& rhythm): measures(1, rhythm), loopStart(0) {}
+
+	/// @return Index of the rhythm of this measure
+	size_t find(long long measure) const
+	{
+		const long long size = (long long)(measures.size());
+		return size_t(measure<size ? measure : (long long)(loopStart)+(measure-size)%(size-(long long)(loopStart)));
+	}
+
+	std::vector<Rhythm>	measures;	///< At least one
+	size_t				loopStart;	///< After the last measure
+};
+
+/**
  * Computes the sound: the clicks are placed on the exact sample.
  */
 class MetronomeRenderer
@@ -101,7 +120,10 @@ public:
 	MetronomeRenderer();
 
 	/// Used from the next click, a new time signature begins with a new measure
-	void setRhythm(const Rhythm& rhythm);
+	void setRhythm(const Rhythm& rhythm) {setProgram(RhythmProgram(rhythm));}
+
+	/// Same thing with the rhythm of each measure since the start. The midi clock only uses the first one
+	void setProgram(const RhythmProgram& program);
 
 	/// Used at once
 	void setSounds(const MetronomeSounds& sounds) {_sounds = sounds;}
@@ -126,9 +148,12 @@ private:
 	/// @return The sound of a click, and its type for the handler
 	std::pair<Sound, int> play(const Rhythm::Click& click, long long measure);
 	void mix(float* pSamples, int count, int rate, NewSounds& rNewSounds);
+	void changeRhythm(size_t index);
 
 private:
-	Rhythm				_rhythm;
+	RhythmProgram		_program;
+	std::vector<std::vector<Rhythm::Click>> _clicks;	///< Of each rhythm of the program
+	Rhythm				_rhythm;	///< Of the current measure
 	std::vector<Rhythm::Click> _measure;	///< Clicks of the rhythm
 	MetronomeSounds		_sounds;
 	MeasureMuter		_muter;
@@ -163,8 +188,20 @@ public:
 	virtual ~Metronome();
 
 	bool isRunning() const {return _bRunning;}
+
+	/// What is played
 	const Rhythm& getRhythm() const {return _rhythm;}
+
+	/// What the user has chosen, not the same thing while the metronome is lent
+	const Rhythm& getUserRhythm() const {return _userRhythm;}
 	void setRhythm(const Rhythm& rhythm);
+
+	/// @return What must be played now, called again when the user changes the rhythm
+	typedef std::function<RhythmProgram(const Rhythm& userRhythm)> Borrower;
+
+	/// Something else gives the rhythm until takeBack(): an exercise... See LearnMetronome
+	void lend(const Borrower& borrower);
+	void takeBack() {lend(Borrower());}
 
 	const MetronomeSounds& getSounds() const {return _sounds;}
 	void setSounds(const MetronomeSounds& sounds);
@@ -190,6 +227,7 @@ private slots:
 
 private:
 	void openOutput();
+	void updateRhythm();
 	void resetRenderer(); ///< _mutex must be locked
 
 	/// Silent at once, closed in another thread
@@ -202,7 +240,10 @@ private:
 	bool							_bFirstBeat;	///< The next beat is the first one after a start
 	double							_tempo;		///< Last one sent by signalTempo()
 	QTimer							_clockTimer;///< Detects the end of the clock
+	Rhythm							_userRhythm;
 	Rhythm							_rhythm;
+	RhythmProgram					_program;
+	Borrower						_borrower;
 	MetronomeSounds					_sounds;
 	std::vector<std::future<void>>	_closings;	///< Closing a device is slow, it must not delay the hits
 	std::mutex						_mutex;		///< Protects _run, the clock and the renderer

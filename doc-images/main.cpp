@@ -49,7 +49,7 @@ namespace
 		const QByteArray& svg = score.getSvg();
 		const bool bLeftFoot = score.source.contains("bda");
 		const auto check = [&errors](bool bRight, const char* pText) {if (!bRight && !errors.contains(pText)) {errors << pText;}};
-		check(score.getNotes().size()>=25 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty(), "too short, or without a tempo or a text");
+		check(score.getNotes().size()>=15 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty(), "too short, or without a tempo or a text");
 		check(svg.contains("aria-label=\"snare\"") || svg.contains("aria-label=\"hi-hat") || svg.contains("aria-label=\"b"), "no legend");
 		check(!svg.contains("<text"), "text without its font");
 		check(bLeftFoot==svg.contains("aria-label=\"bd left"), "no left foot in the legend");
@@ -75,7 +75,8 @@ namespace
 		}
 
 		const QRegularExpressionMatch goal = QRegularExpression("Goal: 9\\d % at (\\d+) bpm").match(score.instructions);
-		check(goal.hasMatch() ? goal.captured(1).toInt()>score.getTempo() : name.at(0).isDigit(), "no goal, or slower than the beginning");
+		const bool bReading = name.startsWith("read-") || name.startsWith("way-"); // Not to become faster
+		check(goal.hasMatch() ? goal.captured(1).toInt()+(bReading ? 1 : 0)>score.getTempo() : name.at(0).isDigit(), "no goal, or slower than the beginning");
 		return errors.join(", ");
 	}
 
@@ -88,6 +89,7 @@ namespace
 		for (const QString& name : dir.entryList({filter+".ly"}, QDir::Files, QDir::Name))
 		{
 			QFile file(dir.filePath(name));
+			int measureCount = 0;
 			QString error = file.open(QIODevice::ReadOnly) ? QString() : file.errorString();
 			if (error.isEmpty())
 			{
@@ -98,11 +100,12 @@ namespace
 				lilypond.draw(texts.source, texts.title, texts.instructions, dir.path(), [&](const Score& score, const QString& drawError)
 				{
 					error = drawError.isEmpty() ? checkExercise(score, name) : drawError;
+					measureCount = score.getMeasureCount();
 					QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
 				});
 				loop.exec();
 			}
-			std::cerr << name.toStdString() << ": " << (error.isEmpty() ? "right" : error.toStdString()) << std::endl;
+			std::cerr << name.toStdString() << ": " << (error.isEmpty() ? "right" : error.toStdString()) << ", " << measureCount << " measures played" << std::endl;
 			bRight = bRight && error.isEmpty();
 		}
 		return bRight;

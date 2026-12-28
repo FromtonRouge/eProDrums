@@ -24,6 +24,10 @@
     "qwt",
     "portmidi",
     "miniaudio",
+    {
+      "name": "sqlite3",
+      "default-features": false
+    },
     "boost-filesystem",
     "boost-serialization",
     "boost-thread",

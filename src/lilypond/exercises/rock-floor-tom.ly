@@ -4,19 +4,14 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 85
-    tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | \break
-    hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \break
-    tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | tomfl8 tomfl <tomfl sn> tomfl sn16 sn sn sn tomfl tomfl tomfl tomfl | \break
-    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc |
-    \bar "|."
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 85
+    \repeat volta 4 { tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | \textEndMark "x 4" } \repeat volta 4 { hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \textEndMark "x 4" } \repeat volta 3 { tomfl8 tomfl <tomfl sn> tomfl tomfl tomfl <tomfl sn> tomfl | \textEndMark "x 3" } tomfl8 tomfl <tomfl sn> tomfl \oneVoice \stemUp sn8 sn16 sn tomfl8 <sn tomfl> \voiceOne | \break
+    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \repeat volta 2 { hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | }
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd4 s bd s | bd4 s bd s | bd4 s bd s | bd4 s bd s |
-    bd4 s bd8 bd s4 | bd4 s bd8 bd s4 | bd4 s bd8 bd s4 | bd4 s bd8 bd s4 |
-    bd4 s bd s | bd4 s bd s | bd4 s bd s | bd4 s s2 |
-    bd4 s bd8 bd s4 | bd4 s bd8 bd s4 | bd4 s bd8 bd s4 | bd4 s bd8 bd s4 |
+    \repeat volta 4 { bd4 s bd s | } \repeat volta 4 { bd4 s bd8 bd s4 | } \repeat volta 3 { bd4 s bd s | } bd4 s s2 |
+    bd4 s bd8 bd s4 | bd4 s bd8 bd s4 | \repeat volta 2 { bd4 s bd8 bd s4 | }
     }
   >>
   \layout { }

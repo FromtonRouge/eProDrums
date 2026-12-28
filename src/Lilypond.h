@@ -70,6 +70,9 @@ public:
 	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback);
 	void cancel();
 
+	/// Error message of a cancelled drawing
+	static QString getCancelText();
+
 private:
 	void start();
 	void onFinished(int exitCode);

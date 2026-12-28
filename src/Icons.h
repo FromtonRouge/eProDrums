@@ -63,6 +63,11 @@ namespace Icons
 		GRAPH,
 		SLOTS,
 		GAME,
+		EDIT,
+		ASSISTANT,
+		PREVIOUS,
+		NEXT,
+		WAIT,
 		TYPE_COUNT
 	};
 

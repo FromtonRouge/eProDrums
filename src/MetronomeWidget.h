@@ -69,9 +69,23 @@ public:
 	/// Patterns changed by the user, for each time signature. No signal is emitted
 	void setPatterns(const QVariantMap& patterns);
 
+	/// @return Pattern chosen by the user for this time signature, empty for the default one
+	QString getPattern(int beatCount, int beatUnit) const;
+
 	/// Same thing as the user in all the controls. An empty pattern keeps the one of this time signature
 	void setRhythm(const Rhythm& rhythm);
 	void setSounds(const MetronomeSounds& sounds);
+
+	/**
+	 * An exercise uses the metronome: its tempo and its time signature are displayed, and the user can't change them. The clicks, the volume
+	 * and the sounds are still the ones of the user. No signal is emitted.
+	 * @param pRhythm Null when the exercise is finished: the tempo of the user comes back
+	 */
+	void showExercise(const Rhythm* pRhythm);
+	bool isExercise() const {return _bExercise;}
+
+	/// @return What is displayed, not the choice of the user during an exercise
+	Rhythm readRhythm() const;
 	void useSong() {onUseSong();}	///< Its rhythm must be valid
 	void showSounds() {onSounds();}
 
@@ -134,7 +148,8 @@ private slots:
 	void onUseSong();
 
 private:
-	Rhythm readRhythm() const;
+	Rhythm readUserRhythm() const;
+	void showRhythm(const Rhythm& rhythm);
 	void showPattern();
 	void showTempo();
 	void showSong();
@@ -161,6 +176,8 @@ private:
 	ClickPatternWidget*	_pPattern;
 	QVariantMap			_patterns;
 	bool				_bCompound;		///< Last time signature
+	bool				_bExercise;
+	std::unique_ptr<Rhythm> _pUserRhythm;	///< Tempo and time signature of the user during an exercise
 	QCheckBox*			_pCheckBoxSound;
 	QLabel*				_pLabelVolume;
 	QComboBox*			_pComboBoxMuting;

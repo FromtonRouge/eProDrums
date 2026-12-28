@@ -22,26 +22,30 @@
 
 #include "ExercisePlayer.h"
 #include "ExerciseTree.h"
-#include "SettingsProposal.h"
 
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
+#include <map>
+#include <set>
 #include <vector>
 
 class QAction;
+class MarkdownView;
 class QCheckBox;
-class QGroupBox;
+class QComboBox;
 class QLabel;
+class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
+class QToolButton;
 
 /**
- * Tab of the exercises: list in folders, tempo, result, settings proposed for the last result, and connection of an assistant.
+ * Tab of the exercises: list in folders with its description and its search, tempo and result.
  */
 class ExercisesWidget : public QWidget
 {
@@ -57,7 +61,18 @@ signals:
 	void signalMoved(const std::vector<int>& ids, int folder, int position);
 	void signalRemove(const std::vector<int>& ids);
 	void signalExpanded(int id, bool bExpanded);
-	void signalDescriptionChanged(const QString& text);
+	void signalMarkDone(const std::vector<int>& ids, bool bDone);
+	void signalReset(const std::vector<int>& ids);
+	void signalUndo();
+	void signalRedo();
+	void signalNext();
+	void signalPrevious();
+	void signalNeighborsChanged();
+	void signalPlayTextChanged();
+	void signalFilterChanged();
+	void signalDescriptionChanged(const QString& text);	///< While the user writes
+	void signalDescriptionFinished();
+	void signalDescriptionFolded(bool bFolded);
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
@@ -73,10 +88,8 @@ signals:
 	void signalPlay(int tempo, int repeatCount);
 	void signalTempoChanged(int tempo);
 	void signalFindSettings();
-	void signalProposal(bool bAccepted);
 	void signalLiveColors(bool);
-	void signalAssistant(bool);
-	void signalAssistantDirect(bool);
+	void signalDrumCommands(bool);
 
 public:
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
@@ -84,6 +97,33 @@ public:
 
 	void setList(const ExerciseList& list);
 	void setDescription(const QString& text);
+
+	void setDescriptionFolded(bool bFolded);
+
+	/// Texts of the commands, empty if there is nothing to undo or to redo
+	void setUndo(const QString& undoText, const QString& redoText);
+
+	/// Names of the exercises around the current one, empty if there is none
+	void setNeighbors(const QString& previous, const QString& next);
+	const QString& getPreviousName() const {return _previousName;}
+	const QString& getNextName() const {return _nextName;}
+
+	/// @param text When the user has chosen some bars, empty for the whole exercise
+	void setPlayText(const QString& text);
+	QString getPlayText() const;	///< Without the pad
+
+	/// Pads which can be hit instead of a click on the buttons, and best thing to do now
+	void setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest);
+
+	/// In the place of the result when there is none
+	void setGoal(const QString& text);
+
+	/// Exercises whose score is being drawn, or waits for it
+	void setDrawnExercises(const std::set<int>& ids) {_pTree->setDrawnExercises(ids);}
+
+	/// @return false if the search hides this exercise
+	bool isListed(int id) const {return _pTree->isListed(id);}
+	void clearFilter();
 
 	/// @param id ExerciseList::ROOT if there is none
 	void setCurrentExercise(int id);
@@ -102,6 +142,13 @@ public:
 	/// @param fileName Empty to hide the message
 	void showSourceChanged(const QString& fileName);
 
+	/// Best attempts, by id
+	void setResults(const std::map<int, ExerciseTree::Result>& results);
+
+	/// Some pads are used as buttons at the end of an exercise
+	void setDrumCommands(bool state);
+	bool isDrumCommands() const;
+
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
 	void setRepeatCount(int count);	///< 0: until Stop
@@ -112,6 +159,7 @@ public:
 	/// @return Rich text, empty if there is no result
 	QString getResultText() const;
 
+	/// The assistant shows a score, or a score is drawn again
 	/// @param message Empty if nothing is in progress
 	void setProgress(const QString& message);
 
@@ -122,19 +170,7 @@ public:
 	void showDrawingResult(const QString& text, bool bHide);
 	void hideDrawing();
 
-	/// Replaces the previous one
-	/// @param text Rich text
-	/// @param bWait The buttons wait a little: a double click on the previous proposal must not accept this one
-	void showProposal(const QString& title, const QString& text, bool bWait=false);
-	void hideProposal();
-
-	/// @param address Empty if the server is stopped
-	void setAssistant(bool bEnabled, const QString& address);
-
-	/// The assistant can change the settings without asking
-	void setAssistantDirect(bool state);
-
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value, and keys of the search
 
 public slots:
 	/// Starts or stops the exercise
@@ -142,6 +178,12 @@ public slots:
 
 private:
 	void createList();
+	void createDescription();
+	void createFilter();
+	void updateFilter();
+	void editDescription(bool state);
+	void updateNeighbors();
+	void updatePlay();
 	void showListMenu(const QPoint& position);
 	void updateDescriptionHeight();
 	void onScoreChanged();
@@ -154,11 +196,31 @@ private:
 	QLabel*			_pLabelList;
 	QPushButton*	_pButtonFolder;
 	QPushButton*	_pButtonList;
-	QPlainTextEdit*	_pEditDescription;
+	QToolButton*	_pButtonFold;
+	QWidget*		_pDescription;
+	MarkdownView*	_pViewDescription;
+	QPlainTextEdit*	_pEditDescription;	///< Markdown text
+	QToolButton*	_pButtonEdit;
+	QLineEdit*		_pEditSearch;
+	QComboBox*		_pComboBoxState;
+	QLabel*			_pLabelNoExercise;
 	QMenu*			_pMenuRecent;
 	QMenu*	_pMenuAddProvided;	///< Lists of eProDrums
 	QAction*		_pActionRename;
 	QAction*		_pActionRemove;
+	QAction*		_pActionUndo;
+	QAction*		_pActionRedo;
+	QPushButton*	_pButtonPrevious;
+	QPushButton*	_pButtonNext;
+	QString			_previousName;
+	QString			_nextName;
+	QString			_playText;
+	QString			_playPad;
+	QString			_nextPad;
+	bool			_bPlayBest;
+	bool			_bNextBest;
+	QString			_goal;
+	QString			_resultText;
 	QWidget*		_pSourceChanged;
 	QLabel*			_pLabelSourceChanged;
 	int				_current;
@@ -172,16 +234,11 @@ private:
 	QSpinBox*		_pSpinBoxTempo;
 	QSpinBox*		_pSpinBoxRepeat;
 	QCheckBox*		_pCheckBoxColors;
+	QCheckBox*		_pCheckBoxCommands;
 	QPushButton*	_pButtonPlay;
 	QLabel*			_pLabelResult;
 	QTableWidget*	_pTable;
 	QPushButton*	_pButtonFind;
 	QPushButton*	_pButtonSave;
-	QGroupBox*		_pGroupProposal;
-	QLabel*			_pLabelProposal;
-	QCheckBox*		_pCheckBoxAssistant;
-	QCheckBox*		_pCheckBoxDirect;
-	QLabel*			_pLabelAddress;
-	QPushButton*	_pButtonCopy;
 	bool			_bBusy;
 };

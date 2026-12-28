@@ -3,11 +3,8 @@
 \version "2.24.0"
 \score {
   \new DrumStaff \drummode {
-    \numericTimeSignature \time 4/4 \tempo 4 = 60 \override TextScript.font-size = #-1 \override TextScript.staff-padding = #3
-    hhc4 hhc hhc hhc | hhc4 hhc hhc hhc | hhc4 hhc hhc hhc | hhc4 hhc hhc hhc | \break
-    hhc8 hhc hhc hhc hhc hhc hhc hhc | hhc8 hhc hhc hhc hhc hhc hhc hhc | hhc8 hhc hhc hhc hhc hhc hhc hhc | hhc8 hhc hhc hhc hhc hhc hhc hhc | \break
-    hhc4 hhc hhc8 hhc hhc hhc | hhc4 hhc hhc8 hhc hhc hhc | hhc8 hhc hhc hhc hhc hhc hhc hhc | hhc8 hhc hhc hhc hhc hhc hhc hhc |
-    \bar "|."
+    \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    \repeat volta 4 { hhc4 hhc hhc hhc | \textEndMark "x 4" } \repeat volta 4 { hhc8 hhc hhc hhc hhc hhc hhc hhc | \textEndMark "x 4" } \repeat volta 2 { hhc4 hhc hhc8 hhc hhc hhc | } \repeat volta 2 { hhc8 hhc hhc hhc hhc hhc hhc hhc | }
   }
   \layout { }
 }

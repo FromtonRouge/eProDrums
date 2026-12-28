@@ -28,6 +28,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -61,6 +62,12 @@ public:
 		QString				path;		///< LilyPond file which was drawn, empty if there is none
 		QString				digest;		///< Of the content of this file
 		int					repeatCount;
+		qint64				attemptId;	///< Of the last result in the Statistics, 0 if it is not there
+		ExerciseTake		oldTake;	///< Last result before "Reset the Result"
+		qint64				oldAttemptId;
+
+		/// @return Same key for the same music, even with another name or in another list
+		QString getKey() const;
 
 		/// Reads the texts, and the drawing if LilyPond has already drawn it: the score is empty if it has not
 		/// @return Error message, empty if the score can be drawn
@@ -83,6 +90,20 @@ public:
 	static const int END = -1;		///< Position after the last one
 
 	static const char* const SUFFIX;	///< Of the files, without the dot
+	static const char* const OLD_SUFFIX;	///< They can still be opened
+
+	/// @return true if it is the name of a file of exercises
+	static bool isListFile(const QString& path);
+
+	/// Name and place of all the nodes, without their content
+	struct Shape
+	{
+		int					id;
+		QString				name;
+		std::vector<Shape>	children;
+	};
+
+	typedef std::map<int, Node::Ptr> Nodes;	///< By id
 
 public:
 	ExerciseList();
@@ -103,8 +124,13 @@ public:
 	/// @return Error message, empty if they are moved
 	QString move(const std::vector<int>& ids, int folder, int position=END);
 
-	/// @return What was removed, null if it does not exist
-	Node::Ptr remove(int id);
+	/// @param[in,out] rOthers Receives what was removed, see setShape()
+	void remove(int id, Nodes& rOthers);
+
+	Shape getShape() const;
+
+	/// @param[in,out] rOthers Nodes which are not in the list. They come back if they are in this shape, and the ones which are not in it anymore are added
+	void setShape(const Shape& shape, Nodes& rOthers);
 
 	/// Titles of the lists of eProDrums, the first one is the default one
 	static QStringList getProvidedLists();
@@ -142,6 +168,18 @@ public:
 private:
 	/// @return Id of the folder with this name, created if it does not exist
 	int getFolder(const QString& name, int parent, bool bExpanded);
+
+	/// @return What was removed, null if it does not exist
+	Node::Ptr remove(int id);
+
+	/// The folder and its content are not in a list anymore
+	static void separate(Node::Ptr pNode, Nodes& rNodes);
+	static Shape getShape(const Node& node);
+	static void setShape(Node& rFolder, const Shape& shape, Nodes& rNodes);
+
+	/// @return true if all the exercises are in nodes
+	static bool hasAll(const QJsonArray& folders, const std::vector<Node*>& nodes);
+	bool addFolders(const QJsonArray& folders, int parent, const std::vector<Node*>& nodes);
 
 	static int count(const Node& node);
 	static int getDepth(const Node& node);			///< 0 for the first level

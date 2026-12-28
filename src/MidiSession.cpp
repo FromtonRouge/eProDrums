@@ -36,7 +36,7 @@
 
 static const char* CSV_HEADER = "time_ms,status,data1,data2";
 
-static bool isHit(const MidiSession::Message& message)
+bool MidiSession::isHit(const Message& message)
 {
 	return (message.status & 0xF0)==0x90 && message.data2>0;
 }

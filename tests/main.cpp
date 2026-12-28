@@ -59,6 +59,7 @@ int main(int argc, char** argv)
 	QSettings().setValue("DrumKitConfigFile", ""); // Default drum kit
 	QSettings().setValue("ExerciseList/Copy", settingsDir.filePath("last.exerciselist")); // The tests run at the same time
 	QSettings().setValue("ExerciseList/Cache", settingsDir.filePath("scores"));
+	QSettings().setValue("StatisticsFile", settingsDir.filePath("statistics.db"));
 	QSettings().setValue("LilypondProgram", QCoreApplication::applicationFilePath());
 	ScoreCache::setDirectory(settingsDir.filePath("scores"));
 	FakeLilypond::fillCache();

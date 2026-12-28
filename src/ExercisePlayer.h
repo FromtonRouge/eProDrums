@@ -32,6 +32,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QTimer>
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -44,16 +45,27 @@ class MidiMessage;
  */
 struct ExerciseTake
 {
-	ExerciseTake(): tempo(0), begin(0), end(0) {}
+	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1) {}
 
 	Score								score;
 	double								tempo;		///< Quarter notes per minute
 	int									begin;		///< In ms, end of the count
 	int									end;
-	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions, sorted by time
+	int									firstMeasure;	///< Of the performance, from 0
+	int									lastMeasure;	///< -1 if the whole score was played
+	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions of all the notes. The ones which were not played have no pad
 	MidiSession::List					messages;	///< Received from the drum kit
 
 	bool isEmpty() const {return expected.empty();}
+
+	/// Only some measures were played
+	bool isPractice() const {return lastMeasure>=0;}
+
+	/// @return true if the note must be played
+	bool contains(const Score::Note& note) const;
+
+	/// @return Number of complete repetitions
+	int getPassCount() const;
 
 	/**
 	 * Real engine with a copy of the slot, nothing is sent to the game.
@@ -81,6 +93,7 @@ signals:
 	void signalScoreChanged();
 	void signalStateChanged();
 	void signalReportChanged();
+	void signalRhythmChanged(); ///< While playing, see getRhythm()
 
 public:
 	enum State
@@ -112,16 +125,28 @@ public:
 	/// The result of another day, with its score
 	void setTake(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits);
 
-	/// @param passCount Repetitions of the whole exercise, 0 to play until stop()
-	void start(double tempo, int passCount);
+	/// @param passCount Repetitions, 0 to play until stop()
+	/// @param firstMeasure Of the performance, from 0
+	/// @param lastMeasure -1 to play the whole exercise
+	void start(double tempo, int passCount, int firstMeasure=0, int lastMeasure=-1);
 	void stop();
 
 	/// Time added to the clicks, see Settings::getMetronomeDelay()
 	void setMetronomeDelay(int delay) {_metronomeDelay = delay;}
 
+	/// Clicks chosen by the user for each time signature, empty for the default ones
+	typedef std::function<QString(int beatCount, int beatUnit)> PatternFunction;
+	void setPatternFunction(const PatternFunction& getPattern) {_getPattern = getPattern;}
+
 	State getState() const {return _state;}
 	bool isPlaying() const {return _state==COUNTING || _state==PLAYING;}
 	Position getPosition() const;
+
+	/// Tempo and time signature of the measure being played
+	const Rhythm& getRhythm() const {return _rhythm;}
+
+	/// Only some measures are played
+	bool isPractice() const {return _take.isPractice();}
 
 	/// The hits of the drum kit are received
 	bool isCompared() const {return _bEngine;}
@@ -147,9 +172,16 @@ private slots:
 
 private:
 	int getNow() const;
-	double getMeasureDuration() const;
+	int getMeasure(double now) const;			///< From 1, 0 for the count
+	Rhythm createRhythm(int measure) const;		///< Without the choices of the user
+	RhythmProgram createProgram(const Rhythm& userRhythm) const;
+	int getScoreMeasure(int measure) const;		///< Index in the score, the count is like the first one
+	double getTheoreticalTime(int measure) const;
 	double getMeasureTime(int measure) const;	///< The measure 0 is the count
 	double getTime(int pass, double moment) const;
+	int getPassLength() const;					///< In measures
+	double getFirstMoment() const;
+	double getLastMoment() const;
 	void addPass();
 	void finish();
 	void updateReport();
@@ -165,9 +197,13 @@ private:
 	QElapsedTimer		_clock;			///< Without the engine
 	QTimer				_timer;
 	int					_metronomeDelay;
-	double				_tempo;
+	double				_tempo;			///< At the beginning of the score
+	double				_countDuration;	///< In ms
+	std::vector<double>	_passTimes;		///< Beginning of each measure which is played, and end of the last one
+	PatternFunction		_getPattern;
 	int					_passCount;
 	int					_startedPasses;	///< Their notes are expected
+	Rhythm				_rhythm;
 	std::vector<double>	_measures;		///< Times of the first beats, the count included
 	std::vector<ScoreMatcher::Hit> _hits;
 	ScoreMatcher::Report _report;

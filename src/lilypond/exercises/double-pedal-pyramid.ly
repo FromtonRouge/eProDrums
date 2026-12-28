@@ -4,18 +4,16 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 60
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
+    \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | } cymr4 <cymr sn> cymr <cymr sn> | \break
     cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd8 bda bd bda bd bda bd bda | \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } |
-    \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda |
+    bd8 bda bd bda bd bda bd bda | \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda |
+    \repeat volta 2 { \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } \tuplet 6/4 { bd16 bda bd bda bd bda } | } bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda |
     \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } \tuplet 3/2 { bd8 bda bd } \tuplet 3/2 { bda8 bd bda } | bd8 bda bd bda bd bda bd bda |
     }
   >>

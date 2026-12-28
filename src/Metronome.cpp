@@ -80,7 +80,9 @@ std::vector<Rhythm::Click> Rhythm::getClicks() const
 }
 
 MetronomeRenderer::MetronomeRenderer():
-	_measure(_rhythm.getClicks()),
+	_program(Rhythm()),
+	_clicks(1, Rhythm().getClicks()),
+	_measure(_clicks.front()),
 	_measureIndex(0),
 	_nextClick(0),
 	_wait(0.1), // The first click must not be cut by the start of the device
@@ -89,10 +91,15 @@ MetronomeRenderer::MetronomeRenderer():
 {
 }
 
-void MetronomeRenderer::setRhythm(const Rhythm& rhythm)
+void MetronomeRenderer::setProgram(const RhythmProgram& program)
 {
 	const double EPSILON = 1e-6;
-	const std::vector<Rhythm::Click> measure = rhythm.getClicks();
+	_program = program;
+	_clicks.clear();
+	for (const Rhythm& rhythm : _program.measures) {_clicks.push_back(rhythm.getClicks());}
+	const size_t index = _program.find(_measureIndex);
+	const Rhythm rhythm = _program.measures[index];
+	const std::vector<Rhythm::Click> measure = _clicks[index];
 	if (rhythm.beatCount!=_rhythm.beatCount || rhythm.beatUnit!=_rhythm.beatUnit)
 	{
 		_nextClick = 0;
@@ -114,11 +121,21 @@ void MetronomeRenderer::setRhythm(const Rhythm& rhythm)
 			const bool bNextMeasure = int(beat)>=rhythm.beatCount;
 			_measureIndex += bNextMeasure;
 			_nextClick = bNextMeasure ? 0 : find(beat);
+			if (bNextMeasure)
+			{
+				changeRhythm(_program.find(_measureIndex));
+				return;
+			}
 		}
 	}
-	_muter.setMuting(rhythm.muting);
-	_rhythm = rhythm;
-	_measure = measure;
+	changeRhythm(index);
+}
+
+void MetronomeRenderer::changeRhythm(size_t index)
+{
+	_rhythm = _program.measures[index];
+	_measure = _clicks[index];
+	_muter.setMuting(_rhythm.muting);
 }
 
 std::pair<MetronomeRenderer::Sound, int> MetronomeRenderer::play(const Rhythm::Click& click, long long measure)
@@ -133,7 +150,7 @@ void MetronomeRenderer::render(float* pSamples, int count, int rate, const Click
 	NewSounds newSounds;
 	while (_wait*rate+0.5<count) // Rounded to the nearest sample
 	{
-		const Rhythm::Click& click = _measure[_nextClick];
+		const Rhythm::Click click = _measure[_nextClick];
 		const int offset = std::max(0, int(_wait*rate+0.5));
 		const std::pair<Sound, int> sound = play(click, _measureIndex);
 		newSounds.push_back(std::make_pair(offset, sound.first));
@@ -142,6 +159,10 @@ void MetronomeRenderer::render(float* pSamples, int count, int rate, const Click
 		_measureIndex += _nextClick==0;
 		const double nextPosition = _nextClick==0 ? _rhythm.beatCount : _measure[_nextClick].position;
 		_wait += (nextPosition-click.position)*_rhythm.getBeatLength();
+		if (_nextClick==0 && _program.measures.size()>1)
+		{
+			changeRhythm(_program.find(_measureIndex));
+		}
 	}
 	_wait -= double(count)/rate;
 	mix(pSamples, count, rate, newSounds);
@@ -231,6 +252,7 @@ Metronome::Metronome(QObject* pParent): QObject(pParent),
 	_bClockMode(false),
 	_bFirstBeat(false),
 	_tempo(0),
+	_program(_rhythm),
 	_run(0)
 {
 	_clockTimer.setInterval(100);
@@ -261,9 +283,23 @@ void Metronome::closeOutput()
 
 void Metronome::setRhythm(const Rhythm& rhythm)
 {
-	_rhythm = rhythm;
+	_userRhythm = rhythm;
+	updateRhythm();
+}
+
+void Metronome::lend(const Borrower& borrower)
+{
+	_borrower = borrower;
+	updateRhythm();
+}
+
+void Metronome::updateRhythm()
+{
+	const RhythmProgram program = _borrower ? _borrower(_userRhythm) : RhythmProgram(_userRhythm);
+	_rhythm = program.measures.front();
 	std::lock_guard<std::mutex> lock(_mutex);
-	_renderer.setRhythm(rhythm);
+	_program = program;
+	_renderer.setProgram(program);
 }
 
 void Metronome::setSounds(const MetronomeSounds& sounds)
@@ -276,7 +312,7 @@ void Metronome::setSounds(const MetronomeSounds& sounds)
 void Metronome::resetRenderer()
 {
 	_renderer = MetronomeRenderer();
-	_renderer.setRhythm(_rhythm);
+	_renderer.setProgram(_program);
 	_renderer.setSounds(_sounds);
 }
 

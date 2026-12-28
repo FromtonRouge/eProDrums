@@ -103,6 +103,7 @@ public:
 
 	const List& getMessages() const {return _messages;}
 	size_t getHitCount() const;
+	static bool isHit(const Message& message);
 
 	/**
 	 * @return true if some messages were received since the last save

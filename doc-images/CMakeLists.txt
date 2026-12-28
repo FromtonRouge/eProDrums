@@ -6,6 +6,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets Svg PrintSuppo
 find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono program_options iostreams)
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 eprodrums_add_program(eProDrumsDocImages
     Diagrams.cpp

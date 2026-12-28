@@ -25,15 +25,21 @@
 #include "ExerciseList.h"
 #include "McpServer.h"
 #include "SettingsProposal.h"
+#include "Statistics.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
+#include <QtGui/QUndoStack>
 
 #include <functional>
+#include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
 class ExercisesWidget;
+class ProposalBanner;
 class ScoreView;
 class QSettings;
 
@@ -49,8 +55,11 @@ signals:
 	/// The score must be visible
 	void signalShown();
 
-	/// The user must answer in the tab
+	/// The user must answer in the banner
 	void signalProposed();
+
+	/// The server for an assistant is started or stopped
+	void signalAssistantChanged();
 
 public:
 	/// What the exercises need from the application
@@ -61,6 +70,9 @@ public:
 		std::function<DrumKitMidiMap&()>						getKit;
 		std::function<int()>									getBuffer;
 		std::function<int()>									getMetronomeDelay;
+		ExercisePlayer::PatternFunction							getPattern;		///< Clicks of the metronome
+		std::function<QString()>								getKitName;		///< For the statistics
+		std::function<bool()>									isActive;		///< The user looks at eProDrums, not at the game
 		std::function<void(const Slot::Ptr&, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>&)> applySettings; ///< With an undo
 	};
 
@@ -70,6 +82,7 @@ public:
 	ExercisePlayer& getPlayer() {return _player;}
 	ExercisesWidget* getWidget() const {return _pWidget;}
 	ScoreView* getView() const {return _pView;}
+	ProposalBanner* getBanner() const {return _pBanner;}
 	McpServer& getServer() {return _server;}
 
 	/// Provided by eProDrums: ":/lilypond/exercises"
@@ -80,6 +93,11 @@ public:
 
 	/// Starts the server for an assistant if the user has checked the box. All the tools must be added before
 	void startSavedServer();
+
+	/// Choices of the user in the settings
+	/// @return Error message, empty if they are applied
+	QString setAssistant(bool bEnabled, bool bDirect);
+	bool isAssistant() const {return _server.isRunning();}
 
 	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
 	void startServer(int port);
@@ -98,6 +116,12 @@ public:
 	QStringList getNames() const;							///< All the exercises, in the order of the list
 	int getCurrent() const {return _current;}				///< Id in the list, ExerciseList::ROOT if there is none
 
+	/// @return Exercise which is displayed, null if there is none. It is not always in the list, see isTemporary()
+	const ExerciseList::Node* getCurrentNode() const;
+
+	/// The score shown by the assistant is not in the list: its results are not recorded
+	bool isTemporary() const {return _pTemporary && _pTemporary->id==_current;}
+
 	bool isFolder(int id) const;							///< true for ExerciseList::ROOT
 
 	/// @param error Empty if the score is shown
@@ -110,6 +134,17 @@ public:
 	QString rename(int id, const QString& name);
 	QString move(const std::vector<int>& ids, int folder, int position=ExerciseList::END);
 	QString remove(const std::vector<int>& ids);
+	QString addTemporary();									///< See isTemporary()
+
+	/// The exercises are green, even if they are not played. The folders are accepted
+	QString setDone(const std::vector<int>& ids, bool bDone);
+
+	/// The exercises are not played anymore: their previous attempts do not count. The folders are accepted
+	QString resetResults(const std::vector<int>& ids);
+
+	/// Changes of the list, of its description, and of the state of the exercises
+	QString undo();
+	QString redo();
 	QString addProvided(const QString& title);
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
 	QString drawFolder(int id);								///< In the background, with a progress bar: the scores which are not drawn yet, ExerciseList::ROOT for the whole list
@@ -117,7 +152,9 @@ public:
 	QString saveList(const QString& path);
 	QString openProvidedList(const QString& title);				///< See ExerciseList::getProvidedLists(). The current list is lost if it is not saved
 	QString newList();											///< The current list is lost if it is not saved
-	void setDescription(const QString& text);
+
+	/// @param bTyping The user writes: Undo cancels everything since they have begun
+	void setDescription(const QString& text, bool bTyping=false);
 
 	/// Stops drawFolder(), the scores already drawn are kept
 	void cancelDrawing();
@@ -129,7 +166,41 @@ public:
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
 	bool isSourceChanged() const;
 
+	/// Only from the bar chosen by the user if there is one, see ScoreView::setSelection()
 	void play(int tempo, int repeatCount);
+
+	/// Only some measures of the performance, several times
+	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
+
+	static const int PRACTICE_COUNT = 4;
+
+	/// Next and previous exercises of the list, without the ones which are hidden by the search
+	/// @return ExerciseList::ROOT if there is none
+	int getNext() const {return getNeighbor(1);}
+	int getPrevious() const {return getNeighbor(-1);}
+
+	/// Report of the last result of the current exercise
+	ExerciseReport getReport() const;
+
+	/// For the assistant
+	static QJsonObject toJson(const ExerciseReport& report);
+
+	/// For the tests: their windows are never active
+	void setActiveFunction(const std::function<bool()>& isActive) {_environment.isActive = isActive;}
+
+	/// All the attempts of the user
+	const Statistics& getStatistics() const {return _statistics;}
+
+	/// Best attempt of an exercise
+	struct Progress
+	{
+		ExerciseReport::Grade		grade;
+		const Statistics::Attempt*	pBest;		///< Null if it is not played yet
+		int							attemptCount;
+		bool						bMarked;	///< "Mark as Done"
+	};
+	Progress getProgress(const ExerciseList::Node& node) const;
+	ExerciseGoal getGoal(const ExerciseList::Node& node) const;
 
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
@@ -174,6 +245,9 @@ public:
 	/// @return Changes for the slot, empty if nothing is better with the hits of the last result
 	SettingsProposal findHiHatSettings();
 
+	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
+	void setTabVisible(bool state);
+
 	/// The settings of the slot have changed: the hits of the last result are converted again
 	void refresh();
 
@@ -200,7 +274,9 @@ private:
 		QString	name;
 		Score	texts;
 		QString	includeDir;
-		bool	bProvided;
+		bool	bTrusted;
+		int		id;
+		bool	bOpened;	///< The user has opened this file, and looks at another exercise meanwhile
 	};
 
 	/// Asked to the user, who has accepted it or not
@@ -213,14 +289,72 @@ private:
 		QString	state;		///< For the assistant
 	};
 
+	/// Attempts of each exercise until the end, by key
+	typedef std::map<QString, std::vector<const Statistics::Attempt*>> Attempts;
+	Attempts getAttempts() const;
+	Progress getProgress(const ExerciseList::Node& node, const Attempts& attempts) const;
+
+	/// What Undo restores
+	struct ListState
+	{
+		ExerciseList::Shape	shape;
+		QString				description;
+		int					current;
+		int					revision;	///< Another one after each change
+	};
+	class ListCommand;
+	class MarkCommand;
+
+	ListState getListState() const;
+	void applyListState(const ListState& state);
+	void push(const QString& text, const ListState& before, int descriptionSession=0);
+	QString applyMarks(const Statistics::Marks& marks, const std::vector<int>& resetIds, bool bReset);
+	QString pushMarks(const QString& text, const Statistics::Marks& marks, const std::vector<int>& resetIds);
+	std::vector<ExerciseList::Node*> getExercises(const std::vector<int>& ids) const;
+	void resetDialog(const std::vector<int>& ids);
+	void updateUndo();
+	void updateNeighbors();
+	void showModified();
+	void clearUndo();
+	int getNeighbor(int step) const;
+	void goTo(int id);
+	ExerciseList::Node* findNode(int id) const;
+	ExerciseList::Node* getNode() const {return findNode(_current);}
+	void removeCurrent(const QString& reason);
+	void display(const ExerciseList::Node& node);
+
 	void updateList();
+	void updateResults();
+	void updateReport(bool bScroll=true);
+	void updateSelection();
+	void updateCommands();
+
+	bool isTabVisible() const;
+	std::pair<int, int> getSelectedMeasures() const;
+	void recordAttempt(const ExerciseReport& report, qint64 id);
+	void openStatistics();
+	void work();
+	void playAgain();
+	void setDrumCommands(bool state);
+	void onDrumHit(const MidiMessage& message);
+	void showProgress(const QString& name);
 	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
 	void finishSelection(const QString& error);
-	void cancelSelection(const QString& reason);
-	void drawCurrent(bool bTrusted=false);
+	void cancelSelection(const QString& reason, bool bContinue=false);
+	void drawCurrent();
+	void onDrawn(const Score& score, const QString& error);
+	void drawLater(const ExerciseList::Node& node);
+	void cancelScore();
+	void updateDrawn();
+	bool isTrusted(const ExerciseList::Node& node) const;
+
+	/// @return true if the score of the current exercise is being drawn
+	bool isCurrentDrawn() const;
+	bool isDrawnInBackground(int id) const;
 	void setListModified(bool state=true);
 	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
 	int getAssistantFolder();
+	void keepResult(const ExerciseTake& take);
 	void keepResults(const ExerciseList::Node& node);
 	void restoreList();
 	void saveCopy();
@@ -244,11 +378,11 @@ private:
 	void updateProposal(bool bAnswered=false);
 	void removeHiHatProposal();
 	void answerProposal(bool bAccepted);
-	void enableServer(bool bEnabled, bool bShowError);
+	QString enableServer(bool bEnabled, bool bShowError);
 
 	void addTools();
+	void drawForAssistant(const QJsonObject& arguments, bool bTemporary, const McpServer::Reply& reply);
 	QJsonObject getResult(const ExerciseTake& take, const Slot& slot, int buffer, bool bDetails) const;
-	void showExercise(const QJsonObject& arguments, const McpServer::Reply& reply);
 	void trySettings(const QJsonObject& arguments, const McpServer::Reply& reply);
 
 private:
@@ -258,13 +392,23 @@ private:
 	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
 	size_t				_drawingIndex;
 	QStringList			_notDrawn;
+	bool				_bSkipped;				///< The current one of these scores is cancelled
+	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
 	ExercisePlayer		_player;
 	McpServer			_server;
 	int					_port;
 	ExercisesWidget*	_pWidget;
 	ScoreView*			_pView;
+	ProposalBanner*		_pBanner;
 	QWidget*			_pParent;
 	ExerciseList		_list;
+	ExerciseList::Nodes	_removed;		///< They can come back with Undo
+	ExerciseList::Node::Ptr _pTemporary;
+	QUndoStack			_undoStack;
+	int					_descriptionSession;	///< From 1
+	int					_revision;		///< See ListState
+	int					_lastRevision;
+	int					_savedRevision;	///< In the file, -1 if it is lost
 	QString				_listPath;
 	bool				_bListModified;
 	bool				_bCopyNeeded;	///< The copy of the list is older than the list
@@ -282,4 +426,12 @@ private:
 	int					_lastChangeId;
 	bool				_bDialog;
 	bool				_bPlaying;
+	MidiEngine*			_pEngine;
+	Statistics			_statistics;
+	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
+	bool				_bReportClosed;		///< By the user
+	bool				_bTabVisible;
+	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
+	QTimer				_timerCommands;		///< The pads can be used as buttons until the end
+	QElapsedTimer		_lastHit;			///< Or end of the exercise
 };

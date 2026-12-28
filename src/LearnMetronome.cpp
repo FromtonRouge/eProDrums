@@ -20,6 +20,15 @@
 // ============================================================ 
 #include "LearnMetronome.h"
 
+namespace
+{
+	RhythmProgram getProgram(Rhythm rhythm, const Rhythm& userRhythm)
+	{
+		rhythm.volume = userRhythm.volume;
+		return RhythmProgram(rhythm);
+	}
+}
+
 LearnMetronome::LearnMetronome(Metronome* pMetronome):
 	_pMetronome(pMetronome),
 	_bPreviousRunning(false),
@@ -34,24 +43,21 @@ void LearnMetronome::start(double bpm)
 	rhythm.bpm = bpm;
 	rhythm.beatCount = BEAT_COUNT;
 	rhythm.pattern = "(AC)(BC)(BC)(BC)"; // A soft click between two beats
-	start(rhythm);
+	start([rhythm](const Rhythm& userRhythm) {return getProgram(rhythm, userRhythm);});
 }
 
-void LearnMetronome::start(const Rhythm& newRhythm)
+void LearnMetronome::start(const Metronome::Borrower& borrower)
 {
 	if (!_bUsed)
 	{
 		_bUsed = true;
-		_previousRhythm = _pMetronome->getRhythm();
 		_bPreviousRunning = _pMetronome->isRunning();
 		_bPreviousClock = _pMetronome->isClockMode();
 	}
 
 	_pMetronome->setClockMode(false);
 	_pMetronome->setRunning(false);
-	Rhythm rhythm = newRhythm;
-	rhythm.volume = _previousRhythm.volume;
-	_pMetronome->setRhythm(rhythm);
+	_pMetronome->lend(borrower);
 	_pMetronome->setRunning(true);
 }
 
@@ -61,7 +67,7 @@ void LearnMetronome::setTempo(double bpm)
 	{
 		Rhythm rhythm = _pMetronome->getRhythm();
 		rhythm.bpm = bpm;
-		_pMetronome->setRhythm(rhythm);
+		_pMetronome->lend([rhythm](const Rhythm& userRhythm) {return getProgram(rhythm, userRhythm);});
 	}
 }
 
@@ -76,7 +82,7 @@ void LearnMetronome::restore()
 	{
 		_bUsed = false;
 		_pMetronome->setRunning(false);
-		_pMetronome->setRhythm(_previousRhythm);
+		_pMetronome->takeBack();
 		_pMetronome->setClockMode(_bPreviousClock);
 		if (!_bPreviousClock) // Otherwise the other device starts it
 		{

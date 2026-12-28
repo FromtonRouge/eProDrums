@@ -21,6 +21,7 @@
 #include "Bench.h"
 #include "ExercisePlayer.h"
 #include "ExerciseList.h"
+#include "ExerciseReport.h"
 #include "Exercises.h"
 #include "FakeAudioOutput.h"
 #include "FakeLilypond.h"
@@ -31,6 +32,7 @@
 #include "ScoreCache.h"
 #include "ScoreMatcher.h"
 #include "SlotParameter.h"
+#include "Statistics.h"
 #include "Test.h"
 
 #include <QtCore/QCoreApplication>
@@ -47,6 +49,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <sqlite3.h>
 
 namespace
 {
@@ -93,6 +96,9 @@ TEST(exercise, "the repeats are played like a musician")
 	CHECK_EQUAL(getOrder(3, "repeat 1.0 start 3\nrepeat 2.0 end 2\n"), {1, 2, 2, 2, 3});
 	// Two endings
 	CHECK_EQUAL(getOrder(4, "repeat 0.0 start 2\nrepeat 1.0 alternative -1 1\nrepeat 2.0 end 1\nrepeat 2.0 alternative 0 2\nrepeat 3.0 alternative 1\n"), {1, 2, 1, 3, 4});
+	// Written in the voice of the hands and in the one of the feet
+	CHECK_EQUAL(getOrder(4, "repeat 0.0 start 2\nrepeat 0.0 start 2\nrepeat 1.0 alternative -1 1\nrepeat 1.0 alternative -1 1\nrepeat 2.0 end 1\nrepeat 2.0 alternative 0 2\n"
+			"repeat 2.0 end 1\nrepeat 2.0 alternative 0 2\nrepeat 3.0 alternative 1\nrepeat 3.0 alternative 1\n"), {1, 2, 1, 3, 4});
 	// A repeat in a repeat with endings, then a D.S. with its own endings, then a fine
 	CHECK_EQUAL(getOrder(9, "repeat 0.0 start 3\nrepeat 1.0 start 2\nrepeat 2.0 end 1\nrepeat 2.0 alternative -1 1 2\nrepeat 3.0 end 2\nrepeat 3.0 alternative 0 3\n"
 			"repeat 4.0 alternative 1\nrepeat 4.0 segno\nrepeat 5.0 coda\nrepeat 6.0 dal-segno 1\nrepeat 6.0 coda\nrepeat 7.0 start 2\nrepeat 8.0 fine\nrepeat 9.0 end 1\n"),
@@ -128,7 +134,41 @@ TEST(exercise, "a score with a legend, a pickup, a flam and percent repeats")
 
 	CHECK(!score.load("<svg/>", "music\nlength 1.0\nscore\n").isEmpty());
 	CHECK(!score.load("<svg/>", "").isEmpty());
-	CHECK(!score.load("<svg/>", createNotes(2, "signature 1.0 3 4\n")).isEmpty()); // Not supported
+	CHECK(!score.load("<svg/>", createNotes(2, "signature 1.0 5 64\n")).isEmpty()); // Not supported
+	CHECK(!score.load("<svg/>", createNotes(2, "signature 0.29 3 4\n")).isEmpty()); // In the middle of a triplet
+}
+
+TEST(exercise, "the time signature and the tempo change in a score")
+{
+	const auto getMeasures = [](const std::vector<Score::Measure>& measures)
+	{
+		QStringList texts;
+		for (const Score::Measure& measure : measures) {texts << QString("%1: %2/%3 %4").arg(measure.begin).arg(measure.beatCount).arg(measure.beatUnit).arg(measure.tempo);}
+		return texts.join(", ").toStdString();
+	};
+	// 4/4, 7/4 played twice, then 6/8
+	Score score;
+	const QByteArray changes = "signature 1.0 7 4\nsignature 2.75 6 8\ntempo 0.0 120.0\ntempo 2.75 90.0\n";
+	CHECK_EQUAL(score.load("<svg/>", createNotes(4, changes+"repeat 1.0 start 2\nrepeat 2.75 end 1\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getDrawnMeasures()), "0: 4/4 120, 1: 7/4 120, 2.75: 6/8 90, 3.5: 6/8 90");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "0: 4/4 120, 1: 7/4 120, 2.75: 7/4 120, 4.5: 6/8 90, 5.25: 6/8 90");
+	CHECK(score.isTempoChanged());
+	CHECK_EQUAL(score.findMeasure(0.99), 0);
+	CHECK_EQUAL(score.findMeasure(2.75), 2);
+	CHECK_EQUAL(score.findMeasure(100), 4);
+	CHECK_EQUAL(score.getDuration(1, 120), 3.5);
+	CHECK_EQUAL(score.getDuration(3, 60), 4.); // The other tempo changes in the same way: 45
+	CHECK_EQUAL(score.getDuration(120), 2+3.5+3.5+2+2);
+
+	// A measure cut by the next time signature, after an incomplete one
+	CHECK_EQUAL(score.load("<svg/>", createNotes(3, "pickup 0.25\nsignature 1.625 3 4\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "-0.75: 4/4 0, 0.25: 4/4 0, 1.25: 3/8 0, 1.625: 3/4 0, 2.375: 3/4 0");
+	CHECK_EQUAL(ExerciseReport::getBar(score, 1.5), 2);
+	CHECK_EQUAL(ExerciseReport::getBarNumber(score, 2), 2);
+
+	// A repeat which begins in the middle of a measure, as before
+	CHECK_EQUAL(score.load("<svg/>", createNotes(3, "repeat 0.75 start 2\nrepeat 1.75 end 1\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "0: 4/4 0, 1: 4/4 0, 2: 4/4 0, 3: 4/4 0");
 }
 
 TEST(exercise, "only music is accepted from an assistant")
@@ -207,7 +247,7 @@ TEST(exercise, "the lists of eProDrums")
 		}
 	}
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 73);
+	CHECK_EQUAL(int(files.size()), 120);
 	CHECK_EQUAL(int(used.size()), int(files.size()));
 	ExerciseList list;
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
@@ -427,7 +467,7 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	CHECK(!content["items"][0]["items"][0]["items"][0].toObject().contains("lilypond")); // The one of the installed version
 	const QJsonObject song = content["items"][1]["items"][0].toObject();
 	CHECK_EQUAL(song["lilypond"].toString().toStdString(), pProvided->score.source.toStdString());
-	CHECK(!song.contains("score") && !song.contains("svg") && file.size()<20000); // Without the drawing
+	CHECK(!song.contains("score") && !song.contains("svg") && file.size()<40000); // Without the drawing
 
 	ExerciseList copy;
 	CHECK_EQUAL(copy.read(path).toStdString(), "");
@@ -493,4 +533,392 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	}
 	CHECK_EQUAL(count, 20);
 	CHECK(copy.write(path).isEmpty() && copy.read(path).isEmpty()); // What is accepted can be read again
+}
+
+namespace
+{
+	/// 4/4, one hit on each beat: bass drum, snare, bass drum, snare
+	Score createBeat(int measureCount, const QByteArray& repeats=QByteArray(), const QByteArray& pickup=QByteArray())
+	{
+		QByteArray text("music\n"), drawn;
+		const int count = 4*measureCount+(pickup.isEmpty() ? 0 : 1);
+		for (int i=0; i<count; ++i)
+		{
+			text += "written "+QByteArray::number(i/4.)+" "+QByteArray::number(i+1)+" 0.0 0 "+(i%2 ? "snare" : "bassdrum")+"\n";
+			drawn += "note "+QByteArray::number(i+1)+" "+QByteArray::number(i/4.)+"\n";
+		}
+		Score score;
+		CHECK_EQUAL(score.load("<svg/>", text+"length "+QByteArray::number(count/4.)+"\nscore\nsignature 0.0 4 4\ntempo 0.0 120.0\n"+pickup+repeats+drawn).toStdString(), "");
+		score.title = "Beat";
+		return score;
+	}
+
+	/// The whole score at 120 bpm, from the time 0
+	ExerciseTake createTake(const Score& score, int passCount=1)
+	{
+		ExerciseTake take;
+		take.score = score;
+		take.tempo = 120;
+		take.end = int(passCount*score.getMeasureCount()*2000);
+		for (int pass=0; pass<passCount; ++pass)
+		{
+			for (const Score::Note& n : score.getNotes()) {take.expected.push_back(note((pass*score.getMeasureCount()*score.getMeasures().front().length+n.moment)*2000, n.padType));}
+		}
+		return take;
+	}
+
+	/// @param missing Notes without a hit
+	ExerciseReport createReport(const ExerciseTake& take, const std::set<int>& missing, const ExerciseGoal& goal, int bassDelay=0, int extraCount=0)
+	{
+		std::vector<ScoreMatcher::Hit> hits;
+		for (int i=0; i<int(take.expected.size()); ++i)
+		{
+			const ScoreMatcher::Expected& expected = take.expected[i];
+			if (!missing.count(i) && expected.padType!=Pad::UNKNOWN)
+			{
+				hits.push_back(hit(int(expected.time)+(expected.padType==Pad::BASS_DRUM ? bassDelay : 0), expected.padType));
+			}
+		}
+		for (int i=0; i<extraCount; ++i) {hits.push_back(hit(250+i*500, Pad::TOM1));}
+		std::sort(hits.begin(), hits.end(), [](const ScoreMatcher::Hit& a, const ScoreMatcher::Hit& b) {return a.time<b.time;});
+		return ExerciseReport(take, hits, take.compare(hits), goal);
+	}
+
+	ExerciseGoal createGoal(int right, double tempo, int passCount=1)
+	{
+		ExerciseGoal goal;
+		goal.right = right;
+		goal.tempo = tempo;
+		goal.passCount = passCount;
+		return goal;
+	}
+
+	Statistics::Attempt createAttempt(const QString& exercise, const QDateTime& date, int right, int lastMeasure=-1)
+	{
+		Statistics::Attempt attempt;
+		attempt.exercise = exercise;
+		attempt.name = "\xc3\xa9tude '"+exercise+"'";
+		attempt.date = date;
+		attempt.lastMeasure = lastMeasure;
+		attempt.duration = 90;
+		attempt.kit = "My kit";
+		attempt.slot = "YARG";
+		attempt.goal = createGoal(95, 80.5, 2);
+		attempt.played.count = 10;
+		attempt.played.right = right;
+		attempt.played.extraCount = 1;
+		attempt.played.tempo = 100;
+		attempt.played.passCount = 1;
+		return attempt;
+	}
+
+	bool executeSql(const QString& path, const char* pSql)
+	{
+		sqlite3* pDatabase = nullptr;
+		const bool bDone = sqlite3_open(path.toUtf8().constData(), &pDatabase)==SQLITE_OK && sqlite3_exec(pDatabase, pSql, nullptr, nullptr, nullptr)==SQLITE_OK;
+		sqlite3_close(pDatabase);
+		return bDone;
+	}
+}
+
+TEST(report, "the goal is read in the instructions")
+{
+	const auto read = [](const char* pText)
+	{
+		const ExerciseGoal goal = ExerciseGoal::read(QString::fromUtf8(pText), 72);
+		return QString("%1 %2 %3 %4").arg(goal.right).arg(goal.tempo).arg(goal.passCount).arg(goal.bWritten).toStdString();
+	};
+	CHECK_EQUAL(read("Goal: 90 % at 80 bpm."), "90 80 1 1");
+	CHECK_EQUAL(read("Start at 60 bpm. Goal: 95% at 120 BPM with x 4, then go on."), "95 120 4 1");
+	CHECK_EQUAL(read("Objectif : 85 % \xc3\xa0 100 bpm"), "85 100 1 1");
+	CHECK_EQUAL(read("80 % at 60 bpm, then 90 % at 90 bpm"), "90 90 1 1");
+	CHECK_EQUAL(read("Play it at 80 bpm. 50 % of the notes are ghosts."), "90 72 1 0");
+	CHECK_EQUAL(read(""), "90 72 1 0");
+
+	// The exercises of eProDrums
+	int count = 0, writtenCount = 0;
+	for (const QString& name : ExerciseList::getProvidedLists())
+	{
+		ExerciseList list;
+		CHECK(list.addProvided(name));
+		for (const ExerciseList::Node* pNode : list.getExercises())
+		{
+			const QString& instructions = pNode->getTexts().instructions;
+			const ExerciseGoal goal = ExerciseGoal::read(instructions, 0);
+			CHECK_EQUAL(goal.bWritten, instructions.contains("Goal:"));
+			CHECK(!goal.bWritten || (goal.right>=80 && goal.tempo>=40 && goal.tempo<=240));
+			++count;
+			writtenCount += goal.bWritten ? 1 : 0;
+		}
+	}
+	CHECK_EQUAL(count, 120);
+	CHECK_EQUAL(writtenCount, 111);
+}
+
+TEST(report, "done, almost or to work on")
+{
+	const Score score = createBeat(10); // 40 notes
+	const ExerciseTake take = createTake(score);
+	const auto getMissing = [](int count) {std::set<int> missing; for (int i=0; i<count; ++i) {missing.insert(i*3);} return missing;};
+	CHECK(createReport(take, {}, createGoal(90, 120)).grade==ExerciseReport::DONE);
+	CHECK(createReport(take, getMissing(4), createGoal(90, 120)).grade==ExerciseReport::DONE);
+	CHECK(createReport(take, getMissing(4), createGoal(90, 100)).next==ExerciseReport::NEXT_EXERCISE);
+	CHECK(createReport(take, getMissing(5), createGoal(90, 120)).grade==ExerciseReport::ALMOST);
+	CHECK(createReport(take, getMissing(12), createGoal(90, 120)).grade==ExerciseReport::ALMOST);
+	const ExerciseReport bad = createReport(take, getMissing(13), createGoal(90, 120));
+	CHECK(bad.grade==ExerciseReport::TO_WORK_ON);
+	CHECK_EQUAL(bad.againTempo, 110);
+
+	// Slower than the goal, or not enough times
+	const ExerciseReport slow = createReport(take, {}, createGoal(90, 123));
+	CHECK(slow.grade==ExerciseReport::ALMOST && slow.next==ExerciseReport::NEXT_AGAIN);
+	CHECK_EQUAL(slow.againTempo, 123);
+	CHECK_EQUAL(createReport(take, {}, createGoal(90, 160)).againTempo, 125);
+	const ExerciseReport once = createReport(take, {}, createGoal(90, 120, 4));
+	CHECK(once.grade==ExerciseReport::ALMOST);
+	CHECK_EQUAL(once.againPassCount, 4);
+	CHECK(createReport(createTake(score, 4), {}, createGoal(90, 120, 4)).grade==ExerciseReport::DONE);
+
+	// Many other hits
+	CHECK(createReport(take, {}, createGoal(90, 120), 0, 4).grade==ExerciseReport::DONE);
+	CHECK(createReport(take, {}, createGoal(90, 120), 0, 5).grade==ExerciseReport::ALMOST);
+
+	// Not until the end, or without a hit
+	ExerciseTake stopped = take;
+	for (size_t i=20; i<stopped.expected.size(); ++i) {stopped.expected[i].padType = Pad::UNKNOWN;}
+	const ExerciseReport report = createReport(stopped, {}, createGoal(90, 120));
+	CHECK(report.grade==ExerciseReport::NOT_PLAYED && !report.isComplete());
+	CHECK_EQUAL(report.played.count, 20);
+	const ExerciseReport silent(take, {}, take.compare({}), createGoal(90, 120));
+	CHECK(silent.grade==ExerciseReport::NOT_PLAYED && !silent.bHits);
+}
+
+TEST(report, "the bars with the errors, and the advice")
+{
+	const ExerciseTake take = createTake(createBeat(8));
+	const ExerciseReport one = createReport(take, {16, 17, 18, 5}, createGoal(90, 120));
+	CHECK_EQUAL(int(one.bars.size()), 8);
+	CHECK_EQUAL(one.bars[4].right, 1);
+	CHECK_EQUAL(one.getWorkText().toStdString(), "Bar 5");
+	CHECK(one.next==ExerciseReport::NEXT_WORK);
+	CHECK_EQUAL(one.workTempo, 100);
+	CHECK(one.advice[0].contains("3 of your 4 errors"));
+	CHECK_EQUAL(createReport(take, {17, 18, 20, 21}, createGoal(90, 120)).getWorkText().toStdString(), "Bars 5-6");
+	CHECK_EQUAL(createReport(take, {0, 5, 10, 15, 20, 25, 30}, createGoal(90, 120)).firstWorkBar, -1); // Everywhere
+	CHECK_EQUAL(createReport(take, {16, 17}, createGoal(90, 120)).firstWorkBar, -1); // Not enough
+
+	// Timing
+	CHECK(createReport(take, {}, createGoal(90, 120), 30).advice[0].startsWith("Bass Drum: 30 ms late"));
+	CHECK(createReport(take, {}, createGoal(90, 120), -25).advice[0].contains("25 ms early"));
+
+	CHECK(createReport(take, {}, createGoal(90, 120), 0).advice[0].contains("regular"));
+	std::vector<ScoreMatcher::Hit> lateHits;
+	for (const ScoreMatcher::Expected& n : take.expected) {lateHits.push_back(hit(int(n.time)+200, n.padType));}
+	CHECK(ExerciseReport(take, lateHits, take.compare(lateHits), createGoal(90, 120)).advice[0].contains("on time"));
+
+	// A pad which does not work
+	std::set<int> snares;
+	for (int i=1; i<32; i+=2) {snares.insert(i);}
+	CHECK(createReport(take, snares, createGoal(90, 120), 30).advice[0].startsWith("Snare: none of the 16 notes"));
+
+	// The bars of the drawing, played several times
+	const Score repeated = createBeat(3, "repeat 1.0 start 2\nrepeat 2.0 end 1\n");
+	CHECK_EQUAL(repeated.getMeasureCount(), 4);
+	const ExerciseReport twice = createReport(createTake(repeated), {}, createGoal(90, 120));
+	CHECK_EQUAL(int(twice.bars.size()), 3);
+	CHECK_EQUAL(twice.bars[1].count, 8);
+	CHECK(ExerciseReport::findMeasures(repeated, 0, 0)==std::make_pair(0, 0));
+	CHECK(ExerciseReport::findMeasures(repeated, 1, 1)==std::make_pair(1, 1));
+	CHECK(ExerciseReport::findMeasures(repeated, 1, 2)==std::make_pair(2, 3));
+	CHECK(ExerciseReport::findMeasures(repeated, 5, 5)==std::make_pair(-1, -1));
+
+	// From a bar chosen by the user, with the repeats
+	CHECK(ExerciseReport::findPassage(repeated, 0, -1)==std::make_pair(0, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 1, -1)==std::make_pair(1, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 1, 1)==std::make_pair(1, 1));
+	CHECK(ExerciseReport::findPassage(repeated, 1, 2)==std::make_pair(1, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 7, -1)==std::make_pair(-1, -1));
+	CHECK(ExerciseReport::findPassage(repeated, -1, -1)==std::make_pair(-1, -1));
+
+	// The incomplete measure of the beginning has no number
+	const Score pickup = createBeat(2, QByteArray(), "pickup 0.25\n");
+	const ExerciseReport first = createReport(createTake(pickup), {}, createGoal(90, 120));
+	CHECK_EQUAL(int(first.bars.size()), 3);
+	CHECK_EQUAL(first.bars[0].number, 0);
+	CHECK_EQUAL(first.bars[0].count, 1);
+	CHECK_EQUAL(first.bars[1].count, 4);
+	CHECK(ExerciseReport::findMeasures(pickup, 1, 2)==std::make_pair(1, 2));
+}
+
+TEST(report, "some measures are played in a loop")
+{
+	FakeAudioOutput::Installer installer;
+	Metronome metronome;
+	MidiEngine engine;
+	ExercisePlayer player(&metronome, &engine);
+	player.setScore(createBeat(8));
+	player.start(120, 4, 4, 5);
+	CHECK(player.isPractice());
+	const long long start = PortMidiLibrary::now()-2500000000LL; // The count is 2 s
+	FakeAudioOutput::pInstance.load()->play(48000*5/2, start);
+	QCoreApplication::processEvents();
+	const ExercisePlayer::Position position = player.getPosition();
+	CHECK_EQUAL(position.count, 0);
+	CHECK(std::abs(position.moment-4.25)<0.05);
+	player.stop();
+
+	ExerciseTake take = createTake(createBeat(8), 2);
+	take.firstMeasure = 4;
+	take.lastMeasure = 5;
+	for (size_t i=0; i<take.expected.size(); ++i)
+	{
+		take.expected[i].padType = take.contains(take.score.getNotes()[i%32]) ? take.expected[i].padType : int(Pad::UNKNOWN);
+	}
+	CHECK_EQUAL(take.getPassCount(), 2);
+	const ExerciseReport report = createReport(take, {17, 18}, createGoal(80, 130));
+	CHECK(report.bPractice && !report.isComplete() && report.grade==ExerciseReport::DONE);
+	CHECK_EQUAL(report.played.count, 16);
+	CHECK_EQUAL(int(report.bars.size()), 2);
+	CHECK_EQUAL(report.getWorkText().toStdString(), "Bars 5-6");
+	CHECK_EQUAL(report.workTempo, 125);
+	ExerciseTake copy;
+	CHECK_EQUAL(copy.fromJson(QJsonDocument::fromJson(QJsonDocument(take.toJson()).toJson()).object()).toStdString(), "");
+	CHECK(copy.firstMeasure==4 && copy.lastMeasure==5 && copy.getPassCount()==2);
+}
+
+TEST(report, "the statistics are kept in a database")
+{
+	QTemporaryDir dir;
+	const QString path = dir.filePath("new folder/statistics.db");
+	const QDateTime now = QDateTime::currentDateTime();
+	const std::vector<Statistics::Note> notes =
+	{
+		{1, 1, 1, "Snare", "", "right", true, 10, 100, "Snare", ""},
+		{1, 1, 2, "Snare", "", "right", true, 20, 100, "Snare", ""},
+		{1, 1, 3, "Snare", "", "missing", false, 0, 0, "", ""},
+		{1, 2, 1.5, "Hi-hat", "Closed", "wrong hi-hat state", true, -5, 80, "Hi-hat", "Open"}
+	};
+	qint64 id = 0;
+	{
+		Statistics statistics;
+		CHECK_EQUAL(statistics.open(path).toStdString(), "");
+		CHECK(statistics.getAttempts().empty() && statistics.getContent().isEmpty());
+		Statistics::Attempt second = createAttempt("b", now, 9);
+		CHECK_EQUAL(statistics.write(second, notes).toStdString(), "");
+		Statistics::Attempt old = createAttempt("a", now.addDays(-3), 5, 2);
+		CHECK_EQUAL(statistics.write(old, notes).toStdString(), "");
+		id = second.id;
+		CHECK(id>0 && old.id>0 && old.id!=id);
+
+		// Better settings for the same hits
+		second.played.right = 10;
+		CHECK_EQUAL(statistics.write(second, {notes[0]}).toStdString(), "");
+		CHECK_EQUAL(second.id, id);
+		CHECK_EQUAL(int(statistics.getAttempts().size()), 2);
+		CHECK(!statistics.find(12345) && statistics.find(id)->played.right==10);
+	}
+
+	Statistics statistics;
+	CHECK_EQUAL(statistics.open(path).toStdString(), "");
+	CHECK_EQUAL(int(statistics.getAttempts().size()), 2);
+	const Statistics::Attempt& first = statistics.getAttempts()[0]; // Sorted by date
+	CHECK(first.exercise=="a" && first.isPractice() && first.lastMeasure==2);
+	const Statistics::Attempt& last = statistics.getAttempts()[1];
+	CHECK_EQUAL(last.name.toStdString(), "\xc3\xa9tude 'b'");
+	CHECK(!last.isPractice() && last.duration==90 && last.kit=="My kit" && last.slot=="YARG");
+	CHECK(last.goal.right==95 && last.goal.tempo==80.5 && last.goal.passCount==2);
+	CHECK(last.played.count==10 && last.played.right==10 && last.played.extraCount==1 && last.played.tempo==100 && last.played.passCount==1);
+	CHECK(std::abs(last.date.secsTo(now))<=1);
+
+	CHECK_EQUAL(int(statistics.getDays(now.date().addDays(-10)).size()), 2);
+	CHECK_EQUAL(int(statistics.getDays(now.date()).size()), 1);
+	CHECK_EQUAL(statistics.getDays(now.date())[0].duration, 90);
+	const std::vector<Statistics::PadStats> pads = statistics.getPads(now.date().addDays(-10));
+	CHECK_EQUAL(int(pads.size()), 2);
+	CHECK(pads[0].pad=="Hi-hat" && pads[0].right==0 && pads[0].average==-5);
+	CHECK(pads[1].count==4 && pads[1].right==3 && std::abs(pads[1].average-40/3.)<0.01 && pads[1].deviation>4);
+	CHECK_EQUAL(statistics.getPads(now.date().addDays(-10), "b")[0].count, 1); // The notes were replaced
+	CHECK(statistics.getPads(now.date().addDays(-10), "c").empty());
+
+	// The copy of Export Everything is a complete file
+	const QByteArray content = statistics.getContent();
+	CHECK(content.startsWith("SQLite format 3"));
+	QFile copy(dir.filePath("copy.db"));
+	CHECK(copy.open(QIODevice::WriteOnly));
+	copy.write(content);
+	copy.close();
+	CHECK_EQUAL(statistics.open(copy.fileName()).toStdString(), "");
+	CHECK_EQUAL(int(statistics.getAttempts().size()), 2);
+}
+
+TEST(report, "a file of statistics which can't be read is never lost")
+{
+	QTemporaryDir dir;
+	const QString path = dir.filePath("statistics.db");
+	const QByteArray damaged = QByteArray("This is not a database. ").repeated(100);
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(damaged);
+	}
+	Statistics statistics;
+	CHECK(statistics.open(path).contains("damaged"));
+	CHECK(statistics.isOpen());
+	Statistics::Attempt attempt = createAttempt("a", QDateTime::currentDateTime(), 5);
+	CHECK_EQUAL(statistics.write(attempt, {}).toStdString(), "");
+	const QStringList kept = QDir(dir.path()).entryList({"statistics.db.damaged-*"});
+	CHECK_EQUAL(kept.size(), 1);
+	QFile file(dir.filePath(kept[0]));
+	CHECK(file.open(QIODevice::ReadOnly) && file.readAll()==damaged);
+
+	// Written by a newer version: not changed, and not replaced
+	statistics.close();
+	CHECK(executeSql(path, "PRAGMA user_version=99"));
+	CHECK(statistics.open(path).contains("newer"));
+	CHECK(!statistics.isOpen() && !statistics.write(attempt, {}).isEmpty());
+	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).size(), 2);
+	CHECK(executeSql(path, "PRAGMA user_version=2"));
+	CHECK(statistics.open(path).isEmpty());
+	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
+
+	// Written by the previous version, which had no marks
+	statistics.close();
+	CHECK(executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
+	CHECK(statistics.open(path).isEmpty());
+	CHECK(!statistics.getMark("a").bDone);
+	Statistics::Mark mark;
+	mark.bDone = true;
+	mark.lastIgnored = 1;
+	CHECK(statistics.setMarks({{"a", mark}}).isEmpty());
+	statistics.close();
+	CHECK(statistics.open(path).isEmpty() && statistics.getMark("a").bDone && statistics.getMark("a").lastIgnored==1);
+	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
+	CHECK(!statistics.open(dir.path()).isEmpty()); // A folder
+	CHECK(QFileInfo(dir.path()).isDir());
+}
+
+TEST(report, "a long passage has its own bars to work on")
+{
+	ExerciseTake take = createTake(createBeat(10));
+	take.firstMeasure = 2;
+	take.lastMeasure = 9;
+	for (int i=0; i<8; ++i) {take.expected[i].padType = Pad::UNKNOWN;} // The first two bars are not played
+	const ExerciseReport report = createReport(take, {16, 17, 18, 19}, createGoal(95, 120));
+	CHECK(report.bPractice && !report.isShortPractice());
+	CHECK(!report.getPlayedText().isEmpty() && report.getPlayedText().startsWith("Bars "));
+	CHECK(report.firstWorkBar>=0 && report.lastWorkBar-report.firstWorkBar<=1);
+	CHECK(report.next==ExerciseReport::NEXT_WORK && report.againTempo==0);
+	CHECK(createReport(take, {}, createGoal(90, 120)).grade==ExerciseReport::DONE);
+}
+
+TEST(exercise, "the voices without a staff are on the same one")
+{
+	const QString voices = "<<\n\\new DrumVoice { \\voiceOne \\drummode { sn4 << hhc sn >> } }\n\\new DrumVoice { \\voiceTwo \\drummode { bd4 bd } }\n>>";
+	const QString source = Score::complete(voices, 100, 3, 4);
+	CHECK_EQUAL(int(source.count("\\new DrumStaff")), 1);
+	CHECK(source.contains("\\time 3/4") && source.contains("\\tempo 4 = 100") && source.count("<<")==source.count(">>"));
+	for (const QString& complete : {"\\new DrumStaff "+voices, "\\score { "+voices+" }", voices+" "+voices, QString("\\new DrumVoice \\drummode { sn4 }")})
+	{
+		CHECK_EQUAL(Score::complete(complete, 100, 4, 4).toStdString(), complete.toStdString());
+	}
 }

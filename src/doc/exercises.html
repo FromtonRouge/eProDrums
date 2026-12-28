@@ -14,23 +14,69 @@
 <h2>Play an exercise</h2>
 <ol>
 <li>Click on <b>Start</b>, as for a game. Without the drum kit, the score only moves with the metronome.</li>
-<li>Open the tab <b>Exercises</b>, behind the slots, and choose an exercise in the list. Its score takes the place of the graph.</li>
+<li>Open the tab <b>Exercises</b>, behind the slots, and choose an exercise. Its score takes the place of the graph.</li>
 <li>Choose the tempo, and how many times the score is played. With 0 it is played until you click on Stop.</li>
 <li>Click on <b>Play the Exercise</b>. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
+<li><b>Next</b> and <b>Previous</b> open the other exercises, in the order of the pack.</li>
 </ol>
-<p>The metronome uses the tempo of the exercise, then it goes back to your own one. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+<p>During the exercise, the <a href="graph-sessions.html">metronome</a> shows the tempo and the time signature of the exercise. You can't change them there, and your own ones come back at the end. The <b>clicks</b> are yours: sounds, volume, and pattern for this time signature. You can change them during an exercise, and you hear it at once. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+
+<h3><a name="first-bar"></a>Begin at any bar</h3>
+<p>A song is long, and you want to play its end:</p>
+<ul>
+<li><b>Click on a bar</b> of the score. A blue mark shows it, and the button becomes <b>Play from Bar 23</b>. After the count, the exercise goes from this bar to the end.</li>
+<li><b>Shift+click</b> on another bar, or drag the mouse over several bars: only this <b>passage</b> is played, as many times as you have chosen beside the tempo.</li>
+<li>Click again on the first bar to remove the mark. It also disappears when you open another exercise.</li>
+</ul>
+<p>You have a result and a report as usual, but the color of the exercise in the list does not change: it is not played completely.</p>
 
 <h2><a name="full-screen"></a>Read the score from the drum kit</h2>
 <p>Press <b>F11</b>, or click on the button at the end of the time bar: the score takes the full screen, and the notes are larger. It moves by itself while you play.</p>
 <p align="center"><img src="images/screen-exercises-full-screen.png" alt="Score on the full screen, with its legend" /></p>
 <ul>
-<li>The buttons at the bottom are the ones of the tab: <b>Play the Exercise</b> and the tempo. The key <b>Space</b> starts and stops the exercise.</li>
+<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo, stop, and leave the full screen. They disappear after two seconds, and the score does not move.</li>
+<li>Between two exercises, a small panel shows the goal and the pads to hit to play or to go on.</li>
+<li>The key <b>Space</b> starts and stops the exercise. The mouse wheel moves the score.</li>
 <li>Press <b>Esc</b> or F11 to go back to the main window.</li>
 <li>The small staff above the score is its <b>legend</b>: where each pad of this score is written.</li>
 </ul>
 
-<h2>Read the result</h2>
-<p>Each note has a color. Keep the <b>mouse</b> on a note to know what happened.</p>
+<h2><a name="report"></a>The report</h2>
+<p>At the end of an exercise, a report takes the place under the score. It says if the goal is reached, where the errors are, and what to do next.</p>
+<ul>
+<li><b>Bar by bar</b>: right notes of each bar. If one or two bars are much worse than the others, they are red in the score, and a button plays only these bars: more slowly, four times.</li>
+<li><b>Pads</b>: right notes, and time of your hits. <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
+<li><b>Your last attempts</b>: right notes in %, with the tempo under each bar.</li>
+<li>The button in bold is the best next step. It can be in the <b>Exercises</b> tab: <b>Play the Exercise</b> and <b>Next</b> are not repeated in the report when you see this tab.</li>
+</ul>
+<h3><a name="colors"></a>The colors in the list</h3>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Color</th><th>Meaning</th></tr>
+<tr><td>Green</td><td>Done: the goal is reached, at its tempo or faster</td></tr>
+<tr><td>Orange</td><td>Almost: 70 % of the notes or more. Or the goal is reached, but more slowly, not enough times in a row, or with too many extra hits</td></tr>
+<tr><td>Red</td><td>To work on: less than 70 % of the notes</td></tr>
+<tr><td>None</td><td>Not played until the end</td></tr>
+</table>
+<ul>
+<li>Your <b>best attempt</b> gives the color: an exercise which is done stays green. An exercise stopped before the end, or only some of its bars, does not change it.</li>
+<li>You know an exercise already? Right-click on it, or on a folder, <b>Mark as Done</b>: it becomes green without playing it. If you play it later, you see your result and it stays green.</li>
+<li><b>Reset the Result</b>, in the same menu: the exercise, or all the ones of a folder, are not played anymore, and you begin again. Your attempts stay in the <a href="#statistics">statistics</a>.</li>
+<li>Each folder shows how many of its exercises are done.</li>
+<li>The goal is in the instructions of the exercise. For your own scores, add a line to the file <code>.ly</code>, for example <code>% instructions: Goal: 90 % at 80 bpm</code>. For four times in a row: <code>90 % at 80 bpm with x 4</code>. Without a goal, it is 90 % at the tempo of the score.</li>
+</ul>
+<h3><a name="drum-commands"></a>Commands from the drum kit</h3>
+<p>You do not need the mouse between two exercises. Wait two seconds after your last hit, then hit:</p>
+<ul>
+<li>the <b>snare</b> to play again;</li>
+<li>the <b>ride</b> for the next exercise, then the snare to start it;</li>
+<li><b>tom 1</b> to work on the bars with the errors.</li>
+</ul>
+<p>The buttons show these pads as long as they can be used: one minute, and only while eProDrums is the active window. To never use them, uncheck <b>Commands from the drum kit</b>.</p>
+<h3><a name="statistics"></a>Your statistics</h3>
+<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one.</p>
+
+<h2>Read the score</h2>
+<p>Each note has a color. Keep the <b>mouse</b> on a note to know what happened. A bar with the sign <b>%</b> repeats the bar before: its notes are not written, so points in this bar show your result.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Color</th><th>Meaning</th></tr>
 <tr><td>Green</td><td>The right pad, less than 100 ms from the note, and the right state of the hi-hat</td></tr>
@@ -40,8 +86,8 @@
 <ul>
 <li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b>: they are only displayed at the end.</li>
 <li>On the score, o is open. A note without a sign is closed. The sign + is only on the first closed note after an open one, to keep the score easy to read. A closed note accepts only a closed hi-hat. A half-open note also accepts an open one.</li>
+<li>A bar with a repeat is played several times: at the end, a note is green only if it was right each time.</li>
 <li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
-<li>The table gives the result of each pad: <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
 <li>If you change a setting, a slot or the buffer, the <b>same hits are used again</b> and the colors change at once. Nothing to play again.</li>
 </ul>
 
@@ -51,19 +97,20 @@
 <p><b>Apply</b> changes the selected slot. <b>Do Not Change</b> keeps your settings. You can also apply, then use <b>Edit</b>, <b>Undo</b>. The detections of the hi-hat are not enabled or disabled: if nothing is better, eProDrums says it, and the errors that are left come from your foot.</p>
 <p>To set the hi-hat for the first time, use <a href="hi-hat.html#learn">Learn Hi-Hat</a>. Then an exercise is the best way to check the result.</p>
 
-<h2><a name="lessons"></a>Learn with the lists of eProDrums</h2>
-<p>The button <b>List</b>, <b>eProDrums Lists</b> opens one of these lists. The first one is there when you start eProDrums for the first time.</p>
-<p align="center"><img src="images/screen-exercise-list.png" alt="Drum lessons: description of the list, folders and exercises" /></p>
+<h2><a name="lessons"></a>Learn with the packs of eProDrums</h2>
+<p>The button <b>Exercise Pack</b>, <b>eProDrums Packs</b> opens one of these packs. The first one is there when you start eProDrums for the first time.</p>
+<p align="center"><img src="images/screen-exercise-list.png" alt="Drum lessons: description of the pack, folders and exercises" /></p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
-<tr><th>List</th><th>For whom</th></tr>
-<tr><td><b>Drum lessons</b></td><td>From the first hit to complete songs: the levels 1 and 2. Its first folder, <b>Check your kit</b>, is not a lesson: it shows if the settings follow your hits</td></tr>
-<tr><td><b>Rock and metal</b></td><td>You can already play a beat and a fill: rock, hard rock, punk, then metal up to the blast beat</td></tr>
+<tr><th>Pack</th><th>For whom</th></tr>
+<tr><td><b>Drum lessons</b></td><td>From the first note to complete songs: <b>Read a drum score</b>, the levels 1 and 2, <b>Find your way in a score</b> (repeats, endings, D.S., coda), and a folder of <b>Fills</b>. Its first folder, <b>Check your kit</b>, is optional: it shows if the settings follow your hits</td></tr>
+<tr><td><b>Rock and metal</b></td><td>You can already play a beat and a fill: rock, hard rock, punk, big fills, then metal up to the blast beat</td></tr>
 <tr><td><b>Double pedal</b></td><td>From the first steps of the left foot to the speed</td></tr>
 </table>
 <ul>
 <li>The scores are drawn by <a href="#lilypond">LilyPond</a>, a free program. If it is not on your computer, a button to install it takes the place of the first score.</li>
-<li>Follow the order of the list. Under the title, each score tells what to do and its <b>goal</b>: for example 90 % at 80 bpm.</li>
+<li>Follow the order of the pack. You already read the scores? Mark the first folder as done, and go to the level 1. Under the title, each score tells what to do and its <b>goal</b>: for example 90 % at 80 bpm.</li>
 <li>Start at the tempo of the score. When 90 % of the notes are right, add 5 bpm.</li>
+<li>In the folder <b>Fills</b>, each exercise has the fill alone, then after three measures of beat, then a variation. Choose them as you like from the level 2.</li>
 <li>R and L under a note are the right and the left <b>hand</b>. If you are left-handed, exchange them.</li>
 <li>With a double pedal, the <b>right foot</b> is in the first space of the staff, and the <b>left foot</b> just under it, on the bottom line.</li>
 <li>eProDrums checks the pad, the time and the hi-hat. It does not know which hand or which foot has played, nor if a hit was strong or soft: listen to yourself.</li>
@@ -72,29 +119,43 @@
 </ul>
 
 <h2><a name="list"></a>Organize your exercises</h2>
-<p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a list to improve the hi-hat, or one folder for each band. You can change the lists of eProDrums too: the original ones are always in the menu.</p>
+<p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a pack to improve the hi-hat, or one folder for each band. You can change the packs of eProDrums too: the original ones are always in the menu.</p>
 <ul>
 <li><b>New Folder</b> adds a folder in the selected one. Click on the empty part of the list, or right-click, to choose another place.</li>
 <li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift. The files of your scores can be dropped from the file explorer directly into a folder.</li>
-<li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the list (<b>Del</b>). Your files are never deleted.</li>
-<li>Write in the field above the folders what the list is for: goal, instructions, order of the exercises...</li>
+<li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the pack (<b>Del</b>). Your files are never deleted.</li>
+<li>A mistake? <b>Ctrl+Z</b> cancels the last change in the folders, <b>Ctrl+Y</b> does it again: an exercise which was removed comes back at its place.</li>
 </ul>
-<p>The button <b>List</b> saves all this in one file (<code>.exerciselist</code>), and opens another one:</p>
+<h3><a name="search"></a>Find an exercise</h3>
+<p>Press <b>Ctrl+F</b> and write some words of its name, of its folder or of its instructions, in any order. <b>Esc</b> shows everything again. The box beside it shows only the exercises <b>to work on</b> (red or orange), <b>not played yet</b> or <b>done</b>. Next and Previous then use only the exercises that you see.</p>
+<h3><a name="description"></a>Describe your pack</h3>
+<p>Click on the <b>pencil</b> above the folders and write what the pack is for: goal, instructions, order of the exercises... The text can use <b>Markdown</b>:</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>You write</th><th>You see</th></tr>
+<tr><td><code># Hi-hat</code></td><td>A title</td></tr>
+<tr><td><code>**slowly**</code>, <code>*slowly*</code></td><td><b>slowly</b>, <i>slowly</i></td></tr>
+<tr><td><code>- first</code></td><td>A list</td></tr>
+<tr><td><code>[video](https://...)</code></td><td>A link, opened in your browser when you click on it</td></tr>
+</table>
+<p>Click anywhere else to see the result. The arrow before the name of the pack hides the description.</p>
+<h3><a name="pack-file"></a>Save and share a pack</h3>
+<p>The button <b>Exercise Pack</b> saves all this in one file (<code>.exercisepack</code>), and opens another one. The files <code>.exerciselist</code> of the previous version can still be opened.</p>
 <ul>
 <li><b>Share your exercises</b>: give this file to a friend, or take it to another computer. It is small and contains the text of all your scores, the files <code>.ly</code> are not needed. eProDrums draws the scores there with <a href="#lilypond">LilyPond</a>. Your results are not in it: see <a href="#save">Keep a result</a>.</li>
-<li>A star after the name means that the last changes are not in the file yet. <b>Nothing is lost</b> if you close eProDrums: it keeps the list as it is, and opens it again the next time.</li>
+<li>A star after the name means that the last changes are not in the file yet. <b>Nothing is lost</b> if you close eProDrums: it keeps the pack as it is, and opens it again the next time.</li>
 <li>If you change a file <code>.ly</code> on the same computer, eProDrums sees it when you choose the exercise: click on <b>Draw Again</b> to use the new version.</li>
-<li><b>Add to This List</b> adds the exercises of a list of eProDrums to yours, or puts back the ones that you have removed.</li>
+<li><b>Add to This Pack</b> adds the exercises of a pack of eProDrums to yours, or puts back the ones that you have removed.</li>
 </ul>
 
 <h2><a name="lilypond"></a>Use your own scores</h2>
-<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">list</a>. The repeats, the D.S. and the codas are played in the right order.</p>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">pack</a>. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
-<li>A score is drawn the first time that you open it: it takes about two seconds. The drawing is then kept on your computer.</li>
-<li>To never wait, draw them in advance: right-click on a folder, <b>Draw the Scores of This Folder</b>, or click on <b>List</b>, <b>Draw All the Scores</b>. A progress bar shows where it is. You can do something else meanwhile, and nothing is drawn while you play.</li>
-<li>The time signature and the tempo must not change in the score. If there are several scores in the file, only the longest one is used.</li>
-<li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the list of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
+<li>A score is drawn the first time that you open it: it takes about two seconds, and up to one minute for a whole song. The exercise is in the pack at once, with an hourglass. You can open another one meanwhile: the drawing goes on. It is then kept on your computer.</li>
+<li>To never wait, draw them in advance: right-click on the folders, <b>Draw the Scores of This Folder</b> or <b>Draw All the Scores</b>. A progress bar shows where it is. You can do something else meanwhile, and nothing is drawn while you play.</li>
+<li>The time signature and the tempo can change in the score: the metronome follows them. The tempo that you choose is the one of the beginning, the other ones change in the same proportion.</li>
+<li>If there are several scores in the file, only the longest one is used.</li>
+<li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the pack of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
 <li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
 <li>eProDrums adds a <b>legend</b> above the score, with the pads that are used. If your file already has one, nothing is added.</li>
 <li><b>Print...</b> prints the score, or saves it as a PDF file.</li>
@@ -115,12 +176,14 @@
 <p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Open...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
 
 <h2><a name="assistant"></a>Connect an assistant</h2>
-<p>An assistant like Claude or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
+<p>An assistant like Claude, ChatGPT or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
 <ol>
-<li>Check <b>Connect an assistant</b> at the bottom of the tab <b>Exercises</b>. Its address is displayed under it: <code>http://127.0.0.1:47800/mcp</code></li>
+<li>Open <b>Edit</b>, <b>Settings</b>, page <b>Assistant</b>, and check <b>Connect an assistant</b>. Its address is displayed under it: <code>http://127.0.0.1:47800/mcp</code></li>
 <li>Give this address to your assistant, only once. It must run on the same computer and know the protocol <b>MCP</b> (streamable HTTP). For example, in a terminal:
 <pre>claude mcp add --transport http eprodrums http://127.0.0.1:47800/mcp
-gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
+codex mcp add eprodrums --url http://127.0.0.1:47800/mcp
+gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
+<code>codex</code> is the one of OpenAI. In the ChatGPT application for the desktop, look at its page <b>Settings</b>, <b>MCP servers</b>: add a server with the type <b>Streamable HTTP</b> and this address.</li>
 <li>Tell your assistant what is wrong. LilyPond is needed: see <a href="#lilypond">above</a>.</li>
 </ol>
 <h3><a name="assistant-tools"></a>What it can do</h3>
@@ -131,7 +194,9 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <li>"Make a metronome exercise at 95, with one silent measure out of four."</li>
 <li>"Copy my slot, and set the copy for brushes."</li>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
-<li>"Prepare a list of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
+<li>"Show me how a flam is written." It shows a score without changing your pack. <b>Add to the Pack</b>, above the score, keeps it.</li>
+<li>"Prepare a pack of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
+<li>"What did I work on this month, and which pad must I improve?" It reads your <a href="#statistics">statistics</a>.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>
 <p>Three requests are ready to use, if your assistant can display them (<i>prompts</i>). In Claude Code for example, type <code>/</code> then <code>eprodrums</code>:</p>
@@ -154,18 +219,18 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <table border="1" cellspacing="0" cellpadding="4">
 <tr><th>What</th><th>When</th></tr>
 <tr><td>Read the settings, the sessions, the results and this help. Take a picture of the window of eProDrums</td><td>At once</td></tr>
-<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, add an exercise or a folder, move or rename them, write a <b>new</b> file</td><td>At once</td></tr>
+<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, add an exercise or a folder, move or rename them, mark them as done, write a <b>new</b> file</td><td>At once</td></tr>
 <tr><td>Change the settings of a slot, the buffer, the shortcuts or the connection with YARG. Rename, move or remove a slot, undo or redo</td><td>When you click on <b>Apply</b></td></tr>
-<tr><td>Change the drum kit or its triggers, open another configuration, save the current one. Remove an exercise or a folder, replace your description, save the list of exercises in its file, open another list if the current one is not saved</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, or changes are lost</td></tr>
+<tr><td>Change the drum kit or its triggers, open another configuration, save the current one. Remove an exercise or a folder, reset its results, replace your description, save the exercise pack in its file, open another pack if the current one is not saved</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, or changes are lost</td></tr>
 </table>
 <ul>
-<li>You see each change in the tab <b>Exercises</b>, with its reason. Click on <b>Apply</b> or <b>Do Not Change</b>. If there are several changes, they wait one after the other.</li>
+<li>You see each change <b>at the top of the main window</b>, with its reason. Click on <b>Apply</b> or <b>Do Not Change</b>. If there are several changes, they wait one after the other.</li>
 <li>A change can be refused after your click: you have opened another configuration, or changed something else since the request, or a file can't be written. eProDrums then tells the reason to you and to the assistant, and nothing is changed.</li>
 <li>If you check <b>It can change the settings without asking</b>, the third line of the table is done at once too. The last line still needs your click. This box is displayed when the connection is open, and it is not checked by default.</li>
 <li>The assistant never answers a question of eProDrums for you: while a window waits for you, it can only read. It never replaces an existing file without your click, and it can't open a file of another computer.</li>
-<li>eProDrums tells the assistant which tools can lose something without an undo: the configuration, the drum kit and the list of exercises. Some assistants also ask you before they use them: you then answer twice, in the assistant and in eProDrums.</li>
+<li>eProDrums tells the assistant which tools can lose something without an undo: the configuration, the drum kit and the exercise pack. Some assistants also ask you before they use them: you then answer twice, in the assistant and in eProDrums.</li>
 <li>Only the programs of this computer can connect, not a web page and not another computer. What the assistant reads (your settings, your sessions, the pictures of the window) is sent to the company of this assistant.</li>
-<li>The connection is closed by default. Uncheck the box when you do not need it.</li>
+<li>The connection is closed by default. When it is open, <b>Assistant</b> is displayed at the bottom right of the main window: click on it to close the connection.</li>
 </ul>
 <h3><a name="command-line"></a>From the command line</h3>
 <p>The option <b>--mcp</b> starts eProDrums with the connection already open, on the port of your choice. It is useful for a shortcut or a script, or if another program uses the port 47800:</p>
@@ -173,7 +238,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <ul>
 <li>The address is then <code>http://127.0.0.1:47900/mcp</code>: give this one to your assistant.</li>
 <li>Without a number, <code>--mcp</code> uses the port 47800.</li>
-<li>The option is only for this time: without it, eProDrums starts again with the choice that you made in the tab <b>Exercises</b>.</li>
+<li>The option is only for this time: without it, eProDrums starts again with the choice that you made in the settings.</li>
 <li>If the port is already used, eProDrums says it and works without the connection.</li>
 </ul>
 <hr />

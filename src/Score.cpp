@@ -36,6 +36,65 @@ namespace
 	const size_t MAX_SEGMENTS(2000);	// A wrong score must not be played forever
 	const size_t MAX_NOTES(20000);
 
+	/// Written in the drawing, used until the next one
+	struct Change
+	{
+		double	moment;
+		int		beatCount;
+		int		beatUnit;
+		double	tempo;
+	};
+
+	/// @return Last change before this moment, or the first one
+	const Change& findChange(const std::vector<Change>& changes, double moment)
+	{
+		const auto next = std::find_if(changes.begin(), changes.end(), [moment](const Change& change) {return change.moment>moment+EPSILON;});
+		return next==changes.begin() ? *next : *std::prev(next);
+	}
+
+	/// Other changes at the same moment are ignored
+	void addChange(std::vector<Change>& rChanges, const Change& change)
+	{
+		if (rChanges.empty() || change.moment>rChanges.back().moment+EPSILON)
+		{
+			rChanges.push_back(change);
+		}
+	}
+
+	/**
+	 * The next change of the time signature can be before the end of the measure.
+	 * @param begin In the drawing
+	 * @param length Until the next jump
+	 * @return false if the metronome can't play it
+	 */
+	bool createMeasure(const std::vector<Change>& signatures, const std::vector<Change>& tempos, double begin, double length, Score::Measure& rMeasure)
+	{
+		const Change& signature = findChange(signatures, begin);
+		rMeasure.beatCount = signature.beatCount;
+		rMeasure.beatUnit = signature.beatUnit;
+		rMeasure.length = double(signature.beatCount)/signature.beatUnit;
+		rMeasure.tempo = tempos.empty() ? 0 : findChange(tempos, begin).tempo;
+		for (const Change& next : signatures)
+		{
+			const double distance = next.moment-begin;
+			if (distance>EPSILON && distance<rMeasure.length-EPSILON && distance<length+EPSILON)
+			{
+				rMeasure.length = distance;
+				while (std::abs(distance*rMeasure.beatUnit-std::round(distance*rMeasure.beatUnit))>EPSILON*rMeasure.beatUnit)
+				{
+					rMeasure.beatUnit *= 2;
+					if (rMeasure.beatUnit>32)
+					{
+						return false;
+					}
+				}
+				rMeasure.beatCount = int(std::round(distance*rMeasure.beatUnit));
+				break;
+			}
+		}
+		return true;
+	}
+
 	QString tr(const char* text) {return QCoreApplication::translate("Score", text);}
 
 	int getPadType(const QString& drum)
@@ -151,8 +210,8 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 	{
 		std::vector<DrawnNote>	notes;
 		std::vector<Repeat>		repeats;
-		std::vector<QStringList> signatures;
-		std::vector<double>		tempos;
+		std::vector<Change>		signatures;
+		std::vector<Change>		tempos;
 		double					pickup = 0;
 	};
 
@@ -188,11 +247,11 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 		}
 		else if (type=="signature")
 		{
-			drawings.back().signatures.push_back(words.mid(2));
+			addChange(drawings.back().signatures, Change{words.value(1).toDouble(), words.value(2).toInt(), words.value(3).toInt(), 0});
 		}
 		else if (type=="tempo")
 		{
-			drawings.back().tempos.push_back(words.value(2).toDouble());
+			addChange(drawings.back().tempos, Change{words.value(1).toDouble(), 0, 0, words.value(2).toDouble()});
 		}
 		else if (type=="pickup")
 		{
@@ -225,39 +284,67 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 		return tr("The notes of this score are not drawn.");
 	}
 
-	int beatCount = 4, beatUnit = 4;
-	for (size_t i=0; i<drawing->signatures.size(); ++i)
+	std::vector<Change> signatures = drawing->signatures;
+	if (signatures.empty())
 	{
-		const int count = drawing->signatures[i].value(0).toInt();
-		const int unit = drawing->signatures[i].value(1).toInt();
-		if (i>0 && (count!=beatCount || unit!=beatUnit))
-		{
-			return tr("The time signature changes in this score: the metronome can't follow it yet.");
-		}
-		beatCount = count;
-		beatUnit = unit;
+		signatures.push_back(Change{0, 4, 4, 0});
 	}
-	if (beatCount<1 || beatCount>32 || beatUnit<1 || beatUnit>32)
+	for (const Change& signature : signatures)
 	{
-		return tr("This time signature is not supported: %1/%2.").arg(beatCount).arg(beatUnit);
-	}
-	for (double tempo : drawing->tempos)
-	{
-		if (std::abs(tempo-drawing->tempos.front())>0.01)
+		if (signature.beatCount<1 || signature.beatCount>32 || signature.beatUnit<1 || signature.beatUnit>32)
 		{
-			return tr("The tempo changes in this score: the metronome can't follow it yet.");
+			return tr("This time signature is not supported: %1/%2.").arg(signature.beatCount).arg(signature.beatUnit);
 		}
+	}
+	std::vector<Change> tempos = drawing->tempos;
+	tempos.erase(std::remove_if(tempos.begin(), tempos.end(), [](const Change& change) {return change.tempo<=0;}), tempos.end());
+
+	// Measures of the drawing, then the ones of the performance: a repeat can begin in the middle of a measure
+	const double firstLength = double(signatures.front().beatCount)/signatures.front().beatUnit;
+	const double offset = drawing->pickup>0 && drawing->pickup<firstLength ? firstLength-drawing->pickup : 0;
+	const std::vector<Segment> segments = computeSegments(removeCopies(drawing->repeats), music->length);
+	const auto createMeasures = [&](const std::vector<Segment>& parts, std::vector<Measure>& rMeasures)
+	{
+		double length = 0;
+		for (const Segment& part : parts) {length += part.end-part.begin;}
+		size_t index = 0;
+		double partBegin = 0;
+		double begin = -offset;
+		do
+		{
+			Measure measure = {begin, firstLength, signatures.front().beatCount, signatures.front().beatUnit, tempos.empty() ? 0 : tempos.front().tempo};
+			if (begin>-EPSILON)
+			{
+				while (index+1<parts.size() && begin>=partBegin+parts[index].end-parts[index].begin-EPSILON)
+				{
+					partBegin += parts[index].end-parts[index].begin;
+					++index;
+				}
+				const double drawnMoment = parts[index].begin+begin-partBegin;
+				if (!createMeasure(signatures, tempos, drawnMoment, parts[index].end-drawnMoment, measure))
+				{
+					return false;
+				}
+				measure.begin = begin;
+			}
+			rMeasures.push_back(measure);
+			begin += measure.length;
+		}
+		while (begin<length-EPSILON && rMeasures.size()<MAX_NOTES);
+		return true;
+	};
+	std::vector<Measure> measures, drawnMeasures;
+	if (!createMeasures({Segment{0, music->length}}, drawnMeasures) || !createMeasures(segments, measures))
+	{
+		return tr("A measure is not complete before a new time signature: the metronome can't follow it.");
 	}
 
 	_svg = makeUniqueIds(svg);
 	_text = text;
-	_tempo = drawing->tempos.empty() ? 0 : drawing->tempos.front();
-	_beatCount = beatCount;
-	_beatUnit = beatUnit;
-	_pickup = drawing->pickup;
+	_measures = measures;
+	_drawnMeasures = drawnMeasures;
 	_drawnNotes = drawing->notes;
-	_drawnLength = music->length;
-	_segments = computeSegments(drawing->repeats, music->length);
+	_segments = segments;
 
 	std::set<int> drawnIndexes;
 	for (const DrawnNote& note : _drawnNotes) {drawnIndexes.insert(note.index);}
@@ -286,6 +373,30 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 		return tr("There is no drum note in this score.");
 	}
 	return QString();
+}
+
+/**
+ * The same repeats are written in the voice of the hands and in the one of the feet: LilyPond tells them once for each voice.
+ */
+std::vector<Score::Repeat> Score::removeCopies(const std::vector<Repeat>& repeats)
+{
+	const auto isSame = [](const Repeat& a, const Repeat& b) {return a.type==b.type && a.value==b.value && a.passes==b.passes && std::abs(a.moment-b.moment)<EPSILON;};
+	size_t copyCount = 0;
+	for (const Repeat& repeat : repeats)
+	{
+		const size_t count = size_t(std::count_if(repeats.begin(), repeats.end(), [&](const Repeat& other) {return isSame(repeat, other);}));
+		copyCount = copyCount==0 ? count : std::min(copyCount, count);
+	}
+	std::vector<Repeat> result;
+	for (size_t i=0; i<repeats.size(); ++i)
+	{
+		const size_t before = size_t(std::count_if(repeats.begin(), repeats.begin()+i, [&](const Repeat& other) {return isSame(repeats[i], other);}));
+		if (before%copyCount==0)
+		{
+			result.push_back(repeats[i]);
+		}
+	}
+	return result;
 }
 
 /**
@@ -443,9 +554,28 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 	return segments.empty() ? linear : segments;
 }
 
-int Score::getMeasureCount() const
+int Score::find(const std::vector<Measure>& measures, double moment)
 {
-	return std::max(1, int(std::ceil((getOffset()+_length)/getMeasureLength()-EPSILON)));
+	const auto next = std::upper_bound(measures.begin(), measures.end(), moment+EPSILON, [](double value, const Measure& measure) {return value<measure.begin;});
+	return std::max(0, int(next-measures.begin())-1);
+}
+
+bool Score::isTempoChanged() const
+{
+	return std::any_of(_measures.begin(), _measures.end(), [this](const Measure& measure) {return std::abs(measure.tempo-getTempo())>0.01;});
+}
+
+double Score::getDuration(int measure, double tempo) const
+{
+	const Measure& current = _measures[measure];
+	return current.length*4*60/(tempo*(current.tempo>0 ? current.tempo/getTempo() : 1));
+}
+
+double Score::getDuration(double tempo) const
+{
+	double duration = 0;
+	for (int i=0; i<getMeasureCount(); ++i) {duration += getDuration(i, tempo);}
+	return duration;
 }
 
 double Score::getDrawnMoment(double moment) const
@@ -550,8 +680,40 @@ QString Score::findProgram(const QString& source)
 	return match.hasMatch() ? match.captured() : QString();
 }
 
+/// @return true if everything is between the first << and the last >>
+static bool isOneGroup(const QString& source)
+{
+	int depth = 0;
+	for (int i=0; i+1<source.size(); ++i)
+	{
+		const QString symbol = source.mid(i, 2);
+		if (symbol=="<<" || symbol==">>")
+		{
+			depth += symbol=="<<" ? 1 : -1;
+			++i;
+			if (depth==0)
+			{
+				return i==source.size()-1;
+			}
+		}
+		else if (depth==0)
+		{
+			return false;
+		}
+	}
+	return false;
+}
+
 QString Score::complete(const QString& source, double tempo, int beatCount, int beatUnit)
 {
+	// Only the voices: without a staff around them, LilyPond draws each one on its own staff
+	const QString voices = source.trimmed();
+	if (voices.contains("\\new DrumVoice") && !voices.contains(QRegularExpression("\\\\(score|header|book|DrumStaff)(?![A-Za-z])|DrumStaff|StaffGroup")) && isOneGroup(voices))
+	{
+		const QString signature = voices.contains("\\time") ? QString() : QString("\\time %1/%2 ").arg(beatCount).arg(beatUnit);
+		const QString speed = voices.contains("\\tempo") ? QString() : QString("\\tempo 4 = %1").arg(qRound(tempo));
+		return "\\version \"2.24.0\"\n\\score {\n  \\new DrumStaff <<\n    \\numericTimeSignature "+signature+speed+voices.mid(2)+"\n  \\layout { }\n}\n";
+	}
 	if (source.contains(QRegularExpression("\\\\(score|new|context|drummode|drums)(?![A-Za-z])")))
 	{
 		return source;

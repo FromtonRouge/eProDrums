@@ -19,49 +19,89 @@
 // 
 // ============================================================ 
 #include "ScoreView.h"
+#include "ExerciseReportView.h"
+#include "Icons.h"
 
 #include <QtCore/QXmlStreamReader>
 #include <QtGui/QHelpEvent>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
 #include <QtGui/QTextDocument>
 #include <QtPrintSupport/QPrinter>
 #include <QtSvg/QSvgRenderer>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QToolTip>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 namespace
 {
 	const int MARGIN(16);				// Around the paper and in it, in pixels
+	const int SMALL_MARGIN(8);			// In the paper on the full screen, without a margin around it
+	const int PROGRESS_WIDTH(420);
 	const int MAX_WIDTH(1300);			// Of the drawing
 	const double MIN_LINES(3);			// Visible lines of the score on the full screen
 	const int REFRESH_PERIOD(16);		// ms
 	const double CLEF_WIDTH(9);			// In the unit of the drawing: a space of the staff
 	const double CURSOR_MARGIN(3.5);	// Above and under the staff
+	const double BAR_MARGIN(1.6);		// Before the first note of a bar
 	const double EPSILON(1e-6);
+	const double MIN_REPEAT(0.02);		// Between a note and its repetition by a sign %, in whole notes: a flam is shorter
+	const double POINT_SIZE(0.8);		// Result in a bar with the sign %, for the width of a note
+	const double MAX_REPORT(0.62);		// Of the height
+	const double LARGE_FONT(1.35);		// Read from the drum kit, on the full screen
 
 	const QColor COLOR_CURSOR(30, 110, 230);
+	const QColor COLOR_WORK(220, 30, 30, 45);		// Bars with the most errors
+	const QColor COLOR_PRACTICE(30, 110, 230, 40);	// Bars being played
+	const QColor COLOR_HOVER(30, 110, 230, 22);
 }
 
 ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScrollArea(pParent),
 	_pPlayer(pPlayer),
 	_pButton(new QPushButton(viewport())),
+	_pAdd(new QFrame(this)),
+	_bAdd(false),
+	_pReport(new ExerciseReportView(this)),
+	_bReport(false),
 	_scale(1),
 	_left(0),
 	_top(0),
 	_bLiveColors(true),
 	_bFullScreen(false),
-	_lastSystem(-1)
+	_lastSystem(-1),
+	_firstBar(-1),
+	_lastBar(-1),
+	_hoveredBar(-1),
+	_pressedBar(-1),
+	_bDragged(false)
 {
 	setFrameShape(QFrame::NoFrame);
 	_pButton->setObjectName("buttonScoreMessage");
 	_pButton->hide();
 	connect(_pButton, &QPushButton::clicked, this, &ScoreView::signalButton);
 	setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	viewport()->setMouseTracking(true);
+	createProgress();
+	_pAdd->setObjectName("frameAddToPack");
+	_pAdd->setAutoFillBackground(true);
+	QHBoxLayout* pAddLayout = new QHBoxLayout(_pAdd);
+	pAddLayout->addWidget(new QLabel(tr("This score is not in the pack: its results are not recorded."), _pAdd), 1);
+	QPushButton* pButtonAdd = new QPushButton(Icons::get(Icons::ADD), tr("Add to the Pack"), _pAdd);
+	pButtonAdd->setObjectName("buttonAddToPack");
+	pButtonAdd->setFocusPolicy(Qt::NoFocus);
+	connect(pButtonAdd, &QPushButton::clicked, this, &ScoreView::signalAdd);
+	pAddLayout->addWidget(pButtonAdd);
+	_pAdd->hide();
 	_timer.setInterval(REFRESH_PERIOD);
 	_timer.setTimerType(Qt::PreciseTimer);
 	connect(&_timer, &QTimer::timeout, this, [this]()
@@ -78,6 +118,82 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 
 ScoreView::~ScoreView()
 {
+}
+
+void ScoreView::createProgress()
+{
+	_pProgress = new QFrame(viewport());
+	_pProgress->setObjectName("frameDrawingScore");
+	_pProgress->setFrameShape(QFrame::StyledPanel);
+	_pProgress->setAutoFillBackground(true);
+	_pProgress->setFixedWidth(PROGRESS_WIDTH);
+	QVBoxLayout* pLayout = new QVBoxLayout(_pProgress);
+	pLayout->setContentsMargins(20, 16, 20, 16);
+	pLayout->setSpacing(10);
+	_pLabelProgress = new QLabel(_pProgress);
+	_pLabelProgress->setObjectName("labelDrawingScore");
+	_pLabelProgress->setTextFormat(Qt::PlainText);
+	_pLabelProgress->setWordWrap(true);
+	QFont titleFont = font();
+	titleFont.setBold(true);
+	_pLabelProgress->setFont(titleFont);
+	pLayout->addWidget(_pLabelProgress);
+	QProgressBar* pBar = new QProgressBar(_pProgress);
+	pBar->setRange(0, 0); // LilyPond does not tell where it is
+	pBar->setTextVisible(false);
+	pLayout->addWidget(pBar);
+	QLabel* pLabelHelp = new QLabel(tr("LilyPond draws a score the first time that it is opened. A long song can need a minute. You can use the other exercises meanwhile."), _pProgress);
+	pLabelHelp->setWordWrap(true);
+	pLayout->addWidget(pLabelHelp);
+	QHBoxLayout* pButtons = new QHBoxLayout;
+	_pLabelElapsed = new QLabel(_pProgress);
+	_pLabelElapsed->setObjectName("labelElapsed");
+	pButtons->addWidget(_pLabelElapsed, 1);
+	QPushButton* pButtonCancel = new QPushButton(tr("Cancel"), _pProgress);
+	pButtonCancel->setObjectName("buttonCancelScore");
+	pButtonCancel->setFocusPolicy(Qt::NoFocus);
+	connect(pButtonCancel, &QPushButton::clicked, this, &ScoreView::signalCancel);
+	pButtons->addWidget(pButtonCancel);
+	pLayout->addLayout(pButtons);
+	_pProgress->hide();
+	_timerElapsed.setInterval(1000);
+	connect(&_timerElapsed, &QTimer::timeout, this, &ScoreView::updateProgress);
+}
+
+void ScoreView::showProgress(const QString& text)
+{
+	if (text.isEmpty())
+	{
+		_timerElapsed.stop();
+		_pProgress->hide();
+	}
+	else
+	{
+		_elapsed.start();
+		_timerElapsed.start();
+		_pLabelProgress->setText(text);
+		updateProgress();
+		_pProgress->show();
+		_pProgress->raise();
+	}
+	updateButton();
+	viewport()->update();
+}
+
+void ScoreView::updateProgress()
+{
+	const int seconds = int(_elapsed.elapsed()/1000);
+	_pLabelElapsed->setText(seconds<60 ? tr("%1 s").arg(seconds) : tr("%1 min %2 s").arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')));
+}
+
+int ScoreView::getMargin() const
+{
+	return _bFullScreen ? 0 : MARGIN;
+}
+
+int ScoreView::getPadding() const
+{
+	return _bFullScreen ? SMALL_MARGIN : MARGIN;
 }
 
 QColor ScoreView::getColor(ScoreMatcher::Status status)
@@ -105,7 +221,47 @@ void ScoreView::setFullScreen(bool state)
 {
 	_bFullScreen = state;
 	_lastSystem = -1;
+	setVerticalScrollBarPolicy(state ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded); // The wheel is enough
+	setMouseHidden(false);
+	QFont reportFont = font();
+	reportFont.setPointSizeF(font().pointSizeF()*(state ? LARGE_FONT : 1));
+	_pReport->setFont(reportFont);
+	updateReport();
 	updateLayout();
+	emit signalFullScreenChanged();
+}
+
+void ScoreView::setMouseHidden(bool state)
+{
+	setHoveredBar(-1);
+	if (state)
+	{
+		viewport()->setCursor(Qt::BlankCursor);
+	}
+}
+
+void ScoreView::setSelection(int firstBar, int lastBar)
+{
+	const int count = _pRenderer ? int(_pPlayer->getScore().getDrawnMeasures().size()) : 0;
+	const int first = firstBar<count ? std::max(-1, firstBar) : -1;
+	const int last = first<0 || lastBar<0 ? -1 : std::clamp(lastBar, first, count-1);
+	if (first!=_firstBar || last!=_lastBar)
+	{
+		_firstBar = first;
+		_lastBar = last;
+		viewport()->update();
+		emit signalSelectionChanged();
+	}
+}
+
+void ScoreView::showBar(int bar)
+{
+	const std::vector<Score::Measure>& bars = _pPlayer->getScore().getDrawnMeasures();
+	if (_pRenderer && bar>=0 && !bars.empty())
+	{
+		_lastSystem = -1;
+		showSystem(getSystem(std::max(0., bars[std::min(bar, int(bars.size())-1)].begin)));
+	}
 }
 
 void ScoreView::setMessage(const QString& text, const QString& button)
@@ -116,11 +272,50 @@ void ScoreView::setMessage(const QString& text, const QString& button)
 	viewport()->update();
 }
 
+void ScoreView::setReportVisible(bool state, bool bScroll)
+{
+	_bReport = state;
+	updateReport();
+	if (state && bScroll)
+	{
+		showBar(_pReport->getReport().firstWorkBar);
+	}
+	viewport()->update();
+}
+
+void ScoreView::setAddVisible(bool state)
+{
+	_bAdd = state;
+	updateReport();
+	updateLayout();
+}
+
+void ScoreView::updateReport()
+{
+	const bool bVisible = _bReport && _pRenderer;
+	const int reportWidth = width()-(_bFullScreen ? 0 : verticalScrollBar()->sizeHint().width());
+	const int maxHeight = int(height()*MAX_REPORT);
+	const int reportHeight = bVisible ? std::min(maxHeight, _pReport->updateHeight(reportWidth, maxHeight)) : 0;
+	const int addHeight = _bAdd ? _pAdd->sizeHint().height() : 0;
+	if (viewportMargins().bottom()!=reportHeight || viewportMargins().top()!=addHeight)
+	{
+		setViewportMargins(0, addHeight, 0, reportHeight);
+	}
+	_pAdd->setGeometry(0, 0, width(), addHeight);
+	_pAdd->setVisible(_bAdd);
+	_pReport->setGeometry(0, height()-reportHeight, reportWidth, reportHeight);
+	_pReport->setVisible(bVisible);
+	emit signalReportChanged();
+}
+
 void ScoreView::updateButton()
 {
 	_pButton->setVisible(!_pRenderer && !_pButton->text().isEmpty());
 	_pButton->adjustSize();
 	_pButton->move((viewport()->width()-_pButton->width())/2, viewport()->height()*2/3);
+	_pProgress->setFixedWidth(std::min(PROGRESS_WIDTH, std::max(100, viewport()->width()-2*MARGIN)));
+	_pProgress->resize(_pProgress->width(), _pProgress->layout()->totalHeightForWidth(_pProgress->width()));
+	_pProgress->move((viewport()->width()-_pProgress->width())/2, std::max(0, (viewport()->height()-_pProgress->height())/2));
 }
 
 void ScoreView::onScoreChanged()
@@ -131,6 +326,9 @@ void ScoreView::onScoreChanged()
 		_pRenderer.reset(new QSvgRenderer(_pPlayer->getScore().getSvg()));
 		_pRenderer->setAspectRatioMode(Qt::KeepAspectRatio);
 	}
+	_hoveredBar = -1;
+	_pressedBar = -1;
+	setSelection(-1, -1);
 	readDrawing();
 	updateLayout();
 	verticalScrollBar()->setValue(0);
@@ -139,6 +337,8 @@ void ScoreView::onScoreChanged()
 void ScoreView::onStateChanged()
 {
 	_lastSystem = -1;
+	setHoveredBar(-1);
+	_pressedBar = -1;
 	if (_pPlayer->isPlaying())
 	{
 		_timer.start();
@@ -150,9 +350,46 @@ void ScoreView::onStateChanged()
 	viewport()->update();
 }
 
+/**
+ * The bars with the sign % play notes that are drawn before them: their results are in these bars, where the user reads.
+ */
+void ScoreView::readPlaces()
+{
+	const Score& score = _pPlayer->getScore();
+	std::map<int, double> moments;
+	for (const Score::DrawnNote& note : score.getDrawnNotes()) {moments[note.index] = note.moment;}
+	for (const Score::Note& note : score.getNotes())
+	{
+		Place place{QRectF(), 0};
+		const auto it = _notes.find(note.index);
+		if (it!=_notes.end())
+		{
+			place.rect = it->second;
+			const double moment = moments[note.index];
+			if (note.drawnMoment>moment+MIN_REPEAT && !_systems.empty())
+			{
+				const QLineF& line = getCursor(note.drawnMoment);
+				const double height = it->second.center().y()-_systems[getSystem(moment)].staff.center().y();
+				const double size = it->second.width()*POINT_SIZE;
+				const bool bNote = std::any_of(moments.begin(), moments.end(), [&note](const auto& drawn) {return std::abs(drawn.second-note.drawnMoment)<EPSILON;});
+				place.rect = QRectF(0, 0, size, size);
+				place.rect.moveCenter(QPointF(line.x1()+(bNote ? 0 : size), line.center().y()+height)); // Not on the bar line
+				place.repeat = qRound(note.drawnMoment*1000);
+			}
+		}
+		_places.push_back(place);
+	}
+}
+
+QRectF ScoreView::getNoteRect(int note) const
+{
+	return _pRenderer && note>=0 && note<int(_places.size()) && !_places[note].rect.isEmpty() ? toView(_places[note].rect) : QRectF();
+}
+
 void ScoreView::readDrawing()
 {
 	_notes.clear();
+	_places.clear();
 	_systems.clear();
 	if (!_pRenderer || !_pRenderer->isValid())
 	{
@@ -244,6 +481,7 @@ void ScoreView::readDrawing()
 		}
 		std::sort(rSystem.points.begin(), rSystem.points.end(), [](const QPointF& a, const QPointF& b) {return a.x()<b.x();});
 	}
+	readPlaces();
 }
 
 int ScoreView::getSystem(double drawnMoment) const
@@ -283,6 +521,8 @@ void ScoreView::updateLayout()
 	_coloredNotes.clear();
 	updateButton();
 	const int viewWidth = viewport()->width();
+	const int margin = getMargin();
+	const int padding = getPadding();
 	if (!_pRenderer || viewWidth<=4*MARGIN)
 	{
 		verticalScrollBar()->setRange(0, 0);
@@ -299,12 +539,15 @@ void ScoreView::updateLayout()
 		{
 			lineHeight = std::max(lineHeight, _systems[i].staff.center().y()-_systems[i-1].staff.center().y());
 		}
-		maxWidth = lineHeight>0 ? int(viewBox.width()*viewport()->height()/(MIN_LINES*lineHeight)) : viewWidth;
+		maxWidth = lineHeight>0 ? int(viewBox.width()*height()/(MIN_LINES*lineHeight)) : viewWidth;
 	}
-	const int width = std::max(1, std::min(viewWidth-4*MARGIN, maxWidth));
+	const int width = std::max(1, std::min(viewWidth-2*(margin+padding), maxWidth));
 	const int height = qCeil(viewBox.height()*width/viewBox.width());
+	const double oldScale = _scale;
+	const int oldTop = _top;
+	const int scroll = verticalScrollBar()->value();
 	_scale = width/viewBox.width();
-	_left = (viewWidth-width-2*MARGIN)/2;
+	_left = (viewWidth-width-2*padding)/2;
 
 	// In the files of the previous versions, the texts are not in the drawing
 	QTextDocument text;
@@ -324,37 +567,42 @@ void ScoreView::updateLayout()
 	text.setHtml(html.isEmpty() ? QString() : "<body>"+html+"</body>");
 	text.setTextWidth(width);
 	const int textHeight = html.isEmpty() ? 0 : qCeil(text.size().height());
-	_top = 2*MARGIN+textHeight;
+	_top = (_bFullScreen && textHeight==0 ? 1 : 2)*padding+textHeight;
 
 	const double ratio = devicePixelRatioF();
-	_page = QPixmap(QSize(width+2*MARGIN, _top+height)*ratio);
+	_page = QPixmap(QSize(width+2*padding, _top+height)*ratio);
 	_page.setDevicePixelRatio(ratio);
 	_page.fill(Qt::white);
 	QPainter painter(&_page);
 	painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 	painter.save();
-	painter.translate(MARGIN, MARGIN);
+	painter.translate(padding, padding);
 	text.drawContents(&painter);
 	painter.restore();
-	_pRenderer->render(&painter, QRectF(MARGIN, _top, width, height));
+	_pRenderer->render(&painter, QRectF(padding, _top, width, height));
 	painter.end();
 
 	verticalScrollBar()->setPageStep(viewport()->height());
 	verticalScrollBar()->setSingleStep(40);
-	verticalScrollBar()->setRange(0, std::max(0, _top+height+3*MARGIN-viewport()->height()));
+	verticalScrollBar()->setRange(0, std::max(0, _top+height+2*margin+padding-viewport()->height()));
+	if (scroll>oldTop && oldScale>0 && oldScale!=_scale)
+	{
+		verticalScrollBar()->setValue(_top+qRound((scroll-oldTop)*_scale/oldScale)); // The same bars stay at the top
+	}
 	viewport()->update();
 }
 
 void ScoreView::resizeEvent(QResizeEvent* pEvent)
 {
 	QAbstractScrollArea::resizeEvent(pEvent);
+	updateReport();
 	updateLayout();
 }
 
 QRectF ScoreView::toView(const QRectF& rect) const
 {
 	const QPointF origin = _pRenderer->viewBoxF().topLeft();
-	return QRectF((rect.topLeft()-origin)*_scale+QPointF(_left+MARGIN, MARGIN+_top-verticalScrollBar()->value()), rect.size()*_scale);
+	return QRectF((rect.topLeft()-origin)*_scale+QPointF(_left+getPadding(), getMargin()+_top-verticalScrollBar()->value()), rect.size()*_scale);
 }
 
 const QPixmap& ScoreView::getColoredNote(int index, ScoreMatcher::Status status)
@@ -376,12 +624,164 @@ const QPixmap& ScoreView::getColoredNote(int index, ScoreMatcher::Status status)
 	return rPixmap;
 }
 
+QRectF ScoreView::getBarRect(int bar) const
+{
+	const std::vector<Score::Measure>& measures = _pPlayer->getScore().getDrawnMeasures();
+	if (!_pRenderer || bar<0 || bar>=int(measures.size()))
+	{
+		return QRectF();
+	}
+	const double begin = std::max(0., measures[bar].begin);
+	const double end = measures[bar].begin+measures[bar].length;
+	const int system = getSystem(begin+10*EPSILON);
+	const QLineF left = getCursor(begin);
+	if (system<0 || left.isNull())
+	{
+		return QRectF();
+	}
+	double right = _systems[system].staff.right();
+	if (end<_systems[system].end-EPSILON) // The cursor is on the first note of the next bar
+	{
+		right = getCursor(end).x1()-BAR_MARGIN;
+	}
+	return toView(QRectF(QPointF(left.x1()-BAR_MARGIN, left.y1()), QPointF(right, left.y2())));
+}
+
+int ScoreView::getBarAt(const QPointF& position) const
+{
+	const int count = _pRenderer && !_pPlayer->isPlaying() ? int(_pPlayer->getScore().getDrawnMeasures().size()) : 0;
+	for (int bar=0; bar<count; ++bar)
+	{
+		if (getBarRect(bar).contains(position))
+		{
+			return bar;
+		}
+	}
+	return -1;
+}
+
+void ScoreView::setHoveredBar(int bar)
+{
+	if (bar!=_hoveredBar)
+	{
+		_hoveredBar = bar;
+		viewport()->update();
+	}
+	if (bar>=0)
+	{
+		viewport()->setCursor(Qt::PointingHandCursor);
+	}
+	else
+	{
+		viewport()->unsetCursor();
+	}
+}
+
+void ScoreView::mousePressEvent(QMouseEvent* pEvent)
+{
+	_pressedBar = pEvent->button()==Qt::LeftButton ? getBarAt(pEvent->position()) : -1;
+	_bDragged = false;
+}
+
+void ScoreView::mouseMoveEvent(QMouseEvent* pEvent)
+{
+	const int bar = getBarAt(pEvent->position());
+	setHoveredBar(bar);
+	if (_pressedBar>=0 && bar>=0 && (pEvent->buttons() & Qt::LeftButton) && (_bDragged || bar!=_pressedBar))
+	{
+		_bDragged = true;
+		setSelection(std::min(_pressedBar, bar), std::max(_pressedBar, bar));
+	}
+}
+
+void ScoreView::mouseReleaseEvent(QMouseEvent* pEvent)
+{
+	const int bar = _pressedBar;
+	if (pEvent->button()!=Qt::LeftButton || bar<0)
+	{
+		return;
+	}
+	_pressedBar = -1;
+	if (_bDragged || getBarAt(pEvent->position())!=bar)
+	{
+		return;
+	}
+	if ((pEvent->modifiers() & Qt::ShiftModifier) && _firstBar>=0)
+	{
+		setSelection(std::min(_firstBar, bar), std::max(_firstBar, bar));
+	}
+	else if (bar==_firstBar)
+	{
+		setSelection(-1, -1);
+	}
+	else
+	{
+		setSelection(bar, -1);
+	}
+}
+
+/// Same thing as one click: the second one must not remove the mark
+void ScoreView::mouseDoubleClickEvent(QMouseEvent*)
+{
+	_pressedBar = -1;
+}
+
+void ScoreView::drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const
+{
+	const int count = int(_pPlayer->getScore().getDrawnMeasures().size());
+	for (int bar=firstBar; bar<=lastBar && bar<count; ++bar)
+	{
+		rPainter.fillRect(getBarRect(bar), color);
+	}
+}
+
+/// Flag at the first bar, and color of the passage
+void ScoreView::drawSelection(QPainter& rPainter) const
+{
+	if (_hoveredBar>=0)
+	{
+		const QRectF rect = getBarRect(_hoveredBar);
+		rPainter.fillRect(rect, COLOR_HOVER);
+		rPainter.setPen(COLOR_CURSOR);
+		rPainter.drawText(rect.adjusted(4, 1, 0, 0), Qt::AlignLeft | Qt::AlignTop, QString::number(ExerciseReport::getBarNumber(_pPlayer->getScore(), _hoveredBar)));
+	}
+	if (_firstBar<0)
+	{
+		return;
+	}
+	if (_lastBar>=0)
+	{
+		drawBars(rPainter, _firstBar, _lastBar, COLOR_PRACTICE);
+	}
+	const auto drawMark = [&rPainter](const QPointF& top, double height, int direction)
+	{
+		const double size = std::clamp(height/7, 8., 20.);
+		rPainter.setPen(QPen(COLOR_CURSOR, 3, Qt::SolidLine, Qt::RoundCap));
+		rPainter.drawLine(top, top+QPointF(0, height));
+		rPainter.setPen(Qt::NoPen);
+		rPainter.setBrush(COLOR_CURSOR);
+		rPainter.drawPolygon(QPolygonF({top, top+QPointF(direction*size, size/2), top+QPointF(0, size)}));
+	};
+	const QRectF first = getBarRect(_firstBar);
+	drawMark(first.topLeft(), first.height(), 1);
+	if (_lastBar>=0)
+	{
+		const QRectF last = getBarRect(_lastBar);
+		drawMark(last.topRight(), last.height(), -1);
+	}
+}
+
 void ScoreView::paintEvent(QPaintEvent*)
 {
 	QPainter painter(viewport());
-	painter.fillRect(viewport()->rect(), palette().color(QPalette::Mid));
-	if (!_pRenderer || _page.isNull())
+	const bool bScore = _pRenderer && !_page.isNull();
+	painter.fillRect(viewport()->rect(), bScore && _bFullScreen ? QColor(Qt::white) : palette().color(QPalette::Mid));
+	if (!bScore)
 	{
+		if (!_pProgress->isHidden())
+		{
+			return;
+		}
 		painter.setPen(palette().color(QPalette::Text));
 		QRect rect = viewport()->rect().adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN);
 		if (!_pButton->isHidden())
@@ -393,52 +793,74 @@ void ScoreView::paintEvent(QPaintEvent*)
 		return;
 	}
 	painter.setRenderHint(QPainter::Antialiasing);
-	painter.drawPixmap(QPointF(_left, MARGIN-verticalScrollBar()->value()), _page);
+	painter.drawPixmap(QPointF(_left, getMargin()-verticalScrollBar()->value()), _page);
 
 	// The last repetition
 	const Score& score = _pPlayer->getScore();
 	const std::vector<Score::Note>& notes = score.getNotes();
 	const std::vector<ScoreMatcher::Result>& results = _pPlayer->getLastResults();
 	const bool bPlaying = _pPlayer->isPlaying();
+	if (bPlaying && _pPlayer->isPractice())
+	{
+		const ExerciseTake& take = _pPlayer->getTake();
+		std::set<int> bars; // Only once: a bar can be repeated
+		for (int measure=take.firstMeasure; measure<=take.lastMeasure; ++measure)
+		{
+			const double begin = std::max(0., score.getMeasures()[measure].begin);
+			bars.insert(ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON)));
+		}
+		// Not everything until the end. With a D.C. the first bar is not always the first one of the drawing
+		if (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure)
+		{
+			for (const int bar : bars) {drawBars(painter, bar, bar, COLOR_PRACTICE);}
+		}
+	}
+	else if (!bPlaying && _bReport && _pReport->getReport().firstWorkBar>=0 && !_pReport->getReport().isShortPractice())
+	{
+		drawBars(painter, _pReport->getReport().firstWorkBar, _pReport->getReport().lastWorkBar, COLOR_WORK);
+	}
 	if (results.size()==notes.size() && (_bLiveColors || !bPlaying))
 	{
 		// A note can be played several times in the same score: the last one wins while playing, then the errors must be visible
-		std::map<int, ScoreMatcher::Status> statuses;
+		std::map<std::pair<int, int>, std::pair<ScoreMatcher::Status, size_t>> statuses; // By drawn note and repeat
 		for (size_t i=0; i<notes.size(); ++i)
 		{
 			const ScoreMatcher::Status status = results[i].status;
-			if (status!=ScoreMatcher::PENDING && notes[i].padType!=Pad::UNKNOWN)
+			if (status!=ScoreMatcher::PENDING && notes[i].padType!=Pad::UNKNOWN && i<_places.size() && !_places[i].rect.isEmpty())
 			{
-				const auto it = statuses.insert(std::make_pair(notes[i].index, status));
+				const auto it = statuses.insert(std::make_pair(std::make_pair(notes[i].index, _places[i].repeat), std::make_pair(status, i)));
 				if (!it.second && (bPlaying || status!=ScoreMatcher::RIGHT))
 				{
-					it.first->second = status;
+					it.first->second.first = status;
 				}
 			}
 		}
-		for (const auto& status : statuses)
+		for (const auto& played : statuses)
 		{
-			const auto it = _notes.find(status.first);
-			if (it==_notes.end())
-			{
-				continue;
-			}
-			const QRectF& rect = toView(it->second);
+			const ScoreMatcher::Status status = played.second.first;
+			const QRectF& rect = toView(_places[played.second.second].rect);
 			if (rect.intersects(viewport()->rect()))
 			{
-				QColor halo = getColor(status.second);
-				halo.setAlpha(status.second==ScoreMatcher::RIGHT ? 40 : 90);
+				QColor halo = getColor(status);
 				painter.setPen(Qt::NoPen);
+				if (played.first.second!=0)
+				{
+					painter.setBrush(halo);
+					painter.drawEllipse(rect);
+					continue;
+				}
+				halo.setAlpha(status==ScoreMatcher::RIGHT ? 40 : 90);
 				painter.setBrush(halo);
 				const double radius = std::max(rect.width(), rect.height())*0.9;
 				painter.drawEllipse(rect.center(), radius, radius);
-				painter.drawPixmap(rect.topLeft(), getColoredNote(status.first, status.second));
+				painter.drawPixmap(rect.topLeft(), getColoredNote(played.first.first, status));
 			}
 		}
 	}
 
 	if (!bPlaying)
 	{
+		drawSelection(painter);
 		return;
 	}
 	const ExercisePlayer::Position position = _pPlayer->getPosition();
@@ -457,14 +879,15 @@ void ScoreView::paintEvent(QPaintEvent*)
 		QFont font = painter.font();
 		font.setPixelSize(64);
 		font.setBold(true);
-		painter.setFont(font);
 		QRectF circle(0, 0, 100, 100);
 		circle.moveCenter(QPointF(viewport()->width()/2., std::clamp(cursor.center().y(), 60., std::max(60., viewport()->height()-60.))));
 		painter.setPen(Qt::NoPen);
 		painter.setBrush(COLOR_CURSOR);
 		painter.drawEllipse(circle);
-		painter.setPen(Qt::white);
-		painter.drawText(circle, Qt::AlignCenter, QString::number(position.count));
+		QPainterPath number; // Centered on its drawing: a line of text has some space for other letters
+		number.addText(0, 0, font, QString::number(position.count));
+		number.translate(circle.center()-number.boundingRect().center());
+		painter.fillPath(number, Qt::white);
 	}
 }
 
@@ -481,7 +904,7 @@ void ScoreView::showSystem(int system)
 	const QRectF& next = toView(_systems[std::min(system+1, int(_systems.size())-1)].staff.adjusted(0, 0, 0, 2*CURSOR_MARGIN));
 	if (current.top()<0 || next.bottom()>viewport()->height())
 	{
-		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top())-MARGIN);
+		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top())-getPadding());
 	}
 }
 
@@ -492,8 +915,7 @@ QString ScoreView::getToolTip(const QPoint& position) const
 	QStringList lines;
 	for (size_t i=0; i<notes.size() && _pRenderer; ++i)
 	{
-		const auto it = _notes.find(notes[i].index);
-		if (it==_notes.end() || !toView(it->second).adjusted(-3, -3, 3, 3).contains(position))
+		if (!getNoteRect(int(i)).adjusted(-3, -3, 3, 3).contains(position) || getNoteRect(int(i)).isEmpty())
 		{
 			continue;
 		}
@@ -543,8 +965,18 @@ bool ScoreView::viewportEvent(QEvent* pEvent)
 	if (pEvent->type()==QEvent::ToolTip)
 	{
 		const QHelpEvent* pHelp = static_cast<QHelpEvent*>(pEvent);
-		QToolTip::showText(pHelp->globalPos(), getToolTip(pHelp->pos()), viewport());
+		QString text = getToolTip(pHelp->pos());
+		const int bar = getBarAt(pHelp->pos());
+		if (text.isEmpty() && bar>=0)
+		{
+			text = tr("Click: begin at bar %1.\nThen Shift+click on another bar: play only this passage.\nClick again on the first bar: the whole score.").arg(ExerciseReport::getBarNumber(_pPlayer->getScore(), bar));
+		}
+		QToolTip::showText(pHelp->globalPos(), text, viewport());
 		return true;
+	}
+	if (pEvent->type()==QEvent::Leave)
+	{
+		setHoveredBar(-1);
 	}
 	return QAbstractScrollArea::viewportEvent(pEvent);
 }

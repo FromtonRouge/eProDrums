@@ -461,6 +461,59 @@ static std::string getMeasures(const Recorder& recorder, size_t clickCount, size
 	return measures;
 }
 
+TEST(metronome, "another rhythm in each measure of a score")
+{
+	const auto getProgram = [](double bpm)
+	{
+		RhythmProgram program;
+		program.measures = {createRhythm(bpm), createRhythm(bpm, 3), createRhythm(bpm/2, 2)};
+		program.loopStart = 1;
+		return program;
+	};
+	Recorder recorder;
+	recorder.renderer.setProgram(getProgram(600));
+	recorder.render(0.1+0.1*(4+3+4+3+4)-0.05);
+	const std::vector<double> beats = {0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 16};
+	CHECK_EQUAL(recorder.clicks.size(), beats.size());
+	double error = 0;
+	for (size_t i=0; i<std::min(beats.size(), recorder.clicks.size()); ++i) {error = std::max(error, std::abs(recorder.clicks[i].sample-(0.1+0.1*beats[i])*RATE));}
+	CHECK(error<=1.01);
+	CHECK(recorder.getTypes()==Types({0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1}));
+
+	// The user changes the sound: the place in the score is kept
+	Recorder changed;
+	changed.renderer.setProgram(getProgram(600));
+	changed.render(0.65);
+	changed.renderer.setProgram(getProgram(600));
+	changed.render(0.1*(4+3+4+3+4)-0.6);
+	CHECK(changed.getTypes()==recorder.getTypes());
+}
+
+TEST(metronome, "lent to an exercise, with the settings of the user")
+{
+	Metronome metronome;
+	metronome.setRhythm(createRhythm(100));
+	std::string pattern = "(AC)(BC)(BC)(BC)";
+	metronome.lend([&pattern](const Rhythm& userRhythm)
+	{
+		Rhythm rhythm = createRhythm(80);
+		rhythm.pattern = pattern;
+		rhythm.volume = userRhythm.volume;
+		return RhythmProgram(rhythm);
+	});
+	CHECK_EQUAL(metronome.getRhythm().bpm, 80.);
+	CHECK_EQUAL(metronome.getUserRhythm().bpm, 100.);
+	Rhythm rhythm = createRhythm(110);
+	rhythm.volume = -20;
+	pattern = "ABBB";
+	metronome.setRhythm(rhythm);
+	CHECK_EQUAL(metronome.getRhythm().bpm, 80.);
+	CHECK_EQUAL(metronome.getRhythm().volume, -20);
+	CHECK_EQUAL(metronome.getRhythm().pattern, "ABBB");
+	metronome.takeBack();
+	CHECK_EQUAL(metronome.getRhythm().bpm, 110.);
+}
+
 TEST(metronome, "silent measures")
 {
 	Rhythm rhythm = createRhythm(300, 3, 4); // 0.6 s per measure
