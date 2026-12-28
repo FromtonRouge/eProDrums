@@ -739,6 +739,7 @@ TEST(window, "position of the metronome dock")
 
 TEST(window, "layout and top bar")
 {
+	FakeAudioOutput::Installer installer;
 	struct Closer
 	{
 		~Closer() {QSettings().remove("windowState");}

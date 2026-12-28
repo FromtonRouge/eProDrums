@@ -23,9 +23,14 @@ NOISE = re.compile(r"^ALSA lib|propagateSizeHints")
 
 lines = [line for line in read(sys.argv[1]) if not NOISE.search(line)] if os.path.exists(sys.argv[1]) else []
 errors = [line for line in lines if re.search(r"error[: ]|undefined reference|Undefined symbols|FAILED|\.cpp\(\d+\)|\*\*\*", line, re.I)]
+# The names are on the next lines
+for index, line in enumerate(lines):
+    if "Undefined symbols" in line:
+        errors += [text[:300] for text in lines[index+1:index+40]]
+        break
 if errors:
-    annotate("Errors", "\n".join(errors[:60]))
-annotate("End of the log", "\n".join(lines[-60:]))
+    annotate("Errors", "\n".join(errors[:100]))
+annotate("End of the log", "\n".join(line[:300] for line in lines[-60:]))
 
 # Library that vcpkg could not build
 if any("BUILD_FAILED" in line for line in lines):
