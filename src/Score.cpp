@@ -485,6 +485,22 @@ QString Score::fromJson(const QJsonObject& object)
 	return error;
 }
 
+void Score::readTexts()
+{
+	const auto find = [this](const char* pattern) {return QRegularExpression(pattern, QRegularExpression::MultilineOption).match(source).captured(1).trimmed();};
+	title = find("^%+\\s*title:(.*)$");
+	instructions = find("^%+\\s*instructions:(.*)$");
+	if (title.isEmpty())
+	{
+		title = find("^[^%\\n]*\\btitle\\s*=\\s*\"([^\"]*)\"");
+		const QString composer = find("^[^%\\n]*\\bcomposer\\s*=\\s*\"([^\"]*)\"");
+		if (!title.isEmpty() && !composer.isEmpty())
+		{
+			title = composer+" - "+title;
+		}
+	}
+}
+
 QString Score::findProgram(const QString& source)
 {
 	// Without the comments and the texts

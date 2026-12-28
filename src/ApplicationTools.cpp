@@ -2656,7 +2656,7 @@ void ApplicationTools::addPlayTools()
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {editExerciseList(arguments, reply);}, true);
 
-	add("exercise_list_file", "Files of the lists of exercises (.exerciselist). They contain the folders, the description and the scores, not the results. new: empty list; open; open_provided: a list of eProDrums; save: in the file of the current list; save_as: in a new file. "
+	add("exercise_list_file", "Files of the lists of exercises (.exerciselist). They contain the folders, the description and the LilyPond text of the scores, not the results: small files that the users can give to each other. new: empty list; open; open_provided: a list of eProDrums; save: in the file of the current list; save_as: in a new file. "
 		"save always waits for the agreement of the user, and so do new, open and open_provided if the current list has changes which are not in its file.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -2684,7 +2684,7 @@ void ApplicationTools::addPlayTools()
 			const int times = arguments["times"].toInt(rWidget.getRepeatCount());
 			if (rPlayer.getState()==ExercisePlayer::EMPTY)
 			{
-				reply(QJsonObject(), "There is no exercise: use show_exercise or open_exercise.");
+				reply(QJsonObject(), "There is no score: use show_exercise or open_exercise. If an exercise is selected, exercise_state in get_state tells if it is being drawn.");
 			}
 			else if (tempo<ExercisePlayer::MIN_TEMPO || tempo>ExercisePlayer::MAX_TEMPO || times<0 || times>99)
 			{
@@ -2747,20 +2747,27 @@ void ApplicationTools::openExercise(const QJsonObject& arguments, const Reply& r
 			id = id==ExerciseList::ROOT && pNode->name==arguments["name"].toString() ? pNode->id : id;
 		}
 		const ExerciseList::Node* pExercise = _pExercises->getList().find(id);
-		const QString& error = pExercise && !pExercise->bFolder ? _pExercises->select(id) : QString("This exercise does not exist: see list_exercises.");
+		const auto onShown = [this, reply](const QString& drawError)
+		{
+			if (!drawError.isEmpty())
+			{
+				reply(QJsonObject(), "The score is not shown. The user sees this message, with a button if they can do something: "+drawError);
+				return;
+			}
+			QJsonObject result = _pExercises->getScoreSummary();
+			if (_pExercises->isSourceChanged())
+			{
+				result["file_changed"] = "The LilyPond file has changed since this score was drawn: edit_exercise_list with draw_again draws the new one.";
+			}
+			result["exercise_state"] = _pExercises->getState()["exercise_state"];
+			result["last_event"] = _pExercises->getServer().getLastEvent();
+			reply(result, QString());
+		};
+		const QString& error = pExercise && !pExercise->bFolder ? _pExercises->select(id, onShown) : QString("This exercise does not exist: see list_exercises.");
 		if (!error.isEmpty())
 		{
 			reply(QJsonObject(), error);
-			return;
 		}
-		QJsonObject result = _pExercises->getScoreSummary();
-		if (_pExercises->isSourceChanged())
-		{
-			result["file_changed"] = "The LilyPond file has changed since this score was drawn: edit_exercise_list with draw_again draws the new one.";
-		}
-		result["exercise_state"] = _pExercises->getState()["exercise_state"];
-		result["last_event"] = _pExercises->getServer().getLastEvent();
-		reply(result, QString());
 		return;
 	}
 	const QString& error = checkInputFile(path, {"ly", "exercise"});

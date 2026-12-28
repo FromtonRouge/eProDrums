@@ -400,6 +400,7 @@ namespace
 			QSettings().setValue("RecordingDir", QFileInfo(QSettings().fileName()).dir().filePath("Sessions"));
 			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exerciselist"));
 			QSettings().remove("ExerciseList/Modified");
+			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
 			QSettings().remove("SongSections");
@@ -1210,6 +1211,11 @@ namespace
 				writer.check(rExercises.select(pNode->id).isEmpty(), "exercise");
 			}
 		}
+		for (int i=0; i<200 && rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			wait(50); // LilyPond draws it
+		}
+		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "LilyPond");
 
 		// The result
 		ExercisePlayer& rPlayer = window.findChild<Exercises*>()->getPlayer();

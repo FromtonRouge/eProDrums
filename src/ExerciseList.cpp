@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ExerciseList.h"
+#include "ScoreCache.h"
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QFile>
@@ -35,7 +36,7 @@ namespace
 {
 	const char* const FORMAT("eProDrums exercise list");
 	const char* const PROVIDED_DIR(":/lilypond/exercises");
-	const int VERSION(1);
+	const int VERSION(2);							// 1: with the drawings, they are not read anymore
 	const int MAX_COUNT(2000);					// Folders and exercises
 	const int MAX_DEPTH(20);					// Sub-folders
 	const int MAX_NAME(200);
@@ -43,13 +44,19 @@ namespace
 	const qint64 MAX_FILE_SIZE(500*1024*1024);
 	const qint64 MAX_SOURCE_SIZE(20*1024*1024);
 
-	QString getProvidedPath(const QString& name) {return QString("%1/%2.exercise").arg(PROVIDED_DIR, name);}
+	QString getProvidedPath(const QString& name) {return QString("%1/%2.ly").arg(PROVIDED_DIR, name);}
 
-	/// @return Empty if this exercise is not in this version
-	QJsonObject readProvided(const QString& name)
+	/// @return Only the texts. The source is empty if this exercise is not in this version
+	Score readProvided(const QString& name)
 	{
 		QFile file(getProvidedPath(name));
-		return QRegularExpression("^[\\w-]+$").match(name).hasMatch() && file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+		Score score;
+		if (QRegularExpression("^[\\w-]+$").match(name).hasMatch() && file.open(QIODevice::ReadOnly))
+		{
+			score.source = QString::fromUtf8(file.readAll());
+			score.readTexts();
+		}
+		return score;
 	}
 
 	QJsonArray readProvidedLists()
@@ -117,25 +124,23 @@ QString ExerciseList::Node::load()
 	{
 		return QString();
 	}
-	const QJsonObject& object = provided.isEmpty() ? data : readProvided(provided);
-	if (object.isEmpty())
+	if (!provided.isEmpty())
+	{
+		score = readProvided(provided);
+	}
+	if (score.source.isEmpty())
 	{
 		return QObject::tr("The exercise \"%1\" is not in this version of eProDrums.").arg(name);
 	}
-	Score newScore;
-	const QString& error = newScore.fromJson(object);
-	if (error.isEmpty())
-	{
-		score = newScore;
-	}
-	return error;
+	ScoreCache::read(score);
+	return QString();
 }
 
 void ExerciseList::Node::setScore(const Score& newScore)
 {
 	score = newScore;
-	data = newScore.toJson();
 	provided.clear();
+	ScoreCache::write(score);
 }
 
 bool ExerciseList::Node::isSourceChanged() const
@@ -298,7 +303,7 @@ QStringList ExerciseList::getProvidedFiles()
 {
 	QStringList files;
 	const QDir dir(PROVIDED_DIR);
-	for (const QString& name : dir.entryList({"*.exercise"}, QDir::Files, QDir::Name))
+	for (const QString& name : dir.entryList({"*.ly"}, QDir::Files, QDir::Name))
 	{
 		files << dir.filePath(name);
 	}
@@ -367,7 +372,7 @@ bool ExerciseList::addProvided(const QString& providedTitle)
 			parent = getFolder(folder["folder"].toString(), parent, folder["expanded"].toBool());
 			Node::Ptr pNode(new Node);
 			pNode->provided = name;
-			pNode->name = toName(readProvided(name)["title"].toString());
+			pNode->name = toName(readProvided(name).title);
 			bAdded = add(std::move(pNode), parent).isEmpty() || bAdded;
 		}
 	}
@@ -418,11 +423,13 @@ QJsonArray ExerciseList::toArray(const Node& folder, const QDir* pDir)
 			object["times"] = pNode->repeatCount;
 			if (!pNode->provided.isEmpty())
 			{
-				object["provided"] = pNode->provided; // The drawing of the installed version is used
+				object["provided"] = pNode->provided; // The score of the installed version is used
 			}
 			else
 			{
-				object["score"] = pNode->data;
+				object["title"] = pNode->score.title;
+				object["instructions"] = pNode->score.instructions;
+				object["lilypond"] = pNode->score.source;
 			}
 			if (!pNode->path.isEmpty())
 			{
@@ -467,8 +474,11 @@ QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const 
 		{
 			pNode->repeatCount = std::clamp(object["times"].toInt(1), 0, 99);
 			pNode->provided = object["provided"].toString();
-			pNode->data = object["score"].toObject();
-			if (pNode->provided.isEmpty() && pNode->data.isEmpty())
+			const QJsonObject& texts = object.contains("score") ? object["score"].toObject() : object; // Version 1
+			pNode->score.title = texts["title"].toString();
+			pNode->score.instructions = texts["instructions"].toString();
+			pNode->score.source = texts["lilypond"].toString();
+			if (pNode->provided.isEmpty() && pNode->score.source.isEmpty())
 			{
 				return QObject::tr("The score of \"%1\" is missing.").arg(pNode->name);
 			}

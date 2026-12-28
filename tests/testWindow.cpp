@@ -32,6 +32,7 @@
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
+#include "FakeLilypond.h"
 #include "GlobalShortcuts.h"
 #include "DrumKitItemModel.h"
 #include "HitGraphWidget.h"
@@ -3602,10 +3603,8 @@ namespace
 	/// @param row Exercise of eProDrums
 	QByteArray createResult(int row=0)
 	{
-		QFile file(Exercises::getProvidedFiles()[row]);
-		CHECK(file.open(QIODevice::ReadOnly));
 		ExerciseTake take;
-		CHECK(take.score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).isEmpty());
+		take.score = FakeLilypond::read(FakeLilypond::getFiles()[row]);
 		take.score.title = "My result";
 		take.tempo = 100;
 		take.begin = 1000;
@@ -3618,7 +3617,7 @@ namespace
 	}
 }
 
-TEST(window, "the exercises are in folders, and the list is kept")
+TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 {
 	QTemporaryDir dir;
 	QStringList paths;
@@ -3752,7 +3751,7 @@ TEST(window, "the exercises are in folders, and the list is kept")
 	CHECK_EQUAL(bench.pWindow->findChild<Exercises*>()->getList().description.toStdString(), "Changed");
 }
 
-TEST(window, "an exercise takes the place of the graph, its hits follow the settings")
+TEST(exercisewindow, "an exercise takes the place of the graph, its hits follow the settings")
 {
 	FakeAudioOutput::Installer installer;
 	WindowBench bench;
@@ -3822,7 +3821,119 @@ TEST(window, "an exercise takes the place of the graph, its hits follow the sett
 	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
 }
 
-TEST(window, "LilyPond can't be downloaded, or only a part of it")
+TEST(exercisewindow, "an exercise is drawn when it is opened")
+{
+	WindowBench bench;
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	ExercisePlayer& rPlayer = rExercises.getPlayer();
+	QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+	QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("buttonScoreMessage");
+	const auto getId = [&rExercises](const char* pName) {return findId(rExercises.getList(), pName);};
+	const auto wait = [&](ExercisePlayer::State state)
+	{
+		for (int i=0; i<200 && (rPlayer.getState()!=state || rExercises.getState()["exercise_state"]=="being drawn"); ++i)
+		{
+			bench.wait(20);
+		}
+		return rPlayer.getState()==state;
+	};
+	QStringList calls;
+	const auto onShown = [&calls](const QString& error) {calls << (error.isEmpty() ? QString("shown") : error);};
+
+	// The first time LilyPond is needed, then the drawing is kept
+	const int first = getId("Find the beat");
+	CHECK_EQUAL(rExercises.select(first, onShown).toStdString(), "");
+	CHECK(!bench.pWindow->findChild<ScoreView*>()->isHidden() && !pPlay->isEnabled() && pButton->isHidden());
+	CHECK_EQUAL(rExercises.getState()["exercise_state"].toString().toStdString(), "being drawn");
+	CHECK(!rExercises.isDrawing()); // The list can be changed
+	CHECK(wait(ExercisePlayer::READY) && pPlay->isEnabled());
+	CHECK_EQUAL(calls.join('|').toStdString(), "shown");
+	CHECK_EQUAL(rPlayer.getScore().title.toStdString(), "Find the beat");
+	CHECK(rExercises.select(getId("Rests")).isEmpty() && rPlayer.getState()==ExercisePlayer::EMPTY);
+	CHECK(rExercises.select(first).isEmpty() && rPlayer.getState()==ExercisePlayer::READY);
+
+	// Several ones quickly: only the last one is shown
+	calls.clear();
+	rExercises.select(getId("Rests"), onShown);
+	rExercises.select(getId("Eighth notes"), onShown);
+	CHECK(wait(ExercisePlayer::READY));
+	CHECK_EQUAL(calls.join('|').toStdString(), "Another exercise was selected.|shown");
+	CHECK_EQUAL(rPlayer.getScore().title.toStdString(), "Eighth notes");
+
+	// Removed, or another list, while it is drawn
+	calls.clear();
+	rExercises.select(getId("Around the drums"), onShown);
+	CHECK(rExercises.remove({getId("Around the drums")}).isEmpty());
+	rExercises.select(getId("The bass drum"), onShown);
+	CHECK(rExercises.openProvidedList("Double pedal").isEmpty());
+	bench.wait(300);
+	CHECK_EQUAL(calls.join('|').toStdString(), "This exercise was removed.|Another list is open.");
+	CHECK_EQUAL(rExercises.getState()["exercise_state"].toString().toStdString(), "no exercise");
+
+	// The list of someone else
+	QTemporaryDir dir;
+	{
+		ExerciseList list;
+		for (const char* pSource : {"sn4 error", "sn4 #(system \"dir\")", "sn4 sn sn"})
+		{
+			ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+			pNode->name = QString(pSource).mid(4, 6).trimmed();
+			pNode->score.title = pNode->name;
+			pNode->score.source = pSource;
+			CHECK(list.add(std::move(pNode)).isEmpty());
+		}
+		CHECK(list.write(dir.filePath("friend.exerciselist")).isEmpty());
+	}
+	CHECK_EQUAL(rExercises.openList(dir.filePath("friend.exerciselist")).toStdString(), "");
+	calls.clear();
+	rExercises.select(getId("error"), onShown);
+	CHECK(wait(ExercisePlayer::EMPTY));
+	CHECK_EQUAL(int(calls.size()), 1);
+	CHECK(calls.value(0).contains("this is not music") && pButton->text()=="Try Again" && !pButton->isHidden());
+	pButton->click();
+	CHECK_EQUAL(rExercises.getState()["exercise_state"].toString().toStdString(), "being drawn");
+	CHECK(wait(ExercisePlayer::EMPTY) && !pButton->isHidden());
+
+	// A program is never started without the agreement of the user
+	calls.clear();
+	rExercises.select(getId("#(syst"), onShown);
+	CHECK_EQUAL(rExercises.getState()["exercise_state"].toString().toStdString(), "not drawn");
+	CHECK(calls.value(0).contains("system") && calls.value(0).contains("someone you trust") && pButton->text()=="Draw This Score");
+	pButton->click();
+	CHECK(wait(ExercisePlayer::READY) && pButton->isHidden());
+}
+
+TEST(exercisewindow, "without LilyPond, only the exercises already drawn are shown")
+{
+	const QByteArray path = qgetenv("PATH");
+	const QVariant program = QSettings().value("LilypondProgram");
+	QSettings().remove("LilypondProgram");
+	qputenv("PATH", "");
+	{
+		WindowBench bench;
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		const ExerciseList& list = rExercises.getList();
+		QStringList calls;
+		CHECK(rExercises.select(findId(list, "Study: your first song"), [&calls](const QString& error) {calls << error;}).isEmpty());
+		QPushButton* pInstall = bench.pWindow->findChild<QPushButton*>("buttonScoreMessage");
+		if (Lilypond().getProgram().isEmpty()) // It can also be in the usual folder
+		{
+			CHECK(calls.value(0).contains("not on this computer") && pInstall->text()=="Install LilyPond...");
+			Test::isDialogExpected() = true;
+			bool bAsked = false;
+			onNextWindow([&bAsked](QWidget* pDialog) {bAsked = qobject_cast<LilypondDlg*>(pDialog)!=nullptr; static_cast<QDialog*>(pDialog)->reject();});
+			pInstall->click();
+			Test::isDialogExpected() = false;
+			CHECK(bAsked && !pInstall->isHidden());
+		}
+		CHECK(rExercises.select(findId(list, "Rolls")).isEmpty() && rExercises.getPlayer().getState()==ExercisePlayer::READY);
+		CHECK(pInstall->isHidden());
+	}
+	qputenv("PATH", path);
+	QSettings().setValue("LilypondProgram", program);
+}
+
+TEST(exercisewindow, "LilyPond can't be downloaded, or only a part of it")
 {
 	const QDir dir(Lilypond::getDownloadDir());
 	CHECK(dir.path().contains("eProDrumsTests"));
@@ -4761,7 +4872,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	}
 }
 
-TEST(window, "the lists of eProDrums")
+TEST(exercisewindow, "the lists of eProDrums")
 {
 	const auto getTitle = [](WindowBench& bench) {return bench.pWindow->findChild<QLabel*>("labelList")->text().toStdString();};
 	{
@@ -4880,6 +4991,7 @@ TEST(mcpfiles, "an assistant organizes the exercises")
 	// The result of an exercise which is being played is not lost
 	FakeAudioOutput::Installer installer;
 	useFile("open", path);
+	CHECK_EQUAL(bench.use("open_exercise", {{"name", "One foot, one hand"}})["exercise_state"].toString().toStdString(), "ready, not played"); // After its drawing
 	bench.use("open_exercise", {{"name", "Rolls"}});
 	bench.use("play_exercise");
 	bench.refuse("exercise_list_file", {{"action", "new"}});

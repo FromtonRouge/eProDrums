@@ -23,19 +23,25 @@
 #include "ExerciseList.h"
 #include "Exercises.h"
 #include "FakeAudioOutput.h"
+#include "FakeLilypond.h"
 #include "HiHatPedalElement.h"
+#include "Lilypond.h"
 #include "PortMidiLibrary.h"
 #include "Score.h"
+#include "ScoreCache.h"
 #include "ScoreMatcher.h"
 #include "SlotParameter.h"
 #include "Test.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QEventLoop>
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -181,30 +187,9 @@ TEST(exercise, "fast notes, a missing one does not shift the others")
 	CHECK_EQUAL(int(report.extraHits.size()), 1);
 }
 
-TEST(exercise, "the provided exercises are complete")
+TEST(exercise, "the lists of eProDrums")
 {
-	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 73);
-	for (const QString& path : files)
-	{
-		QFile file(path);
-		CHECK(file.open(QIODevice::ReadOnly));
-		Score score;
-		CHECK_EQUAL(score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).toStdString(), "");
-		CHECK(score.getNotes().size()>=25 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty());
-		CHECK(score.getSvg().contains("id=\"staff\""));
-		CHECK(score.getSvg().contains("aria-label=\"snare\"") || score.getSvg().contains("aria-label=\"hi-hat") || score.getSvg().contains("aria-label=\"b")); // The bass drum // The legend
-		CHECK(score.bDrawnTexts && !score.getSvg().contains("<text")); // The fonts of LilyPond are not needed
-		for (const Score::Note& n : score.getNotes())
-		{
-			CHECK(n.padType!=Pad::UNKNOWN);
-			CHECK(score.getSvg().contains("id=\""+Score::getNoteId(n.index).toLatin1()+"\""));
-		}
-	}
-}
-
-TEST(exercise, "the lists of eProDrums can be played")
-{
+	// The drawings are checked with the real LilyPond: see eProDrumsDocImages --exercises
 	std::set<QString> used;
 	for (const QString& title : ExerciseList::getProvidedLists())
 	{
@@ -216,38 +201,74 @@ TEST(exercise, "the lists of eProDrums can be played")
 			CHECK(used.insert(pNode->provided).second); // Only in one list
 			CHECK_EQUAL(pNode->load().toStdString(), "");
 			CHECK(pNode->pParent!=&list.getRoot());
-			const Score& score = pNode->score;
-
-			// Two hands, two feet, and the hi-hat can't be closed if the left foot is on the double pedal
-			std::map<int, std::vector<int> > hits;
-			bool bClosed = false;
-			for (const Score::Note& n : score.getNotes())
-			{
-				if (!n.bGrace)
-				{
-					hits[int(n.moment*1920+0.5)].push_back(n.padType);
-				}
-				bClosed = bClosed || n.padType==Pad::HIHAT || n.padType==Pad::HIHAT_PEDAL;
-			}
-			CHECK(!bClosed || !pNode->provided.startsWith("double-pedal"));
-			CHECK(score.source.contains("bda") || !pNode->provided.startsWith("double-pedal")); // The left foot has its own place
-			CHECK(score.source.contains("bda")==score.getSvg().contains("aria-label=\"bdrum left"));
-			for (std::pair<const int, std::vector<int> >& hit : hits)
-			{
-				const auto isFoot = [](int pad) {return pad==Pad::BASS_DRUM || pad==Pad::HIHAT_PEDAL;};
-				const int hands = int(std::count_if(hit.second.begin(), hit.second.end(), [&isFoot](int pad) {return !isFoot(pad);}));
-				CHECK(hands<=2 && int(hit.second.size())-hands<=2);
-				CHECK(std::count(hit.second.begin(), hit.second.end(), int(Pad::BASS_DRUM))<=1);
-			}
-
-			// The goal is faster than the beginning
-			const QRegularExpressionMatch goal = QRegularExpression("Goal: 9\\d % at (\\d+) bpm").match(score.instructions);
-			CHECK(goal.hasMatch() ? goal.captured(1).toInt()>score.getTempo() : pNode->pParent->name=="Check your kit");
+			CHECK(pNode->name==pNode->score.title && pNode->name!="?" && !pNode->score.instructions.isEmpty());
+			CHECK(pNode->score.source.contains("\\drummode") && pNode->score.source.contains("\\tempo 4 = "));
+			CHECK(pNode->score.source.contains("bda") || !pNode->provided.startsWith("double-pedal")); // The left foot has its own place
 		}
 	}
-	CHECK_EQUAL(int(used.size()), int(Exercises::getProvidedFiles().size()));
+	const QStringList& files = Exercises::getProvidedFiles();
+	CHECK_EQUAL(int(files.size()), 73);
+	CHECK_EQUAL(int(used.size()), int(files.size()));
 	ExerciseList list;
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
+}
+
+TEST(exercise, "the drawn scores are kept on the computer")
+{
+	const Score drawn = FakeLilypond::read(FakeLilypond::getFiles().front());
+	Score score;
+	score.title = "Title";
+	score.source = "sn4 sn sn sn";
+	CHECK(!ScoreCache::read(score) && score.isEmpty());
+	Score written = drawn;
+	written.title = score.title;
+	written.instructions.clear();
+	written.source = score.source;
+	ScoreCache::write(written);
+	CHECK(ScoreCache::read(score));
+	CHECK(score.getNotes().size()==drawn.getNotes().size() && score.getSvg()==drawn.getSvg() && score.title=="Title");
+	for (int i=0; i<3; ++i) // Each text is in the drawing
+	{
+		Score other;
+		other.title = i==0 ? "Other" : "Title";
+		other.instructions = i==1 ? "Other" : "";
+		other.source = i==2 ? "sn4 sn sn" : "sn4 sn sn sn";
+		CHECK(!ScoreCache::read(other) && other.isEmpty());
+	}
+
+	// A damaged file is drawn again
+	const QDir dir(QSettings().value("ExerciseList/Cache").toString());
+	QFile file(dir.filePath(dir.entryList(QDir::Files, QDir::Time).front()));
+	CHECK(file.open(QIODevice::WriteOnly) && file.write("{")==1);
+	file.close();
+	Score damaged;
+	damaged.title = score.title;
+	damaged.source = score.source;
+	CHECK(!ScoreCache::read(damaged) && damaged.isEmpty() && damaged.source==score.source);
+}
+
+TEST(exercise, "LilyPond draws a score")
+{
+	Lilypond lilypond;
+	lilypond.setProgram(QCoreApplication::applicationFilePath());
+	const auto draw = [&lilypond](const QString& source, QString& rError)
+	{
+		Score result;
+		QEventLoop loop;
+		QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+		lilypond.draw(source, "Title", "Text", QString(), [&](const Score& score, const QString& error) {result = score; rError = error; QTimer::singleShot(0, &loop, &QEventLoop::quit);});
+		loop.exec();
+		return result;
+	};
+	QString error;
+	Score score = draw("sn4 sn", error);
+	CHECK_EQUAL(error.toStdString(), "");
+	CHECK(!score.isEmpty() && score.title=="Title" && score.instructions=="Text" && score.source=="sn4 sn");
+	score = draw("sn4 crash", error); // One more try
+	CHECK_EQUAL(error.toStdString(), "");
+	CHECK(!score.isEmpty());
+	score = draw("sn4 error", error);
+	CHECK(score.isEmpty() && error.contains("this is not music"));
 }
 
 TEST(exercise, "a flam is two hits")
@@ -403,7 +424,10 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	file.close();
 	CHECK_EQUAL(content["items"][1]["items"][0]["file"].toString().toStdString(), "scores/song.ly"); // The folder can be moved to another computer
 	CHECK(content["items"][0]["items"][0]["items"][0].toObject().contains("provided"));
-	CHECK(!content["items"][0]["items"][0]["items"][0].toObject().contains("score")); // Drawn again with each version
+	CHECK(!content["items"][0]["items"][0]["items"][0].toObject().contains("lilypond")); // The one of the installed version
+	const QJsonObject song = content["items"][1]["items"][0].toObject();
+	CHECK_EQUAL(song["lilypond"].toString().toStdString(), pProvided->score.source.toStdString());
+	CHECK(!song.contains("score") && !song.contains("svg") && file.size()<20000); // Without the drawing
 
 	ExerciseList copy;
 	CHECK_EQUAL(copy.read(path).toStdString(), "");
@@ -434,7 +458,7 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	// Wrong files: the list does not change
 	const QJsonObject item{{"name", "x"}, {"provided", "../8-groove"}};
 	CHECK(!copy.fromJson(QJsonObject{{"format", "other"}}, QDir()).isEmpty());
-	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 2}}, QDir()).contains("newer"));
+	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 3}}, QDir()).contains("newer"));
 	CHECK(!copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{QJsonObject{{"name", "x"}}}}}, QDir()).isEmpty());
 	QJsonObject deep = item;
 	for (int i=0; i<40; ++i)
@@ -445,6 +469,14 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	CHECK_EQUAL(int(copy.getRoot().children.size()), 2);
 	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{item}}}, QDir()).isEmpty());
 	CHECK(copy.getExercises().front()->load().contains("not in this version"));
+
+	// A list of the first version, with the drawings
+	QJsonObject oldScore = pProvided->score.toJson();
+	oldScore["title"] = "Old";
+	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{QJsonObject{{"name", "Mine"}, {"score", oldScore}}}}}, QDir()).isEmpty());
+	ExerciseList::Node* pOld = copy.getExercises().front();
+	CHECK(pOld->load().isEmpty() && pOld->score.isEmpty()); // It must be drawn again
+	CHECK(pOld->name=="Mine" && pOld->score.title=="Old" && pOld->score.source==pProvided->score.source);
 
 	// Limits
 	int folder = ExerciseList::ROOT;

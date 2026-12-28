@@ -71,6 +71,7 @@ public:
 	void cancel();
 
 private:
+	void start();
 	void onFinished(int exitCode);
 	void finish(const Score& score, const QString& error);
 
@@ -85,5 +86,7 @@ private:
 	Callback						_callback;
 	std::unique_ptr<QTemporaryDir>	_pDir;
 	QProcess*						_pProcess;
+	QStringList						_arguments;
+	bool							_bRetried;
 	QTimer							_timer;
 };

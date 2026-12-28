@@ -26,6 +26,7 @@
 #include <QtGui/QTextDocument>
 #include <QtPrintSupport/QPrinter>
 #include <QtSvg/QSvgRenderer>
+#include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QToolTip>
 
@@ -48,6 +49,7 @@ namespace
 
 ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScrollArea(pParent),
 	_pPlayer(pPlayer),
+	_pButton(new QPushButton(viewport())),
 	_scale(1),
 	_left(0),
 	_top(0),
@@ -56,6 +58,9 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_lastSystem(-1)
 {
 	setFrameShape(QFrame::NoFrame);
+	_pButton->setObjectName("buttonScoreMessage");
+	_pButton->hide();
+	connect(_pButton, &QPushButton::clicked, this, &ScoreView::signalButton);
 	setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	_timer.setInterval(REFRESH_PERIOD);
 	_timer.setTimerType(Qt::PreciseTimer);
@@ -101,6 +106,21 @@ void ScoreView::setFullScreen(bool state)
 	_bFullScreen = state;
 	_lastSystem = -1;
 	updateLayout();
+}
+
+void ScoreView::setMessage(const QString& text, const QString& button)
+{
+	_message = text;
+	_pButton->setText(button);
+	updateButton();
+	viewport()->update();
+}
+
+void ScoreView::updateButton()
+{
+	_pButton->setVisible(!_pRenderer && !_pButton->text().isEmpty());
+	_pButton->adjustSize();
+	_pButton->move((viewport()->width()-_pButton->width())/2, viewport()->height()*2/3);
 }
 
 void ScoreView::onScoreChanged()
@@ -261,6 +281,7 @@ void ScoreView::updateLayout()
 {
 	_page = QPixmap();
 	_coloredNotes.clear();
+	updateButton();
 	const int viewWidth = viewport()->width();
 	if (!_pRenderer || viewWidth<=4*MARGIN)
 	{
@@ -362,7 +383,13 @@ void ScoreView::paintEvent(QPaintEvent*)
 	if (!_pRenderer || _page.isNull())
 	{
 		painter.setPen(palette().color(QPalette::Text));
-		painter.drawText(viewport()->rect().adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN), Qt::AlignCenter | Qt::TextWordWrap, tr("Choose an exercise in the Exercises tab, or drop a LilyPond file here."));
+		QRect rect = viewport()->rect().adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN);
+		if (!_pButton->isHidden())
+		{
+			rect.setBottom(_pButton->y()-MARGIN);
+		}
+		painter.drawText(rect, (_pButton->isHidden() ? Qt::AlignCenter : Qt::AlignHCenter | Qt::AlignBottom) | Qt::TextWordWrap,
+				_message.isEmpty() ? tr("Choose an exercise in the Exercises tab, or drop a LilyPond file here.") : _message);
 		return;
 	}
 	painter.setRenderHint(QPainter::Antialiasing);

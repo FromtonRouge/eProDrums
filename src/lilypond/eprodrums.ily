@@ -265,7 +265,7 @@ ghost = #(define-music-function (music) (ly:music?)
 %% In the order of the legend. The names are the ones of the pads, see getPadType() in Score.cpp
 #(define epd-low-names
    '((snare . "snare") (acousticsnare . "snare") (electricsnare . "snare") (sidestick . "side stick")
-     (bassdrum . "bass drum") (acousticbassdrum . "bdrum left")
+     (bassdrum . "bass drum") (acousticbassdrum . "bd left")
      (hightom . "tom 1") (himidtom . "tom 1") (lowmidtom . "tom 2") (lowtom . "tom 2") (highfloortom . "tom 3") (lowfloortom . "tom 3")
      (pedalhihat . "hi-hat pedal")))
 #(define epd-high-names
@@ -279,7 +279,7 @@ ghost = #(define-music-function (music) (ly:music?)
 %% The usual crash is the right one if there is also a left one. With a double pedal, bd is the right foot and bda the left one
 #(define (epd-get-name drum name)
    (cond ((and (eq? drum 'crashcymbal) (epd-used? 'crashcymbala) (not (epd-used? 'crashcymbalb))) "right crash")
-         ((and (eq? drum 'bassdrum) (epd-used? 'acousticbassdrum)) "bdrum right")
+         ((and (eq? drum 'bassdrum) (epd-used? 'acousticbassdrum)) "bd right")
          (else name)))
 
 %% A closed note has usually no sign

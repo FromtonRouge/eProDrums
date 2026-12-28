@@ -88,8 +88,8 @@ public:
 	/// @param folder See ExerciseList
 	void open(const QStringList& paths, int folder=ExerciseList::ROOT, int position=ExerciseList::END);
 
-	/// LilyPond draws a score: the list must not be replaced
-	bool isDrawing() const {return _lilypond.isRunning() || _bOpening;}
+	/// LilyPond draws a new score: the list must not be replaced. The score of the selected exercise does not count
+	bool isDrawing() const {return (_lilypond.isRunning() && _drawnId==ExerciseList::ROOT) || _bOpening;}
 
 	const ExerciseList& getList() const {return _list;}
 	const QString& getListPath() const {return _listPath;}	///< Empty if the list has no file
@@ -100,8 +100,12 @@ public:
 
 	bool isFolder(int id) const;							///< true for ExerciseList::ROOT
 
+	/// @param error Empty if the score is shown
+	typedef std::function<void(const QString& error)> Callback;
+
 	/// All these functions return an error message, empty if it is done
-	QString select(int id);
+	/// @param callback The score is shown, or it can't be: LilyPond needs some seconds the first time. Not used if select() returns an error
+	QString select(int id, const Callback& callback=Callback());
 	QString addFolder(const QString& name, int folder, int position=ExerciseList::END, int* pId=nullptr);
 	QString rename(int id, const QString& name);
 	QString move(const std::vector<int>& ids, int folder, int position=ExerciseList::END);
@@ -162,9 +166,6 @@ public:
 	/// The settings of the slot have changed: the hits of the last result are converted again
 	void refresh();
 
-	/// Reads the title and the instructions in the comments or in the header of a score
-	static void readTexts(Score& rScore);
-
 private:
 	/// Where a new score is added
 	struct Target
@@ -192,10 +193,11 @@ private:
 		QString	state;		///< For the assistant
 	};
 
-	/// @param error Empty if the score is shown
-	typedef std::function<void(const QString& error)> Callback;
-
 	void updateList();
+	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
+	void finishSelection(const QString& error);
+	void cancelSelection(const QString& reason);
+	void drawCurrent(bool bTrusted=false);
 	void setListModified(bool state=true);
 	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
 	int getAssistantFolder();
@@ -244,6 +246,10 @@ private:
 	bool				_bCopyNeeded;	///< The copy of the list is older than the list
 	QTimer				_timerCopy;
 	int					_current;
+	int					_drawnId;		///< Selected exercise which is being drawn, ExerciseList::ROOT if there is none
+	Callback			_selectionCallback;
+	QString				_message;		///< In the place of the score
+	std::function<void()> _messageAction;
 	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;

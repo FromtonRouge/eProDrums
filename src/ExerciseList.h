@@ -32,8 +32,8 @@
 #include <vector>
 
 /**
- * Exercises in folders and sub-folders, with a description. The file contains the scores: it can be used on another computer
- * without LilyPond and without the files of the scores. The results are not in the file.
+ * Exercises in folders and sub-folders, with a description. The file contains the LilyPond text of the scores, without their drawing: it is
+ * small, and it can be given to someone else without the files of the scores. The results are not in the file.
  */
 class ExerciseList
 {
@@ -56,14 +56,14 @@ public:
 
 		// Exercise
 		QString				provided;	///< Name of the file of eProDrums, empty for the scores of the user
-		QJsonObject			data;		///< See Score::toJson(), only the score of the user
-		Score				score;		///< Empty until load()
+		Score				score;		///< Only the texts until it is drawn, nothing for the ones of eProDrums until load()
 		ExerciseTake		take;		///< Last result, not in the file
 		QString				path;		///< LilyPond file which was drawn, empty if there is none
 		QString				digest;		///< Of the content of this file
 		int					repeatCount;
 
-		/// @return Error message, empty if the score can be shown
+		/// Reads the texts, and the drawing if LilyPond has already drawn it: the score is empty if it has not
+		/// @return Error message, empty if the score can be drawn
 		QString load();
 
 		/// The score of the user is replaced
@@ -115,7 +115,7 @@ public:
 	bool addProvided(const QString& providedTitle);
 	bool hasAllProvided(const QString& providedTitle) const;
 
-	/// Files of the exercises of eProDrums
+	/// LilyPond files of the exercises of eProDrums
 	static QStringList getProvidedFiles();
 
 	/// A path of another computer would send the login of the user to it

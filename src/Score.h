@@ -115,6 +115,9 @@ public:
 	 */
 	static QString findProgram(const QString& source);
 
+	/// Reads the title and the instructions in the comments or in the header of the source
+	void readTexts();
+
 	/// @return A complete file if there are only the notes
 	static QString complete(const QString& source, double tempo, int beatCount, int beatUnit);
 

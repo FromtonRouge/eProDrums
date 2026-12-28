@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 
+#include "FakeLilypond.h"
 #include "Test.h"
 
 #include <QtCore/QSettings>
@@ -32,6 +33,11 @@
  */
 int main(int argc, char** argv)
 {
+	if (FakeLilypond::isStarted(argc, argv))
+	{
+		return FakeLilypond::run();
+	}
+
 	// No window on the screen. The "offscreen" platform has no font on Windows.
 	if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
 	{
@@ -52,6 +58,10 @@ int main(int argc, char** argv)
 
 	QSettings().setValue("DrumKitConfigFile", ""); // Default drum kit
 	QSettings().setValue("ExerciseList/Copy", settingsDir.filePath("last.exerciselist")); // The tests run at the same time
+	QSettings().setValue("ExerciseList/Cache", settingsDir.filePath("scores"));
+	QSettings().setValue("LilypondProgram", QCoreApplication::applicationFilePath());
+	ScoreCache::setDirectory(settingsDir.filePath("scores"));
+	FakeLilypond::fillCache();
 
 	// Nobody can answer to a dialog
 	QTimer dialogTimer;
