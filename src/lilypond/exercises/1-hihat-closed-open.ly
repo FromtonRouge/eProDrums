@@ -1,5 +1,5 @@
 %% title: Hi-hat: closed and open
-%% instructions: Closed (+) or open (o) on each note. Play it as in your songs, do not try to be perfect: this exercise shows if the settings of the pedal follow your foot.
+%% instructions: The notes with an o are open, all the other ones are closed. A + reminds you to close the hi-hat again. Play it as in your songs, do not try to be perfect: this exercise shows if the settings of the pedal follow your foot.
 \version "2.24.0"
 \score {
   \new DrumStaff \drummode {

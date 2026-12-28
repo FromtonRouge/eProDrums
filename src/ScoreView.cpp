@@ -285,17 +285,17 @@ void ScoreView::updateLayout()
 	_scale = width/viewBox.width();
 	_left = (viewWidth-width-2*MARGIN)/2;
 
-	// The texts are not in the drawing: they can come from an assistant, or be in a file without a title
+	// In the files of the previous versions, the texts are not in the drawing
 	QTextDocument text;
 	text.setDefaultFont(font());
 	text.setDocumentMargin(0);
 	QString html;
 	const Score& score = _pPlayer->getScore();
-	if (!score.title.isEmpty())
+	if (!score.bDrawnTexts && !score.title.isEmpty())
 	{
 		html += "<h2>"+score.title.toHtmlEscaped()+"</h2>";
 	}
-	if (!score.instructions.isEmpty())
+	if (!score.bDrawnTexts && !score.instructions.isEmpty())
 	{
 		html += "<p>"+score.instructions.toHtmlEscaped().replace('\n', "<br>")+"</p>";
 	}
@@ -534,6 +534,8 @@ void ScoreView::print(QPrinter& rPrinter) const
 	const QRectF& viewBox = _pRenderer->viewBoxF();
 	const double scale = page.width()/viewBox.width();
 	const Score& score = _pPlayer->getScore();
+	const QString title = score.bDrawnTexts ? QString() : score.title;
+	const QString instructions = score.bDrawnTexts ? QString() : score.instructions;
 
 	QFont font = painter.font();
 	double y = 0;
@@ -541,14 +543,14 @@ void ScoreView::print(QPrinter& rPrinter) const
 	font.setBold(true);
 	painter.setFont(font);
 	QRectF used;
-	painter.drawText(page, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, score.title, &used);
-	y = score.title.isEmpty() ? 0 : used.bottom();
+	painter.drawText(page, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, title, &used);
+	y = title.isEmpty() ? 0 : used.bottom();
 	font.setPointSize(10);
 	font.setBold(false);
 	painter.setFont(font);
-	if (!score.instructions.isEmpty())
+	if (!instructions.isEmpty())
 	{
-		painter.drawText(page.adjusted(0, y, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, score.instructions, &used);
+		painter.drawText(page.adjusted(0, y, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, instructions, &used);
 		y = used.bottom();
 	}
 	y += 2*scale;

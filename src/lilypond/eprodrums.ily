@@ -1,7 +1,7 @@
 %% Read by LilyPond before each score drawn in eProDrums (option -dinclude-settings).
 %%
 %% The notation is the one of Norman Weinberg if the score does not choose another one, and a legend with the notes of the
-%% score is drawn above it if it has none. Moreover:
+%% score is drawn above it if it has none. The sign + of the closed hi-hat is only on the first note after an open one. Moreover:
 %% - each note, bar line and staff has an id in the SVG file, to find it in the drawing
 %% - the file eprodrums.notes describes what must be played
 %%
@@ -143,8 +143,21 @@ ghost = #(define-music-function (music) (ly:music?)
 
 #(set! toplevel-music-functions (cons epd-read-music toplevel-music-functions))
 
+%% @param event Note, or sign written after a note
+%% @return open, closed or #f if it does not tell the state of the hi-hat
+#(define (epd-get-hihat-state event)
+   (let ((drum (ly:event-property event 'drum-type #f))
+         (sign (format #f "~a" (ly:event-property event 'articulation-type ""))))
+     (cond ((or (memq drum '(openhihat halfopenhihat)) (member sign '("open" "halfopen"))) 'open)
+           ((or (memq drum '(closedhihat pedalhihat)) (string=? sign "stopped")) 'closed)
+           (else #f))))
+
 #(define (epd-engraver context)
-   (let ((first #t))
+   (let ((first #t)
+         (hihat-state 'closed) ; Before this moment
+         (states '())          ; Of the notes of this moment
+         (closed-signs '())
+         (text? #f))
      (make-engraver
       ((initialize engraver) (epd-print "score"))
       (listeners
@@ -178,7 +191,10 @@ ghost = #(define-music-function (music) (ly:music?)
                  (epd-print "pickup" (exact->inexact (- (ly:moment-main position))))))))
       (acknowledgers
        ((note-head-interface engraver grob source)
-        (let ((index (ly:event-property (ly:grob-property grob 'cause) 'epd-index)))
+        (let* ((event (ly:grob-property grob 'cause))
+               (index (ly:event-property event 'epd-index))
+               (state (epd-get-hihat-state event)))
+          (if state (set! states (cons state states)))
           (if (integer? index) ; Not in a score which is only a legend
               (begin
                 (epd-set-id! grob (format #f "note~a" index))
@@ -187,7 +203,23 @@ ghost = #(define-music-function (music) (ly:music?)
         (epd-set-id! grob (format #f "bar~a" (epd-now context)))
         (epd-print "bar" (epd-now context)))
        ((staff-symbol-interface engraver grob source)
-        (epd-set-id! grob "staff"))))))
+        (epd-set-id! grob "staff"))
+       ;; The sign + of hhc comes from the notation: its cause is the note. The one which is written after a note is kept
+       ((script-interface engraver grob source)
+        (let* ((event (ly:grob-property grob 'cause))
+               (state (and (ly:stream-event? event) (epd-get-hihat-state event))))
+          (if state (set! states (cons state states)))
+          (if (and state (eq? (ly:event-property event 'drum-type #f) 'closedhihat))
+              (set! closed-signs (cons grob closed-signs)))))
+       ((text-script-interface engraver grob source) (set! text? #t)))
+      ;; A sign on each closed note is hard to read: only when the hi-hat is closed again. The notes of a legend have a text
+      ((stop-translation-timestep engraver)
+       (if (not (or (eq? hihat-state 'open) text?)) (for-each ly:grob-suicide! closed-signs))
+       (cond ((memq 'open states) (set! hihat-state 'open))
+             ((pair? states) (set! hihat-state 'closed)))
+       (set! states '())
+       (set! closed-signs '())
+       (set! text? #f)))))
 
 %% The crash cymbals are above the hi-hat: the usual one (cymc), then the two other ones. The other notations are kept for the instruments that this one
 %% does not have
@@ -247,6 +279,9 @@ ghost = #(define-music-function (music) (ly:music?)
 #(define (epd-get-name drum name)
    (if (and (eq? drum 'crashcymbal) (epd-used? 'crashcymbala) (not (epd-used? 'crashcymbalb))) "right crash" name))
 
+%% A closed note has usually no sign
+#(define (epd-get-legend-drum drum) (if (eq? drum 'closedhihat) 'hihat drum))
+
 #(define (epd-legend-note drum text ghost)
    (let ((note (make-music 'NoteEvent 'drum-type drum 'duration (ly:make-duration 2))))
      (make-music 'EventChord 'elements
@@ -261,10 +296,12 @@ ghost = #(define-music-function (music) (ly:music?)
       (let* ((drum (car name))
              (text (epd-get-name drum (cdr name))))
         (append
-         (if (memq drum epd-drums) (list (epd-legend-note drum text #f)) '())
+         (if (and (memq drum epd-drums) (not (and (eq? drum 'hihat) (memq 'closedhihat epd-drums))))
+             (list (epd-legend-note (epd-get-legend-drum drum) text #f))
+             '())
          (append-map
           (lambda (ghost)
-            (if (member (cons drum ghost) epd-ghosts) (list (epd-legend-note drum (string-append text " ghost") ghost)) '()))
+            (if (member (cons drum ghost) epd-ghosts) (list (epd-legend-note (epd-get-legend-drum drum) (string-append text " ghost") ghost)) '()))
           '(slash parentheses)))))
     names))
 
@@ -310,10 +347,21 @@ ghost = #(define-music-function (music) (ly:music?)
            (set! epd-score-count 2) ; Only one legend
            (ly:parser-define! 'toplevel-scores (cons* (car scores) (list (make-vspace-markup 0.5)) (list (epd-create-legend)) (cdr scores)))))))
 
+%% What the player must do, under the title. The value is written by eProDrums at the end of this file
+#(define epd-instructions "")
+#(define (epd-add-instructions)
+   (if (not (string-null? epd-instructions))
+       (let ((text (make-override-markup '(line-width . 100) (make-small-markup (make-wordwrap-string-markup epd-instructions)))))
+         (ly:parser-define! 'toplevel-scores
+                            (append (ly:parser-lookup 'toplevel-scores)
+                                    (list (list (make-fill-line-markup (list (make-italic-markup text))))
+                                          (list (make-vspace-markup 0.3)))))
+         (set! epd-instructions ""))))
+
 #(define toplevel-music-handler
-   (lambda (music) (collect-music-for-book music) (epd-add-legend)))
+   (lambda (music) (collect-music-for-book music) (epd-add-legend) (epd-add-instructions)))
 #(define toplevel-score-handler
-   (lambda (score) (collect-scores-for-book score) (epd-add-legend)))
+   (lambda (score) (collect-scores-for-book score) (epd-add-legend) (epd-add-instructions)))
 
 %% A page as high as the score: the window scrolls. A score with its own \paper keeps it
 \paper {
@@ -323,6 +371,19 @@ ghost = #(define-music-function (music) (ly:music?)
   left-margin = 7\mm
   top-margin = 3\mm
   bottom-margin = 3\mm
+  top-markup-spacing.basic-distance = 0
+  top-markup-spacing.minimum-distance = 0
   tagline = ##f
   page-breaking = #ly:one-page-breaking
 }
+
+%% For a SVG file, LilyPond measures the texts with the fonts of the computer: the words would not be at the right place. The
+%% texts are replaced by the outlines of these fonts in SvgText.cpp
+#(if (ly:version? >= '(2 25 4))
+     (ly:parser-include-string "
+\\paper {
+  property-defaults.fonts.serif = \"LilyPond Serif\"
+  property-defaults.fonts.sans = \"LilyPond Sans Serif\"
+  property-defaults.fonts.typewriter = \"LilyPond Monospace\"
+}
+"))

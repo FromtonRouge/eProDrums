@@ -277,8 +277,19 @@ bool Exercises::findLilypond()
 
 void Exercises::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Callback& callback)
 {
+	Score texts;
+	texts.source = source;
+	readTexts(texts);
+	if (!instructions.isEmpty())
+	{
+		texts.instructions = instructions;
+	}
+	if (texts.title.isEmpty() || !instructions.isEmpty())
+	{
+		texts.title = title;
+	}
 	_pWidget->setProgress(tr("LilyPond draws the score..."));
-	_lilypond.draw(source, includeDir, [this, title, instructions, tempo, repeatCount, callback](const Score& drawnScore, const QString& error)
+	_lilypond.draw(source, texts.title, texts.instructions, includeDir, [this, tempo, repeatCount, callback](const Score& score, const QString& error)
 	{
 		_pWidget->setProgress(QString());
 		if (!error.isEmpty())
@@ -290,16 +301,6 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 		{
 			callback(tr("Another exercise is being played."));
 			return;
-		}
-		Score score = drawnScore;
-		readTexts(score);
-		if (!instructions.isEmpty())
-		{
-			score.instructions = instructions;
-		}
-		if (score.title.isEmpty() || !instructions.isEmpty())
-		{
-			score.title = title;
 		}
 		add(Item{QString(), score.title, score, ExerciseTake(), repeatCount});
 		if (tempo>0)

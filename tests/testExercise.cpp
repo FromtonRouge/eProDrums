@@ -187,7 +187,8 @@ TEST(exercise, "the provided exercises are complete")
 		CHECK_EQUAL(score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).toStdString(), "");
 		CHECK(score.getNotes().size()>=40 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty());
 		CHECK(score.getSvg().contains("id=\"staff\""));
-		CHECK(score.getSvg().contains(">snare</") || score.getSvg().contains(">hi-hat")); // The legend
+		CHECK(score.getSvg().contains("aria-label=\"snare\"") || score.getSvg().contains("aria-label=\"hi-hat")); // The legend
+		CHECK(score.bDrawnTexts && !score.getSvg().contains("<text")); // The fonts of LilyPond are not needed
 		for (const Score::Note& n : score.getNotes())
 		{
 			CHECK(n.padType!=Pad::UNKNOWN);

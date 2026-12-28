@@ -104,6 +104,7 @@ public:
 	QString title;
 	QString instructions;
 	QString source;			///< LilyPond file
+	bool bDrawnTexts = false;	///< The title and the instructions are in the drawing
 
 	QJsonObject toJson() const;
 	QString fromJson(const QJsonObject& object);

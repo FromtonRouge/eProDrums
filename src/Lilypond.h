@@ -64,7 +64,7 @@ public:
 	 * The previous drawing is cancelled if it is not finished: its callback receives an error.
 	 * @param includeDir Folder of the file, empty if there is none
 	 */
-	void draw(const QString& source, const QString& includeDir, const Callback& callback);
+	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback);
 	void cancel();
 
 private:
@@ -76,6 +76,9 @@ private:
 private:
 	QString							_path;
 	QString							_source;
+	QString							_title;
+	QString							_instructions;
+	QString							_fontDir;
 	Callback						_callback;
 	std::unique_ptr<QTemporaryDir>	_pDir;
 	QProcess*						_pProcess;

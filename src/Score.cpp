@@ -469,6 +469,7 @@ QJsonObject Score::toJson() const
 	object["title"] = title;
 	object["instructions"] = instructions;
 	object["lilypond"] = source;
+	object["drawn_texts"] = bDrawnTexts;
 	object["notes"] = QString::fromUtf8(_text);
 	object["svg"] = QString::fromLatin1(qCompress(_svg, 9).toBase64());
 	return object;
@@ -480,6 +481,7 @@ QString Score::fromJson(const QJsonObject& object)
 	title = object["title"].toString();
 	instructions = object["instructions"].toString();
 	source = object["lilypond"].toString();
+	bDrawnTexts = object["drawn_texts"].toBool();
 	return error;
 }
 
