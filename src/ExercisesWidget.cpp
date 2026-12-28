@@ -181,15 +181,64 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 
 	_pCheckBoxColors = new QCheckBox(tr("Colors while playing"), this);
 	_pCheckBoxColors->setObjectName("checkBoxColors");
-	_pCheckBoxColors->setToolTip(tr("Color of each note just after the hit: green right, red wrong, orange no hit.\nThe colors are always visible at the end of the exercise"));
+	_pCheckBoxColors->setToolTip(tr("Color of each note just after the hit: green right, red wrong, orange no hit, purple wrong force.\nThe colors are always visible at the end of the exercise"));
 	connect(_pCheckBoxColors, &QCheckBox::toggled, this, &ExercisesWidget::signalLiveColors);
 	pLayout->addWidget(_pCheckBoxColors);
+	_pCheckBoxForce = new QCheckBox(tr("Check the accents and the ghost notes"), this);
+	_pCheckBoxForce->setObjectName("checkBoxForce");
+	_pCheckBoxForce->setToolTip(tr("An accent must be louder than the notes around it, and a ghost note must be soft: otherwise the note is purple.\nThe force of the other notes is never checked"));
+	_pCheckBoxForce->setChecked(true);
+	_pButtonLearnForce = new QPushButton(tr("Learn..."), this);
+	_pButtonLearnForce->setObjectName("buttonLearnForce");
+	_pButtonLearnForce->setToolTip(tr("Find the two values below while you play"));
+	connect(_pButtonLearnForce, &QPushButton::clicked, this, &ExercisesWidget::signalLearnForce);
+	QHBoxLayout* pCheck = new QHBoxLayout;
+	pCheck->addWidget(_pCheckBoxForce);
+	pCheck->addWidget(_pButtonLearnForce);
+	pCheck->addStretch(1);
+	pLayout->addLayout(pCheck);
+	QHBoxLayout* pForce = new QHBoxLayout;
+	pForce->setContentsMargins(style()->pixelMetric(QStyle::PM_IndicatorWidth)+style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing), 0, 0, 0); // Below the text of the box
+	const ScoreMatcher::ForceCheck defaultCheck;
+	_pSpinBoxAccents = new QSpinBox(this);
+	_pSpinBoxAccents->setObjectName("spinBoxAccents");
+	_pSpinBoxAccents->setRange(ScoreMatcher::ForceCheck::MIN_ACCENT_PERCENT, ScoreMatcher::ForceCheck::MAX_ACCENT_PERCENT);
+	_pSpinBoxAccents->setValue(defaultCheck.accentPercent);
+	_pSpinBoxAccents->setPrefix("+");
+	_pSpinBoxAccents->setSuffix(tr(" %"));
+	_pSpinBoxAccents->setToolTip(tr("An accent must be louder than your hits around it on the same pad, at least by this percentage"));
+	_pSpinBoxGhosts = new QSpinBox(this);
+	_pSpinBoxGhosts->setObjectName("spinBoxGhosts");
+	_pSpinBoxGhosts->setRange(ScoreMatcher::ForceCheck::MIN_GHOST_LIMIT, ScoreMatcher::ForceCheck::MAX_GHOST_LIMIT);
+	_pSpinBoxGhosts->setValue(defaultCheck.ghostLimit);
+	_pSpinBoxGhosts->setPrefix("< ");
+	_pSpinBoxGhosts->setToolTip(tr("The velocity of a ghost note must be under this value (the maximum of a hit is 127)"));
+	for (const std::pair<QString, QSpinBox*>& value : {std::make_pair(tr("Accents"), _pSpinBoxAccents), std::make_pair(tr("Ghosts"), _pSpinBoxGhosts)})
+	{
+		pForce->addWidget(new QLabel(value.first, this));
+		pForce->addWidget(value.second);
+		value.second->setKeyboardTracking(false);
+		value.second->setFocusPolicy(Qt::StrongFocus);
+		value.second->installEventFilter(this);
+		connect(value.second, &QSpinBox::valueChanged, this, &ExercisesWidget::updateForce);
+	}
+	pForce->addStretch(1);
+	pLayout->addLayout(pForce);
+	connect(_pCheckBoxForce, &QCheckBox::toggled, this, &ExercisesWidget::updateForce);
 	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
 	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
-	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, hit a pad instead of a button: play again, next exercise...\n"
-			"Wait two seconds after your last hit. The buttons show the pads as long as they can be used"));
+	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, choose what to do next in the report with your pads.\n"
+			"The report shows these pads, and when they are ready"));
 	connect(_pCheckBoxCommands, &QCheckBox::toggled, this, &ExercisesWidget::signalDrumCommands);
-	pLayout->addWidget(_pCheckBoxCommands);
+	QHBoxLayout* pCommands = new QHBoxLayout;
+	pCommands->addWidget(_pCheckBoxCommands);
+	QPushButton* pButtonPads = new QPushButton(tr("Pads..."), this);
+	pButtonPads->setObjectName("buttonCommandPads");
+	pButtonPads->setToolTip(tr("Choose the pads which are used in the report"));
+	connect(pButtonPads, &QPushButton::clicked, this, &ExercisesWidget::signalCommandPads);
+	pCommands->addWidget(pButtonPads);
+	pCommands->addStretch(1);
+	pLayout->addLayout(pCommands);
 
 	_pTable = new QTableWidget(0, COLUMN_COUNT, this);
 	_pTable->setObjectName("tableResult");
@@ -522,29 +571,30 @@ QString ExercisesWidget::getPlayText() const
 	return _playText.isEmpty() ? tr("Play the Exercise") : _playText;
 }
 
-void ExercisesWidget::setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest)
+void ExercisesWidget::setBest(bool bPlay, bool bNext)
 {
-	_playPad = playPad;
-	_nextPad = nextPad;
-	_bPlayBest = bPlayBest;
-	_bNextBest = bNextBest;
-	updatePlay();
+	if (bPlay!=_bPlayBest || bNext!=_bNextBest)
+	{
+		_bPlayBest = bPlay;
+		_bNextBest = bNext;
+		updatePlay();
+	}
 }
 
 void ExercisesWidget::updatePlay()
 {
-	const auto setButton = [this](QPushButton* pButton, const QString& text, const QString& pad, bool bBest)
+	const auto setButton = [this](QPushButton* pButton, const QString& text, bool bBest)
 	{
-		pButton->setText(pad.isEmpty() ? text : text+"  ("+tr("hit: %1").arg(pad)+")");
+		pButton->setText(text);
 		QFont buttonFont = font();
 		buttonFont.setBold(bBest);
 		pButton->setFont(buttonFont);
 	};
 	const bool bPlaying = _pPlayer->isPlaying();
-	setButton(_pButtonPlay, bPlaying ? tr("Stop") : getPlayText(), bPlaying ? QString() : _playPad, _bPlayBest && !bPlaying);
+	setButton(_pButtonPlay, bPlaying ? tr("Stop") : getPlayText(), _bPlayBest && !bPlaying);
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
-	setButton(_pButtonNext, tr("Next"), bPlaying ? QString() : _nextPad, _bNextBest && !bPlaying);
+	setButton(_pButtonNext, tr("Next"), _bNextBest && !bPlaying);
 }
 
 void ExercisesWidget::setGoal(const QString& text)
@@ -705,6 +755,36 @@ void ExercisesWidget::showSourceChanged(const QString& fileName)
 	_pSourceChanged->setVisible(!fileName.isEmpty());
 }
 
+/// Only one signal, even if everything is changed
+void ExercisesWidget::setForceCheck(const ScoreMatcher::ForceCheck& check)
+{
+	{
+		const QSignalBlocker blockers[] = {QSignalBlocker(_pCheckBoxForce), QSignalBlocker(_pSpinBoxGhosts), QSignalBlocker(_pSpinBoxAccents)};
+		_pCheckBoxForce->setChecked(check.bChecked);
+		_pSpinBoxGhosts->setValue(check.ghostLimit);
+		_pSpinBoxAccents->setValue(check.accentPercent);
+	}
+	updateForce();
+}
+
+ScoreMatcher::ForceCheck ExercisesWidget::getForceCheck() const
+{
+	ScoreMatcher::ForceCheck check;
+	check.bChecked = _pCheckBoxForce->isChecked();
+	check.ghostLimit = _pSpinBoxGhosts->value();
+	check.accentPercent = _pSpinBoxAccents->value();
+	return check;
+}
+
+void ExercisesWidget::updateForce()
+{
+	const bool bChecked = _pCheckBoxForce->isChecked();
+	_pSpinBoxGhosts->setEnabled(bChecked);
+	_pSpinBoxAccents->setEnabled(bChecked);
+	_pButtonLearnForce->setEnabled(bChecked && !_pPlayer->isPlaying());
+	emit signalForceCheck();
+}
+
 void ExercisesWidget::setLiveColors(bool state)
 {
 	_pCheckBoxColors->setChecked(state);
@@ -851,6 +931,7 @@ void ExercisesWidget::onStateChanged()
 	_pSpinBoxTempo->setEnabled(!bPlaying);
 	_pSpinBoxRepeat->setEnabled(!bPlaying);
 	_pButtonSave->setEnabled(_pPlayer->getState()==ExercisePlayer::FINISHED);
+	_pButtonLearnForce->setEnabled(_pCheckBoxForce->isChecked() && !bPlaying);
 	_pButtonFind->setEnabled(_pPlayer->getState()==ExercisePlayer::FINISHED && _pPlayer->getReport().pads.count(Pad::HIHAT)>0);
 }
 
@@ -875,8 +956,11 @@ void ExercisesWidget::updateReport()
 		addError(report.counts[ScoreMatcher::WRONG_PAD], tr("other pad: %1"));
 		addError(report.counts[ScoreMatcher::REMOVED], tr("removed by the settings: %1"));
 		addError(report.counts[ScoreMatcher::MISSING], tr("no hit: %1"));
-		addError(int(report.extraHits.size()), tr("extra hits: %1"));
-		_resultText = tr("<b>%1 % right</b> (%2 of %3)").arg(100.*report.all.right/report.all.count, 0, 'f', 0).arg(report.all.right).arg(report.all.count)
+		addError(report.counts[ScoreMatcher::TOO_LOUD], tr("too loud: %1"));
+		addError(report.counts[ScoreMatcher::TOO_SOFT], tr("not loud enough: %1"));
+		addError(int(report.restHits.size()), tr("on a rest: %1"));
+		addError(int(report.extraHits.size()-report.restHits.size()), tr("extra hits: %1"));
+		_resultText = tr("<b>%1 % right</b> (%2 of %3)").arg(report.getPercent(), 0, 'f', 0).arg(report.all.right).arg(report.all.count)
 				+(errors.isEmpty() ? QString() : "<br>"+errors.join(", "));
 	}
 	setGoal(_goal);

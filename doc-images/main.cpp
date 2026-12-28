@@ -22,6 +22,7 @@
 #include "Diagrams.h"
 #include "Screens.h"
 #include "Exercises.h"
+#include "LearnScore.h"
 #include "Lilypond.h"
 #include "Pad.h"
 
@@ -32,10 +33,14 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QImage>
+#include <QtGui/QPainter>
 #include <QtGui/QStyleHints>
+#include <QtSvg/QSvgRenderer>
 #include <QtWidgets/QApplication>
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <map>
 #include <vector>
@@ -110,21 +115,144 @@ namespace
 		}
 		return bRight;
 	}
+
+	/// Drawing of an assistant with the place of its notes
+	struct Drawing
+	{
+		QString		path;
+		QByteArray	svg;
+		double		staff;	///< Middle line
+		QRectF		ink;
+		std::vector<double> beats;	///< Empty if a beat has no note
+	};
+
+	/// @return What is drawn, in the coordinates of the file
+	QRectF getInk(const QByteArray& svg)
+	{
+		const int SCALE = 20;
+		QSvgRenderer renderer(svg);
+		const QRectF box = renderer.viewBoxF();
+		QImage image((box.size()*SCALE).toSize(), QImage::Format_ARGB32);
+		image.fill(Qt::transparent);
+		QPainter painter(&image);
+		renderer.render(&painter);
+		painter.end();
+		QRect ink;
+		for (int y=0; y<image.height(); ++y)
+		{
+			for (int x=0; x<image.width(); ++x)
+			{
+				if (qAlpha(image.pixel(x, y))>0) {ink |= QRect(x, y, 1, 1);}
+			}
+		}
+		return QRectF(box.left()+double(ink.left())/SCALE, box.top()+double(ink.top())/SCALE, double(ink.width())/SCALE, double(ink.height())/SCALE);
+	}
+
+	/// @return Abscissa of the note of each beat
+	std::vector<double> getBeats(const Score& score)
+	{
+		QSvgRenderer renderer(score.getSvg());
+		std::vector<double> beats(4, -1);
+		for (const Score::DrawnNote& note : score.getDrawnNotes())
+		{
+			const double beat = note.moment*4;
+			if (std::abs(beat-std::round(beat))<0.001 && beat<3.5)
+			{
+				const QString id = Score::getNoteId(note.index);
+				double& rBeat = beats[size_t(std::lround(beat))];
+				rBeat = std::max(rBeat, renderer.transformForElement(id).mapRect(renderer.boundsOnElement(id)).center().x()); // The first hit of a flam is on the left
+			}
+		}
+		return std::count(beats.begin(), beats.end(), -1)>0 ? std::vector<double>() : beats;
+	}
+
+	/**
+	 * Draws the small scores of the windows that learn some settings. All the ones of a drum have the same size and the same staff: nothing moves when
+	 * the user plays the next one.
+	 */
+	bool createAssistants(const QDir& dir)
+	{
+		std::map<QString, std::vector<Drawing>> drawings;
+		Lilypond lilypond;
+		for (const LearnScore::Drawing& drawing : LearnScore::getDrawings())
+		{
+			// Without the legend
+			const QString source = QString("\\version \"2.24.0\"\n#(set! epd-score-count 2)\n\\paper { line-width = %1\\staff-space ragged-right = ##f ragged-last = ##f }\n"
+				"\\score { \\new DrumStaff \\drummode { \\numericTimeSignature \\time 4/4 \\repeat volta 2 { %2 } } \\layout { } }\n").arg(LearnScore::WIDTH).arg(drawing.notes);
+			QString error;
+			QEventLoop loop;
+			lilypond.draw(source, QString(), QString(), QString(), [&](const Score& score, const QString& drawError)
+			{
+				error = drawError;
+				const QByteArray& svg = score.getSvg();
+				std::vector<double> lines;
+				QRegularExpressionMatchIterator it = QRegularExpression("<g transform=\"translate\\([-\\d.]+, ([-\\d.]+)\\)\">\\s*<line").globalMatch(svg);
+				while (it.hasNext()) {lines.push_back(it.next().captured(1).toDouble());}
+				std::sort(lines.begin(), lines.end());
+				if (error.isEmpty() && (lines.size()<5 || svg.contains("<text")))
+				{
+					error = "the staff is not found, or there is a text";
+				}
+				if (error.isEmpty())
+				{
+					drawings[drawing.drum].push_back(Drawing{dir.filePath(drawing.name+".svg"), svg, (lines[0]+lines[4])/2, getInk(svg), getBeats(score)});
+				}
+				QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
+			});
+			loop.exec();
+			if (!error.isEmpty())
+			{
+				std::cerr << drawing.name.toStdString() << ": " << error.toStdString() << std::endl;
+				return false;
+			}
+		}
+
+		for (const auto& drum : drawings)
+		{
+			double top = 0, bottom = 0, left = 1e9, right = 0;
+			for (const Drawing& drawing : drum.second)
+			{
+				top = std::min(top, drawing.ink.top()-drawing.staff);
+				bottom = std::max(bottom, drawing.ink.bottom()-drawing.staff);
+				left = std::min(left, drawing.ink.left());
+				right = std::max(right, drawing.ink.right());
+			}
+			for (const Drawing& drawing : drum.second)
+			{
+				QByteArray svg = drawing.svg;
+				svg.replace("\r\n", "\n");
+				QStringList beats;
+				for (double beat : drawing.beats) {beats << QString::number(beat, 'f', 3);}
+				beats << (beats.isEmpty() ? QString() : QString::number(drawing.ink.right()-2, 'f', 3)); // Before the repeat bar
+				const QString box = QString("%5=\"%6\" viewBox=\"%1 %2 %3 %4\"").arg(left, 0, 'f', 3).arg(drawing.staff+top, 0, 'f', 3).arg(right-left, 0, 'f', 3).arg(bottom-top, 0, 'f', 3).arg(LearnScore::BEATS, beats.join(' '));
+				svg = QString::fromUtf8(svg).replace(QRegularExpression("width=\"[^\"]*\" height=\"[^\"]*\" viewBox=\"[^\"]*\""), box).remove(QRegularExpression("<style.*?</style>\\s*", QRegularExpression::DotMatchesEverythingOption)).toUtf8();
+				QFile file(drawing.path);
+				if (!svg.contains(box.toLatin1()) || !file.open(QIODevice::WriteOnly) || file.write(svg)!=svg.size())
+				{
+					std::cerr << drawing.path.toStdString() << ": can't be written" << std::endl;
+					return false;
+				}
+			}
+		}
+		return true;
+	}
 }
 
 /**
  * eProDrumsDocImages <directory>: write all the images of the help in this directory.
  * eProDrumsDocImages --exercises <src/lilypond/exercises> [filter]: draw the exercises of eProDrums and check that they can be played. Several ones can
  * be started at the same time with a filter: 'level1-*'.
- * LilyPond is needed for both.
+ * eProDrumsDocImages --assistants <src/lilypond/assistants>: draw the small scores of the windows that learn some settings, see LearnScore.
+ * LilyPond is always needed.
  * The windows of the application are displayed for a few seconds, the mouse must not be moved over them.
  */
 int main(int argc, char** argv)
 {
 	const bool bExercises = (argc==3 || argc==4) && QString(argv[1])=="--exercises";
-	if (argc!=2 && !bExercises)
+	const bool bAssistants = argc==3 && QString(argv[1])=="--assistants";
+	if (argc!=2 && !bExercises && !bAssistants)
 	{
-		std::cerr << "Usage: eProDrumsDocImages [--exercises] <directory> [filter]" << std::endl;
+		std::cerr << "Usage: eProDrumsDocImages [--exercises | --assistants] <directory> [filter]" << std::endl;
 		return EXIT_FAILURE;
 	}
 
@@ -146,7 +274,7 @@ int main(int argc, char** argv)
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
 
-	const QString directory = QString::fromLocal8Bit(argv[bExercises ? 2 : 1]);
+	const QString directory = QString::fromLocal8Bit(argv[bExercises || bAssistants ? 2 : 1]);
 	if (!QDir(directory).exists())
 	{
 		std::cerr << "This directory does not exist: " << directory.toStdString() << std::endl;
@@ -156,6 +284,11 @@ int main(int argc, char** argv)
 	if (bExercises)
 	{
 		return checkExercises(QDir(directory), argc==4 ? QString(argv[3]) : QString("*")) ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
+
+	if (bAssistants)
+	{
+		return createAssistants(QDir(directory)) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
 
 	const bool bDiagrams = Diagrams::create(directory);

@@ -167,13 +167,14 @@ ExerciseReport::ExerciseReport(const ExerciseTake& take, const std::vector<Score
 	goal = exerciseGoal;
 	bHits = !hits.empty();
 	bPractice = take.isPractice();
-	played.count = report.all.count;
+	played.restCount = int(report.restHits.size());
+	played.count = report.all.count>0 ? report.all.count+played.restCount : 0;
 	played.right = report.all.right;
 	played.extraCount = int(report.extraHits.size());
 	played.tempo = take.tempo;
 	played.passCount = take.getPassCount();
 	pads.assign(report.pads.begin(), report.pads.end());
-	readBars(take, report);
+	readBars(take, hits, report);
 	grade = bHits ? getGrade(goal, played) : NOT_PLAYED;
 	if (bPractice && grade!=NOT_PLAYED) // The tempo is lower on purpose
 	{
@@ -191,7 +192,10 @@ ExerciseReport::ExerciseReport(const ExerciseTake& take, const std::vector<Score
 	addError(report.counts[ScoreMatcher::WRONG_HIHAT], tr("Open/closed: %1"));
 	addError(report.counts[ScoreMatcher::WRONG_PAD], tr("Other pad: %1"));
 	addError(report.counts[ScoreMatcher::REMOVED], tr("Removed by the settings: %1"));
-	addError(played.extraCount, tr("Extra hits: %1"));
+	addError(report.counts[ScoreMatcher::TOO_LOUD], tr("Too loud: %1"));
+	addError(report.counts[ScoreMatcher::TOO_SOFT], tr("Not loud enough: %1"));
+	addError(played.restCount, tr("On a rest: %1"));
+	addError(played.extraCount-played.restCount, tr("Extra hits: %1"));
 
 	const int percent = played.getPercent();
 	const bool bSlow = played.tempo<goal.tempo-0.5;
@@ -229,20 +233,25 @@ ExerciseReport::ExerciseReport(const ExerciseTake& take, const std::vector<Score
 	findNext();
 }
 
-void ExerciseReport::readBars(const ExerciseTake& take, const ScoreMatcher::Report& report)
+void ExerciseReport::readBars(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits, const ScoreMatcher::Report& report)
 {
 	std::map<int, Bar> barsByIndex;
+	const auto getReportBar = [&](double drawnMoment) -> Bar&
+	{
+		const int index = getBar(take.score, drawnMoment);
+		return barsByIndex.insert(std::make_pair(index, Bar{getBarNumber(take.score, index), index, 0, 0})).first->second;
+	};
 	const std::vector<Score::Note>& notes = take.score.getNotes();
 	for (size_t i=0; i<report.notes.size() && !notes.empty(); ++i)
 	{
 		if (report.notes[i].status!=ScoreMatcher::PENDING)
 		{
-			const int index = getBar(take.score, notes[i%notes.size()].drawnMoment);
-			Bar& rBar = barsByIndex.insert(std::make_pair(index, Bar{getBarNumber(take.score, index), index, 0, 0})).first->second;
+			Bar& rBar = getReportBar(notes[i%notes.size()].drawnMoment);
 			++rBar.count;
 			rBar.right += report.notes[i].status==ScoreMatcher::RIGHT ? 1 : 0;
 		}
 	}
+	for (int hit : report.restHits) {++getReportBar(take.score.getDrawnMoment(take.getMoment(hits[hit].time-take.begin))).count;}
 	for (const auto& bar : barsByIndex) {bars.push_back(bar.second);}
 }
 
@@ -316,7 +325,7 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	// Another drum kit, or another pad: the other advice would be useless
 	for (const std::pair<int, ScoreMatcher::Stats>& pad : pads)
 	{
-		if (pad.second.right==0 && pad.second.count>=MIN_TIMED_NOTES && played.right>0)
+		if (pad.second.right==0 && pad.second.forceErrors==0 && pad.second.count>=MIN_TIMED_NOTES && played.right>0)
 		{
 			advice << tr("%1: none of the %2 notes is right. Look at this pad in the graph when you hit it.").arg(Pad::DICT_NAMES[pad.first]).arg(pad.second.count);
 		}
@@ -336,6 +345,19 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	if (report.counts[ScoreMatcher::WRONG_HIHAT]>=MIN_ERRORS && 2*report.counts[ScoreMatcher::WRONG_HIHAT]>=errorCount)
 	{
 		advice << tr("The hi-hat is often in the wrong state. If your foot is right, use Find Hi-hat Settings.");
+	}
+
+	if (report.counts[ScoreMatcher::TOO_LOUD]>=MIN_ERRORS)
+	{
+		advice << tr("%1 ghost notes are too loud: start with the stick a few centimetres above the pad, and let it fall.").arg(report.counts[ScoreMatcher::TOO_LOUD]);
+	}
+	if (report.counts[ScoreMatcher::TOO_SOFT]>=MIN_ERRORS)
+	{
+		advice << tr("%1 accents are not loud enough: raise the stick higher for them, and play the other notes softer.").arg(report.counts[ScoreMatcher::TOO_SOFT]);
+	}
+	if (played.restCount>=MIN_ERRORS)
+	{
+		advice << tr("%1 hits are on a rest: count aloud, the rests too.").arg(played.restCount);
 	}
 
 	// Timing
@@ -386,6 +408,31 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	{
 		advice << (grade==DONE ? tr("Your hits are on time and regular. Go on like this!") : errorCount==0 ? tr("All the notes are right.") : tr("The errors are everywhere in the score: play it again without stopping."));
 	}
+	if (advice.size()<MAX_ADVICE && report.saturatedCount>=MIN_ERRORS)
+	{
+		advice << tr("The accents are not checked: your other hits already have the maximum velocity. Lower the gain of this pad in the drum module.");
+	}
+}
+
+std::vector<int> ExerciseReport::getTempos(double tempo, double goalTempo)
+{
+	std::vector<int> tempos(1, limitTempo(tempo));
+	const int last = limitTempo(goalTempo);
+	while (goalTempo>0 && tempos.back()<last)
+	{
+		tempos.push_back(std::min(last, tempos.back()+TEMPO_STEP));
+	}
+	return tempos;
+}
+
+int ExerciseReport::getNextTempo(const ExerciseGoal& goal, const Played& played)
+{
+	const Grade grade = getGrade(goal, played);
+	if (grade!=DONE && played.passCount>0 && played.getPercent()>=goal.right)
+	{
+		return limitTempo(played.tempo<goal.tempo ? std::min(goal.tempo, played.tempo+TEMPO_STEP) : played.tempo);
+	}
+	return limitTempo(grade==TO_WORK_ON ? played.tempo-SLOWER_STEP : played.tempo);
 }
 
 void ExerciseReport::findNext()
@@ -406,7 +453,7 @@ void ExerciseReport::findNext()
 	}
 
 	workTempo = limitTempo(std::round(played.tempo*WORK_TEMPO/TEMPO_STEP)*TEMPO_STEP);
-	againTempo = limitTempo(played.tempo);
+	againTempo = bHits ? getNextTempo(goal, played) : limitTempo(played.tempo);
 	if (!bHits || played.passCount==0)
 	{
 		next = NEXT_AGAIN;
@@ -417,13 +464,11 @@ void ExerciseReport::findNext()
 	}
 	else if (bRight)
 	{
-		againTempo = limitTempo(played.tempo<goal.tempo ? std::min(goal.tempo, played.tempo+TEMPO_STEP) : played.tempo);
 		againPassCount = played.passCount<goal.passCount && played.tempo>=goal.tempo-0.5 ? goal.passCount : 0;
 		next = NEXT_AGAIN;
 	}
 	else
 	{
-		againTempo = limitTempo(grade==TO_WORK_ON ? played.tempo-SLOWER_STEP : played.tempo);
 		next = firstWorkBar>=0 ? NEXT_WORK : NEXT_AGAIN;
 	}
 }

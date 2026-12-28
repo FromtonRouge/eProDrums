@@ -89,7 +89,10 @@ signals:
 	void signalTempoChanged(int tempo);
 	void signalFindSettings();
 	void signalLiveColors(bool);
+	void signalForceCheck();	///< Changed by the user, see getForceCheck()
+	void signalLearnForce();
 	void signalDrumCommands(bool);
+	void signalCommandPads();
 
 public:
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
@@ -110,10 +113,10 @@ public:
 
 	/// @param text When the user has chosen some bars, empty for the whole exercise
 	void setPlayText(const QString& text);
-	QString getPlayText() const;	///< Without the pad
+	QString getPlayText() const;
 
-	/// Pads which can be hit instead of a click on the buttons, and best thing to do now
-	void setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest);
+	/// Best thing to do now
+	void setBest(bool bPlay, bool bNext);
 
 	/// In the place of the result when there is none
 	void setGoal(const QString& text);
@@ -148,6 +151,10 @@ public:
 	/// Some pads are used as buttons at the end of an exercise
 	void setDrumCommands(bool state);
 	bool isDrumCommands() const;
+
+	/// The accents and the ghost notes must have the right force
+	void setForceCheck(const ScoreMatcher::ForceCheck& check);
+	ScoreMatcher::ForceCheck getForceCheck() const;
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
@@ -191,6 +198,9 @@ private:
 	void updateReport();
 
 private:
+	void updateForce();
+
+private:
 	ExercisePlayer*	_pPlayer;
 	ExerciseTree*	_pTree;
 	QLabel*			_pLabelList;
@@ -215,8 +225,6 @@ private:
 	QString			_previousName;
 	QString			_nextName;
 	QString			_playText;
-	QString			_playPad;
-	QString			_nextPad;
 	bool			_bPlayBest;
 	bool			_bNextBest;
 	QString			_goal;
@@ -234,6 +242,10 @@ private:
 	QSpinBox*		_pSpinBoxTempo;
 	QSpinBox*		_pSpinBoxRepeat;
 	QCheckBox*		_pCheckBoxColors;
+	QCheckBox*		_pCheckBoxForce;
+	QSpinBox*		_pSpinBoxGhosts;
+	QSpinBox*		_pSpinBoxAccents;
+	QPushButton*	_pButtonLearnForce;
 	QCheckBox*		_pCheckBoxCommands;
 	QPushButton*	_pButtonPlay;
 	QLabel*			_pLabelResult;

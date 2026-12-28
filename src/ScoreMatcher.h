@@ -41,6 +41,25 @@ public:
 	/// The first hit of a flam is this time before the second one, in ms
 	static const int GRACE_TIME = 35;
 
+	/// What is checked on the accents and the ghost notes. The user chooses it: the force of the hits is not the same with each drum kit
+	struct ForceCheck
+	{
+		static const int MIN_GHOST_LIMIT = 10;
+		static const int MAX_GHOST_LIMIT = 127;
+		static const int MIN_ACCENT_PERCENT = 5;
+		static const int MAX_ACCENT_PERCENT = 100;
+
+		ForceCheck(): bChecked(true), ghostLimit(64), accentPercent(20) {}
+		bool operator==(const ForceCheck& other) const {return bChecked==other.bChecked && ghostLimit==other.ghostLimit && accentPercent==other.accentPercent;}
+
+		/// @param velocity Of the notes without an accent
+		double getAccentLimit(double velocity) const {return (100+accentPercent)*velocity/100;}
+
+		bool	bChecked;
+		int		ghostLimit;		///< A ghost note must be softer than this velocity
+		int		accentPercent;	///< An accent must be louder than the notes around, by this percentage
+	};
+
 	/// Note of the score, at the time when it must be played
 	struct Expected
 	{
@@ -48,6 +67,8 @@ public:
 		int				padType;
 		Score::HiHat	hiHat;
 		bool			bGrace;
+		Score::Force	force;
+		double			rollEnd;	///< Until this time, the other hits on this pad belong to the roll. 0 for the other notes
 	};
 
 	struct Hit
@@ -68,7 +89,18 @@ public:
 		WRONG_PAD,		///< Another pad was hit at this time
 		REMOVED,		///< eProDrums has not sent the hit
 		MISSING,
+		TOO_LOUD,		///< Right, but it is a ghost note
+		TOO_SOFT,		///< Right, but it is an accent
 		STATUS_COUNT
+	};
+
+	struct Options
+	{
+		Options(): begin(-1e12), end(1e12) {}
+
+		ForceCheck	force;
+		double		begin;	///< Of the exercise, in ms: the user can play what they want before and after
+		double		end;
 	};
 
 	struct Result
@@ -80,25 +112,31 @@ public:
 
 	struct Stats
 	{
-		Stats(): count(0), right(0), average(0), deviation(0) {}
+		Stats(): count(0), right(0), forceErrors(0), average(0), deviation(0) {}
 
 		int		count;
 		int		right;
+		int		forceErrors;	///< Too loud, or not loud enough
 		double	average;	///< In ms, only for the notes found
 		double	deviation;
 	};
 
 	struct Report
 	{
-		Report() {for (int& rCount : counts) {rCount = 0;}}
+		Report(): saturatedCount(0) {for (int& rCount : counts) {rCount = 0;}}
 
 		std::vector<Result>		notes;			///< One for each expected note
 		std::vector<int>		extraHits;		///< Indexes of the hits which are not in the score
+		std::vector<int>		restHits;		///< The ones of extraHits where nothing is written: they are errors
+		int						saturatedCount;	///< Accents which can't be compared: the notes around are already at the maximum
 		int						counts[STATUS_COUNT];
 		Stats					all;
 		std::map<int, Stats>	pads;
 
 		int getPlayedCount() const {return all.count;} ///< Without the pending notes
+
+		/// A hit on a rest is an error like a missing note
+		double getPercent() const {return all.count>0 ? 100.*all.right/(all.count+restHits.size()) : 0;}
 	};
 
 	/// @return false if the message is not a hit
@@ -111,11 +149,14 @@ public:
 	 * @param expected Sorted by time
 	 * @param now The notes after this time are pending if they are not played
 	 */
-	static Report compare(const std::vector<Expected>& expected, const std::vector<Hit>& hits, double now);
+	static Report compare(const std::vector<Expected>& expected, const std::vector<Hit>& hits, double now, const Options& options=Options());
 
 	static QString getStatusKey(Status status);
+	static QString getRestKey();	///< For a hit on a rest
 	static QString getHiHatName(Score::HiHat state);
 
 private:
 	static bool isRightHiHat(Score::HiHat expected, Score::HiHat played);
+	static void checkForce(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const ForceCheck& check, Report& rReport);
+	static void findRestHits(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const Options& options, Report& rReport);
 };

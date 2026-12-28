@@ -13,6 +13,40 @@
     <file>doc/software-installation.html</file>
     <file>doc/triggers.html</file>
     <file>lilypond/eprodrums.ily</file>
+    <file>lilypond/assistants/accents-sn.svg</file>
+    <file>lilypond/assistants/double-strokes-bd.svg</file>
+    <file>lilypond/assistants/double-strokes-hhp.svg</file>
+    <file>lilypond/assistants/flams-cymc.svg</file>
+    <file>lilypond/assistants/flams-cymca.svg</file>
+    <file>lilypond/assistants/flams-cymr.svg</file>
+    <file>lilypond/assistants/flams-hhc.svg</file>
+    <file>lilypond/assistants/flams-hho.svg</file>
+    <file>lilypond/assistants/flams-sn.svg</file>
+    <file>lilypond/assistants/flams-tomfl.svg</file>
+    <file>lilypond/assistants/flams-tomh.svg</file>
+    <file>lilypond/assistants/flams-tomml.svg</file>
+    <file>lilypond/assistants/ghost-notes-sn.svg</file>
+    <file>lilypond/assistants/open-fourth-hhc.svg</file>
+    <file>lilypond/assistants/quarters-bd.svg</file>
+    <file>lilypond/assistants/quarters-cymc.svg</file>
+    <file>lilypond/assistants/quarters-cymca.svg</file>
+    <file>lilypond/assistants/quarters-cymr.svg</file>
+    <file>lilypond/assistants/quarters-hhc.svg</file>
+    <file>lilypond/assistants/quarters-hho.svg</file>
+    <file>lilypond/assistants/quarters-hhp.svg</file>
+    <file>lilypond/assistants/quarters-sn.svg</file>
+    <file>lilypond/assistants/quarters-tomfl.svg</file>
+    <file>lilypond/assistants/quarters-tomh.svg</file>
+    <file>lilypond/assistants/quarters-tomml.svg</file>
+    <file>lilypond/assistants/roll-cymc.svg</file>
+    <file>lilypond/assistants/roll-cymca.svg</file>
+    <file>lilypond/assistants/roll-cymr.svg</file>
+    <file>lilypond/assistants/roll-hhc.svg</file>
+    <file>lilypond/assistants/roll-hho.svg</file>
+    <file>lilypond/assistants/roll-sn.svg</file>
+    <file>lilypond/assistants/roll-tomfl.svg</file>
+    <file>lilypond/assistants/roll-tomh.svg</file>
+    <file>lilypond/assistants/roll-tomml.svg</file>
     <file>lilypond/exercises/1-hihat-closed-open.ly</file>
     <file>lilypond/exercises/2-hihat-foot.ly</file>
     <file>lilypond/exercises/3-hihat-half-open.ly</file>

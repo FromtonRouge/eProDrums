@@ -21,6 +21,7 @@
 #pragma once
 
 #include "ExerciseReport.h"
+#include "ReportActions.h"
 #include "Statistics.h"
 
 #include <QtGui/QColor>
@@ -28,9 +29,9 @@
 
 #include <vector>
 
+class QBoxLayout;
 class QGridLayout;
 class QLabel;
-class QPushButton;
 
 /**
  * What the user has just played, under the score: result, errors, last attempts, and the next thing to do. It can be read from the drum kit.
@@ -43,31 +44,35 @@ signals:
 	void signalWork();		///< Only some bars
 	void signalAgain();		///< The whole exercise
 	void signalNext();
+	void signalPrevious();
 	void signalClosed();
 
 public:
-	/// Pads which can be hit instead of a click on the buttons, empty: only the mouse
-	struct Commands
+	/// Another exercise of the list, empty if there is none
+	struct Neighbor
 	{
-		QString	work;
-		QString	again;
-		QString	next;
+		QString title;
+		QString number;	///< In its folder: "3 / 7"
+		QString state;	///< Tempos left
 	};
 
 	explicit ExerciseReportView(QWidget* pParent=nullptr);
 	virtual ~ExerciseReportView();
 
 	/// @param attempts Of this exercise, the oldest one first
-	/// @param nextTitle Next exercise of the list, empty if there is none
-	void showReport(const ExerciseReport& report, const std::vector<Statistics::Attempt>& attempts, const QString& nextTitle);
+	void showReport(const ExerciseReport& report, const std::vector<Statistics::Attempt>& attempts, const Neighbor& previous, const Neighbor& next);
 
 	/// The exercise is not played yet
-	void showReady(const QString& title, const ExerciseGoal& goal, const QString& nextTitle);
+	void showReady(const QString& title, const ExerciseGoal& goal, const Neighbor& previous, const Neighbor& next);
 
-	void setCommands(const Commands& commands);
-	const Commands& getCommands() const {return _commands;}
+	/// @return Tempos left after this one until the goal, empty if there is no goal
+	static QString getTempoText(int tempo, const ExerciseGoal& goal);
 
-	/// The Exercises tab is visible: it has the same buttons for the next exercise and to play again
+	void setCommands(const ReportActions::Commands& commands);
+	const ReportActions::Commands& getCommands() const {return _pActions->getCommands();}
+	ReportActions* getActions() const {return _pActions;}
+
+	/// The Exercises tab is visible: it has the same buttons for the next exercise and to play again. They are only repeated here for the pads
 	/// @param tempo Chosen in the tab: to play again at this tempo, the button of the tab is enough
 	void setTab(bool bVisible, int tempo);
 
@@ -92,6 +97,7 @@ protected:
 private:
 	class BarStrip;
 	class AttemptChart;
+	class TempoSteps;
 
 	void updateButtons();
 	void setSections(bool bPads, bool bBars, bool bAdvice);
@@ -99,11 +105,15 @@ private:
 private:
 	ExerciseReport	_report;
 	bool			_bReady;		///< See showReady()
-	QString			_nextTitle;
-	Commands		_commands;
+	Neighbor		_previous;
+	Neighbor		_next;
+	bool			_bAttempts;
 	bool			_bTab;			///< See setTab()
 	int				_tabTempo;
 	QString			_playText;
+	QBoxLayout*		_pMain;			///< The result, then the actions: beside it or under it
+	QBoxLayout*		_pVerdict;		///< Its text, then the tempos: beside it or under it
+	TempoSteps*		_pTempoSteps;
 	QLabel*			_pLabelPercent;
 	QLabel*			_pLabelVerdict;
 	QLabel*			_pLabelText;
@@ -115,7 +125,5 @@ private:
 	QWidget*		_pAttempts;
 	AttemptChart*	_pAttemptChart;
 	QLabel*			_pLabelAdvice;
-	QPushButton*	_pButtonWork;
-	QPushButton*	_pButtonAgain;
-	QPushButton*	_pButtonNext;
+	ReportActions*	_pActions;
 };

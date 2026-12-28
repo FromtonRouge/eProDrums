@@ -24,6 +24,8 @@
 #include "Bench.h"
 #include "BeatCurve.h"
 #include "DoubleHitLearnDlg.h"
+#include "ForceLearnDlg.h"
+#include "LearnScore.h"
 #include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
 #include "Export.h"
@@ -98,6 +100,8 @@
 #include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QUdpSocket>
+#include <QtCore/QThread>
+#include <QtSvg/QSvgRenderer>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QDialogButtonBox>
@@ -136,6 +140,7 @@
 #include <boost/iostreams/filter/zlib.hpp>
 #include <boost/iostreams/filtering_stream.hpp>
 
+#include <set>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -3476,6 +3481,7 @@ TEST(hihatwindow, "learn the hi-hat with the metronome")
 		play();
 		CHECK_EQUAL(dialog.getLearner().getClosedHitCount(), 8);
 		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_OPEN));
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "quarters-hho");
 		QMetaObject::invokeMethod(&dialog, "onCountEnd");
 		bench.send(0x99, inputNote(Pad::HIHAT), 100); // Still closed
 		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 0);
@@ -3485,6 +3491,7 @@ TEST(hihatwindow, "learn the hi-hat with the metronome")
 		play();
 		CHECK_EQUAL(dialog.getLearner().getOpenHitCount(), 8);
 		CHECK_EQUAL(int(dialog.getStep()), int(HiHatLearnDlg::STEP_COUNT_RHYTHM));
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "open-fourth-hhc");
 
 		// The metronome is stopped from the main window
 		pMetronome->setRunning(false);
@@ -3628,7 +3635,7 @@ namespace
 		take.end = 9000;
 		for (size_t i=0; i<take.score.getNotes().size(); ++i)
 		{
-			take.expected.push_back(ScoreMatcher::Expected{1000.+i*100, Pad::SNARE, Score::HIHAT_ANY, false});
+			take.expected.push_back(ScoreMatcher::Expected{1000.+i*100, Pad::SNARE, Score::HIHAT_ANY, false, Score::FORCE_ANY, 0});
 		}
 		return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);
 	}
@@ -4267,7 +4274,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	for (int time=2000; time<10000; time+=1000)
 	{
 		const bool bOpen = time%2000==0;
-		take.expected.push_back(ScoreMatcher::Expected{double(time), Pad::HIHAT, bOpen ? Score::HIHAT_OPEN : Score::HIHAT_CLOSED, false});
+		take.expected.push_back(ScoreMatcher::Expected{double(time), Pad::HIHAT, bOpen ? Score::HIHAT_OPEN : Score::HIHAT_CLOSED, false, Score::FORCE_ANY, 0});
 		take.messages.push_back(MidiSession::Message{time-300, 0xB9, 4, bOpen ? 127-60 : 127, QString()});
 		take.messages.push_back(MidiSession::Message{time+10, 0x99, NOTE_HIHAT_EDGE, 100, QString()});
 	}
@@ -5953,51 +5960,120 @@ TEST(reportwindow, "a report at the end of an exercise, and the color of the exe
 	CHECK_EQUAL(getExerciseItem(bench)->text(1).toStdString(), firstText);
 }
 
-TEST(reportpads, "some pads are the buttons of the report")
+TEST(reportpads, "the list of the report is used with four pads")
 {
+	typedef ReportActions::Commands Commands;
 	FakeAudioOutput::Installer installer;
 	WindowBench bench;
 	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
 	ExercisePlayer& rPlayer = rExercises.getPlayer();
 	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
 	ExerciseReportView* pReport = pView->getReportView();
+	ReportActions* pActions = pReport->getActions();
 	bool bActive = true;
 	rExercises.setActiveFunction([&bActive]() {return bActive;});
 	const auto hit = [&bench](Pad::Type type) {bench.send(0x99, inputNote(type), 100); bench.wait(80);};
+	const auto hitAgain = [&bench, hit](Pad::Type type) {bench.wait(50); hit(type);};
+	const auto hitLater = [&bench, hit](Pad::Type type) {bench.wait(320); hit(type);}; // Not the same movement as the last hit
+	const auto waitReady = [&bench, pActions]()
+	{
+		for (int i=0; i<200 && pActions->getCommands().state!=Commands::READY; ++i) {bench.wait(20);}
+		CHECK_EQUAL(int(pActions->getCommands().state), int(Commands::READY));
+	};
 	const auto getText = [pReport](const char* pName) {return pReport->findChild<QPushButton*>(pName)->text();};
 
 	selectExercise(bench, 4);
 	const int first = rExercises.getCurrent();
-	hit(Pad::RIDE);
-	CHECK_EQUAL(rExercises.getCurrent(), first); // Not without a report
+	hit(Pad::TOM3);
+	CHECK(!rPlayer.isPlaying() && rExercises.getCurrent()==first); // Not without a report
 	rExercises.practice(0, 0, 300, 1);
 	playExercise(bench);
 	CHECK(pView->isReportVisible());
-	CHECK(getText("buttonReportAgain").contains("Snare") && getText("buttonReportNext").contains("Ride"));
-	hit(Pad::SNARE); // Too early: the user goes on playing
-	CHECK(!rPlayer.isPlaying());
-	bench.wait(1600);
-	bActive = false; // In the game
-	hit(Pad::SNARE);
-	CHECK(!rPlayer.isPlaying());
-	bActive = true;
-	bench.wait(1600);
-	hit(Pad::LEFT_CRASH);
-	CHECK(!rPlayer.isPlaying());
-	bench.wait(1600);
-	hit(Pad::SNARE);
-	CHECK(rPlayer.isPlaying() && !rPlayer.isPractice());
-	rPlayer.stop();
-	bench.wait(1600);
+	CHECK_EQUAL(int(pActions->getCommands().state), int(Commands::WAITING));
+	CHECK(pActions->getCommands().seconds>=1 && pActions->getCommands().seconds<=2);
+	CHECK_EQUAL(pActions->getCommands().up.name.toStdString(), "Tom 1");
+	CHECK_EQUAL(pActions->getCommands().down.name.toStdString(), "Tom 2");
+	CHECK_EQUAL(pActions->getCommands().choose.name.toStdString(), "Tom 3");
+	CHECK_EQUAL(pActions->getCommands().cancel.name.toStdString(), "Snare");
+	pReport->grab();
 
-	// Next exercise: its goal is displayed, and the snare starts it
-	hit(Pad::RIDE);
-	const int second = rExercises.getCurrent();
-	CHECK_EQUAL(second, rExercises.getList().getExercises()[5]->id);
+	// Too early: the user goes on playing, but they do not wait forever
+	QElapsedTimer time;
+	time.start();
+	const ReportActions::Action best = pActions->getSelected();
+	while (pActions->getCommands().state==Commands::WAITING && time.elapsed()<8000)
+	{
+		hit(Pad::TOM2);
+		hit(Pad::LEFT_CRASH);
+	}
+	CHECK(time.elapsed()>3000 && time.elapsed()<6000);
+	CHECK_EQUAL(int(pActions->getSelected()), int(best));
+
+	// In the game
+	waitReady();
+	bActive = false;
+	hitLater(Pad::TOM3);
+	CHECK(!rPlayer.isPlaying());
+	bench.wait(150);
+	CHECK_EQUAL(int(pActions->getCommands().state), int(Commands::INACTIVE));
+	bActive = true;
+	waitReady();
+
+	// Up and down, then back to the first one
+	hitLater(Pad::LEFT_CRASH);
+	CHECK_EQUAL(int(pActions->getSelected()), int(best));
+	hitLater(Pad::TOM2);
+	const ReportActions::Action second = pActions->getSelected();
+	CHECK(second!=best && !rPlayer.isPlaying());
+	hitAgain(Pad::TOM2); // The same pad can be hit quickly
+	CHECK(pActions->getSelected()!=second);
+	hitAgain(Pad::TOM1); // Not another one
+	CHECK(pActions->getSelected()!=second);
+	hitLater(Pad::TOM1);
+	CHECK_EQUAL(int(pActions->getSelected()), int(second));
+	hitLater(Pad::TOM1);
+	CHECK_EQUAL(int(pActions->getSelected()), int(best));
+	pReport->grab();
+	for (int i=0; i<ReportActions::ACTION_COUNT && pActions->getSelected()!=ReportActions::AGAIN; ++i) {hitLater(Pad::TOM2);}
+	hitLater(Pad::TOM3);
+	CHECK(rPlayer.isPlaying() && !rPlayer.isPractice());
+	CHECK_EQUAL(int(pActions->getCommands().state), int(Commands::OFF));
+	hitLater(Pad::SNARE); // Nothing while playing
+	CHECK(rPlayer.isPlaying());
+	rPlayer.stop();
+	waitReady();
+
+	// Next exercise: its goal is displayed, then back to the first one
+	for (int i=0; i<ReportActions::ACTION_COUNT && pActions->getSelected()!=ReportActions::NEXT; ++i) {hitLater(Pad::TOM2);}
+	hitLater(Pad::TOM3);
+	CHECK_EQUAL(rExercises.getCurrent(), rExercises.getList().getExercises()[5]->id);
 	CHECK(pView->isReportVisible() && rPlayer.getState()==ExercisePlayer::READY);
-	CHECK(getText("buttonReportAgain").startsWith("Play ") && pReport->findChild<QPushButton*>("buttonReportWork")->isHidden());
-	bench.wait(1600);
-	hit(Pad::SNARE);
+	CHECK(getText("buttonReportAgain").startsWith("Play at ") && pReport->findChild<QPushButton*>("buttonReportWork")->isHidden());
+	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::AGAIN));
+	waitReady();
+	hitLater(Pad::TOM1); // The last one
+	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::PREVIOUS));
+	hitLater(Pad::TOM3);
+	CHECK_EQUAL(rExercises.getCurrent(), first);
+	waitReady();
+
+	// Closed, then opened again
+	hitLater(Pad::SNARE);
+	CHECK(!pView->isReportVisible());
+	bench.wait(150);
+	CHECK(pView->getHint().contains("Tom 3"));
+	pView->viewport()->grab();
+	hitLater(Pad::TOM2);
+	CHECK(!pView->isReportVisible() && !rPlayer.isPlaying());
+	hitLater(Pad::TOM3);
+	CHECK(pView->isReportVisible() && !rPlayer.isPlaying());
+	CHECK(pView->getHint().isEmpty());
+
+	// Other pads
+	rExercises.setPad(Exercises::COMMAND_CHOOSE, Pad::RIDE);
+	hitLater(Pad::TOM3);
+	CHECK(!rPlayer.isPlaying());
+	hitLater(Pad::RIDE);
 	CHECK(rPlayer.isPlaying());
 	rPlayer.stop();
 	bench.wait(50);
@@ -6006,11 +6082,255 @@ TEST(reportpads, "some pads are the buttons of the report")
 	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxDrumCommands");
 	CHECK(pCheckBox->isChecked());
 	pCheckBox->click();
-	CHECK(!getText("buttonReportAgain").contains("Snare"));
-	bench.wait(1600);
-	hit(Pad::SNARE);
+	CHECK_EQUAL(int(pActions->getCommands().state), int(Commands::OFF));
+	bench.wait(700);
+	hit(Pad::RIDE);
 	CHECK(!rPlayer.isPlaying());
 	pCheckBox->click();
+	CHECK(pActions->getCommands().state!=Commands::OFF);
+}
+
+TEST(reportsettings, "the pads of the report are chosen by the user or by an assistant")
+{
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		const auto getPad = [&rExercises](Exercises::DrumCommand command) {return Exercises::getCommandPadName(rExercises.getPad(command)).toStdString();};
+		bool bDone = false;
+		Test::isDialogExpected() = true;
+		onNextWindow([&bDone, getPad](QWidget* pWindow)
+		{
+			QComboBox* pUp = pWindow->findChild<QComboBox*>("comboBoxUp");
+			CHECK(pUp && pUp->currentText()=="Tom 1");
+			CHECK_EQUAL(pWindow->findChild<QComboBox*>("comboBoxCancel")->currentText().toStdString(), "Snare");
+			pUp->setCurrentIndex(pUp->findText("Tom 2")); // They are exchanged
+			emit pUp->activated(pUp->currentIndex());
+			CHECK_EQUAL(getPad(Exercises::COMMAND_UP), "Tom 2");
+			CHECK_EQUAL(pWindow->findChild<QComboBox*>("comboBoxDown")->currentText().toStdString(), "Tom 1");
+			bDone = true;
+			pWindow->close();
+		});
+		bench.pWindow->findChild<QPushButton*>("buttonCommandPads")->click();
+		Test::isDialogExpected() = false;
+		CHECK(bDone);
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.pads.close", "Crash"}}}, {"reason", "Test"}});
+		CHECK_EQUAL(getPad(Exercises::COMMAND_CANCEL), "Crash");
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.pads.close", "Cowbell"}}}, {"reason", "Test"}}).isEmpty());
+	}
+
+	// Another day
+	WindowBench bench(QKeySequence(), false, false, true);
+	const Exercises& exercises = *bench.pWindow->findChild<Exercises*>();
+	CHECK_EQUAL(exercises.getPad(Exercises::COMMAND_UP), int(Pad::TOM2));
+	CHECK_EQUAL(exercises.getPad(Exercises::COMMAND_DOWN), int(Pad::TOM1));
+	CHECK_EQUAL(exercises.getPad(Exercises::COMMAND_CHOOSE), int(Pad::TOM3));
+	CHECK_EQUAL(Exercises::getCommandPadName(exercises.getPad(Exercises::COMMAND_CANCEL)).toStdString(), "Crash");
+}
+
+TEST(reportsettings, "the check of the force is kept")
+{
+	{
+		ToolBench bench;
+		const ScoreMatcher::ForceCheck& check = bench.rExercises.getPlayer().getForceCheck();
+		CHECK(check==ScoreMatcher::ForceCheck());
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.check_force", false}, {"exercises.accent_percent", 35}}}, {"reason", "Test"}});
+		CHECK(!check.bChecked);
+		CHECK_EQUAL(check.accentPercent, 35);
+		QSpinBox* pGhosts = bench.pWindow->findChild<QSpinBox*>("spinBoxGhosts");
+		CHECK(!pGhosts->isEnabled());
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.check_force", true}}}, {"reason", "Test"}});
+		CHECK(pGhosts->isEnabled());
+		pGhosts->setValue(48);
+		CHECK_EQUAL(check.ghostLimit, 48);
+		CHECK_EQUAL(bench.getValue("exercises.ghost_limit").toInt(), 48);
+		QWheelEvent wheel(QPointF(5, 5), pGhosts->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(pGhosts, &wheel);
+		CHECK_EQUAL(pGhosts->value(), 48);
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.ghost_limit", 200}}}, {"reason", "Test"}}).isEmpty());
+		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(false);
+	}
+	WindowBench bench(QKeySequence(), false, false, true);
+	const ScoreMatcher::ForceCheck& check = bench.pWindow->findChild<Exercises*>()->getPlayer().getForceCheck();
+	CHECK(!check.bChecked);
+	CHECK_EQUAL(check.ghostLimit, 48);
+	CHECK_EQUAL(check.accentPercent, 35);
+	CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxAccents")->value(), 35);
+	CHECK(!bench.pWindow->findChild<QPushButton*>("buttonLearnForce")->isEnabled());
+}
+
+TEST(reportsettings, "the assistants have a small score")
+{
+	for (const LearnScore::Drawing& drawing : LearnScore::getDrawings())
+	{
+		QFile file(":/lilypond/assistants/"+drawing.name+".svg");
+		CHECK(file.open(QIODevice::ReadOnly));
+		CHECK(QSvgRenderer(file.readAll()).isValid());
+	}
+	LearnScore score(nullptr);
+	const auto getName = [&score](LearnScore::Pattern pattern, int padType)
+	{
+		score.setPattern(pattern, padType);
+		CHECK_EQUAL(score.isHidden(), score.getName().isEmpty());
+		return score.getName().toStdString();
+	};
+	for (int padType=0; padType<Pad::TYPE_COUNT; ++padType)
+	{
+		const bool bFoot = padType==Pad::BASS_DRUM || padType==Pad::HIHAT_PEDAL;
+		CHECK(!getName(LearnScore::QUARTERS, padType).empty());
+		CHECK(!getName(bFoot ? LearnScore::DOUBLE_STROKES : LearnScore::ROLL, padType).empty());
+		CHECK_EQUAL(getName(LearnScore::FLAMS, padType).empty(), bFoot);
+	}
+	CHECK_EQUAL(getName(LearnScore::OPEN_FOURTH, Pad::HIHAT), "open-fourth-hhc");
+
+	// The cursor goes from a beat to the next one, and stops on it
+	for (LearnScore::Pattern pattern : {LearnScore::QUARTERS, LearnScore::FLAMS, LearnScore::ACCENTS, LearnScore::GHOST_NOTES})
+	{
+		score.setPattern(pattern, Pad::SNARE);
+		CHECK(score.getCursor()<0);
+		double last = 0;
+		for (int beat=0; beat<4; ++beat)
+		{
+			score.setBeat(beat, 0);
+			CHECK(score.getCursor()>last+5);
+			last = score.getCursor();
+		}
+		score.setBeat(3, 1);
+		QThread::msleep(5);
+		CHECK(score.getCursor()>last+5 && score.getCursor()<LearnScore::WIDTH+5);
+	}
+	score.setPattern(LearnScore::DOUBLE_STROKES, Pad::BASS_DRUM);
+	score.setBeat(0, 0); // There is no note on each beat
+	CHECK(score.getCursor()<0);
+	CHECK_EQUAL(getName(LearnScore::QUARTERS, Pad::NEXT_SLOT), "");
+	CHECK_EQUAL(getName(LearnScore::QUARTERS, Pad::TOM2), "quarters-tomml");
+	score.clear();
+	CHECK(score.isHidden());
+}
+
+TEST(reportsettings, "the force of the accents and of the ghost notes is learned")
+{
+	ToolBench bench;
+	QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("buttonLearnForce");
+	const ScoreMatcher::ForceCheck& check = bench.rExercises.getPlayer().getForceCheck();
+	bench.pWindow->findChild<ExercisesWidget*>()->setForceCheck(ScoreMatcher::ForceCheck());
+	const auto learn = [&](const std::function<void(ForceLearnDlg&)>& use)
+	{
+		bool bUsed = false;
+		Test::isDialogExpected() = true;
+		onNextWindow([&](QWidget* pWindow)
+		{
+			if (ForceLearnDlg* pDialog = qobject_cast<ForceLearnDlg*>(pWindow))
+			{
+				use(*pDialog);
+				bUsed = true;
+			}
+			pWindow->close();
+		});
+		pButton->click();
+		Test::isDialogExpected() = false;
+		return bUsed;
+	};
+	bench.use("stop_drum_kit");
+	CHECK(!learn([](ForceLearnDlg&) {})); // The drum kit is not started: only a message
+
+	bench.use("start_drum_kit");
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	const double bpm = pMetronome->getRhythm().bpm;
+	int time = 0;
+	const auto hit = [&time](ForceLearnDlg& rDialog, int velocity, int padType=Pad::SNARE, MidiMessage::IgnoreReason reason=MidiMessage::NOT_IGNORED)
+	{
+		MidiMessage message(time+20, 0x99, 38, velocity);
+		message.padType = padType;
+		message.inputPadType = padType;
+		if (reason!=MidiMessage::NOT_IGNORED) {message.ignore(reason);}
+		rDialog.onHit(message);
+	};
+	const auto click = [&time](ForceLearnDlg& rDialog, bool bBeat)
+	{
+		time += 300;
+		rDialog.onBeat(time, bBeat ? MidiSession::BEAT_STRONG : MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+	};
+	const auto count = [&](ForceLearnDlg& rDialog, int beats)
+	{
+		const ForceLearnDlg::Step step = rDialog.getStep();
+		for (int i=0; i<beats; ++i)
+		{
+			click(rDialog, true);
+			if (i==1) {hit(rDialog, 100);} // Not used
+			if (i+1<beats) {click(rDialog, false);}
+		}
+		CHECK_EQUAL(int(rDialog.getStep()), int(step));
+		QElapsedTimer timer;
+		timer.start();
+		while (rDialog.getStep()==step && timer.elapsed()<2000) {bench.wait(10);}
+		click(rDialog, false);
+	};
+	std::set<int> beats; // Places of the cursor
+	const auto play = [&](ForceLearnDlg& rDialog, int onBeat, int between, MidiMessage::IgnoreReason reason=MidiMessage::NOT_IGNORED)
+	{
+		for (int i=0; i<ForceLearnDlg::HIT_COUNT; ++i)
+		{
+			click(rDialog, i%2==0);
+			if (i%2==0) {beats.insert(int(rDialog.findChild<LearnScore*>()->getCursor()));}
+			hit(rDialog, i%2 ? between : onBeat, Pad::SNARE, i%2 ? reason : MidiMessage::NOT_IGNORED);
+		}
+	};
+	const auto getText = [](const ForceLearnDlg& dialog, const char* szName) {return dialog.findChild<QLabel*>(szName)->text().toStdString();};
+
+	CHECK(learn([&](ForceLearnDlg& dialog)
+	{
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_READY));
+		dialog.findChild<QDoubleSpinBox*>("spinBoxTempo")->setValue(100);
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_COUNT_ACCENTS));
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 100.);
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "accents-sn");
+		count(dialog, 4);
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_ACCENTS));
+		hit(dialog, 100, Pad::TOM1);
+		CHECK_EQUAL(getText(dialog, "labelHint"), "You hit Tom 1, play on Snare.");
+		hit(dialog, 5, Pad::SNARE, MidiMessage::IGNORED_BECAUSE_RETRIG);
+		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+		play(dialog, 110, 80);
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_COUNT_GHOSTS));
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "ghost-notes-sn");
+		count(dialog, 8);
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_GHOSTS));
+		play(dialog, 80, 30, MidiMessage::IGNORED_BECAUSE_GHOST);
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_RESULT));
+		CHECK(beats.size()>=4 && beats.size()<=16);
+		CHECK(!pMetronome->isRunning());
+		CHECK_EQUAL(getText(dialog, "labelTitle"), "Accents +19 %, ghost notes under 55");
+		CHECK(getText(dialog, "labelHint").find("removes 16 of these hits")!=std::string::npos);
+		CHECK(check==ScoreMatcher::ForceCheck()); // Before Apply
+		dialog.findChild<QPushButton*>("pushButtonApply")->click();
+	}));
+	CHECK_EQUAL(check.accentPercent, 19);
+	CHECK_EQUAL(check.ghostLimit, 55);
+	CHECK_EQUAL(bench.getValue("exercises.accent_percent").toInt(), 19);
+	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxGhosts")->value(), 55);
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, bpm);
+
+	// Without a sound card there is no count. The hits really come from the drum kit
+	CHECK(learn([&](ForceLearnDlg& dialog)
+	{
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		pMetronome->setRunning(false);
+		bench.wait(20);
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_ACCENTS));
+		FakePortMidi::input.push_back(FakePortMidi::Message{0, 0x99, inputNote(Pad::SNARE), 90});
+		QElapsedTimer timer;
+		timer.start();
+		while (dialog.findChild<QProgressBar*>("progress")->value()==0 && timer.elapsed()<2000) {bench.wait(10);}
+		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 1);
+		dialog.findChild<QPushButton*>("pushButtonNext")->click();
+		dialog.findChild<QPushButton*>("pushButtonNext")->click();
+		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_RESULT));
+		CHECK_EQUAL(getText(dialog, "labelTitle"), "Nothing found");
+		CHECK(!dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled());
+	}));
+	CHECK_EQUAL(check.ghostLimit, 55);
 }
 
 TEST(reportmcp, "an assistant reads the report and the statistics")
@@ -6402,26 +6722,31 @@ TEST(exerciseflow, "the buttons are not twice in the window, and the bar of the 
 	selectExercise(bench, 4);
 	CHECK(pResult->text().startsWith("Goal: "));
 
-	// The pads are on the buttons of the tab
+	// With the pads, the report has the whole list
+	QCheckBox* pCommands = bench.pWindow->findChild<QCheckBox*>("checkBoxDrumCommands");
 	pNext->click();
 	bench.wait(30);
+	CHECK(pView->isReportVisible() && !isHidden("buttonReportNext") && !isHidden("buttonReportPrevious"));
+	pCommands->click();
 	CHECK(!pView->isReportVisible());
-	CHECK(pPlay->text().contains("hit: Snare") && pNext->text().contains("hit: Ride"));
 	rExercises.play(300, 1);
 	playExercise(bench);
-	CHECK(pView->isReportVisible() && isHidden("buttonReportNext"));
+	CHECK(pView->isReportVisible() && isHidden("buttonReportNext") && isHidden("buttonReportPrevious"));
 	CHECK(pResult->text().contains("% right") && !pResult->text().contains("Goal"));
 	CHECK_EQUAL(pNext->font().bold(), pReport->getReport().next==ExerciseReport::NEXT_EXERCISE);
-	CHECK(pNext->text().contains("hit: Ride"));
 
 	// Play Again: only if it is not what the tab does
 	const int againTempo = pReport->getReport().againTempo;
 	QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
 	CHECK(againTempo>0);
 	pTempo->setValue(againTempo);
-	CHECK(isHidden("buttonReportAgain") && pPlay->text().contains("hit: Snare"));
+	CHECK(isHidden("buttonReportAgain"));
 	pTempo->setValue(againTempo-10);
-	CHECK(!isHidden("buttonReportAgain") && !pPlay->text().contains("hit: Snare"));
+	CHECK(!isHidden("buttonReportAgain"));
+	pCommands->click();
+	CHECK(!isHidden("buttonReportAgain") && !isHidden("buttonReportNext"));
+	pCommands->click();
+	CHECK(isHidden("buttonReportNext"));
 
 	// Another tab: the report has all its buttons
 	bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->hide();
@@ -6681,4 +7006,314 @@ TEST(exerciseflow, "the bars with the sign % have their own colors")
 	QApplication::sendEvent(pView->viewport(), &help);
 	CHECK(QToolTip::text().contains("no hit"));
 	QToolTip::hideText();
+}
+
+namespace
+{
+	/// The bars 1 and 2 are repeated, then the bar 3 with other notes
+	Score createRepeatedScore()
+	{
+		const Score original = FakeLilypond::read(FakeLilypond::getFiles()[0]);
+		Score score;
+		CHECK_EQUAL(score.load(original.getSvg(), original.toJson()["notes"].toString().toUtf8()+"repeat 0.0 start 2\nrepeat 2.0 end 1\n").toStdString(), "");
+		score.title = "Repeats";
+		CHECK_EQUAL(score.getMeasureCount(), original.getMeasureCount()+2);
+		return score;
+	}
+}
+
+TEST(scoreview, "the cursor stops at the repeat bar, with the number of times")
+{
+	WindowBench bench;
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	const Score score = createRepeatedScore();
+	rPlayer.setScore(score);
+	const auto getX = [pView](double moment) {return pView->getPlayedCursor(moment).x1();};
+
+	CHECK_EQUAL(score.getPassageEnd(0.5), 2.);
+	CHECK_EQUAL(score.getPassageEnd(2.5), score.getDrawnMeasures().back().begin+score.getDrawnMeasures().back().length);
+	const double bar = pView->getCursor(2-1e-3, 2).x1(); // Nearly on the bar line
+	const double nextNote = pView->getCursor(2).x1();
+	CHECK(bar+0.5<nextNote);
+	CHECK(getX(1.999)<=bar+0.1 && getX(1.999)>getX(1.9)); // First time, then the bar 1
+	CHECK(getX(2)<getX(1.999));
+	CHECK(getX(3.999)>bar+0.1 && getX(3.999)<=nextNote); // The second time, the next bar is played
+	for (double moment=0; moment<2; moment+=0.01)
+	{
+		CHECK(getX(moment)<=bar+0.1);
+	}
+
+	const auto getCounters = [pView](int pass, double moment) {return pView->getCounters(ExercisePlayer::Position{0, pass, moment});};
+	rPlayer.start(100, 1);
+	CHECK(getCounters(0, 0.5)==std::make_pair(QString(), QString("1/2")));
+	CHECK(getCounters(0, 3.5)==std::make_pair(QString(), QString("2/2")));
+	CHECK(getCounters(0, 4.5)==std::make_pair(QString(), QString()));
+	rPlayer.stop();
+	rPlayer.start(100, 3);
+	CHECK(getCounters(1, 0.5)==std::make_pair(QString("2/3"), QString("1/2")));
+	CHECK(getCounters(2, 4.5)==std::make_pair(QString("3/3"), QString()));
+	rPlayer.stop();
+	rPlayer.start(100, 0);
+	CHECK(getCounters(4, 4.5)==std::make_pair(QString("5"), QString()));
+	rPlayer.stop();
+
+	// Only the bar 1 in a loop: the cursor does not go to the bar 2, and the repeat of the score is not played
+	rPlayer.start(100, 4, 0, 0);
+	const double firstBar = pView->getCursor(1-1e-3, 1).x1();
+	CHECK(firstBar+0.5<pView->getCursor(1).x1());
+	CHECK(getX(0.999)<=firstBar+0.1);
+	CHECK(getCounters(1, 0.5)==std::make_pair(QString("2/4"), QString()));
+	CHECK(!pView->grab().isNull());
+	rPlayer.stop();
+}
+
+TEST(scoreview, "both hits of a double stroke are on the same note")
+{
+	WindowBench bench;
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	const Score original = FakeLilypond::read(FakeLilypond::getFiles()[4]);
+	QStringList lines = original.toJson()["notes"].toString().split('\n');
+	const int line = int(lines.indexOf(QRegularExpression("^written 0\\.0 1 .*")));
+	CHECK(line>=0);
+	lines.insert(line+1, "written 0.0625 1 0.0 0 snare second-hit ");
+	Score score;
+	CHECK_EQUAL(score.load(original.getSvg(), lines.join('\n').toUtf8()).toStdString(), "");
+	const std::vector<Score::Note>& notes = score.getNotes();
+	CHECK_EQUAL(notes.size(), original.getNotes().size()+1);
+	CHECK(notes[1].bSecond);
+
+	// The first hit is right, the second one is missing: the note is not green
+	ExerciseTake take;
+	take.score = score;
+	take.tempo = 100;
+	take.begin = 1000;
+	take.end = 60000;
+	std::vector<ScoreMatcher::Hit> hits;
+	for (const Score::Note& note : notes)
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+note.moment*2400, note.padType, note.hiHat, note.bGrace, note.force, 0});
+	}
+	hits.push_back(ScoreMatcher::Hit());
+	hits.back().time = 1000;
+	hits.back().padType = Pad::SNARE;
+	rPlayer.setTake(take, hits);
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	raiseDock(bench, "dockWidgetExercises");
+	pView->resize(1000, 700);
+	CHECK(!pView->getNoteRect(0).isEmpty());
+	CHECK(pView->getNoteRect(1)==pView->getNoteRect(0));
+	CHECK(rPlayer.getReport().notes[0].status==ScoreMatcher::RIGHT);
+	CHECK(rPlayer.getReport().notes[1].status==ScoreMatcher::MISSING);
+	pView->verticalScrollBar()->setValue(0);
+	const QImage image = pView->viewport()->grab().toImage();
+	const QColor color = image.pixelColor((pView->getNoteRect(0).center()*image.devicePixelRatio()).toPoint());
+	CHECK(color.red()>color.green() && color.green()>color.blue()); // Orange
+}
+
+TEST(scoreview, "a wrong force is purple, and a hit on a rest has a red cross")
+{
+	WindowBench bench;
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	ExercisePlayer& rPlayer = rExercises.getPlayer();
+	const Score original = FakeLilypond::read(FakeLilypond::getFiles()[4]);
+	QStringList lines = original.toJson()["notes"].toString().split('\n');
+	const int line = int(lines.indexOf(QRegularExpression("^written 0\\.0 1 .*")));
+	lines[line] = "written 0.0 1 0.0 0 snare ghost ";
+	ExerciseTake take;
+	CHECK_EQUAL(take.score.load(original.getSvg(), lines.join('\n').toUtf8()).toStdString(), "");
+	take.tempo = 40;
+	take.begin = 1000;
+	const double WHOLE = 6000;
+	const std::vector<Score::Note>& notes = take.score.getNotes();
+	std::vector<ScoreMatcher::Hit> hits;
+	const auto addHit = [&hits](double time, int padType)
+	{
+		hits.push_back(ScoreMatcher::Hit());
+		hits.back().time = int(time);
+		hits.back().padType = padType;
+		hits.back().velocity = 100;
+	};
+	for (const Score::Note& note : notes)
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+(note.moment+take.score.getOffset())*WHOLE, note.padType, note.hiHat, note.bGrace, note.force, 0});
+		if (note.padType>=0) {addHit(take.expected.back().time, note.padType);}
+	}
+	take.end = int(1000+take.score.getDuration(40)*1000);
+	const double REST = 1./32; // 187 ms after the first note
+	addHit(1000+REST*WHOLE, Pad::SNARE);
+	addHit(1000+REST*WHOLE+100, Pad::TOM1);
+	rPlayer.setTake(take, hits);
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	raiseDock(bench, "dockWidgetExercises");
+	pView->resize(1000, 700);
+	pView->setReportVisible(false);
+	pView->verticalScrollBar()->setValue(0);
+	CHECK(rPlayer.getReport().notes[0].status==ScoreMatcher::TOO_LOUD);
+	const std::vector<ExercisePlayer::RestHit> restHits = rPlayer.getLastRestHits();
+	CHECK_EQUAL(int(restHits.size()), 2);
+	CHECK(std::abs(restHits[0].moment-REST)<0.001);
+
+	const auto getColor = [pView](const QPointF& point)
+	{
+		const QImage image = pView->viewport()->grab().toImage();
+		return image.pixelColor((point*image.devicePixelRatio()).toPoint());
+	};
+	getColor(QPointF(0, 0)); // The first drawing computes the layout
+	const QPointF first = pView->getNoteRect(0).center();
+	const QColor purple = getColor(first);
+	CHECK(purple.blue()>purple.red() && purple.red()>purple.green());
+	const QRectF cross = pView->getRestHitRect(restHits[0]);
+	CHECK(cross.center().x()>first.x() && std::abs(cross.center().y()-first.y())<1); // At the height of its pad
+	CHECK(pView->getRestHitRect(restHits[1]).center().y()<cross.center().y()); // The tom 1 is above the snare
+	const QColor red = getColor(cross.center());
+	CHECK(red.red()>200 && red.green()<60 && red.blue()<60);
+	const auto getToolTip = [pView](const QPointF& point)
+	{
+		QHelpEvent help(QEvent::ToolTip, point.toPoint(), pView->viewport()->mapToGlobal(point.toPoint()));
+		QApplication::sendEvent(pView->viewport(), &help);
+		const QString text = QToolTip::text();
+		QToolTip::hideText();
+		return text;
+	};
+	CHECK(getToolTip(first).contains("too loud"));
+	CHECK(getToolTip(cross.center()).contains("rest"));
+
+	// The user does not want this check
+	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxForce");
+	CHECK(pCheckBox->isChecked());
+	pCheckBox->click();
+	CHECK(rPlayer.getReport().notes[0].status==ScoreMatcher::RIGHT);
+	CHECK_EQUAL(int(rPlayer.getLastRestHits().size()), 2);
+	pCheckBox->click();
+	CHECK(rPlayer.getReport().notes[0].status==ScoreMatcher::TOO_LOUD);
+}
+
+TEST(scoreview, "the number of the exercise is the one of its folder")
+{
+	WindowBench bench;
+	const Exercises& exercises = *bench.pWindow->findChild<Exercises*>();
+	const ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	selectExercise(bench, 1);
+	const ExerciseList::Node* pNode = exercises.getCurrentNode();
+	int count = 0;
+	int number = 0;
+	for (const ExerciseList::Node::Ptr& pChild : pNode->pParent->children)
+	{
+		count += pChild->bFolder ? 0 : 1;
+		number = pChild.get()==pNode ? count : number;
+	}
+	CHECK(count>1);
+	CHECK_EQUAL(pView->getNumber().toStdString(), QString("%1 / %2").arg(number).arg(count).toStdString());
+}
+
+TEST(scoreview, "each pad of the report has its line on the full screen")
+{
+	WindowBench bench;
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	ExerciseReportView* pReport = pView->getReportView();
+	bench.pWindow->findChild<Exercises*>()->getPlayer().setScore(createRepeatedScore());
+	bench.pWindow->findChild<QCheckBox*>("checkBoxDrumCommands")->setChecked(false); // The test chooses the state of the pads
+	ExerciseReport report;
+	report.bHits = true;
+	report.title = "Study";
+	report.verdict = "Good! Now a little faster, up to 90 bpm";
+	report.advice << "Snare: 22 ms late. Think of it a little earlier.";
+	report.errors << "Missing: 12" << "Another pad: 3";
+	for (int i=0; i<19; ++i)
+	{
+		report.bars.push_back(ExerciseReport::Bar());
+		report.bars.back().number = i+1;
+		report.bars.back().count = 16;
+		report.bars.back().right = 15;
+	}
+	for (const int pad : {Pad::SNARE, Pad::BASS_DRUM, Pad::HIHAT, Pad::RIDE, Pad::RIGHT_CRASH, Pad::TOM3})
+	{
+		ScoreMatcher::Stats stats;
+		stats.count = 32;
+		stats.right = 30;
+		report.pads.push_back(std::make_pair(pad, stats));
+	}
+	report.goal.tempo = 100;
+	report.played.count = 100;
+	report.played.right = 93;
+	report.played.tempo = 80;
+	report.played.passCount = 1;
+	report.grade = ExerciseReport::ALMOST;
+	report.next = ExerciseReport::NEXT_AGAIN;
+	report.againTempo = 85;
+	report.workTempo = 60;
+	report.firstWorkBar = report.lastWorkBar = 17;
+	ReportActions::Commands commands[4];
+	for (int i=1; i<4; ++i)
+	{
+		commands[i].state = ReportActions::Commands::State(i);
+		commands[i].seconds = i==ReportActions::Commands::WAITING ? 2 : 0;
+		commands[i].up = {"Tom 1", QColor(Pad::getDefaultColor(Pad::TOM1))};
+		commands[i].down = {"Tom 2", QColor(Pad::getDefaultColor(Pad::TOM2))};
+		commands[i].choose = {"Tom 3", QColor(Pad::getDefaultColor(Pad::TOM3))};
+		commands[i].cancel = {"Snare", QColor(Pad::getDefaultColor(Pad::SNARE))};
+	}
+	pView->setFullScreen(true);
+	QWidget window; // As large as a real screen
+	QWidget* pParent = pView->parentWidget();
+	pView->setParent(&window);
+	window.show();
+	pView->show();
+	for (const int height : {1400, 1050, 800, 700})
+	{
+		window.resize(1600, height);
+		pView->resize(1600, height);
+		for (int i=0; i<4; ++i) // The next ones replace the labels
+		{
+			pView->setReportVisible(i>=2); // The same report can be updated while it is visible
+			bench.wait(30);
+			pReport->showReport(report, std::vector<Statistics::Attempt>(i%2==0 ? 3 : 0), {"Rolls", "8 / 12", "one tempo left: 85 bpm"}, {"Flams", "10 / 12", QString()});
+			pReport->setCommands(commands[i]);
+			pView->setReportVisible(true);
+			bench.wait(30);
+			std::vector<QRect> rects;
+			int lineHeight = 0;
+			for (const QLabel* pLabel : pReport->findChildren<QLabel*>())
+			{
+				if (pLabel->isVisible() && (pLabel->text()=="30 / 32" || pLabel->text()=="Right"))
+				{
+					rects.push_back(pLabel->geometry());
+					lineHeight = pLabel->fontMetrics().height();
+				}
+			}
+			CHECK(rects.empty() || rects.size()==7);
+			CHECK(height<1400 || !rects.empty());
+			std::sort(rects.begin(), rects.end(), [](const QRect& a, const QRect& b) {return a.top()<b.top();});
+			for (size_t row=0; row<rects.size(); ++row)
+			{
+				CHECK(rects[row].height()>=lineHeight);
+				CHECK(row==0 || rects[row].top()>=rects[row-1].top()+lineHeight);
+			}
+			if (std::getenv("REPORT_IMAGE"))
+			{
+				window.grab().save(QString("%1-%2-%3.png").arg(std::getenv("REPORT_IMAGE")).arg(height).arg(i));
+			}
+		}
+	}
+
+	// Narrow: the actions are under the result, and nothing is cut
+	for (const int width : {500, 700, 900})
+	{
+		window.resize(width, 1000);
+		pView->resize(width, 1000);
+		pReport->setCommands(commands[ReportActions::Commands::READY]);
+		pView->setReportVisible(true);
+		bench.wait(30);
+		CHECK(pReport->geometry().bottom()<pView->height() && pReport->getActions()->isVisible());
+		CHECK(pReport->rect().contains(QRect(pReport->getActions()->mapTo(pReport, QPoint(0, 0)), pReport->getActions()->size())));
+		CHECK(pReport->getActions()->height()>=pReport->getActions()->layout()->totalHeightForWidth(pReport->getActions()->width()));
+		if (std::getenv("REPORT_IMAGE"))
+		{
+			window.grab().save(QString("%1-w%2.png").arg(std::getenv("REPORT_IMAGE")).arg(width));
+		}
+	}
+	pView->hide();
+	pView->setParent(pParent);
+	pView->setFullScreen(false);
 }

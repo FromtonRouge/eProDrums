@@ -35,6 +35,7 @@
 #include "FakeAudioOutput.h"
 #include "DoubleHitLearnDlg.h"
 #include "FlamLearnDlg.h"
+#include "ForceLearnDlg.h"
 #include "HiHatLearnDrummer.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
@@ -1034,6 +1035,41 @@ namespace
 		dialog.reject();
 	}
 
+	/// Accents, then ghost notes. One image while the user plays, and one with the result
+	void createForceLearnImages(Bench& bench, Writer& writer)
+	{
+		FakeAudioOutput::Installer installer; // No sound
+		ForceLearnDlg dialog(bench.pWindow->findChild<Metronome*>(), ScoreMatcher::ForceCheck(), bench.pWindow.get());
+		dialog.resize(560, 620);
+		dialog.show();
+		std::mt19937 random(9); // Always the same hits
+		const auto vary = [&random](int value, int deviation) {return value-deviation+int(random()%(2*deviation+1));};
+		int time = 0;
+		const auto play = [&](int beatCount, int onBeat, int between, int count)
+		{
+			for (int i=0; i<beatCount; ++i, time+=857) {dialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);}
+			wait(500); // End of the count
+			for (int i=0; i<count; ++i, time+=428)
+			{
+				dialog.onBeat(time, i%2 ? MidiSession::BEAT_WEAK : MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+				MidiMessage message(time+vary(0, 25), 0x99, SNARE, i%2 ? vary(between, 7) : vary(onBeat, 7));
+				message.padType = Pad::SNARE;
+				message.inputPadType = Pad::SNARE;
+				dialog.onHit(message);
+			}
+		};
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		play(ForceLearnDlg::BEAT_COUNT, 112, 82, ForceLearnDlg::HIT_COUNT);
+		play(2*ForceLearnDlg::BEAT_COUNT, 82, 30, 22);
+		wait(100);
+		writer.save("screen-force-learn-playing.png", dialog.grab().toImage());
+		play(0, 82, 30, ForceLearnDlg::HIT_COUNT-22);
+		wait(100);
+		writer.check(dialog.getStep()==ForceLearnDlg::STEP_RESULT && dialog.getResult().bAccents && dialog.getResult().bGhosts && dialog.getResult().rightGhosts>=15, "learning of the accents");
+		writer.save("screen-force-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
 	/// A drummer who does not press the pedal much, the other steps are the ones of the assistant
 	void createHiHatLearnImage(Bench& bench, Writer& writer)
 	{
@@ -1195,6 +1231,7 @@ namespace
 		}), "function dialog");
 
 		createFlamLearnImage(bench, writer);
+		createForceLearnImages(bench, writer);
 		createHiHatLearnImage(bench, writer);
 
 		window.resize(size);
@@ -1222,7 +1259,7 @@ namespace
 			for (const Score::Note& note : score.getNotes())
 			{
 				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
-				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace});
+				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, 0});
 				random = random*1103515245+12345;
 				const int hitTime = int(time)+int((random>>16)%25)-8;
 				if (note.hiHat!=Score::HIHAT_ANY)
@@ -1297,6 +1334,22 @@ namespace
 		pFullScreen->showNormal();
 		pFullScreen->resize(1280, 720);
 		wait(300);
+		ExerciseReportView* pReport = pFullScreen->findChild<ExerciseReportView*>();
+		ReportActions::Commands commands;
+		commands.state = ReportActions::Commands::READY;
+		const auto getPad = [](Exercises::DrumCommand command)
+		{
+			const int type = Exercises::getDefaultPad(command);
+			return ReportActions::Commands::Pad{Exercises::getCommandPadName(type), QColor(Pad::getDefaultColor(Pad::Type(type)))};
+		};
+		commands.up = getPad(Exercises::COMMAND_UP);
+		commands.down = getPad(Exercises::COMMAND_DOWN);
+		commands.choose = getPad(Exercises::COMMAND_CHOOSE);
+		commands.cancel = getPad(Exercises::COMMAND_CANCEL);
+		pReport->setCommands(commands);
+		pFullScreen->findChild<ScoreView*>()->setReportVisible(true, false); // Its height
+		wait(100);
+		writer.save("screen-exercises-report.png", pReport->grab().toImage());
 		pFullScreen->findChild<QToolButton*>("buttonCloseReport")->click();
 		pFullScreen->findChild<ScoreView*>()->verticalScrollBar()->setValue(0); // With the legend
 		wait(100);

@@ -75,7 +75,7 @@ namespace
 		return order;
 	}
 
-	ScoreMatcher::Expected note(double time, int pad, Score::HiHat hiHat=Score::HIHAT_ANY, bool bGrace=false) {return ScoreMatcher::Expected{time, pad, hiHat, bGrace};}
+	ScoreMatcher::Expected note(double time, int pad, Score::HiHat hiHat=Score::HIHAT_ANY, bool bGrace=false, Score::Force force=Score::FORCE_ANY) {return ScoreMatcher::Expected{time, pad, hiHat, bGrace, force, 0};}
 	ScoreMatcher::Hit hit(int time, int pad, Score::HiHat hiHat=Score::HIHAT_ANY, int reason=0) {return ScoreMatcher::Hit{time, pad, pad, 100, hiHat, reason};}
 
 	std::vector<int> getStatuses(const ScoreMatcher::Report& report)
@@ -106,6 +106,53 @@ TEST(exercise, "the repeats are played like a musician")
 		{1, 2, 2, 3, 1, 2, 2, 3, 1, 2, 2, 4, 5, 6, 5, 7, 8, 9, 8});
 	// Repeats after the coda
 	CHECK_EQUAL(getOrder(6, "repeat 0.0 segno\nrepeat 1.0 coda\nrepeat 3.0 dal-segno 1\nrepeat 4.0 start 2\nrepeat 5.0 end 1\n"), {1, 2, 3, 1, 4, 5, 5, 6});
+}
+
+TEST(exercise, "a note with a slash on its stem is played two times")
+{
+	Score score;
+	const QByteArray notes =
+		"music\nwritten 0.0 1 0.0 0 snare TremoloEvent accent\nwritten 0.03125 1 0.0 0 snare TremoloEvent second-hit\nwritten 0.0625 2 0.0 0 snare\nlength 0.25\n"
+		"score\nsignature 0.0 1 4\nnote 1 0.0\nnote 2 0.0625\n";
+	CHECK_EQUAL(score.load("<svg><g id=\"staff\"/></svg>", notes).toStdString(), "");
+	const std::vector<Score::Note>& played = score.getNotes();
+	CHECK_EQUAL(int(played.size()), 3);
+	CHECK(!played[0].bSecond && played[1].bSecond && !played[2].bSecond);
+	CHECK_EQUAL(played[1].index, played[0].index);
+	CHECK_EQUAL(played[1].moment, 0.03125);
+}
+
+TEST(exercise, "the marks of the notes and the rolls")
+{
+	Score score;
+	const QByteArray notes =
+		"music\nwritten 0.0 1 0.0 0 snare accent\nwritten 0.0625 2 0.0 0 snare ghost\nwritten 0.125 3 0.0 0 snare marcato\nwritten 0.1875 4 0.0 0 snare tenuto\n"
+		"written 0.25 5 0.0 0 snare roll=0.25 TremoloEvent accent\nlength 0.5\n"
+		"score\nsignature 0.0 2 4\nnote 1 0.0\nnote 2 0.0625\nnote 3 0.125\nnote 4 0.1875\nnote 5 0.25\n";
+	CHECK_EQUAL(score.load("<svg><g id=\"staff\"/></svg>", notes).toStdString(), "");
+	std::vector<int> forces;
+	for (const Score::Note& n : score.getNotes()) {forces.push_back(n.force);}
+	CHECK_EQUAL(forces, {Score::FORCE_ACCENT, Score::FORCE_GHOST, Score::FORCE_ACCENT, Score::FORCE_ANY, Score::FORCE_ACCENT});
+	CHECK_EQUAL(score.getNotes()[3].roll, 0.);
+	CHECK_EQUAL(score.getNotes()[4].roll, 0.25);
+
+	// Saved and read again
+	ExerciseTake take;
+	take.score = score;
+	take.tempo = 120;
+	take.end = 1000;
+	for (const Score::Note& n : score.getNotes()) {take.expected.push_back(note(n.moment*2000, n.padType, n.hiHat, false, n.force));}
+	take.expected.back().rollEnd = 1000;
+	ExerciseTake copy;
+	CHECK_EQUAL(copy.fromJson(QJsonDocument::fromJson(QJsonDocument(take.toJson()).toJson()).object()).toStdString(), "");
+	CHECK(copy.expected[1].force==Score::FORCE_GHOST && copy.expected[3].force==Score::FORCE_ANY);
+	CHECK(copy.expected[4].rollEnd==1000 && copy.expected[3].rollEnd==0);
+
+	// Moments of the hits
+	int pass = -1;
+	CHECK(std::abs(copy.getMoment(250, &pass)-0.125)<1e-6 && pass==0);
+	CHECK(std::abs(copy.getMoment(2750, &pass)-0.375)<1e-6 && pass==2);
+	CHECK(copy.getMoment(-50, &pass)==0 && pass==0);
 }
 
 TEST(exercise, "a score with a legend, a pickup, a flam and percent repeats")
@@ -226,6 +273,98 @@ TEST(exercise, "fast notes, a missing one does not shift the others")
 	CHECK_EQUAL(report.all.right, 31);
 	CHECK(report.notes[10].status==ScoreMatcher::MISSING);
 	CHECK_EQUAL(int(report.extraHits.size()), 1);
+}
+
+TEST(exercise, "force of the accents and of the ghost notes")
+{
+	const auto play = [](const std::vector<std::pair<Score::Force, int>>& notes, const ScoreMatcher::Options& options=ScoreMatcher::Options())
+	{
+		std::vector<ScoreMatcher::Expected> expected;
+		std::vector<ScoreMatcher::Hit> hits;
+		for (size_t i=0; i<notes.size(); ++i)
+		{
+			expected.push_back(note(1000.+i*250, Pad::SNARE, Score::HIHAT_ANY, false, notes[i].first));
+			hits.push_back(hit(1005+int(i)*250, Pad::SNARE));
+			hits.back().velocity = notes[i].second;
+		}
+		return ScoreMatcher::compare(expected, hits, 60000, options);
+	};
+	const Score::Force ANY = Score::FORCE_ANY, GHOST = Score::FORCE_GHOST, ACCENT = Score::FORCE_ACCENT;
+	const ScoreMatcher::Status RIGHT = ScoreMatcher::RIGHT, LOUD = ScoreMatcher::TOO_LOUD, SOFT = ScoreMatcher::TOO_SOFT;
+
+	const ScoreMatcher::Report report = play({{ACCENT, 96}, {GHOST, 63}, {ANY, 80}, {GHOST, 64}, {ACCENT, 95}, {ANY, 80}, {ANY, 5}, {ANY, 80}});
+	CHECK_EQUAL(getStatuses(report), {RIGHT, RIGHT, RIGHT, LOUD, SOFT, RIGHT, RIGHT, RIGHT}); // The other notes are not checked
+	CHECK_EQUAL(report.all.right, 6);
+	CHECK_EQUAL(report.pads.at(Pad::SNARE).forceErrors, 2);
+	CHECK(std::abs(report.all.average-5)<0.01 && report.all.deviation<0.01); // All of them are on time
+	CHECK_EQUAL(report.saturatedCount, 0);
+
+	ScoreMatcher::Options options;
+	options.force.bChecked = false;
+	CHECK_EQUAL(play({{ACCENT, 10}, {ANY, 80}, {GHOST, 127}}, options).all.right, 3);
+
+	// Other values
+	options.force = ScoreMatcher::ForceCheck();
+	options.force.ghostLimit = 40;
+	options.force.accentPercent = 50;
+	CHECK_EQUAL(getStatuses(play({{ACCENT, 119}, {ANY, 80}, {GHOST, 39}, {GHOST, 40}, {ACCENT, 120}}, options)), {SOFT, RIGHT, RIGHT, LOUD, RIGHT});
+	CHECK_EQUAL(play({{ACCENT, 90}, {ANY, 90}, {ANY, 90}}, options).saturatedCount, 1); // 135
+
+	// The other hits already have the maximum velocity: nobody can play louder
+	const ScoreMatcher::Report saturated = play({{ACCENT, 120}, {ANY, 127}, {ANY, 127}, {ACCENT, 127}});
+	CHECK_EQUAL(saturated.all.right, 4);
+	CHECK_EQUAL(saturated.saturatedCount, 2);
+
+	// Nothing to compare with, or only ghost notes
+	CHECK_EQUAL(play({{ACCENT, 40}, {ACCENT, 40}}).all.right, 2);
+	CHECK_EQUAL(getStatuses(play({{ACCENT, 40}, {GHOST, 20}, {ACCENT, 64}})), {SOFT, RIGHT, RIGHT});
+}
+
+TEST(exercise, "hits on the rests")
+{
+	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(2000, Pad::HIHAT), note(3000, Pad::SNARE), note(4000, Pad::UNKNOWN)};
+	const auto play = [&expected](std::vector<ScoreMatcher::Hit> hits, bool bAll=true)
+	{
+		for (const ScoreMatcher::Expected& e : expected)
+		{
+			if (bAll && e.padType>=0) {hits.push_back(hit(int(e.time), e.padType));}
+		}
+		std::stable_sort(hits.begin(), hits.end(), [](const ScoreMatcher::Hit& a, const ScoreMatcher::Hit& b) {return a.time<b.time;});
+		ScoreMatcher::Options options;
+		options.begin = 900;
+		options.end = 5000;
+		const ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, 10000, options);
+		std::vector<int> times;
+		for (int i : report.restHits)
+		{
+			CHECK(std::count(report.extraHits.begin(), report.extraHits.end(), i)==1);
+			times.push_back(hits[i].time);
+		}
+		return times;
+	};
+	const std::vector<int> none;
+	CHECK_EQUAL(play({}), none);
+	CHECK_EQUAL(play({hit(1500, Pad::SNARE), hit(2500, Pad::TOM1)}), {1500, 2500});
+	CHECK_EQUAL(play({hit(1060, Pad::SNARE), hit(1200, Pad::SNARE)}), {1200}); // The first one is a double trigger
+	CHECK_EQUAL(play({hit(2020, Pad::TOM1), hit(2080, Pad::TOM1)}), {2080}); // Vibrations of the snare
+	CHECK_EQUAL(play({hit(1500, Pad::SNARE), hit(1520, Pad::TOM1), hit(1560, Pad::SNARE)}), {1500}); // Only one error
+	CHECK_EQUAL(play({hit(500, Pad::SNARE), hit(4950, Pad::SNARE), hit(6000, Pad::SNARE)}), none); // Before and after the exercise
+	CHECK_EQUAL(play({hit(1500, Pad::HIHAT_PEDAL), hit(1500, Pad::SNARE, Score::HIHAT_ANY, MidiMessage::IGNORED_BECAUSE_GHOST)}), none);
+	CHECK_EQUAL(play({hit(4000, Pad::TOM1)}), none); // Instead of the pad which is not on the drum kit
+	CHECK_EQUAL(play({hit(1150, Pad::SNARE), hit(2000, Pad::SNARE), hit(2000, Pad::HIHAT), hit(3000, Pad::SNARE)}, false), none); // Too late: already an error
+
+	// A roll: the user chooses the number of hits
+	std::vector<ScoreMatcher::Expected> roll = {note(1000, Pad::SNARE), note(3000, Pad::SNARE)};
+	roll[0].rollEnd = 2000;
+	std::vector<ScoreMatcher::Hit> hits;
+	for (int time=1000; time<=2000; time+=110) {hits.push_back(hit(time, Pad::SNARE));}
+	hits.push_back(hit(1555, Pad::TOM1));
+	hits.push_back(hit(2500, Pad::SNARE));
+	hits.push_back(hit(3000, Pad::SNARE));
+	const ScoreMatcher::Report report = ScoreMatcher::compare(roll, hits, 10000);
+	CHECK_EQUAL(report.all.right, 2);
+	CHECK(report.restHits.size()==1 && hits[report.restHits[0]].time==2500);
+	CHECK(std::abs(report.getPercent()-200/3.)<0.01);
 }
 
 TEST(exercise, "the lists of eProDrums")
@@ -678,6 +817,56 @@ TEST(report, "the goal is read in the instructions")
 	CHECK_EQUAL(writtenCount, 111);
 }
 
+TEST(report, "force of the hits, and hits on the rests")
+{
+	const Score score = createBeat(10); // 40 notes
+	ExerciseTake take = createTake(score);
+	take.end = int(take.expected.back().time)+1000;
+	for (int i : {0, 4, 8}) {take.expected[i].force = Score::FORCE_GHOST;} // The velocity is 100
+	const auto getHits = [&take](const std::vector<int>& restTimes)
+	{
+		std::vector<ScoreMatcher::Hit> hits;
+		for (const ScoreMatcher::Expected& expected : take.expected) {hits.push_back(hit(int(expected.time), expected.padType));}
+		for (int time : restTimes) {hits.push_back(hit(time, Pad::TOM1));}
+		std::stable_sort(hits.begin(), hits.end(), [](const ScoreMatcher::Hit& a, const ScoreMatcher::Hit& b) {return a.time<b.time;});
+		return hits;
+	};
+	const auto create = [&take](const std::vector<ScoreMatcher::Hit>& hits) {return ExerciseReport(take, hits, take.compare(hits), createGoal(90, 120));};
+	const ExerciseReport loud = create(getHits({}));
+	CHECK_EQUAL(loud.played.right, 37);
+	CHECK(loud.errors.contains("Too loud: 3"));
+	CHECK(loud.advice.join(' ').contains("ghost notes are too loud"));
+	take.force.bChecked = false;
+	CHECK_EQUAL(create(getHits({})).played.right, 40);
+
+	// Far from the notes
+	std::vector<int> times;
+	for (size_t i=0; i+1<take.expected.size() && times.size()<8; ++i)
+	{
+		if (take.expected[i+1].time-take.expected[i].time>=240)
+		{
+			times.push_back(int((take.expected[i+1].time+take.expected[i].time)/2));
+		}
+	}
+	CHECK_EQUAL(int(times.size()), 8);
+	const ExerciseReport rests = create(getHits(times));
+	CHECK_EQUAL(rests.played.count, 48);
+	CHECK_EQUAL(rests.played.right, 40);
+	CHECK_EQUAL(rests.played.getPercent(), 83);
+	CHECK(rests.grade==ExerciseReport::ALMOST);
+	CHECK(rests.errors.join(' ')=="On a rest: 8");
+	CHECK(rests.advice.join(' ').contains("8 hits are on a rest"));
+	int count = 0, right = 0;
+	for (const ExerciseReport::Bar& bar : rests.bars)
+	{
+		count += bar.count;
+		right += bar.right;
+	}
+	CHECK_EQUAL(count, 48); // Each one is in its bar
+	CHECK_EQUAL(right, 40);
+	CHECK(rests.bars[0].count>4 && rests.bars[0].right==4);
+}
+
 TEST(report, "done, almost or to work on")
 {
 	const Score score = createBeat(10); // 40 notes
@@ -697,6 +886,11 @@ TEST(report, "done, almost or to work on")
 	CHECK(slow.grade==ExerciseReport::ALMOST && slow.next==ExerciseReport::NEXT_AGAIN);
 	CHECK_EQUAL(slow.againTempo, 123);
 	CHECK_EQUAL(createReport(take, {}, createGoal(90, 160)).againTempo, 125);
+
+	// What is left until the goal
+	CHECK(ExerciseReport::getTempos(80, 92)==std::vector<int>({80, 85, 90, 92}));
+	CHECK(ExerciseReport::getTempos(100, 90)==std::vector<int>({100}));
+	CHECK(ExerciseReport::getTempos(80, 0)==std::vector<int>({80}));
 	const ExerciseReport once = createReport(take, {}, createGoal(90, 120, 4));
 	CHECK(once.grade==ExerciseReport::ALMOST);
 	CHECK_EQUAL(once.againPassCount, 4);

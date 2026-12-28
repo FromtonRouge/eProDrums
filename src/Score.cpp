@@ -52,6 +52,17 @@ namespace
 		return next==changes.begin() ? *next : *std::prev(next);
 	}
 
+	Score::Force getForce(const QStringList& articulations)
+	{
+		return articulations.contains("ghost") ? Score::FORCE_GHOST : articulations.contains("accent") || articulations.contains("marcato") ? Score::FORCE_ACCENT : Score::FORCE_ANY;
+	}
+
+	double getRoll(const QStringList& articulations)
+	{
+		const QStringList& rolls = articulations.filter(QRegularExpression("^roll="));
+		return rolls.isEmpty() ? 0 : rolls[0].mid(5).toDouble();
+	}
+
 	/// Other changes at the same moment are ignored
 	void addChange(std::vector<Change>& rChanges, const Change& change)
 	{
@@ -363,7 +374,8 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 			{
 				const int padType = getPadType(written.drum);
 				_notes.push_back(Note{_length+written.moment-segment.begin, written.moment, written.index, padType,
-						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace});
+						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace, written.articulations.contains("second-hit"),
+						getForce(written.articulations), getRoll(written.articulations)});
 			}
 		}
 		_length += segment.end-segment.begin;
@@ -591,6 +603,41 @@ double Score::getDrawnMoment(double moment) const
 		begin += length;
 	}
 	return _segments.empty() ? moment : _segments.back().end;
+}
+
+double Score::getPassageEnd(double moment) const
+{
+	double begin = 0;
+	for (size_t i=0; i<_segments.size(); ++i)
+	{
+		const Segment& segment = _segments[i];
+		begin += segment.end-segment.begin;
+		const bool bJump = i+1==_segments.size() || std::abs(_segments[i+1].begin-segment.end)>EPSILON;
+		if (moment<begin-EPSILON && bJump)
+		{
+			return segment.end;
+		}
+	}
+	return _segments.empty() ? _length : _segments.back().end;
+}
+
+Score::Visit Score::getVisit(int measure, int firstMeasure, int lastMeasure) const
+{
+	Visit visit{1, 1};
+	if (measure>=0 && measure<getMeasureCount())
+	{
+		const auto getDrawnBegin = [this](int index) {return getDrawnMoment(std::max(0., _measures[index].begin));};
+		const double begin = getDrawnBegin(measure);
+		for (int i=std::max(0, firstMeasure); i<=std::min(lastMeasure, getMeasureCount()-1); ++i)
+		{
+			if (i!=measure && std::abs(getDrawnBegin(i)-begin)<EPSILON)
+			{
+				++visit.count;
+				visit.number += i<measure ? 1 : 0;
+			}
+		}
+	}
+	return visit;
 }
 
 QJsonObject Score::toJson() const

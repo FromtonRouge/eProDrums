@@ -19,6 +19,8 @@
 // 
 // ============================================================ 
 #include "Exercises.h"
+#include "CommandPadsDlg.h"
+#include "ForceLearnDlg.h"
 #include "ExerciseReportView.h"
 #include "DrumKitMidiMap.h"
 #include "ExercisesWidget.h"
@@ -69,10 +71,18 @@ namespace
 	const char* const KEY_LIST_COPY("ExerciseList/Copy");		// Only for the tests
 	const char* const KEY_CACHE("ExerciseList/Cache");			// Only for the tests
 	const char* const KEY_STATISTICS("StatisticsFile");			// Only for the tests
+	const char* const KEY_FORCE("ExerciseCheckForce");
+	const char* const KEY_GHOSTS("ExerciseGhostLimit");
+	const char* const KEY_ACCENTS("ExerciseAccentPercent");
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
 	const char* const KEY_FOLDED("ExerciseDescriptionFolded");
-	const int COMMANDS_TIME(60000);		// ms, after the end of the exercise
-	const int COMMANDS_SILENCE(1500);	// ms, before the hit
+	const char* const KEY_COMMAND_PADS("ExerciseCommandPads");
+	const int COMMANDS_PERIOD(100);		// ms
+	const int NEXT_WAIT(600);			// ms, before the commands of an exercise chosen from the drum kit: the user does not play
+	const int MAX_WAIT(5000);			// ms, even if the user goes on playing
+	const int MIN_COMMAND_DELAY(100);	// ms, between two commands on the same pad
+	const int MIN_OTHER_DELAY(300);		// ms, after another pad: somebody who plays does not give commands
+	const int MIN_COMMAND_VELOCITY(20);	// The vibrations of another pad are not commands
 	const int MAX_HIT_DELAY(500);		// ms, an older hit is a session which is played again
 	const char* const KEY_LIST_DIR("ExerciseList/Dir");
 	const char* const KEY_LIST_RECENT("ExerciseList/Recent");
@@ -265,9 +275,14 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bDialog(false),
 	_bPlaying(false),
 	_pEngine(pEngine),
+	_pMetronome(pMetronome),
 	_bReportClosed(false),
+	_bRecordBetter(true),
 	_bTabVisible(false),
-	_bReady(false)
+	_bReady(false),
+	_bCommands(false),
+	_commandsWait(0),
+	_lastPad(Pad::UNKNOWN)
 {
 	_player.setPatternFunction(_environment.getPattern);
 	openStatistics();
@@ -396,7 +411,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pView, &ScoreView::signalFullScreenChanged, this, [this]()
 	{
 		updateReport(false);
-		setDrumCommands(_timerCommands.isActive() || (_pView->isFullScreen() && _player.getState()==ExercisePlayer::READY));
+		setDrumCommands(_bCommands || (_pView->isFullScreen() && _player.getState()==ExercisePlayer::READY), NEXT_WAIT);
 	});
 	const bool bColors = _environment.pSettings->value(KEY_COLORS, true).toBool();
 	_pWidget->setLiveColors(bColors);
@@ -408,27 +423,87 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(pReport, &ExerciseReportView::signalWork, this, &Exercises::work);
 	connect(pReport, &ExerciseReportView::signalAgain, this, &Exercises::playAgain);
 	connect(pReport, &ExerciseReportView::signalNext, this, [this]() {goTo(getNext());});
-	connect(pReport, &ExerciseReportView::signalClosed, this, [this]()
+	connect(pReport, &ExerciseReportView::signalPrevious, this, [this]() {goTo(getPrevious());});
+	connect(pReport, &ExerciseReportView::signalClosed, this, [this]() {closeReport(true);});
+	const QStringList& names = _environment.pSettings->value(KEY_COMMAND_PADS).toStringList();
+	for (int i=0; i<COMMAND_COUNT; ++i)
 	{
-		_bReportClosed = true;
-		_pView->setReportVisible(false);
-		setDrumCommands(false);
-	});
-	_timerCommands.setSingleShot(true);
-	_timerCommands.setInterval(COMMANDS_TIME);
-	connect(&_timerCommands, &QTimer::timeout, this, [this]() {setDrumCommands(false);});
+		_commandPads[i] = getDefaultPad(DrumCommand(i));
+	}
+	for (int i=0; i<std::min(int(names.size()), int(COMMAND_COUNT)); ++i)
+	{
+		for (const int padType : getCommandPads())
+		{
+			if (getCommandPadName(padType)==names[i])
+			{
+				setPad(DrumCommand(i), padType);
+			}
+		}
+	}
+	_timerCommands.setInterval(COMMANDS_PERIOD);
+	connect(&_timerCommands, &QTimer::timeout, this, &Exercises::updateCommands);
 	connect(pEngine, &MidiEngine::signalMidiOut, this, &Exercises::onDrumHit);
+	const ScoreMatcher::ForceCheck defaultCheck;
+	ScoreMatcher::ForceCheck check;
+	check.bChecked = _environment.pSettings->value(KEY_FORCE, defaultCheck.bChecked).toBool();
+	check.ghostLimit = _environment.pSettings->value(KEY_GHOSTS, defaultCheck.ghostLimit).toInt();
+	check.accentPercent = _environment.pSettings->value(KEY_ACCENTS, defaultCheck.accentPercent).toInt();
+	_pWidget->setForceCheck(check);
+	_player.setForceCheck(_pWidget->getForceCheck());
+	connect(_pWidget, &ExercisesWidget::signalForceCheck, this, &Exercises::onForceCheck);
+	connect(_pWidget, &ExercisesWidget::signalLearnForce, this, &Exercises::learnForce);
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
+	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
 	{
 		_environment.pSettings->setValue(KEY_COMMANDS, state);
-		if (!state)
-		{
-			setDrumCommands(false);
-		}
+		setDrumCommands(state && !_player.isPlaying() && (_pView->isReportVisible() || _pView->isFullScreen()));
 	});
 
 	addTools();
+}
+
+void Exercises::onForceCheck()
+{
+	const ScoreMatcher::ForceCheck check = _pWidget->getForceCheck();
+	_environment.pSettings->setValue(KEY_FORCE, check.bChecked);
+	_environment.pSettings->setValue(KEY_GHOSTS, check.ghostLimit);
+	_environment.pSettings->setValue(KEY_ACCENTS, check.accentPercent);
+	_bRecordBetter = false; // An exercise does not become done with a change of these settings
+	_player.setForceCheck(check);
+	_bRecordBetter = true;
+}
+
+/**
+ * Finds the settings of the accents and of the ghost notes from what the user plays.
+ */
+void Exercises::learnForce()
+{
+	if (!_player.isEngineRunning())
+	{
+		QMessageBox::information(_pWidget, tr("Learn the accents and the ghost notes"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+	const bool bCommands = _bCommands;
+	setDrumCommands(false); // The hits of the user are for the assistant
+	ScoreMatcher::ForceCheck check = _pWidget->getForceCheck();
+	bool bAccepted = false;
+	{
+		ForceLearnDlg dialog(_pMetronome, check, _pWidget);
+		connect(_pEngine, &MidiEngine::signalMidiOut, &dialog, &ForceLearnDlg::onHit);
+		connect(_pEngine, &MidiEngine::signalHitIgnored, &dialog, &ForceLearnDlg::onHit);
+		connect(_pEngine, &MidiEngine::signalBeat, &dialog, &ForceLearnDlg::onBeat);
+		bAccepted = dialog.exec()==QDialog::Accepted;
+		check = dialog.getResult().check;
+	}
+	if (bAccepted)
+	{
+		_pWidget->setForceCheck(check);
+	}
+	if (bCommands)
+	{
+		setDrumCommands(true);
+	}
 }
 
 Exercises::~Exercises()
@@ -2139,6 +2214,50 @@ void Exercises::updateNeighbors()
 	const ExerciseList::Node* pPrevious = findNode(getPrevious());
 	const ExerciseList::Node* pNext = findNode(getNext());
 	_pWidget->setNeighbors(pPrevious ? pPrevious->name : QString(), pNext ? pNext->name : QString());
+
+	_pView->setNumber(getNumber(_list.find(_current)));
+}
+
+/// @return Place in the folder, without the other folders
+QString Exercises::getNumber(const ExerciseList::Node* pNode) const
+{
+	int number = 0;
+	int count = 0;
+	if (pNode && pNode->pParent)
+	{
+		for (const ExerciseList::Node::Ptr& pChild : pNode->pParent->children)
+		{
+			count += pChild->bFolder ? 0 : 1;
+			number = pChild.get()==pNode ? count : number;
+		}
+	}
+	return count>1 && number>0 ? QString("%1 / %2").arg(number).arg(count) : QString();
+}
+
+ExerciseReportView::Neighbor Exercises::describeNeighbor(int id) const
+{
+	const ExerciseList::Node* pNode = findNode(id);
+	if (!pNode)
+	{
+		return ExerciseReportView::Neighbor();
+	}
+	ExerciseReportView::Neighbor neighbor = {pNode->name, getNumber(pNode), QString()};
+	const Progress& progress = getProgress(*pNode);
+	const ExerciseGoal& goal = getGoal(*pNode);
+	if (progress.grade==ExerciseReport::DONE)
+	{
+		neighbor.state = tr("the goal is reached");
+	}
+	else if (!progress.pBest)
+	{
+		neighbor.state = tr("not played yet");
+	}
+	else if (goal.tempo>0)
+	{
+		const std::vector<int>& tempos = ExerciseReport::getTempos(ExerciseReport::getNextTempo(goal, progress.pBest->played), goal.tempo);
+		neighbor.state = tempos.size()==1 ? tr("one tempo left: %1 bpm").arg(tempos[0]) : tr("%1 tempos left: %2 to %3 bpm").arg(tempos.size()).arg(tempos.front()).arg(tempos.back());
+	}
+	return neighbor;
 }
 
 /**
@@ -2190,6 +2309,17 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		notes.push_back(note);
 	}
 
+	for (int i : _player.getReport().restHits)
+	{
+		const ScoreMatcher::Hit& hit = hits[i];
+		int pass = 0;
+		const double moment = take.score.getDrawnMoment(take.getMoment(hit.time-take.begin, &pass));
+		const int bar = ExerciseReport::getBar(take.score, moment);
+		const QString& pad = Pad::DICT_NAMES[hit.padType];
+		notes.push_back(Statistics::Note{pass+1, ExerciseReport::getBarNumber(take.score, bar), getBeat(take.score.getDrawnMeasures()[bar], moment), pad, QString(), ScoreMatcher::getRestKey(), true, 0, hit.velocity,
+				pad, hit.hiHat==Score::HIHAT_ANY ? QString() : ScoreMatcher::getHiHatName(hit.hiHat)});
+	}
+
 	const QString& error = _statistics.write(attempt, notes);
 	if (!error.isEmpty())
 	{
@@ -2227,8 +2357,6 @@ void Exercises::updateReport(bool bScroll)
 	const bool bTab = isTabVisible();
 	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
 	pReport->setTab(bTab, _pWidget->getTempo());
-	const ExerciseList::Node* pNext = findNode(getNext());
-	const QString nextTitle = pNext ? pNext->name : QString();
 	if (bFinished && !_bReportClosed)
 	{
 		std::vector<Statistics::Attempt> attempts;
@@ -2238,13 +2366,14 @@ void Exercises::updateReport(bool bScroll)
 		{
 			for (const Statistics::Attempt* pAttempt : it->second) {attempts.push_back(*pAttempt);}
 		}
-		pReport->showReport(getReport(), attempts, nextTitle);
+		pReport->showReport(getReport(), attempts, describeNeighbor(getPrevious()), describeNeighbor(getNext()));
 	}
 	else if (bReady)
 	{
-		pReport->showReady(pNode->name, getGoal(*pNode), nextTitle); // Even if it is hidden: the pads use its buttons
+		pReport->showReady(pNode->name, getGoal(*pNode), describeNeighbor(getPrevious()), describeNeighbor(getNext())); // Even if it is hidden: the pads use its buttons
 	}
-	_pView->setReportVisible(!_bReportClosed && (bFinished || (bReady && !bTab)), bScroll);
+	pReport->setCommands(getDrumCommands()); // The height of the report depends on them
+	_pView->setReportVisible(!_bReportClosed && (bFinished || (bReady && (!bTab || isDrumCommandsUsable()))), bScroll);
 	updateCommands();
 }
 
@@ -2294,76 +2423,181 @@ void Exercises::goTo(int id)
 		{
 			_bReady = true;
 			updateReport();
-			setDrumCommands(true);
+			setDrumCommands(true, NEXT_WAIT);
 		}
 	});
 	showError(tr("Exercises"), error);
 }
 
-/**
- * The buttons show the pads as long as they can be used.
- */
-void Exercises::setDrumCommands(bool state)
+/// It can be opened again from the drum kit
+void Exercises::closeReport(bool state)
 {
-	ExerciseReportView::Commands commands;
-	const bool bUsable = _pView->isReportVisible() || (_bReady && !_bReportClosed && _player.getState()==ExercisePlayer::READY);
-	if (state && _pWidget->isDrumCommands() && bUsable && _player.isEngineRunning())
+	_bReportClosed = state;
+	updateReport(false);
+	_pView->getReportView()->getActions()->selectBest();
+}
+
+const std::vector<int>& Exercises::getCommandPads()
+{
+	static const std::vector<int> PADS = {Pad::SNARE, Pad::TOM1, Pad::TOM2, Pad::TOM3, Pad::HIHAT, Pad::RIDE, ScoreMatcher::getInstrument(Pad::RIGHT_CRASH), Pad::BASS_DRUM};
+	return PADS;
+}
+
+QString Exercises::getCommandPadName(int padType)
+{
+	return Pad::isCrash(padType) ? QString("Crash") : Pad::DICT_NAMES[padType];
+}
+
+int Exercises::getDefaultPad(DrumCommand command)
+{
+	static const int PADS[COMMAND_COUNT] = {Pad::TOM1, Pad::TOM2, Pad::TOM3, Pad::SNARE};
+	return PADS[command];
+}
+
+void Exercises::setPad(DrumCommand command, int padType)
+{
+	const int previous = _commandPads[command];
+	if (padType==previous)
 	{
-		const DrumKitMidiMap::Description& kit = _environment.getKit().getDescription();
-		const auto getName = [&kit](Pad::Type type)
-		{
-			const bool bFound = std::any_of(kit.pads.begin(), kit.pads.end(), [type](const Pad::MidiDescription& pad) {return pad.type==type && pad.inputNotes.size()>0;});
-			return bFound ? Pad::DICT_NAMES[type] : QString();
-		};
-		commands = {getName(Pad::TOM1), getName(Pad::SNARE), getName(Pad::RIDE)};
+		return;
+	}
+	std::replace(std::begin(_commandPads), std::end(_commandPads), padType, previous);
+	_commandPads[command] = padType;
+	QStringList names;
+	for (const int pad : _commandPads) {names << getCommandPadName(pad);}
+	_environment.pSettings->setValue(KEY_COMMAND_PADS, names);
+	updateCommands();
+}
+
+/**
+ * The report shows the pads as long as they can be used.
+ */
+void Exercises::setDrumCommands(bool state, int wait)
+{
+	_bCommands = state && _pWidget->isDrumCommands();
+	if (_bCommands)
+	{
+		_commandsTime.start();
+		_commandsWait = wait;
 		_lastHit.start();
+		_lastPad = Pad::UNKNOWN;
 		_timerCommands.start();
 	}
 	else
 	{
 		_timerCommands.stop();
 	}
-	_pView->getReportView()->setCommands(commands);
-	updateCommands();
+	_pView->getReportView()->getActions()->selectBest();
+	updateReport(false);
 }
 
-/// The buttons of the tab replace the ones of the report
+bool Exercises::isDrumCommandsUsable() const
+{
+	return _bCommands && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
+}
+
+ReportActions::Commands Exercises::getDrumCommands() const
+{
+	ReportActions::Commands commands;
+	if (!isDrumCommandsUsable())
+	{
+		return commands;
+	}
+	const DrumKitMidiMap::Description& kit = _environment.getKit().getDescription();
+	const auto getPadOf = [this, &kit](DrumCommand command)
+	{
+		const int type = _commandPads[command];
+		const bool bFound = std::any_of(kit.pads.begin(), kit.pads.end(), [type](const Pad::MidiDescription& pad) {return ScoreMatcher::getInstrument(pad.type)==type && pad.inputNotes.size()>0;});
+		return bFound ? ReportActions::Commands::Pad{getCommandPadName(type), QColor(Pad::getDefaultColor(Pad::Type(type)))} : ReportActions::Commands::Pad();
+	};
+	commands.up = getPadOf(COMMAND_UP);
+	commands.down = getPadOf(COMMAND_DOWN);
+	commands.choose = getPadOf(COMMAND_CHOOSE);
+	commands.cancel = getPadOf(COMMAND_CANCEL);
+	const int left = _commandsWait-int(_commandsTime.elapsed());
+	commands.state = !_environment.isActive() ? ReportActions::Commands::INACTIVE : left>0 ? ReportActions::Commands::WAITING : ReportActions::Commands::READY;
+	commands.seconds = commands.state==ReportActions::Commands::WAITING ? (left+999)/1000 : 0;
+	return commands;
+}
+
+/// The buttons of the tab replace the ones of the report if the pads are not used
 void Exercises::updateCommands()
 {
-	const ExerciseReportView* pReport = _pView->getReportView();
-	const bool bAgain = _pView->isReportVisible() && pReport->isAgainVisible();
+	ExerciseReportView* pReport = _pView->getReportView();
+	const ReportActions::Commands& commands = getDrumCommands();
+	const bool bUsable = commands.state!=ReportActions::Commands::OFF;
+	if (bUsable!=(pReport->getCommands().state!=ReportActions::Commands::OFF)) // The drum kit is started or stopped
+	{
+		updateReport(false);
+		return;
+	}
+	pReport->setCommands(commands);
+	_pView->setHint(bUsable && _bReportClosed && commands.state==ReportActions::Commands::READY && !commands.choose.name.isEmpty() ? tr("%1: open the report").arg(commands.choose.name) : QString());
+
 	const bool bResult = _pView->isReportVisible() && isTabVisible() && _player.getState()==ExercisePlayer::FINISHED;
 	const ExerciseReport::Next next = pReport->getReport().next;
-	_pWidget->setCommands(bAgain ? QString() : pReport->getCommands().again, pReport->getCommands().next, bResult && !bAgain && next==ExerciseReport::NEXT_AGAIN, bResult && next==ExerciseReport::NEXT_EXERCISE);
+	_pWidget->setBest(bResult && !pReport->isAgainVisible() && next==ExerciseReport::NEXT_AGAIN, bResult && !bUsable && next==ExerciseReport::NEXT_EXERCISE);
 }
 
 void Exercises::onDrumHit(const MidiMessage& message)
 {
 	ScoreMatcher::Hit hit;
-	if (!_timerCommands.isActive() || _player.isPlaying() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL
-			|| !_pEngine->isRunning() || std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
+	if (!isDrumCommandsUsable() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL || hit.velocity<MIN_COMMAND_VELOCITY
+			|| std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
 	{
 		return;
 	}
-	const bool bSilence = _lastHit.elapsed()>=COMMANDS_SILENCE; // The last hits of the user are not commands
-	_lastHit.start();
-	if (!bSilence || !_environment.isActive())
+	const int delay = int(_lastHit.restart());
+	const bool bSamePad = hit.padType==_lastPad;
+	_lastPad = hit.padType;
+	const int now = int(_commandsTime.elapsed());
+	if (!_environment.isActive())
 	{
 		return;
 	}
-	ExerciseReportView* pReport = _pView->getReportView();
-	switch (hit.padType)
+	if (now<_commandsWait) // The last hits of the user are not commands. This does not last: the user must not wait for nothing
 	{
-	case Pad::TOM1:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalWork, Qt::QueuedConnection);
+		_commandsWait = std::max(_commandsWait, std::min(now+DEFAULT_WAIT, MAX_WAIT));
+		updateCommands();
+		return;
+	}
+	const int* pPad = std::find(std::begin(_commandPads), std::end(_commandPads), hit.padType);
+	if (pPad==std::end(_commandPads) || delay<(bSamePad ? MIN_COMMAND_DELAY : MIN_OTHER_DELAY))
+	{
+		return;
+	}
+	const DrumCommand command = DrumCommand(pPad-std::begin(_commandPads));
+	QMetaObject::invokeMethod(this, [this, command]() {useCommand(command);}, Qt::QueuedConnection);
+}
+
+void Exercises::useCommand(DrumCommand command)
+{
+	if (!isDrumCommandsUsable())
+	{
+		return;
+	}
+	if (_bReportClosed)
+	{
+		if (command==COMMAND_CHOOSE)
+		{
+			closeReport(false);
+		}
+		return;
+	}
+	ReportActions* pActions = _pView->getReportView()->getActions();
+	switch (command)
+	{
+	case COMMAND_UP:
+		pActions->move(-1);
 		break;
-	case Pad::SNARE:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalAgain, Qt::QueuedConnection);
+	case COMMAND_DOWN:
+		pActions->move(1);
 		break;
-	case Pad::RIDE:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalNext, Qt::QueuedConnection);
+	case COMMAND_CHOOSE:
+		pActions->choose();
 		break;
 	default:
+		closeReport(true);
 		break;
 	}
 }
@@ -2395,7 +2629,7 @@ void Exercises::onStateChanged()
 				recordAttempt(report, 0);
 			}
 		}
-		else if (pPrevious && pPrevious->played.count==report.played.count && report.played.right>pPrevious->played.right)
+		else if (pPrevious && _bRecordBetter && qint64(report.played.right)*pPrevious->played.count>qint64(pPrevious->played.right)*report.played.count)
 		{
 			recordAttempt(report, pPrevious->id); // Other settings are better for the same hits
 		}
@@ -2740,7 +2974,13 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	std::vector<QPoint> pedal;
 	const std::vector<ScoreMatcher::Hit>& hits = take.play(_environment.getKit(), slot, buffer, &pedal);
 	const ScoreMatcher::Report& report = take.compare(hits);
-	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"extra_hits", int(report.extraHits.size())}};
+	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"percent", qRound(report.getPercent())},
+		{"extra_hits", int(report.extraHits.size())}, {"on_a_rest", int(report.restHits.size())}, {"force_checked", take.force.bChecked},
+		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}};
+	if (report.saturatedCount>0)
+	{
+		object["accents_not_checked"] = report.saturatedCount; // See the help of get_result
+	}
 	for (int status=ScoreMatcher::WRONG_HIHAT; status<ScoreMatcher::STATUS_COUNT; ++status)
 	{
 		object[ScoreMatcher::getStatusKey(ScoreMatcher::Status(status)).replace(' ', '_')] = report.counts[status];
@@ -2851,7 +3091,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 			if (extraHits.size()<MAX_ERRORS)
 			{
 				extraHits.append(QJsonObject{{"pad", Pad::DICT_NAMES[hits[hit].padType]}, {"velocity", hits[hit].velocity}, {"measure_position", getMeasurePosition(take, hits[hit].time)},
-						{"removed", hits[hit].ignoreReason!=0}});
+						{"removed", hits[hit].ignoreReason!=0}, {"on_a_rest", std::find(report.restHits.begin(), report.restHits.end(), hit)!=report.restHits.end()}});
 			}
 		}
 		object["extra_hit_list"] = extraHits;
@@ -2887,7 +3127,7 @@ void Exercises::addTools()
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums, and adds it to the exercise pack: something to work on. See show_score only to show some notes. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
 		"Drums: bd (right foot), bda (left foot, only with a double pedal), sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
-		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat volta 2 { ... } draws repeat bars, with \\alternative for the endings; \\repeat unfold 4 { ... } writes everything. The time signature and the tempo can change (\\time 7/4, \\tempo 4 = 90). One page, no Scheme code (#), no \\include. "
+		"Flam: \\acciaccatura sn8 sn4. Double stroke, one slash on the stem: sn16:32 (or sn8:16, sn4:8), two hits are expected; with more slashes it is a free roll, one hit. Ghost note, on any drum: \\ghost sn (the velocity of the hit must be under exercises.ghost_limit, 64 by default). Accent: sn-> (louder than the notes without accent around it on the same drum, at least by exercises.accent_percent, 20 % by default). The user can disable these two checks: exercises.check_force. A hit where nothing is written is an error. Repeat: \\repeat volta 2 { ... } draws repeat bars, with \\alternative for the endings; \\repeat unfold 4 { ... } writes everything. The time signature and the tempo can change (\\time 7/4, \\tempo 4 = 90). One page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject
 		{

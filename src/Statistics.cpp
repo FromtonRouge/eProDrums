@@ -426,8 +426,8 @@ std::vector<Statistics::PadStats> Statistics::getPads(const QDate& since, const 
 	}
 	// The timing only comes from the hits on the right pad
 	Statement statement(_pDatabase, "SELECT pad, COUNT(*), SUM(status='right'), AVG(d), AVG(d*d) FROM"
-			" (SELECT n.pad, n.status, CASE WHEN n.status IN ('right', 'wrong hi-hat state') THEN n.difference END AS d"
-			" FROM notes n JOIN attempts a ON a.id=n.attempt JOIN exercises e ON e.id=a.exercise WHERE a.date>=? AND (?='' OR e.key=?))"
+			" (SELECT n.pad, n.status, CASE WHEN n.status IN ('right', 'wrong hi-hat state', 'too loud', 'not loud enough') THEN n.difference END AS d"
+			" FROM notes n JOIN attempts a ON a.id=n.attempt JOIN exercises e ON e.id=a.exercise WHERE n.status<>'on a rest' AND a.date>=? AND (?='' OR e.key=?))"
 			" GROUP BY pad ORDER BY CAST(SUM(status='right') AS REAL)/COUNT(*), pad");
 	statement << toUtc(since) << exercise << exercise;
 	while (statement.next())

@@ -28,6 +28,7 @@
 #include <QtGui/QColor>
 #include <QtWidgets/QDialog>
 
+class LearnScore;
 class MidiMessage;
 class QDoubleSpinBox;
 class QLabel;
@@ -111,6 +112,7 @@ private:
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelText;
 	QLabel*				_pLabelHint;
+	LearnScore*			_pScore;
 	QProgressBar*		_pProgress;
 	QDoubleSpinBox*		_pSpinBoxTempo;
 	QwtPlot*			_pPlot;

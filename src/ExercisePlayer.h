@@ -55,6 +55,7 @@ struct ExerciseTake
 	int									lastMeasure;	///< -1 if the whole score was played
 	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions of all the notes. The ones which were not played have no pad
 	MidiSession::List					messages;	///< Received from the drum kit
+	ScoreMatcher::ForceCheck			force;		///< Check of the accents and the ghost notes. Not saved: it is a choice of the user
 
 	bool isEmpty() const {return expected.empty();}
 
@@ -75,6 +76,13 @@ struct ExerciseTake
 	std::vector<ScoreMatcher::Hit> play(DrumKitMidiMap& rKit, const Slot& slot, int buffer, std::vector<QPoint>* pPedal=nullptr) const;
 
 	ScoreMatcher::Report compare(const std::vector<ScoreMatcher::Hit>& hits) const;
+
+	/**
+	 * @param time In ms, since the end of the count
+	 * @param[out] pPass Repetition, from 0
+	 * @return Moment of the performance
+	 */
+	double getMoment(double time, int* pPass=nullptr) const;
 
 	QJsonObject toJson() const;
 
@@ -138,9 +146,24 @@ public:
 	typedef std::function<QString(int beatCount, int beatUnit)> PatternFunction;
 	void setPatternFunction(const PatternFunction& getPattern) {_getPattern = getPattern;}
 
+	/// How the accents and the ghost notes are checked. The result is computed again
+	void setForceCheck(const ScoreMatcher::ForceCheck& check);
+	const ScoreMatcher::ForceCheck& getForceCheck() const {return _force;}
+
+	/// Hit at a moment when nothing is written
+	struct RestHit
+	{
+		double	moment;	///< In the performance
+		int		hit;	///< Index
+	};
+
+	/// @return The ones of the last repetition, like getLastResults()
+	std::vector<RestHit> getLastRestHits() const;
+
 	State getState() const {return _state;}
 	bool isPlaying() const {return _state==COUNTING || _state==PLAYING;}
 	Position getPosition() const;
+	int getPassCount() const {return _passCount;}	///< See start()
 
 	/// Tempo and time signature of the measure being played
 	const Rhythm& getRhythm() const {return _rhythm;}
@@ -208,6 +231,7 @@ private:
 	std::vector<ScoreMatcher::Hit> _hits;
 	ScoreMatcher::Report _report;
 	bool				_bReportDirty;
+	ScoreMatcher::ForceCheck _force;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
 };

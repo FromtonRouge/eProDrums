@@ -24,6 +24,7 @@
 #include "FakeAudioOutput.h"
 #include "FakePortMidi.h"
 #include "FlamLearnDlg.h"
+#include "LearnScore.h"
 #include "MainWindow.h"
 #include "Metronome.h"
 #include "PortMidiLibrary.h"
@@ -625,6 +626,7 @@ TEST(flams, "learn the settings with the metronome")
 			hit(Pad::SNARE, 100, i==FlamLearnDlg::FLAM_COUNT-1 ? 380 : 180);
 		}
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_ROLL));
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), std::string("roll-sn"));
 		play(4.8);
 		CHECK_EQUAL(dialog.findChild<QLabel*>("labelTitle")->text().toStdString(), std::string("Get ready for the roll: 4"));
 		play(3);

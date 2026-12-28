@@ -22,6 +22,7 @@
 #include "EProPlot.h"
 #include "HitFilter.h"
 #include "Icons.h"
+#include "LearnScore.h"
 #include "MidiMessage.h"
 #include "MidiSession.h"
 #include "PadLabel.h"
@@ -91,13 +92,14 @@ DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger,
 	_name(triggers[trigger].name),
 	_bFoot(triggers[trigger].padType==Pad::BASS_DRUM || triggers[trigger].padType==Pad::HIHAT_PEDAL),
 	_step(STEP_READY),
+	_beat(0),
 	_count(0),
 	_lastTime(-1),
 	_bWaiting(false),
 	_bSoft(false)
 {
 	setWindowTitle(tr("Learn the double hits: %1").arg(_name));
-	resize(620, 560);
+	resize(620, 660);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->addWidget(new PadLabel(_name, color, this));
 
@@ -116,6 +118,8 @@ DoubleHitLearnDlg::DoubleHitLearnDlg(const Trigger::List& triggers, int trigger,
 	_pLabelText->setAlignment(Qt::AlignTop|Qt::AlignLeft);
 	_pLabelText->setMinimumHeight(4*fontMetrics().lineSpacing()); // The plot does not move
 	pLayout->addWidget(_pLabelText);
+	_pScore = new LearnScore(this);
+	pLayout->addWidget(_pScore);
 
 	_pProgress = new QProgressBar(this);
 	_pProgress->setObjectName("progress");
@@ -281,7 +285,12 @@ void DoubleHitLearnDlg::stopUsingClicks()
 
 void DoubleHitLearnDlg::onBeat(int, int type, int source)
 {
-	if (_bClicks && MidiSession::getBeatType(type)!=MidiSession::BEAT_WEAK && source==MidiSession::SOURCE_METRONOME && (_step==STEP_COUNT_HITS || _step==STEP_COUNT_ROLL) && _count>1)
+	const bool bBeat = _bClicks && MidiSession::getBeatType(type)!=MidiSession::BEAT_WEAK && source==MidiSession::SOURCE_METRONOME;
+	if (bBeat && _step==STEP_HITS)
+	{
+		_pScore->setBeat(_beat++%BEAT_COUNT, 2*_learnMetronome.getHalfBeat());
+	}
+	else if (bBeat && (_step==STEP_COUNT_HITS || _step==STEP_COUNT_ROLL) && _count>1)
 	{
 		if (--_count==1)
 		{
@@ -418,6 +427,19 @@ void DoubleHitLearnDlg::setStep(Step step)
 	_pButtonApply->setEnabled(_result.bFound);
 	_pButtonApply->setDefault(step==STEP_RESULT && _result.bFound);
 	_pButtonStart->setDefault(step==STEP_READY);
+	if (step==STEP_RESULT || (!_bClicks && step!=STEP_COUNT_ROLL && step!=STEP_ROLL)) // Without the clicks, the hits have no rhythm
+	{
+		_pScore->clear();
+	}
+	else
+	{
+		_pScore->setPattern(step!=STEP_COUNT_ROLL && step!=STEP_ROLL ? LearnScore::QUARTERS : _bFoot ? LearnScore::DOUBLE_STROKES : LearnScore::ROLL, _triggers[_trigger].padType);
+	}
+	if (step==STEP_COUNT_HITS || (step==STEP_HITS && _bClicks)) // The roll has its own speed
+	{
+		_beat = 0;
+		_pScore->setBeat(0, 0); // The first note to play
+	}
 	showInstructions();
 	showProgress();
 	showPoints();

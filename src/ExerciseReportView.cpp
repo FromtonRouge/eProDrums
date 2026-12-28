@@ -29,7 +29,6 @@
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
-#include <QtWidgets/QPushButton>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QVBoxLayout>
 
@@ -43,6 +42,10 @@ namespace
 	const double GOOD_BAR(0.9);
 	const double LATE(20);			// ms
 	const double IRREGULAR(35);		// ms
+	const int MIN_WIDTH_BESIDE(42);	// Of the report with the actions beside the result, in lines of text
+	const int MIN_WIDTH_ATTEMPTS(68);	// Same thing with the last attempts
+	const int MIN_WIDTH_ACTIONS(22);	// Same unit
+	const int MIN_WIDTH_VERDICT(28);	// With the result in %, beside the tempos
 
 	/// Every part of a widget with a label above
 	QVBoxLayout* createSection(QWidget* pSection, const QString& title)
@@ -177,16 +180,122 @@ private:
 	ExerciseGoal						goal;
 };
 
+/**
+ * From the tempo which was played to the goal: the user sees what is left.
+ */
+class ExerciseReportView::TempoSteps : public QWidget
+{
+public:
+	explicit TempoSteps(QWidget* pParent): QWidget(pParent) {setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);}
+
+	void setReport(const ExerciseReport& report)
+	{
+		steps.clear();
+		if (report.bHits && !report.bPractice && report.played.passCount>0 && report.goal.tempo>0 && report.grade!=ExerciseReport::DONE)
+		{
+			const bool bRight = report.played.getPercent()>=report.goal.right;
+			steps.push_back(Step{tr("%1 bpm").arg(qRound(report.played.tempo)), QString("%1%2 %").arg(bRight ? "\u2713 " : "").arg(report.played.getPercent()),
+					getColor(bRight ? ExerciseReport::DONE : report.grade), false});
+			const std::vector<int>& tempos = ExerciseReport::getTempos(report.againTempo, report.goal.tempo);
+			for (size_t i=0; i<tempos.size(); ++i)
+			{
+				const bool bLast = i+1==tempos.size();
+				if (i>0 && !bLast && tempos.size()>MAX_STEPS)
+				{
+					if (i==1) {steps.push_back(Step{"...", QString(), QColor(), false});}
+					continue;
+				}
+				steps.push_back(Step{tr("%1 bpm").arg(tempos[i]), i==0 ? tr("next") : bLast ? tr("goal") : QString(), QColor(), i==0});
+			}
+		}
+		updateGeometry();
+		update();
+	}
+
+	bool isEmpty() const {return steps.empty();}
+
+	virtual QSize sizeHint() const
+	{
+		int width = 0;
+		for (const Step& step : steps) {width += getWidth(step)+getSpace();}
+		return QSize(std::max(0, width-getSpace()), 2*fontMetrics().height()+4);
+	}
+	virtual QSize minimumSizeHint() const {return sizeHint();}
+
+protected:
+	virtual void paintEvent(QPaintEvent*)
+	{
+		QPainter painter(this);
+		painter.setRenderHint(QPainter::Antialiasing);
+		const QColor text = palette().color(QPalette::WindowText);
+		int x = 0;
+		for (size_t i=0; i<steps.size(); ++i)
+		{
+			const Step& step = steps[i];
+			const QRectF box(x, 0, getWidth(step), height());
+			if (i>0)
+			{
+				painter.setPen(palette().color(QPalette::PlaceholderText));
+				painter.drawText(QRectF(x-getSpace(), 0, getSpace(), height()), Qt::AlignCenter, "\u2192");
+			}
+			const QColor frame = step.bNext ? palette().color(QPalette::Highlight) : step.color.isValid() ? step.color : palette().color(QPalette::PlaceholderText);
+			if (!isDots(step))
+			{
+				QColor background = frame;
+				background.setAlpha(step.bNext ? 70 : step.color.isValid() ? 40 : 0);
+				painter.setPen(QPen(frame, step.bNext ? 1.5 : 1));
+				painter.setBrush(background);
+				painter.drawRoundedRect(box.adjusted(1, 1, -1, -1), 4, 4);
+			}
+			painter.setPen(step.bNext ? text : frame);
+			if (step.detail.isEmpty())
+			{
+				painter.drawText(box, Qt::AlignCenter, step.tempo);
+			}
+			else
+			{
+				painter.drawText(box.adjusted(0, 2, 0, -height()/2.), Qt::AlignCenter, step.tempo);
+				painter.drawText(box.adjusted(0, height()/2., 0, -2), Qt::AlignCenter, step.detail);
+			}
+			x += int(box.width())+getSpace();
+		}
+	}
+
+private:
+	static const size_t MAX_STEPS = 3; ///< Without the one which was played
+
+	struct Step
+	{
+		QString	tempo;
+		QString	detail;
+		QColor	color;	///< Invalid if it is not played
+		bool	bNext;
+	};
+
+	static bool isDots(const Step& step) {return step.tempo=="...";}
+	int getSpace() const {return fontMetrics().height();}
+	int getWidth(const Step& step) const {return std::max(fontMetrics().horizontalAdvance(step.tempo), fontMetrics().horizontalAdvance(step.detail))+(isDots(step) ? 0 : 14);}
+
+private:
+	std::vector<Step> steps;
+};
+
 ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_bReady(false),
+	_bAttempts(false),
 	_bTab(false),
 	_tabTempo(0)
 {
 	setObjectName("exerciseReport");
 	setFrameShape(QFrame::StyledPanel);
 	setAutoFillBackground(true);
-	QVBoxLayout* pLayout = new QVBoxLayout(this);
-	pLayout->setContentsMargins(14, 10, 14, 10);
+	QHBoxLayout* pOuter = new QHBoxLayout(this);
+	pOuter->setContentsMargins(14, 10, 10, 10);
+	_pMain = new QBoxLayout(QBoxLayout::LeftToRight);
+	_pMain->setSpacing(18);
+	pOuter->addLayout(_pMain, 1);
+	QVBoxLayout* pLayout = new QVBoxLayout;
+	_pMain->addLayout(pLayout, 5);
 
 	QHBoxLayout* pTop = new QHBoxLayout;
 	pTop->setSpacing(16);
@@ -204,7 +313,14 @@ ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_pLabelText->setTextFormat(Qt::PlainText);
 	_pLabelText->setWordWrap(true);
 	pTexts->addWidget(_pLabelText);
-	pTop->addLayout(pTexts, 1);
+	_pVerdict = new QBoxLayout(QBoxLayout::LeftToRight);
+	_pVerdict->setSpacing(10);
+	pTop->addLayout(_pVerdict, 1);
+	_pVerdict->addLayout(pTexts, 1);
+	_pTempoSteps = new TempoSteps(this);
+	_pTempoSteps->setObjectName("tempoSteps");
+	_pVerdict->addWidget(_pTempoSteps, 0, Qt::AlignTop | Qt::AlignLeft);
+	pLayout->addLayout(pTop);
 	QToolButton* pButtonClose = new QToolButton(this);
 	pButtonClose->setObjectName("buttonCloseReport");
 	pButtonClose->setIcon(Icons::get(Icons::CLOSE));
@@ -212,8 +328,7 @@ ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	pButtonClose->setAutoRaise(true);
 	pButtonClose->setFocusPolicy(Qt::NoFocus);
 	connect(pButtonClose, &QToolButton::clicked, this, &ExerciseReportView::signalClosed);
-	pTop->addWidget(pButtonClose, 0, Qt::AlignTop);
-	pLayout->addLayout(pTop);
+	pOuter->addWidget(pButtonClose, 0, Qt::AlignTop);
 
 	_pBars = new QWidget(this);
 	_pBarStrip = new BarStrip(_pBars);
@@ -248,21 +363,28 @@ ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_pLabelAdvice->setWordWrap(true);
 	pLayout->addWidget(_pLabelAdvice);
 
-	QHBoxLayout* pButtons = new QHBoxLayout;
-	const auto addButton = [this, pButtons](const char* pName, Icons::Type icon, void (ExerciseReportView::*pSignal)())
+	pLayout->addStretch(1);
+
+	_pActions = new ReportActions(this);
+	_pMain->addWidget(_pActions, 3);
+	connect(_pActions, &ReportActions::signalAction, this, [this](int action)
 	{
-		QPushButton* pButton = new QPushButton(Icons::get(icon), QString(), this);
-		pButton->setObjectName(pName);
-		pButton->setFocusPolicy(Qt::NoFocus); // Space plays the exercise on the full screen
-		connect(pButton, &QPushButton::clicked, this, pSignal);
-		pButtons->addWidget(pButton);
-		return pButton;
-	};
-	_pButtonWork = addButton("buttonReportWork", Icons::SESSION_REPLAY, &ExerciseReportView::signalWork);
-	_pButtonAgain = addButton("buttonReportAgain", Icons::PLAY, &ExerciseReportView::signalAgain);
-	_pButtonNext = addButton("buttonReportNext", Icons::MOVE_DOWN, &ExerciseReportView::signalNext);
-	pButtons->addStretch(1);
-	pLayout->addLayout(pButtons);
+		switch (action)
+		{
+		case ReportActions::AGAIN:
+			emit signalAgain();
+			break;
+		case ReportActions::WORK:
+			emit signalWork();
+			break;
+		case ReportActions::NEXT:
+			emit signalNext();
+			break;
+		default:
+			emit signalPrevious();
+			break;
+		}
+	});
 	hide();
 }
 
@@ -321,19 +443,21 @@ QPixmap ExerciseReportView::createIcon(ExerciseReport::Grade grade, int size, do
 	return pixmap;
 }
 
-void ExerciseReportView::showReport(const ExerciseReport& report, const std::vector<Statistics::Attempt>& attempts, const QString& nextTitle)
+void ExerciseReportView::showReport(const ExerciseReport& report, const std::vector<Statistics::Attempt>& attempts, const Neighbor& previous, const Neighbor& next)
 {
 	_report = report;
 	_bReady = false;
-	_nextTitle = nextTitle;
+	_previous = previous;
+	_next = next;
 
 	const ExerciseReport::Played& played = report.played;
 	_pLabelPercent->setText(toHtmlColor(report.grade, QString("<span style=\"font-size:x-large\"><b>%1 %</b></span>").arg(played.getPercent())));
 	_pLabelVerdict->setText(toHtmlColor(report.grade, "<b>"+report.verdict.toHtmlEscaped()+"</b>"));
 	QString text = report.bPractice ? tr("%1 of %2, at %3 bpm").arg(report.getPlayedText(), report.title).arg(qRound(played.tempo)) : tr("%1 at %2 bpm").arg(report.title).arg(qRound(played.tempo));
-	text += tr(": %1 notes of %2.").arg(played.right).arg(played.count);
+	text += tr(": %1 notes of %2.").arg(played.right).arg(played.count-played.restCount);
 	_pLabelText->setText(report.bPractice ? text : text+" "+tr("Goal: %1").arg(report.goal.toText()));
 	_pBarStrip->setBars(report.bars);
+	_pTempoSteps->setReport(report);
 
 	while (QLayoutItem* pItem = _pPads->takeAt(0))
 	{
@@ -342,9 +466,10 @@ void ExerciseReportView::showReport(const ExerciseReport& report, const std::vec
 	}
 	const auto addCell = [this](int row, int column, const QString& cellText)
 	{
-		QLabel* pLabel = new QLabel(cellText, this);
-		pLabel->setAlignment(column==0 ? Qt::AlignLeft : Qt::AlignCenter);
+		QLabel* pLabel = new QLabel(cellText, _pPads->parentWidget());
+		pLabel->setAlignment(Qt::AlignVCenter | (column==0 ? Qt::AlignLeft : Qt::AlignHCenter));
 		_pPads->addWidget(pLabel, row, column);
+		pLabel->show(); // Now: a hidden label has no height in updateHeight()
 	};
 	addCell(0, 1, tr("Right"));
 	addCell(0, 2, tr("Average"));
@@ -371,27 +496,45 @@ void ExerciseReportView::showReport(const ExerciseReport& report, const std::vec
 	_pLabelErrors->setText(report.errors.join(", "));
 	_pLabelErrors->setVisible(!report.errors.isEmpty());
 	_pAttemptChart->setAttempts(attempts, report.goal);
-	_pAttempts->setVisible(!attempts.empty());
+	_bAttempts = !attempts.empty();
+	_pAttempts->setVisible(_bAttempts);
 	_pLabelAdvice->setText(tr("<b>Advice:</b> %1").arg(report.advice.join(" ").toHtmlEscaped()));
 	updateButtons();
 }
 
-void ExerciseReportView::showReady(const QString& title, const ExerciseGoal& goal, const QString& nextTitle)
+void ExerciseReportView::showReady(const QString& title, const ExerciseGoal& goal, const Neighbor& previous, const Neighbor& next)
 {
 	_report = ExerciseReport();
 	_report.next = ExerciseReport::NEXT_AGAIN;
+	_report.goal = goal;
 	_bReady = true;
-	_nextTitle = nextTitle;
+	_previous = previous;
+	_next = next;
 	_pLabelPercent->clear();
 	_pLabelVerdict->setText("<b>"+title.toHtmlEscaped()+"</b>");
 	_pLabelText->setText(tr("Goal: %1").arg(goal.toText()));
 	updateButtons();
 }
 
-void ExerciseReportView::setCommands(const Commands& commands)
+QString ExerciseReportView::getTempoText(int tempo, const ExerciseGoal& goal)
 {
-	_commands = commands;
-	updateButtons();
+	if (goal.tempo<=0)
+	{
+		return QString();
+	}
+	const std::vector<int>& tempos = ExerciseReport::getTempos(tempo, goal.tempo);
+	const int left = int(tempos.size())-1;
+	return left==0 ? tr("the tempo of the goal") : left==1 ? tr("one more tempo after this one: %1 bpm").arg(tempos.back()) : tr("%1 more tempos after this one, up to %2 bpm").arg(left).arg(tempos.back());
+}
+
+void ExerciseReportView::setCommands(const ReportActions::Commands& commands)
+{
+	const bool bChanged = (commands.state==ReportActions::Commands::OFF)!=(getCommands().state==ReportActions::Commands::OFF);
+	_pActions->setCommands(commands);
+	if (bChanged)
+	{
+		updateButtons();
+	}
 }
 
 void ExerciseReportView::setTab(bool bVisible, int tempo)
@@ -409,42 +552,40 @@ void ExerciseReportView::setPlayText(const QString& text)
 
 bool ExerciseReportView::isAgainVisible() const
 {
-	return !_bTab || (_playText.isEmpty() && ((_report.againTempo>0 && _report.againTempo!=_tabTempo) || _report.againPassCount>1));
+	return !_bTab || getCommands().state!=ReportActions::Commands::OFF || (_playText.isEmpty() && ((_report.againTempo>0 && _report.againTempo!=_tabTempo) || _report.againPassCount>1));
 }
 
 void ExerciseReportView::updateButtons()
 {
-	const auto setButton = [](QPushButton* pButton, const QString& text, const QString& pad, bool bBest)
-	{
-		pButton->setText(pad.isEmpty() ? text : text+"  ("+tr("hit: %1").arg(pad)+")");
-		QFont buttonFont = pButton->parentWidget()->font();
-		buttonFont.setBold(bBest);
-		pButton->setFont(buttonFont);
-	};
 	const bool bWork = !_bReady && _report.bHits && _report.firstWorkBar>=0;
-	_pButtonWork->setVisible(bWork);
-	if (bWork)
-	{
-		setButton(_pButtonWork, tr("Work on %1 at %2 bpm").arg(_report.getWorkText()).arg(_report.workTempo), _commands.work, _report.next==ExerciseReport::NEXT_WORK);
-	}
+	_pActions->setAction(ReportActions::WORK, bWork, bWork ? tr("Work on %1 at %2 bpm").arg(_report.getWorkText()).arg(_report.workTempo) : QString());
 	QString again = _bReady ? tr("Play") : _report.bPractice ? tr("Play the Whole Exercise") : tr("Play Again");
+	QString detail;
+	const int tempo = _report.againTempo>0 ? _report.againTempo : _tabTempo;
 	if (!_playText.isEmpty())
 	{
 		again = _playText;
 	}
-	else if (_report.againTempo>0)
+	else if (tempo>0)
 	{
-		again = tr("%1 at %2 bpm").arg(again).arg(_report.againTempo);
+		again = tr("%1 at %2 bpm").arg(again).arg(tempo);
+		detail = _report.grade==ExerciseReport::DONE && !_report.bPractice ? tr("the goal is reached") : getTempoText(tempo, _report.goal);
 	}
 	if (_playText.isEmpty() && _report.againPassCount>1)
 	{
 		again += tr(", x %1").arg(_report.againPassCount);
 	}
-	setButton(_pButtonAgain, again, _commands.again, _report.next==ExerciseReport::NEXT_AGAIN);
-	_pButtonAgain->setVisible(isAgainVisible());
-	_pButtonNext->setVisible(!_bTab && !_nextTitle.isEmpty());
-	_pButtonNext->setToolTip(_nextTitle.toHtmlEscaped().prepend("<p>").append("</p>"));
-	setButton(_pButtonNext, tr("Next Exercise"), _commands.next, _report.next==ExerciseReport::NEXT_EXERCISE);
+	_pActions->setAction(ReportActions::AGAIN, isAgainVisible(), again, detail);
+
+	const bool bPads = getCommands().state!=ReportActions::Commands::OFF;
+	const auto getDetail = [](const Neighbor& neighbor, const QString& state)
+	{
+		return neighbor.number.isEmpty() || state.isEmpty() ? neighbor.number+state : neighbor.number+QString::fromUtf8(" \xC2\xB7 ")+state;
+	};
+	const bool bLeft = !_bReady && !_report.bPractice && _report.bHits && _report.grade!=ExerciseReport::DONE;
+	_pActions->setAction(ReportActions::NEXT, (!_bTab || bPads) && !_next.title.isEmpty(), tr("Next Exercise"), getDetail(_next, bLeft ? tr("the goal is not reached yet") : _next.title), _next.title);
+	_pActions->setAction(ReportActions::PREVIOUS, (!_bTab || bPads) && !_previous.title.isEmpty(), tr("Previous Exercise"), getDetail(_previous, _previous.state), _previous.title);
+	_pActions->setBest(_report.next==ExerciseReport::NEXT_WORK ? ReportActions::WORK : _report.next==ExerciseReport::NEXT_EXERCISE ? ReportActions::NEXT : ReportActions::AGAIN);
 }
 
 void ExerciseReportView::changeEvent(QEvent* pEvent)
@@ -458,6 +599,7 @@ void ExerciseReportView::changeEvent(QEvent* pEvent)
 
 void ExerciseReportView::setSections(bool bPads, bool bBars, bool bAdvice)
 {
+	_pTempoSteps->setVisible(!_bReady && !_pTempoSteps->isEmpty());
 	_pDetails->setVisible(bPads && !_bReady);
 	_pBars->setVisible(bBars && !_bReady && !_report.bars.empty());
 	_pLabelAdvice->setVisible(bAdvice && !_bReady);
@@ -468,10 +610,26 @@ int ExerciseReportView::updateHeight(int width, int maxHeight)
 {
 	const auto getHeight = [this, width]()
 	{
+		_pActions->layout()->activate();
+		_pActions->updateGeometry(); // The layout of the report keeps its old size until the next event
 		layout()->invalidate();
 		layout()->activate();
 		return layout()->totalHeightForWidth(width); // Its minimum size is the one of the texts on many lines
 	};
+	const int line = fontMetrics().height();
+	const bool bBeside = width>=MIN_WIDTH_BESIDE*line && _pActions->getVisibleCount()>1;
+	const int actionsWidth = bBeside ? std::min(MIN_WIDTH_ACTIONS*line, width*2/5) : 0;
+	_pActions->setMinimumWidth(actionsWidth);
+	const bool bStepsBeside = width-std::max(actionsWidth, bBeside ? width*3/8 : 0)-_pTempoSteps->sizeHint().width()>=MIN_WIDTH_VERDICT*line;
+	_pVerdict->setDirection(bStepsBeside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+	_pMain->setDirection(bBeside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+	_pAttempts->setVisible(_bAttempts && (!bBeside || width>=MIN_WIDTH_ATTEMPTS*line));
+
+	// The second lines of the actions disappear first if the list alone is too high
+	_pActions->setCompact(false);
+	setSections(false, false, false);
+	_pActions->setCompact(!bBeside || getHeight()>maxHeight);
+
 	// The bars are also colored in the score: they disappear before the advice
 	int height = 0;
 	for (const int level : {3, 2, 1, 0})

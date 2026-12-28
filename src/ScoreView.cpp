@@ -58,11 +58,14 @@ namespace
 	const double MIN_REPEAT(0.02);		// Between a note and its repetition by a sign %, in whole notes: a flam is shorter
 	const double POINT_SIZE(0.8);		// Result in a bar with the sign %, for the width of a note
 	const double MAX_REPORT(0.62);		// Of the height
+	const int COUNTER_HEIGHT(26);		// On the cursor, in pixels
+	const int NUMBER_HEIGHT(22);
 	const double LARGE_FONT(1.35);		// Read from the drum kit, on the full screen
 
 	const QColor COLOR_CURSOR(30, 110, 230);
 	const QColor COLOR_WORK(220, 30, 30, 45);		// Bars with the most errors
 	const QColor COLOR_PRACTICE(30, 110, 230, 40);	// Bars being played
+	const double MIN_CROSS(7);						// Pixels
 	const QColor COLOR_HOVER(30, 110, 230, 22);
 }
 
@@ -74,6 +77,7 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_bAdd(false),
 	_pReport(new ExerciseReportView(this)),
 	_bReport(false),
+	_bMargins(false),
 	_scale(1),
 	_left(0),
 	_top(0),
@@ -210,6 +214,9 @@ QColor ScoreView::getColor(ScoreMatcher::Status status)
 		return QColor(230, 130, 0);
 	case ScoreMatcher::PENDING:
 		return QColor(Qt::black);
+	case ScoreMatcher::TOO_LOUD:
+	case ScoreMatcher::TOO_SOFT:
+		return QColor(150, 50, 200);
 	default:
 		return QColor(220, 30, 30);
 	}
@@ -302,9 +309,11 @@ void ScoreView::updateReport()
 	const int maxHeight = int(height()*MAX_REPORT);
 	const int reportHeight = bVisible ? std::min(maxHeight, _pReport->updateHeight(reportWidth, maxHeight)) : 0;
 	const int addHeight = _bAdd ? _pAdd->sizeHint().height() : 0;
-	if (viewportMargins().bottom()!=reportHeight || viewportMargins().top()!=addHeight)
+	if ((viewportMargins().bottom()!=reportHeight || viewportMargins().top()!=addHeight) && !_bMargins)
 	{
+		_bMargins = true; // It calls resizeEvent()
 		setViewportMargins(0, addHeight, 0, reportHeight);
+		_bMargins = false;
 	}
 	_pAdd->setGeometry(0, 0, width(), addHeight);
 	_pAdd->setVisible(_bAdd);
@@ -366,8 +375,16 @@ void ScoreView::readPlaces()
 	const Score& score = _pPlayer->getScore();
 	std::map<int, double> moments;
 	for (const Score::DrawnNote& note : score.getDrawnNotes()) {moments[note.index] = note.moment;}
-	for (const Score::Note& note : score.getNotes())
+	const std::vector<Score::Note>& notes = score.getNotes();
+	for (size_t i=0; i<notes.size(); ++i)
 	{
+		const Score::Note& note = notes[i];
+		if (note.bSecond) // Same drawing as the first hit
+		{
+			const auto first = std::find_if(notes.rbegin()+(notes.size()-i), notes.rend(), [&note](const Score::Note& other) {return other.index==note.index && !other.bSecond;});
+			_places.push_back(first==notes.rend() ? Place{QRectF(), 0} : Place(_places[size_t(notes.rend()-first)-1]));
+			continue;
+		}
 		Place place{QRectF(), 0};
 		const auto it = _notes.find(note.index);
 		if (it!=_notes.end())
@@ -385,7 +402,56 @@ void ScoreView::readPlaces()
 				place.repeat = qRound(note.drawnMoment*1000);
 			}
 		}
+		if (note.padType>=0 && place.repeat==0 && !place.rect.isEmpty() && !_systems.empty())
+		{
+			_heights.insert(std::make_pair(ScoreMatcher::getInstrument(note.padType), place.rect.center().y()-_systems[getSystem(moments[note.index])].staff.center().y()));
+		}
 		_places.push_back(place);
+	}
+}
+
+QRectF ScoreView::getRestHitRect(const ExercisePlayer::RestHit& restHit) const
+{
+	const std::vector<ScoreMatcher::Hit>& hits = _pPlayer->getHits();
+	const Score& score = _pPlayer->getScore();
+	const int system = _pRenderer ? getSystem(score.getDrawnMoment(restHit.moment)) : -1;
+	const QLineF& line = getPlayedCursor(restHit.moment);
+	if (system<0 || line.isNull() || _notes.empty() || restHit.hit>=int(hits.size()))
+	{
+		return QRectF();
+	}
+
+	// Usual place of the instruments which are not in this score, from the middle of the staff
+	static const std::map<int, int> POSITIONS = {{Pad::HIHAT, 5}, {Pad::RIDE, 4}, {Pad::RIGHT_CRASH, 6}, {Pad::TOM1, 3}, {Pad::TOM2, 2}, {Pad::SNARE, 1}, {Pad::TOM3, -1}, {Pad::BASS_DRUM, -3}};
+	const QRectF& staff = _systems[system].staff;
+	const int instrument = ScoreMatcher::getInstrument(hits[restHit.hit].padType);
+	const auto height = _heights.find(instrument);
+	const auto position = POSITIONS.find(instrument);
+	const double y = staff.center().y()+(height!=_heights.end() ? height->second : position!=POSITIONS.end() ? -position->second*staff.height()/8 : 0);
+	const double size = _notes.begin()->second.height();
+	const QRectF& rect = toView(QRectF(line.x1()-size/2, y-size/2, size, size));
+	const double margin = std::max(0., (MIN_CROSS-rect.width())/2);
+	return rect.adjusted(-margin, -margin, margin, margin);
+}
+
+/**
+ * A red cross where the user has played, but nothing is written.
+ */
+void ScoreView::drawRestHits(QPainter& rPainter) const
+{
+	for (const ExercisePlayer::RestHit& hit : _pPlayer->getLastRestHits())
+	{
+		const QRectF& rect = getRestHitRect(hit);
+		if (rect.isEmpty() || !rect.intersects(viewport()->rect()))
+		{
+			continue;
+		}
+		for (const bool bBorder : {true, false}) // Readable on the lines of the staff
+		{
+			rPainter.setPen(QPen(bBorder ? QColor(Qt::white) : getColor(ScoreMatcher::WRONG_PAD), rect.width()*(bBorder ? 0.5 : 0.25), Qt::SolidLine, Qt::RoundCap));
+			rPainter.drawLine(rect.topLeft(), rect.bottomRight());
+			rPainter.drawLine(rect.topRight(), rect.bottomLeft());
+		}
 	}
 }
 
@@ -399,6 +465,7 @@ void ScoreView::readDrawing()
 	_notes.clear();
 	_places.clear();
 	_systems.clear();
+	_heights.clear();
 	if (!_pRenderer || !_pRenderer->isValid())
 	{
 		_pRenderer.reset();
@@ -418,7 +485,7 @@ void ScoreView::readDrawing()
 		const QString id = reader.attributes().value("id").toString();
 		if (id.startsWith("staff"))
 		{
-			_systems.push_back(System{getBounds(id), 0, 0, std::vector<QPointF>()});
+			_systems.push_back(System{getBounds(id), 0, 0, std::vector<QPointF>(), std::vector<QPointF>()});
 		}
 		else if (id.startsWith("bar"))
 		{
@@ -448,6 +515,7 @@ void ScoreView::readDrawing()
 		System& rSystem = findSystem(bar.second);
 		rSystem.end = std::max(rSystem.end, bar.first);
 		rSystem.points.push_back(QPointF(bar.first, bar.second.center().x()));
+		rSystem.bars.push_back(QPointF(bar.first, bar.second.left()));
 	}
 	for (size_t i=1; i<_systems.size(); ++i)
 	{
@@ -504,7 +572,68 @@ int ScoreView::getSystem(double drawnMoment) const
 	return int(_systems.size())-1;
 }
 
-QLineF ScoreView::getCursor(double drawnMoment) const
+void ScoreView::setHint(const QString& text)
+{
+	if (text!=_hint)
+	{
+		_hint = text;
+		viewport()->update();
+	}
+}
+
+std::pair<int, int> ScoreView::getPlayedMeasures() const
+{
+	const ExerciseTake& take = _pPlayer->getTake();
+	const int last = _pPlayer->getScore().getMeasureCount()-1;
+	return _pPlayer->isPlaying() && take.isPractice() ? std::make_pair(take.firstMeasure, std::min(take.lastMeasure, last)) : std::make_pair(0, last);
+}
+
+std::pair<QString, QString> ScoreView::getCounters(const ExercisePlayer::Position& position) const
+{
+	std::pair<QString, QString> counters;
+	const int passCount = _pPlayer->getPassCount();
+	if (passCount!=1)
+	{
+		counters.first = passCount>0 ? QString("%1/%2").arg(position.pass+1).arg(passCount) : QString::number(position.pass+1);
+	}
+	const std::pair<int, int>& measures = getPlayedMeasures();
+	const Score& score = _pPlayer->getScore();
+	const Score::Visit& visit = score.getVisit(score.findMeasure(position.moment), measures.first, measures.second);
+	if (visit.count>1)
+	{
+		counters.second = QString("%1/%2").arg(visit.number).arg(visit.count);
+	}
+	return counters;
+}
+
+void ScoreView::setNumber(const QString& text)
+{
+	if (text!=_number)
+	{
+		_number = text;
+		viewport()->update();
+	}
+}
+
+QLineF ScoreView::getPlayedCursor(double moment) const
+{
+	const Score& score = _pPlayer->getScore();
+	if (score.isEmpty())
+	{
+		return QLineF();
+	}
+	double end = score.getPassageEnd(moment);
+	const int lastMeasure = getPlayedMeasures().second;
+	if (score.findMeasure(moment)==lastMeasure) // Then the first one is played again
+	{
+		const Score::Measure& measure = score.getMeasures()[lastMeasure];
+		const double begin = std::max(0., measure.begin);
+		end = std::min(end, score.getDrawnMoment(begin)+measure.begin+measure.length-begin);
+	}
+	return getCursor(score.getDrawnMoment(moment), end);
+}
+
+QLineF ScoreView::getCursor(double drawnMoment, double end) const
 {
 	const int index = getSystem(drawnMoment);
 	if (index<0 || _systems[index].points.empty())
@@ -518,7 +647,16 @@ QLineF ScoreView::getCursor(double drawnMoment) const
 	if (next!=system.points.begin() && next!=system.points.end())
 	{
 		const QPointF& previous = *std::prev(next);
-		x += std::max(0., next->y()-previous.y())*std::clamp((drawnMoment-previous.x())/(next->x()-previous.x()), 0., 1.);
+		QPointF target = *next;
+		if (target.x()>end-EPSILON) // The note after the repeat is not the next one
+		{
+			const auto bar = std::find_if(system.bars.begin(), system.bars.end(), [end](const QPointF& p) {return std::abs(p.x()-end)<EPSILON;});
+			target = QPointF(end, bar==system.bars.end() ? previous.y() : bar->y());
+		}
+		if (target.x()>previous.x()+EPSILON)
+		{
+			x += std::max(0., target.y()-previous.y())*std::clamp((drawnMoment-previous.x())/(target.x()-previous.x()), 0., 1.);
+		}
 	}
 	return QLineF(x, system.staff.top()-CURSOR_MARGIN, x, system.staff.bottom()+CURSOR_MARGIN);
 }
@@ -802,6 +940,14 @@ void ScoreView::paintEvent(QPaintEvent*)
 	}
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.drawPixmap(QPointF(_left, getMargin()-verticalScrollBar()->value()), _page);
+	if (_bFullScreen && !_number.isEmpty()) // Beside the title
+	{
+		QFont numberFont = painter.font();
+		numberFont.setPixelSize(NUMBER_HEIGHT);
+		painter.setFont(numberFont);
+		painter.setPen(QColor(110, 110, 110));
+		painter.drawText(QPointF(2*SMALL_MARGIN, SMALL_MARGIN+NUMBER_HEIGHT-verticalScrollBar()->value()), _number);
+	}
 
 	// The last repetition
 	const Score& score = _pPlayer->getScore();
@@ -837,7 +983,7 @@ void ScoreView::paintEvent(QPaintEvent*)
 			if (status!=ScoreMatcher::PENDING && notes[i].padType!=Pad::UNKNOWN && i<_places.size() && !_places[i].rect.isEmpty())
 			{
 				const auto it = statuses.insert(std::make_pair(std::make_pair(notes[i].index, _places[i].repeat), std::make_pair(status, i)));
-				if (!it.second && (bPlaying || status!=ScoreMatcher::RIGHT))
+				if (!it.second && ((bPlaying && !notes[i].bSecond) || status!=ScoreMatcher::RIGHT)) // Both hits of a double stroke must be right
 				{
 					it.first->second.first = status;
 				}
@@ -864,15 +1010,27 @@ void ScoreView::paintEvent(QPaintEvent*)
 				painter.drawPixmap(rect.topLeft(), getColoredNote(played.first.first, status));
 			}
 		}
+		drawRestHits(painter);
 	}
 
 	if (!bPlaying)
 	{
 		drawSelection(painter);
+		if (!_hint.isEmpty())
+		{
+			painter.setFont(_pReport->font());
+			const QSizeF size(painter.fontMetrics().horizontalAdvance(_hint)+2*SMALL_MARGIN, painter.fontMetrics().height()+SMALL_MARGIN);
+			const QRectF rect(QPointF(viewport()->width()-size.width()-SMALL_MARGIN, viewport()->height()-size.height()-SMALL_MARGIN), size);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(QColor(60, 60, 60, 210));
+			painter.drawRoundedRect(rect, 5, 5);
+			painter.setPen(Qt::white);
+			painter.drawText(rect, Qt::AlignCenter, _hint);
+		}
 		return;
 	}
 	const ExercisePlayer::Position position = _pPlayer->getPosition();
-	const QLineF line = getCursor(score.getDrawnMoment(position.moment));
+	const QLineF line = getPlayedCursor(position.moment);
 	if (line.isNull())
 	{
 		return;
@@ -882,6 +1040,7 @@ void ScoreView::paintEvent(QPaintEvent*)
 	painter.setOpacity(position.count>0 ? 0.4 : 0.8);
 	painter.drawLine(cursor.topLeft(), cursor.bottomLeft());
 	painter.setOpacity(1);
+	drawCounters(painter, cursor, position);
 	if (position.count>0) // Backwards: 4, 3, 2, 1
 	{
 		QFont font = painter.font();
@@ -897,6 +1056,46 @@ void ScoreView::paintEvent(QPaintEvent*)
 		number.translate(circle.center()-number.boundingRect().center());
 		painter.fillPath(number, Qt::white);
 	}
+}
+
+/**
+ * Above the cursor: the user looks there. With both counters, the one of the exercise has no color.
+ */
+void ScoreView::drawCounters(QPainter& rPainter, const QRectF& cursor, const ExercisePlayer::Position& position) const
+{
+	const std::pair<QString, QString>& counters = getCounters(position);
+	const bool bBoth = !counters.first.isEmpty() && !counters.second.isEmpty();
+	QFont font = rPainter.font();
+	font.setPixelSize(COUNTER_HEIGHT*7/10);
+	font.setBold(true);
+	const QFontMetrics metrics(font);
+	const auto getWidth = [&metrics](const QString& text) {return text.isEmpty() ? 0 : metrics.horizontalAdvance(text)+COUNTER_HEIGHT*2/3;};
+	const int firstWidth = getWidth(counters.first);
+	const int width = firstWidth+getWidth(counters.second);
+	if (width==0)
+	{
+		return;
+	}
+	const double left = std::clamp(cursor.left()-width/2., 0., std::max(0., double(viewport()->width()-width)));
+	QRectF rect(left, std::max(1., cursor.top()-COUNTER_HEIGHT), firstWidth, COUNTER_HEIGHT);
+	rPainter.save();
+	rPainter.setFont(font);
+	for (const bool bExercise : {true, false})
+	{
+		const QString& text = bExercise ? counters.first : counters.second;
+		if (!text.isEmpty())
+		{
+			const bool bPlain = bBoth && bExercise;
+			rect.setWidth(getWidth(text));
+			rPainter.setPen(QPen(COLOR_CURSOR, 1.5));
+			rPainter.setBrush(bPlain ? QColor(Qt::white) : COLOR_CURSOR);
+			rPainter.drawRoundedRect(rect, 5, 5);
+			rPainter.setPen(bPlain ? COLOR_CURSOR : QColor(Qt::white));
+			rPainter.drawText(rect, Qt::AlignCenter, text);
+			rect.moveLeft(rect.right());
+		}
+	}
+	rPainter.restore();
 }
 
 void ScoreView::showSystem(int system)
@@ -921,6 +1120,14 @@ QString ScoreView::getToolTip(const QPoint& position) const
 	const std::vector<Score::Note>& notes = _pPlayer->getScore().getNotes();
 	const std::vector<ScoreMatcher::Result>& results = _pPlayer->getLastResults();
 	QStringList lines;
+	for (const ExercisePlayer::RestHit& restHit : _pPlayer->getLastRestHits())
+	{
+		if (getRestHitRect(restHit).adjusted(-3, -3, 3, 3).contains(position))
+		{
+			const ScoreMatcher::Hit& hit = _pPlayer->getHits()[restHit.hit];
+			lines << tr("%1: a hit on a rest, nothing is written here (velocity %2)").arg(Pad::DICT_NAMES[hit.padType]).arg(hit.velocity);
+		}
+	}
 	for (size_t i=0; i<notes.size() && _pRenderer; ++i)
 	{
 		if (!getNoteRect(int(i)).adjusted(-3, -3, 3, 3).contains(position) || getNoteRect(int(i)).isEmpty())
@@ -938,6 +1145,7 @@ QString ScoreView::getToolTip(const QPoint& position) const
 
 		const ScoreMatcher::Result& result = results[i];
 		const std::vector<ScoreMatcher::Hit>& hits = _pPlayer->getHits();
+		const int velocity = result.hit>=0 && result.hit<int(hits.size()) ? hits[result.hit].velocity : 0;
 		QString text;
 		switch (result.status)
 		{
@@ -953,6 +1161,13 @@ QString ScoreView::getToolTip(const QPoint& position) const
 		case ScoreMatcher::WRONG_HIHAT:
 			text = tr("%1 instead of %2").arg(result.hit>=0 && result.hit<int(hits.size()) ? ScoreMatcher::getHiHatName(hits[result.hit].hiHat) : tr("Wrong state"),
 					ScoreMatcher::getHiHatName(notes[i].hiHat));
+			break;
+		case ScoreMatcher::TOO_LOUD:
+			text = tr("%1: too loud for a ghost note (velocity %2, less than %3 is expected)").arg(Pad::DICT_NAMES[notes[i].padType]).arg(velocity).arg(_pPlayer->getForceCheck().ghostLimit);
+			break;
+		case ScoreMatcher::TOO_SOFT:
+			text = tr("%1: not loud enough for an accent (velocity %2, %3 % more than the hits around is expected)").arg(Pad::DICT_NAMES[notes[i].padType]).arg(velocity)
+				.arg(_pPlayer->getForceCheck().accentPercent);
 			break;
 		default:
 			text = Pad::DICT_NAMES[notes[i].padType];

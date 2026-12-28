@@ -8,6 +8,7 @@
 %% The moments are in whole notes, as they are drawn: the repeats are written once.
 %%   music                     beginning of the notes of a score, then its "written" lines
 %%   written <moment> <index> <0, or the length since the drawing of a percent repeat> <1 for a grace note> <drum> <articulations>...
+%%                             "ghost", "second-hit" and "roll=<length>" are written like articulations
 %%   length <moment>
 %%   score                     beginning of the drawing of a score, then the other lines
 %%   signature <moment> <beat count> <beat unit>
@@ -69,26 +70,59 @@ ghost = #(define-music-function (music) (ly:music?)
    (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
         (ly:music-property note 'articulations '())))
 
+%% One slash on the stem: the same hand plays two hits. With more of them it is a roll, played freely: only one note.
+%% A chord is played once: the slash is often for only one of its instruments
+%% @return true if the note must be played two times
+#(define (epd-double? music)
+   (let ((duration (ly:music-property music 'duration #f)))
+     (and (ly:duration? duration)
+          (>= (ly:duration-log duration) 2)
+          (= (ly:duration-dot-count duration) 0)
+          (any (lambda (event)
+                 (and (music-is-of-type? event 'tremolo-event)
+                      (= (ly:music-property event 'tremolo-type 0) (* 2 (expt 2 (ly:duration-log duration))))))
+               (ly:music-property music 'articulations '())))))
+
+%% @return Length of a roll played freely, or #f
+#(define (epd-get-roll music)
+   (and (or (music-is-of-type? music 'tremolo-repeated-music)
+            (any (lambda (event) (music-is-of-type? event 'tremolo-event))
+                 (append (ly:music-property music 'articulations '()) (ly:music-property music 'elements '()))))
+        (not (epd-double? music))
+        (epd-length music)))
+
+%% @param roll Length, or #f
+#(define (epd-write-note music start shift grace second roll)
+   (apply epd-print "written" (exact->inexact start) (ly:music-property music 'epd-index -1) (exact->inexact shift)
+          (if grace 1 0) (ly:music-property music 'drum-type "none")
+          (append
+           (if (epd-get-ghost music) '(ghost) '())
+           (if roll (list (format #f "roll=~a" (exact->inexact roll))) '())
+           (if second
+               (cons 'second-hit (delete 'accent (delete 'marcato (epd-articulations music)))) ; Only the first hit is accented
+               (epd-articulations music)))))
+
 %% @param shift Between the drawing and the first drawing of the note: the percent repeats are not drawn again
-#(define (epd-walk music start shift grace)
+#(define (epd-walk music start shift grace roll)
    (let ((element (ly:music-property music 'element))
          (elements (ly:music-property music 'elements)))
      (cond
       ((music-is-of-type? music 'note-event)
-       (apply epd-print "written" (exact->inexact start) (ly:music-property music 'epd-index -1) (exact->inexact shift)
-              (if grace 1 0) (ly:music-property music 'drum-type "none") (epd-articulations music)))
+       (epd-write-note music start shift grace #f (or roll (epd-get-roll music)))
+       (if (and (not grace) (epd-double? music))
+           (epd-write-note music (+ start (/ (epd-length music) 2)) shift grace #t #f)))
       ((music-is-of-type? music 'percent-repeated-music)
        (let ((length (epd-length element)))
-         (for-each (lambda (i) (epd-walk element (+ start (* i length)) (+ shift (* i length)) grace))
+         (for-each (lambda (i) (epd-walk element (+ start (* i length)) (+ shift (* i length)) grace roll))
                    (iota (ly:music-property music 'repeat-count 1)))))
       ((music-is-of-type? music 'tremolo-repeated-music) ; A roll is only one note
-       (epd-walk element start shift grace))
+       (epd-walk element start shift grace (epd-get-roll music)))
       ((or (music-is-of-type? music 'simultaneous-music) (music-is-of-type? music 'event-chord))
-       (for-each (lambda (m) (epd-walk m start shift grace)) elements))
+       (for-each (lambda (m) (epd-walk m start shift grace (or roll (and (music-is-of-type? music 'event-chord) (epd-get-roll music))))) elements))
       (else
        (let ((grace (or grace (music-is-of-type? music 'grace-music))))
-         (if (ly:music? element) (epd-walk element start shift grace))
-         (fold (lambda (m time) (epd-walk m time shift grace) (+ time (epd-length m)))
+         (if (ly:music? element) (epd-walk element start shift grace roll))
+         (fold (lambda (m time) (epd-walk m time shift grace roll) (+ time (epd-length m)))
                (if (ly:music? element) (+ start (epd-length element)) start) ; The endings are after the repeated part
                elements))))))
 
@@ -139,7 +173,7 @@ ghost = #(define-music-function (music) (ly:music?)
         #f)
       music)
      (epd-print "music")
-     (epd-walk music 0 0 #f)
+     (epd-walk music 0 0 #f #f)
      (epd-print "length" (exact->inexact (epd-length music)))
      music))
 
@@ -266,11 +300,22 @@ ghost = #(define-music-function (music) (ly:music?)
          '(2 3 4))
     default-time-signature-settings))
 
+%% The slash of a double stroke looks like one more beam: it is oblique, and not so near the beams
+#(define (epd-slash-offset grob)
+   (- (ly:stem-tremolo::calc-y-offset grob)
+      (if (= (ly:grob-property grob 'flag-count 0) 1)
+          (* 0.35 (ly:grob-property (ly:grob-parent grob X) 'direction DOWN))
+          0)))
+
 \layout {
   \context {
     \Score
     \consists #epd-engraver
     timeSignatureSettings = #epd-time-settings
+    \override StemTremolo.slope = #0.5
+    \override StemTremolo.beam-width = #1.5
+    \override StemTremolo.shape = #'beam-like
+    \override StemTremolo.Y-offset = #epd-slash-offset
   }
   \context {
     \DrumStaff

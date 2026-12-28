@@ -49,15 +49,19 @@ set(EPRODRUMS_HEADERS
     ExercisePlayer.h
     ExerciseReport.h
     ExerciseReportView.h
+    ReportActions.h
+    CommandPadsDlg.h
     Exercises.h
     ExercisesWidget.h
     ExerciseTree.h
     Export.h
     ExportDlg.h
     FlamLearner.h
+    ForceLearner.h
     HiHatLearnDlg.h
     HiHatLearner.h
     LearnMetronome.h
+    LearnScore.h
     Lilypond.h
     LilypondDlg.h
     MarkdownView.h
@@ -65,6 +69,7 @@ set(EPRODRUMS_HEADERS
     McpServer.h
     PadLabel.h
     FlamLearnDlg.h
+    ForceLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
@@ -182,16 +187,21 @@ set(EPRODRUMS_SOURCES
     ExercisePlayer.cpp
     ExerciseReport.cpp
     ExerciseReportView.cpp
+    ReportActions.cpp
+    CommandPadsDlg.cpp
     Exercises.cpp
     ExercisesWidget.cpp
     ExerciseTree.cpp
     Export.cpp
     ExportDlg.cpp
     FlamLearner.cpp
+    ForceLearner.cpp
     HiHatLearnDlg.cpp
     HiHatLearner.cpp
     LearnMetronome.cpp
+    LearnScore.cpp
     FlamLearnDlg.cpp
+    ForceLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp

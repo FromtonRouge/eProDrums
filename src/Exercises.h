@@ -21,6 +21,7 @@
 #pragma once
 
 #include "ExercisePlayer.h"
+#include "ExerciseReportView.h"
 #include "Lilypond.h"
 #include "ExerciseList.h"
 #include "McpServer.h"
@@ -206,6 +207,26 @@ public:
 	Progress getProgress(const ExerciseList::Node& node) const;
 	ExerciseGoal getGoal(const ExerciseList::Node& node) const;
 
+	/// Things to do from the drum kit, when no exercise is played
+	enum DrumCommand
+	{
+		COMMAND_UP,
+		COMMAND_DOWN,
+		COMMAND_CHOOSE,
+		COMMAND_CANCEL,		///< Closes the report
+		COMMAND_COUNT
+	};
+
+	/// @return Pads which can be used, in the order of a list. The crashes are only one instrument
+	static const std::vector<int>& getCommandPads();
+	static QString getCommandPadName(int padType);
+	static int getDefaultPad(DrumCommand command);	///< Same pads as in the menus of Rock Band
+
+	int getPad(DrumCommand command) const {return _commandPads[command];}
+
+	/// If another command has this pad, they are exchanged
+	void setPad(DrumCommand command, int padType);
+
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
 
@@ -339,8 +360,18 @@ private:
 	void openStatistics();
 	void work();
 	void playAgain();
-	void setDrumCommands(bool state);
+	ExerciseReportView::Neighbor describeNeighbor(int id) const;
+	QString getNumber(const ExerciseList::Node* pNode) const;
+	void closeReport(bool state);
+
+	/// @param wait Before the first hit, in ms
+	void setDrumCommands(bool state, int wait=DEFAULT_WAIT);
+	bool isDrumCommandsUsable() const;
+	ReportActions::Commands getDrumCommands() const;
+	void useCommand(DrumCommand command);
 	void onDrumHit(const MidiMessage& message);
+	void onForceCheck();
+	void learnForce();
 	void showProgress(const QString& name);
 	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>(),
 			const QString& otherButton=QString(), const std::function<void()>& otherAction=std::function<void()>());
@@ -433,11 +464,19 @@ private:
 	bool				_bDialog;
 	bool				_bPlaying;
 	MidiEngine*			_pEngine;
+	Metronome*			_pMetronome;
 	Statistics			_statistics;
 	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
 	bool				_bReportClosed;		///< By the user
+	bool				_bRecordBetter;		///< The same hits with better settings replace the result
 	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
-	QTimer				_timerCommands;		///< The pads can be used as buttons until the end
-	QElapsedTimer		_lastHit;			///< Or end of the exercise
+	static const int DEFAULT_WAIT = 1500;
+	int					_commandPads[COMMAND_COUNT];
+	bool				_bCommands;			///< The pads can be used as buttons
+	QTimer				_timerCommands;		///< Displays their state
+	QElapsedTimer		_commandsTime;		///< From the end of the exercise
+	int					_commandsWait;		///< The hits before this time are not commands
+	QElapsedTimer		_lastHit;
+	int					_lastPad;
 };

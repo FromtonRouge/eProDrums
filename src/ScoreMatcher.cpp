@@ -25,10 +25,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <map>
 #include <functional>
 
 namespace
 {
+	const int MAX_VELOCITY(127);
+	const double ACCENT_TIME(4000);			// ms, before and after the accent
+	const size_t ACCENT_NOTES(6);			// The nearest ones
+	const double DOUBLE_TRIGGER_TIME(90);	// ms, after a right hit on the same pad
+	const double CROSSTALK_TIME(50);		// ms, around a hit on another pad
+
 	/// Hits of one instrument with its notes
 	struct Lane
 	{
@@ -161,7 +169,142 @@ bool ScoreMatcher::isRightHiHat(Score::HiHat expected, Score::HiHat played)
 	return expected==Score::HIHAT_ANY || played==Score::HIHAT_ANY || expected==played || (expected==Score::HIHAT_HALF_OPEN && played==Score::HIHAT_OPEN);
 }
 
-ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected, const std::vector<Hit>& allHits, double now)
+/**
+ * A ghost note is only soft. An accent is louder than the notes without a mark around it, on the same pad: the sensitivity of each pad is different.
+ */
+void ScoreMatcher::checkForce(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const ForceCheck& check, Report& rReport)
+{
+	const auto isPlayed = [&rReport](size_t i) {return rReport.notes[i].status==RIGHT || rReport.notes[i].status==WRONG_HIHAT;};
+	std::map<int, std::vector<size_t>> lanes; // Notes without a mark, by instrument
+	std::map<int, bool> ghosts;
+	for (size_t i=0; i<expected.size(); ++i)
+	{
+		if (expected[i].padType>=0 && !expected[i].bGrace && isPlayed(i))
+		{
+			const int instrument = getInstrument(expected[i].padType);
+			if (expected[i].force==Score::FORCE_ANY) {lanes[instrument].push_back(i);}
+			ghosts[instrument] |= expected[i].force==Score::FORCE_GHOST;
+		}
+	}
+	std::vector<Status> statuses(expected.size(), RIGHT);
+	for (size_t i=0; i<expected.size(); ++i)
+	{
+		const Expected& note = expected[i];
+		if (note.force==Score::FORCE_ANY || note.bGrace || rReport.notes[i].status!=RIGHT)
+		{
+			continue;
+		}
+		const int velocity = hits[rReport.notes[i].hit].velocity;
+		if (note.force==Score::FORCE_GHOST)
+		{
+			statuses[i] = velocity<check.ghostLimit ? RIGHT : TOO_LOUD;
+			continue;
+		}
+
+		const int instrument = getInstrument(note.padType);
+		const std::vector<size_t>& lane = lanes[instrument];
+		std::vector<std::pair<double, int>> around; // Time from the accent, velocity
+		for (auto it=std::lower_bound(lane.begin(), lane.end(), note.time-ACCENT_TIME, [&expected](size_t j, double t) {return expected[j].time<t;});
+				it!=lane.end() && expected[*it].time<=note.time+ACCENT_TIME; ++it)
+		{
+			around.push_back(std::make_pair(std::abs(expected[*it].time-note.time), hits[rReport.notes[*it].hit].velocity));
+		}
+		std::sort(around.begin(), around.end());
+		around.resize(std::min(around.size(), ACCENT_NOTES));
+		if (around.empty()) // Only ghost notes: it must not be one of them
+		{
+			statuses[i] = ghosts[instrument] && velocity<check.ghostLimit ? TOO_SOFT : RIGHT;
+			continue;
+		}
+		std::sort(around.begin(), around.end(), [](const std::pair<double, int>& a, const std::pair<double, int>& b) {return a.second<b.second;});
+		const double limit = check.getAccentLimit(around[(around.size()-1)/2].second);
+		if (limit>MAX_VELOCITY) // Nobody can play louder
+		{
+			++rReport.saturatedCount;
+		}
+		else if (velocity<limit)
+		{
+			statuses[i] = TOO_SOFT;
+		}
+	}
+	for (size_t i=0; i<statuses.size(); ++i)
+	{
+		if (statuses[i]!=RIGHT)
+		{
+			rReport.notes[i].status = statuses[i];
+		}
+	}
+}
+
+/**
+ * Hits at a time when nothing is written. The other extra hits often do not come from the user: a pad which triggers two times, or the vibrations of
+ * another one.
+ */
+void ScoreMatcher::findRestHits(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const Options& options, Report& rReport)
+{
+	std::vector<char> missed(expected.size(), 0); // Its hit is too early or too late: this is only one error
+	for (size_t i=0; i<expected.size(); ++i) {missed[i] = expected[i].padType>=0 && (rReport.notes[i].status==MISSING || rReport.notes[i].status==PENDING) ? 1 : 0;}
+	std::vector<int> played;
+	for (const Result& result : rReport.notes)
+	{
+		if (result.hit>=0)
+		{
+			played.push_back(result.hit);
+		}
+	}
+	const auto isInRoll = [&expected](const Hit& hit)
+	{
+		return std::any_of(expected.begin(), expected.end(), [&hit](const Expected& note)
+		{
+			return note.rollEnd>0 && note.padType>=0 && getInstrument(note.padType)==hit.padType && hit.time>=note.time-WINDOW && hit.time<note.rollEnd+WINDOW;
+		});
+	};
+	std::copy_if(rReport.extraHits.begin(), rReport.extraHits.end(), std::back_inserter(played), [&](int i) {return isInRoll(hits[i]);});
+	const auto isBefore = [&hits](int a, int b) {return hits[a].time<hits[b].time;};
+	std::sort(played.begin(), played.end(), isBefore);
+	std::vector<size_t> order; // The grace notes are earlier than their place in the score
+	for (size_t i=0; i<expected.size(); ++i) {order.push_back(i);}
+	std::stable_sort(order.begin(), order.end(), [&expected](size_t a, size_t b) {return expected[a].time<expected[b].time;});
+
+	for (int i : rReport.extraHits)
+	{
+		const Hit& hit = hits[i];
+		if (hit.padType==Pad::HIHAT_PEDAL || hit.time<options.begin || hit.time>=options.end-WINDOW) // The foot closes the hi-hat, or beats the time
+		{
+			continue;
+		}
+		bool bError = !isInRoll(hit);
+		for (auto it=std::lower_bound(played.begin(), played.end(), hit.time-DOUBLE_TRIGGER_TIME, [&hits](int j, double t) {return hits[j].time<t;});
+				it!=played.end() && hits[*it].time<=hit.time+CROSSTALK_TIME && bError; ++it)
+		{
+			const double delay = hit.time-hits[*it].time;
+			bError = hits[*it].padType==hit.padType ? delay<0 : std::abs(delay)>CROSSTALK_TIME;
+		}
+		int late = -1;
+		for (auto it=std::lower_bound(order.begin(), order.end(), hit.time-2*WINDOW, [&expected](size_t j, double t) {return expected[j].time<t;});
+				it!=order.end() && expected[*it].time<=hit.time+2*WINDOW && bError; ++it)
+		{
+			const Expected& note = expected[*it];
+			const double delay = std::abs(note.time-hit.time);
+			bError = note.padType>=0 || delay>WINDOW; // Another pad can replace the one which is not on the drum kit
+			if (missed[*it] && getInstrument(note.padType)==hit.padType && (late<0 || delay<std::abs(expected[late].time-hit.time)))
+			{
+				late = int(*it);
+			}
+		}
+		if (bError && late>=0)
+		{
+			missed[late] = 0;
+		}
+		else if (bError)
+		{
+			rReport.restHits.push_back(i);
+			played.insert(std::upper_bound(played.begin(), played.end(), i, isBefore), i); // If it triggers two times, this is only one error
+		}
+	}
+}
+
+ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected, const std::vector<Hit>& allHits, double now, const Options& options)
 {
 	Report report;
 	report.notes.resize(expected.size(), Result{MISSING, -1, 0});
@@ -237,8 +380,6 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 		return best;
 	};
 
-	std::map<int, int> timedCounts;
-	int timedCount = 0;
 	for (size_t i=0; i<expected.size(); ++i)
 	{
 		const Expected& note = expected[i];
@@ -256,8 +397,6 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 		else if (note.time+WINDOW>now)
 		{
 			rResult.status = PENDING;
-			++report.counts[PENDING];
-			continue;
 		}
 		else
 		{
@@ -275,14 +414,35 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 				rResult.difference = allHits[hit].time-note.time;
 			}
 		}
+	}
+	if (options.force.bChecked)
+	{
+		checkForce(expected, allHits, options.force, report);
+	}
 
-		++report.counts[rResult.status];
-		const bool bRight = rResult.status==RIGHT;
-		const bool bTimed = !note.bGrace && (bRight || rResult.status==WRONG_HIHAT); // Nobody plays a grace note at an exact time
-		addStats(report.all, bRight, bTimed, rResult.difference);
-		addStats(report.pads[instrument], bRight, bTimed, rResult.difference);
+	std::map<int, int> timedCounts;
+	int timedCount = 0;
+	for (size_t i=0; i<expected.size(); ++i)
+	{
+		const Result& result = report.notes[i];
+		if (expected[i].padType<0)
+		{
+			continue;
+		}
+		++report.counts[result.status];
+		if (result.status==PENDING)
+		{
+			continue;
+		}
+		const int instrument = getInstrument(expected[i].padType);
+		const bool bRight = result.status==RIGHT;
+		const bool bFound = bRight || result.status==WRONG_HIHAT || result.status==TOO_LOUD || result.status==TOO_SOFT;
+		const bool bTimed = !expected[i].bGrace && bFound; // Nobody plays a grace note at an exact time
+		addStats(report.all, bRight, bTimed, result.difference);
+		addStats(report.pads[instrument], bRight, bTimed, result.difference);
 		timedCount += bTimed ? 1 : 0;
 		timedCounts[instrument] += bTimed ? 1 : 0;
+		report.pads[instrument].forceErrors += result.status==TOO_LOUD || result.status==TOO_SOFT ? 1 : 0;
 	}
 	finish(report.all, timedCount);
 	for (auto& rPad : report.pads) {finish(rPad.second, timedCounts[rPad.first]);}
@@ -295,12 +455,18 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 			report.extraHits.push_back(i);
 		}
 	}
+	findRestHits(expected, allHits, options, report);
 	return report;
+}
+
+QString ScoreMatcher::getRestKey()
+{
+	return "on a rest";
 }
 
 QString ScoreMatcher::getStatusKey(Status status)
 {
-	static const char* const KEYS[] = {"pending", "right", "wrong hi-hat state", "other pad", "removed by eProDrums", "missing"};
+	static const char* const KEYS[] = {"pending", "right", "wrong hi-hat state", "other pad", "removed by eProDrums", "missing", "too loud", "not loud enough"};
 	return KEYS[status];
 }
 

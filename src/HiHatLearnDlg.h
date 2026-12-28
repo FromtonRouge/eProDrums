@@ -31,6 +31,7 @@
 #include <memory>
 #include <vector>
 
+class LearnScore;
 class MidiMessage;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -133,6 +134,7 @@ private:
 	QLabel*						_pLabelTitle;
 	QLabel*						_pLabelText;
 	QLabel*						_pLabelHint;
+	LearnScore*					_pScore;
 	QProgressBar*				_pProgress;
 	QCheckBox*					_pCheckBoxAllSlots;
 	QDoubleSpinBox*				_pSpinBoxTempo;

@@ -21,6 +21,7 @@
 #include "FlamLearnDlg.h"
 #include "EProPlot.h"
 #include "Icons.h"
+#include "LearnScore.h"
 #include "MidiMessage.h"
 #include "MidiSession.h"
 #include "Pad.h"
@@ -83,7 +84,7 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 	_lastTime(0)
 {
 	setWindowTitle(tr("Learn the flams: %1").arg(padName));
-	resize(620, 560);
+	resize(620, 660);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->addWidget(new PadLabel(padName, color, this));
 
@@ -102,6 +103,8 @@ FlamLearnDlg::FlamLearnDlg(Metronome* pMetronome, int padType, const QString& pa
 	_pLabelText->setAlignment(Qt::AlignTop|Qt::AlignLeft);
 	_pLabelText->setMinimumHeight(4*fontMetrics().lineSpacing()); // The plot does not move
 	pLayout->addWidget(_pLabelText);
+	_pScore = new LearnScore(this);
+	pLayout->addWidget(_pScore);
 
 	_pProgress = new QProgressBar(this);
 	_pProgress->setObjectName("progress");
@@ -222,8 +225,13 @@ void FlamLearnDlg::onMetronomeRunning(bool state)
 
 void FlamLearnDlg::onBeat(int, int type, int source)
 {
-	if (MidiSession::getBeatType(type)==MidiSession::BEAT_WEAK || source!=MidiSession::SOURCE_METRONOME || (_step!=STEP_COUNT_FLAMS && _step!=STEP_COUNT_ROLL))
+	if (MidiSession::getBeatType(type)==MidiSession::BEAT_WEAK || source!=MidiSession::SOURCE_METRONOME || (_step!=STEP_COUNT_FLAMS && _step!=STEP_COUNT_ROLL && _step!=STEP_FLAMS))
 	{
+		return;
+	}
+	if (_step==STEP_FLAMS)
+	{
+		_pScore->setBeat(_beat++%BEAT_COUNT, 2*_learnMetronome.getHalfBeat());
 		return;
 	}
 
@@ -329,6 +337,18 @@ void FlamLearnDlg::setStep(Step step)
 	_pButtonApply->setVisible(step==STEP_RESULT);
 	_pButtonApply->setDefault(step==STEP_RESULT);
 	_pButtonStart->setDefault(step==STEP_READY);
+	if (step==STEP_RESULT)
+	{
+		_pScore->clear();
+	}
+	else
+	{
+		_pScore->setPattern(step==STEP_COUNT_ROLL || step==STEP_ROLL ? LearnScore::ROLL : LearnScore::FLAMS, _padType);
+	}
+	if (step==STEP_COUNT_FLAMS || (step==STEP_FLAMS && _pMetronome->isRunning())) // The roll has its own speed
+	{
+		_pScore->setBeat(0, 0); // The first note to play
+	}
 	showInstructions();
 	showProgress();
 	showPoints();

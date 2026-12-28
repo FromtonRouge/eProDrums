@@ -71,14 +71,15 @@ public:
 	/// What was played, enough to know the grade
 	struct Played
 	{
-		Played(): count(0), right(0), extraCount(0), tempo(0), passCount(0) {}
+		Played(): count(0), right(0), extraCount(0), restCount(0), tempo(0), passCount(0) {}
 
 		int getPercent() const;
 		bool hasTooManyExtras(const ExerciseGoal& goal) const;
 
-		int		count;		///< Notes
+		int		count;		///< Notes, and hits on the rests: each one is an error, like a missing note
 		int		right;
 		int		extraCount;	///< Hits which are not in the score
+		int		restCount;	///< The ones on the rests. Not in the statistics
 		double	tempo;
 		int		passCount;	///< Complete ones, in a row
 	};
@@ -126,6 +127,12 @@ public:
 	 */
 	static std::pair<int, int> findPassage(const Score& score, int firstBar, int lastBar);
 
+	/// @return This tempo, then the next ones until the goal, in the order of the advice
+	static std::vector<int> getTempos(double tempo, double goalTempo);
+
+	/// @return Tempo to play now after this result of the whole exercise
+	static int getNextTempo(const ExerciseGoal& goal, const Played& played);
+
 	/// @return Measure of the drawing, from 0
 	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
 
@@ -154,7 +161,7 @@ public:
 
 private:
 	QString getBarsText(int firstBar, int lastBar) const;
-	void readBars(const ExerciseTake& take, const ScoreMatcher::Report& report);
+	void readBars(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits, const ScoreMatcher::Report& report);
 	void findWorkBars();
 	void findAdvice(const ScoreMatcher::Report& report);
 	void findNext();
