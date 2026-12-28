@@ -40,6 +40,12 @@ namespace
 {
 	const char* const VERSION("2.26.0"); // Last stable version known to work: the second number is even
 	const int SIZE(46); // MB
+
+	/// Folder in the archive
+	QString getFolderName()
+	{
+		return QString("lilypond-%1").arg(VERSION);
+	}
 }
 
 QString LilypondDlg::getArchiveName()
@@ -104,6 +110,7 @@ LilypondDlg::~LilypondDlg()
 		_pProcess->disconnect(this);
 		_pProcess->kill();
 		_pProcess->waitForFinished(2000);
+		QDir(QDir(Lilypond::getDownloadDir()).filePath(getFolderName())).removeRecursively(); // Not complete
 	}
 	if (!_archive.fileName().isEmpty())
 	{
@@ -202,6 +209,9 @@ void LilypondDlg::extract()
 	{
 		_pProcess->deleteLater();
 		_pProcess = nullptr;
+		QFile marker(QDir(Lilypond::getDownloadDir()).filePath(getFolderName()+'/'+Lilypond::getDownloadMarker()));
+		bRight = bRight && marker.open(QIODevice::WriteOnly) && marker.write(getArchiveName().toLatin1())>0;
+		marker.close();
 		if (!bRight || Lilypond().getProgram().isEmpty())
 		{
 			fail(tr("The downloaded file can't be opened."));

@@ -49,12 +49,17 @@ namespace
 		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 	}
 
+	/// @param marker File that must be in the folder, empty if there is none
 	/// @return The program in a folder lilypond-*, the last version if there are several ones
-	QString findIn(const QString& directory)
+	QString findIn(const QString& directory, const QString& marker=QString())
 	{
 		const QDir dir(directory);
 		for (const QString& name : dir.entryList({"lilypond*"}, QDir::Dirs, QDir::Name | QDir::Reversed | QDir::IgnoreCase))
 		{
+			if (!marker.isEmpty() && !dir.exists(name+'/'+marker))
+			{
+				continue;
+			}
 			for (const char* pBin : {"bin", "usr/bin"})
 			{
 				const QString path = dir.filePath(QString("%1/%2/%3").arg(name, pBin, PROGRAM));
@@ -121,13 +126,18 @@ QString Lilypond::getDownloadDir()
 	return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("lilypond");
 }
 
+QString Lilypond::getDownloadMarker()
+{
+	return "complete.txt";
+}
+
 QString Lilypond::getProgram() const
 {
 	if (!_path.isEmpty() && QFileInfo(_path).isFile())
 	{
 		return _path;
 	}
-	QString path = findIn(getDownloadDir());
+	QString path = findIn(getDownloadDir(), getDownloadMarker());
 	if (path.isEmpty())
 	{
 		path = QStandardPaths::findExecutable("lilypond");

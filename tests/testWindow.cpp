@@ -55,6 +55,8 @@
 #include "MidiDevicesWidget.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
+#include "Lilypond.h"
+#include "LilypondDlg.h"
 #include "ScoreView.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
@@ -90,6 +92,7 @@
 #include <QtGui/QWheelEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
@@ -3584,6 +3587,83 @@ TEST(window, "an exercise takes the place of the graph, its hits follow the sett
 	pList->setCurrentRow(1);
 	pList->setCurrentRow(0); // The result is not lost
 	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
+}
+
+TEST(window, "LilyPond can't be downloaded, or only a part of it")
+{
+	const QDir dir(Lilypond::getDownloadDir());
+	CHECK(dir.path().contains("eProDrumsTests"));
+	struct Cleaner
+	{
+		~Cleaner()
+		{
+			QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::DefaultProxy));
+			QDir(Lilypond::getDownloadDir()).removeRecursively();
+			Test::isDialogExpected() = false;
+		}
+	} cleaner;
+	Test::isDialogExpected() = true;
+
+	// Not complete: another one is used, or none
+	const QString folder = "lilypond-9.0.0";
+	CHECK(dir.mkpath(folder+"/bin"));
+	for (const char* pName : {"lilypond", "lilypond.exe"})
+	{
+		QFile program(dir.filePath(folder+"/bin/"+pName));
+		CHECK(program.open(QIODevice::WriteOnly));
+	}
+	CHECK(!Lilypond().getProgram().contains(folder));
+	QFile marker(dir.filePath(folder+'/'+Lilypond::getDownloadMarker()));
+	CHECK(marker.open(QIODevice::WriteOnly));
+	CHECK(Lilypond().getProgram().contains(folder));
+
+	// No network
+	quint16 port = 0;
+	{
+		QTcpServer server;
+		CHECK(server.listen(QHostAddress::LocalHost));
+		port = server.serverPort();
+	}
+	QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", port));
+	const auto wait = [](int ms) {QEventLoop loop; QTimer::singleShot(ms, &loop, &QEventLoop::quit); loop.exec();};
+	const auto countArchives = [&dir]() {return QDir(dir.path()).entryList({"*.zip", "*.gz"}, QDir::Files).size();};
+	QString error;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&error]()
+	{
+		if (QMessageBox* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+		{
+			error = pBox->text();
+			pBox->close();
+		}
+	});
+	timer.start(20);
+	{
+		LilypondDlg dialog(nullptr);
+		dialog.show();
+		QPushButton* pDownload = dialog.findChild<QPushButton*>("buttonDownload");
+		pDownload->click();
+		CHECK(!pDownload->isEnabled());
+		for (int i=0; i<300 && error.isEmpty(); ++i) {wait(20);}
+		CHECK(error.contains("can't be downloaded"));
+		wait(20);
+		CHECK(pDownload->isEnabled() && dialog.isVisible()); // It can be tried again
+		CHECK_EQUAL(int(countArchives()), 0);
+	}
+
+	// Cancelled while it waits for the site
+	QTcpServer server;
+	CHECK(server.listen(QHostAddress::LocalHost));
+	QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", server.serverPort()));
+	{
+		LilypondDlg dialog(nullptr);
+		dialog.show();
+		dialog.findChild<QPushButton*>("buttonDownload")->click();
+		wait(100);
+		CHECK_EQUAL(int(countArchives()), 1);
+		dialog.reject();
+	}
+	CHECK_EQUAL(int(countArchives()), 0);
 }
 
 TEST(window, "a score on the full screen")
