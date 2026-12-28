@@ -252,6 +252,16 @@ void ScoreView::setSelection(int firstBar, int lastBar)
 	}
 }
 
+void ScoreView::showBar(int bar)
+{
+	const std::vector<Score::Measure>& bars = _pPlayer->getScore().getDrawnMeasures();
+	if (_pRenderer && bar>=0 && !bars.empty())
+	{
+		_lastSystem = -1;
+		showSystem(getSystem(std::max(0., bars[std::min(bar, int(bars.size())-1)].begin)));
+	}
+}
+
 void ScoreView::setMessage(const QString& text, const QString& button)
 {
 	_message = text;
@@ -264,12 +274,9 @@ void ScoreView::setReportVisible(bool state, bool bScroll)
 {
 	_bReport = state;
 	updateReport();
-	const int bar = _pReport->getReport().firstWorkBar;
-	if (state && bScroll && bar>=0)
+	if (state && bScroll)
 	{
-		const Score& score = _pPlayer->getScore();
-		_lastSystem = -1;
-		showSystem(getSystem(std::max(0., score.getDrawnMeasures()[std::min(bar, int(score.getDrawnMeasures().size())-1)].begin)));
+		showBar(_pReport->getReport().firstWorkBar);
 	}
 	viewport()->update();
 }
@@ -496,6 +503,9 @@ void ScoreView::updateLayout()
 	}
 	const int width = std::max(1, std::min(viewWidth-2*(margin+padding), maxWidth));
 	const int height = qCeil(viewBox.height()*width/viewBox.width());
+	const double oldScale = _scale;
+	const int oldTop = _top;
+	const int scroll = verticalScrollBar()->value();
 	_scale = width/viewBox.width();
 	_left = (viewWidth-width-2*padding)/2;
 
@@ -535,6 +545,10 @@ void ScoreView::updateLayout()
 	verticalScrollBar()->setPageStep(viewport()->height());
 	verticalScrollBar()->setSingleStep(40);
 	verticalScrollBar()->setRange(0, std::max(0, _top+height+2*margin+padding-viewport()->height()));
+	if (scroll>oldTop && oldScale>0 && oldScale!=_scale)
+	{
+		verticalScrollBar()->setValue(_top+qRound((scroll-oldTop)*_scale/oldScale)); // The same bars stay at the top
+	}
 	viewport()->update();
 }
 
@@ -755,7 +769,8 @@ void ScoreView::paintEvent(QPaintEvent*)
 			const double begin = std::max(0., score.getMeasures()[measure].begin);
 			bars.insert(ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON)));
 		}
-		if (_firstBar<0 || _lastBar>=0 || *bars.begin()!=_firstBar) // Not everything until the end
+		// Not everything until the end. With a D.C. the first bar is not always the first one of the drawing
+		if (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure)
 		{
 			for (const int bar : bars) {drawBars(painter, bar, bar, COLOR_PRACTICE);}
 		}

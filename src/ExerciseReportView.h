@@ -68,7 +68,8 @@ public:
 	const Commands& getCommands() const {return _commands;}
 
 	/// The Exercises tab is visible: it has the same buttons for the next exercise and to play again
-	void setTabVisible(bool state);
+	/// @param tempo Chosen in the tab: to play again at this tempo, the button of the tab is enough
+	void setTab(bool bVisible, int tempo);
 
 	/// @param text Of the button to play when the user has chosen some bars, empty for the whole exercise
 	void setPlayText(const QString& text);
@@ -100,7 +101,8 @@ private:
 	bool			_bReady;		///< See showReady()
 	QString			_nextTitle;
 	Commands		_commands;
-	bool			_bTab;			///< See setTabVisible()
+	bool			_bTab;			///< See setTab()
+	int				_tabTempo;
 	QString			_playText;
 	QLabel*			_pLabelPercent;
 	QLabel*			_pLabelVerdict;

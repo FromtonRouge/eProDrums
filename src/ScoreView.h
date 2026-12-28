@@ -91,6 +91,9 @@ public:
 	 * @param lastBar -1: until the end
 	 */
 	void setSelection(int firstBar, int lastBar);
+
+	/// Moves the score if this bar is not visible
+	void showBar(int bar);
 	int getFirstBar() const {return _firstBar;}
 	int getLastBar() const {return _lastBar;}
 

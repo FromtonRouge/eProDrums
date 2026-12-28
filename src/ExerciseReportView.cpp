@@ -179,7 +179,8 @@ private:
 
 ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_bReady(false),
-	_bTab(false)
+	_bTab(false),
+	_tabTempo(0)
 {
 	setObjectName("exerciseReport");
 	setFrameShape(QFrame::StyledPanel);
@@ -393,9 +394,10 @@ void ExerciseReportView::setCommands(const Commands& commands)
 	updateButtons();
 }
 
-void ExerciseReportView::setTabVisible(bool state)
+void ExerciseReportView::setTab(bool bVisible, int tempo)
 {
-	_bTab = state;
+	_bTab = bVisible;
+	_tabTempo = tempo;
 	updateButtons();
 }
 
@@ -407,7 +409,7 @@ void ExerciseReportView::setPlayText(const QString& text)
 
 bool ExerciseReportView::isAgainVisible() const
 {
-	return !_bTab || (_playText.isEmpty() && (_report.againTempo>0 || _report.againPassCount>1));
+	return !_bTab || (_playText.isEmpty() && ((_report.againTempo>0 && _report.againTempo!=_tabTempo) || _report.againPassCount>1));
 }
 
 void ExerciseReportView::updateButtons()

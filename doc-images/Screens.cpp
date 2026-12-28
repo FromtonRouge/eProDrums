@@ -43,6 +43,7 @@
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
 #include "MidiSession.h"
+#include "ScoreView.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -81,6 +82,7 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollBar>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
@@ -1295,6 +1297,9 @@ namespace
 		pFullScreen->showNormal();
 		pFullScreen->resize(1280, 720);
 		wait(300);
+		pFullScreen->findChild<QToolButton*>("buttonCloseReport")->click();
+		pFullScreen->findChild<ScoreView*>()->verticalScrollBar()->setValue(0); // With the legend
+		wait(100);
 		writer.save("screen-exercises-full-screen.png", pFullScreen->grab().toImage());
 		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
 		wait(100);

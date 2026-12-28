@@ -290,6 +290,11 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(&_timerCopy, &QTimer::timeout, this, &Exercises::saveCopy);
 
 	const QString TITLE = tr("Exercises");
+	connect(_pWidget, &ExercisesWidget::signalTempoChanged, this, [this](int tempo)
+	{
+		_pView->getReportView()->setTab(isTabVisible(), tempo);
+		updateCommands();
+	});
 	connect(_pWidget, &ExercisesWidget::signalExerciseChosen, this, [this, TITLE](int id)
 	{
 		const QString& error = select(id);
@@ -2201,7 +2206,7 @@ void Exercises::updateReport(bool bScroll)
 	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode;
 	const bool bTab = isTabVisible();
 	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
-	pReport->setTabVisible(bTab);
+	pReport->setTab(bTab, _pWidget->getTempo());
 	const ExerciseList::Node* pNext = findNode(getNext());
 	const QString nextTitle = pNext ? pNext->name : QString();
 	if (bFinished && !_bReportClosed)

@@ -3214,6 +3214,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		{
 			w.showScore(true);
 		}
+		_pExercises->getView()->showBar(firstBar<0 ? -1 : firstBar-offset);
 	}
 	if (!center.isEmpty() || bZone)
 	{

@@ -6341,6 +6341,13 @@ TEST(exerciseflow, "the first bar is chosen with a click on the score")
 	CHECK(pView->getFirstBar()==-1 && pPlay->text().startsWith("Play the Exercise"));
 	bench.use("show_view", {{"from_bar", 2}, {"to_bar", 3}});
 	CHECK(pView->getFirstBar()==1 && pView->getLastBar()==2);
+	const int lastBar = int(rPlayer.getScore().getDrawnMeasures().size());
+	bench.use("show_view", {{"from_bar", lastBar}});
+	CHECK(pView->viewport()->rect().contains(pView->getBarRect(lastBar-1).center().toPoint())); // It is visible
+	const double top = pView->getBarRect(lastBar-1).top()/pView->viewport()->height();
+	bench.pWindow->resize(bench.pWindow->width()+300, bench.pWindow->height());
+	bench.wait(30);
+	CHECK(pView->getBarRect(lastBar-1).top()<pView->viewport()->height() && top<1);
 	bench.refuse("show_view", {{"from_bar", 9999}});
 	bench.refuse("show_view", {{"from_bar", 3}, {"to_bar", 2}});
 	bench.use("show_view", {{"from_bar", -1}});
@@ -6377,6 +6384,15 @@ TEST(exerciseflow, "the buttons are not twice in the window, and the bar of the 
 	CHECK(pResult->text().contains("% right") && !pResult->text().contains("Goal"));
 	CHECK_EQUAL(pNext->font().bold(), pReport->getReport().next==ExerciseReport::NEXT_EXERCISE);
 	CHECK(pNext->text().contains("hit: Ride"));
+
+	// Play Again: only if it is not what the tab does
+	const int againTempo = pReport->getReport().againTempo;
+	QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+	CHECK(againTempo>0);
+	pTempo->setValue(againTempo);
+	CHECK(isHidden("buttonReportAgain") && pPlay->text().contains("hit: Snare"));
+	pTempo->setValue(againTempo-10);
+	CHECK(!isHidden("buttonReportAgain") && !pPlay->text().contains("hit: Snare"));
 
 	// Another tab: the report has all its buttons
 	bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->hide();
