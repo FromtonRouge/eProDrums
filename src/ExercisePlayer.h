@@ -93,6 +93,7 @@ signals:
 	void signalScoreChanged();
 	void signalStateChanged();
 	void signalReportChanged();
+	void signalRhythmChanged(); ///< While playing, see getRhythm()
 
 public:
 	enum State
@@ -141,6 +142,9 @@ public:
 	bool isPlaying() const {return _state==COUNTING || _state==PLAYING;}
 	Position getPosition() const;
 
+	/// Tempo and time signature of the measure being played
+	const Rhythm& getRhythm() const {return _rhythm;}
+
 	/// Only some measures are played
 	bool isPractice() const {return _take.isPractice();}
 
@@ -168,6 +172,8 @@ private slots:
 
 private:
 	int getNow() const;
+	int getMeasure(double now) const;			///< From 1, 0 for the count
+	Rhythm createRhythm(int measure) const;		///< Without the choices of the user
 	RhythmProgram createProgram(const Rhythm& userRhythm) const;
 	int getScoreMeasure(int measure) const;		///< Index in the score, the count is like the first one
 	double getTheoreticalTime(int measure) const;
@@ -197,6 +203,7 @@ private:
 	PatternFunction		_getPattern;
 	int					_passCount;
 	int					_startedPasses;	///< Their notes are expected
+	Rhythm				_rhythm;
 	std::vector<double>	_measures;		///< Times of the first beats, the count included
 	std::vector<ScoreMatcher::Hit> _hits;
 	ScoreMatcher::Report _report;

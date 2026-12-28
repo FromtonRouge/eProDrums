@@ -34,6 +34,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -165,6 +166,7 @@ public:
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
 	bool isSourceChanged() const;
 
+	/// Only from the bar chosen by the user if there is one, see ScoreView::setSelection()
 	void play(int tempo, int repeatCount);
 
 	/// Only some measures of the performance, several times
@@ -243,6 +245,9 @@ public:
 	/// @return Changes for the slot, empty if nothing is better with the hits of the last result
 	SettingsProposal findHiHatSettings();
 
+	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
+	void setTabVisible(bool state);
+
 	/// The settings of the slot have changed: the hits of the last result are converted again
 	void refresh();
 
@@ -269,7 +274,9 @@ private:
 		QString	name;
 		Score	texts;
 		QString	includeDir;
-		bool	bProvided;
+		bool	bTrusted;
+		int		id;
+		bool	bOpened;	///< The user has opened this file, and looks at another exercise meanwhile
 	};
 
 	/// Asked to the user, who has accepted it or not
@@ -318,17 +325,32 @@ private:
 
 	void updateList();
 	void updateResults();
-	void updateReport();
+	void updateReport(bool bScroll=true);
+	void updateSelection();
+	void updateCommands();
+
+	bool isTabVisible() const;
+	std::pair<int, int> getSelectedMeasures() const;
 	void recordAttempt(const ExerciseReport& report, qint64 id);
 	void openStatistics();
 	void work();
 	void playAgain();
 	void setDrumCommands(bool state);
 	void onDrumHit(const MidiMessage& message);
+	void showProgress(const QString& name);
 	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
 	void finishSelection(const QString& error);
-	void cancelSelection(const QString& reason);
-	void drawCurrent(bool bTrusted=false);
+	void cancelSelection(const QString& reason, bool bContinue=false);
+	void drawCurrent();
+	void onDrawn(const Score& score, const QString& error);
+	void drawLater(const ExerciseList::Node& node);
+	void cancelScore();
+	void updateDrawn();
+	bool isTrusted(const ExerciseList::Node& node) const;
+
+	/// @return true if the score of the current exercise is being drawn
+	bool isCurrentDrawn() const;
+	bool isDrawnInBackground(int id) const;
 	void setListModified(bool state=true);
 	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
 	int getAssistantFolder();
@@ -370,6 +392,8 @@ private:
 	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
 	size_t				_drawingIndex;
 	QStringList			_notDrawn;
+	bool				_bSkipped;				///< The current one of these scores is cancelled
+	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
 	ExercisePlayer		_player;
 	McpServer			_server;
 	int					_port;
@@ -406,6 +430,7 @@ private:
 	Statistics			_statistics;
 	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
 	bool				_bReportClosed;		///< By the user
+	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
 	QTimer				_timerCommands;		///< The pads can be used as buttons until the end
 	QElapsedTimer		_lastHit;			///< Or end of the exercise

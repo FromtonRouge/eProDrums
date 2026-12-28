@@ -21,10 +21,14 @@
 
 #pragma once
 
+#include <QtCore/QPoint>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
 class ExercisePlayer;
 class ExercisesWidget;
+class QFrame;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -33,6 +37,7 @@ class ScoreView;
 
 /**
  * The score on the whole screen, to read it from the drum kit. The view comes from the main window and goes back to it.
+ * The buttons are over the score, only when the mouse moves.
  */
 class ScoreWindow : public QWidget
 {
@@ -50,16 +55,31 @@ public:
 	/// On the screen of the main window
 	void open(ScoreView* pView);
 
+	/// Time without a move of the mouse before the buttons disappear, in ms
+	static const int BAR_TIME = 2000;
+
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
+
 protected:
 	virtual void closeEvent(QCloseEvent* pEvent);
+	virtual void hideEvent(QHideEvent* pEvent);
+	virtual void resizeEvent(QResizeEvent* pEvent);
 
 private:
 	void updateControls();
+	void placeBar();
+	void showBar();
+	void hideBar();
+	void onBarTimeout();
 
 private:
 	ExercisePlayer*		_pPlayer;
 	ExercisesWidget*	_pWidget;
+	QPointer<ScoreView>	_pView;			///< Null if the window is not visible
 	QVBoxLayout*		_pLayout;
+	QFrame*				_pBar;
+	QTimer				_timerBar;
+	QPoint				_mouse;			///< On the screen
 	QPushButton*		_pButtonPlay;
 	QPushButton*		_pButtonPrevious;
 	QPushButton*		_pButtonNext;

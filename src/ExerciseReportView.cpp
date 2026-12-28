@@ -178,7 +178,8 @@ private:
 };
 
 ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
-	_bReady(false)
+	_bReady(false),
+	_bTab(false)
 {
 	setObjectName("exerciseReport");
 	setFrameShape(QFrame::StyledPanel);
@@ -289,13 +290,15 @@ QPixmap ExerciseReportView::createIcon(ExerciseReport::Grade grade, int size, do
 	QPixmap pixmap(QSize(size, size)*ratio);
 	pixmap.setDevicePixelRatio(ratio);
 	pixmap.fill(Qt::transparent);
-	if (grade==ExerciseReport::NOT_PLAYED)
-	{
-		return pixmap;
-	}
 	QPainter painter(&pixmap);
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.scale(size/16., size/16.);
+	if (grade==ExerciseReport::NOT_PLAYED) // An empty circle
+	{
+		painter.setPen(QPen(getColor(grade), 1.5));
+		painter.drawEllipse(QRectF(1.75, 1.75, 12.5, 12.5));
+		return pixmap;
+	}
 	painter.setPen(Qt::NoPen);
 	painter.setBrush(getColor(grade));
 	painter.drawEllipse(QRectF(1, 1, 14, 14));
@@ -326,7 +329,7 @@ void ExerciseReportView::showReport(const ExerciseReport& report, const std::vec
 	const ExerciseReport::Played& played = report.played;
 	_pLabelPercent->setText(toHtmlColor(report.grade, QString("<span style=\"font-size:x-large\"><b>%1 %</b></span>").arg(played.getPercent())));
 	_pLabelVerdict->setText(toHtmlColor(report.grade, "<b>"+report.verdict.toHtmlEscaped()+"</b>"));
-	QString text = report.bPractice ? tr("%1 of %2, at %3 bpm").arg(report.getWorkText(), report.title).arg(qRound(played.tempo)) : tr("%1 at %2 bpm").arg(report.title).arg(qRound(played.tempo));
+	QString text = report.bPractice ? tr("%1 of %2, at %3 bpm").arg(report.getPlayedText(), report.title).arg(qRound(played.tempo)) : tr("%1 at %2 bpm").arg(report.title).arg(qRound(played.tempo));
 	text += tr(": %1 notes of %2.").arg(played.right).arg(played.count);
 	_pLabelText->setText(report.bPractice ? text : text+" "+tr("Goal: %1").arg(report.goal.toText()));
 	_pBarStrip->setBars(report.bars);
@@ -390,6 +393,23 @@ void ExerciseReportView::setCommands(const Commands& commands)
 	updateButtons();
 }
 
+void ExerciseReportView::setTabVisible(bool state)
+{
+	_bTab = state;
+	updateButtons();
+}
+
+void ExerciseReportView::setPlayText(const QString& text)
+{
+	_playText = text;
+	updateButtons();
+}
+
+bool ExerciseReportView::isAgainVisible() const
+{
+	return !_bTab || (_playText.isEmpty() && (_report.againTempo>0 || _report.againPassCount>1));
+}
+
 void ExerciseReportView::updateButtons()
 {
 	const auto setButton = [](QPushButton* pButton, const QString& text, const QString& pad, bool bBest)
@@ -406,16 +426,21 @@ void ExerciseReportView::updateButtons()
 		setButton(_pButtonWork, tr("Work on %1 at %2 bpm").arg(_report.getWorkText()).arg(_report.workTempo), _commands.work, _report.next==ExerciseReport::NEXT_WORK);
 	}
 	QString again = _bReady ? tr("Play") : _report.bPractice ? tr("Play the Whole Exercise") : tr("Play Again");
-	if (_report.againTempo>0)
+	if (!_playText.isEmpty())
+	{
+		again = _playText;
+	}
+	else if (_report.againTempo>0)
 	{
 		again = tr("%1 at %2 bpm").arg(again).arg(_report.againTempo);
 	}
-	if (_report.againPassCount>1)
+	if (_playText.isEmpty() && _report.againPassCount>1)
 	{
 		again += tr(", x %1").arg(_report.againPassCount);
 	}
 	setButton(_pButtonAgain, again, _commands.again, _report.next==ExerciseReport::NEXT_AGAIN);
-	_pButtonNext->setVisible(!_nextTitle.isEmpty());
+	_pButtonAgain->setVisible(isAgainVisible());
+	_pButtonNext->setVisible(!_bTab && !_nextTitle.isEmpty());
 	_pButtonNext->setToolTip(_nextTitle.toHtmlEscaped().prepend("<p>").append("</p>"));
 	setButton(_pButtonNext, tr("Next Exercise"), _commands.next, _report.next==ExerciseReport::NEXT_EXERCISE);
 }

@@ -111,6 +111,7 @@ namespace
 			"M8.5 9.5a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z M12 9.5a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z M15.5 9.5a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", ORANGE};
 		case Icons::PREVIOUS: return {"", NONE, "M6 5.5v13", BLUE, "M18.5 5v14l-10-7z", BLUE};
 		case Icons::NEXT: return {"", NONE, "M18 5.5v13", BLUE, "M5.5 5v14l10-7z", BLUE};
+		case Icons::WAIT: return {"M7.5 4v3.5l4.5 4.5l4.5-4.5v-3.5z M7.5 20v-3.5l4.5-4.5l4.5 4.5v3.5z", ORANGE, "M6 4h12 M6 20h12", ORANGE, "M8.5 19.5h7v-1.5l-3.5-2.5l-3.5 2.5z", ORANGE};
 		default: return {"", NONE, "", NONE, "", NONE};
 		}
 	}

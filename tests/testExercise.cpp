@@ -732,6 +732,14 @@ TEST(report, "the bars with the errors, and the advice")
 	CHECK(ExerciseReport::findMeasures(repeated, 1, 2)==std::make_pair(2, 3));
 	CHECK(ExerciseReport::findMeasures(repeated, 5, 5)==std::make_pair(-1, -1));
 
+	// From a bar chosen by the user, with the repeats
+	CHECK(ExerciseReport::findPassage(repeated, 0, -1)==std::make_pair(0, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 1, -1)==std::make_pair(1, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 1, 1)==std::make_pair(1, 1));
+	CHECK(ExerciseReport::findPassage(repeated, 1, 2)==std::make_pair(1, 3));
+	CHECK(ExerciseReport::findPassage(repeated, 7, -1)==std::make_pair(-1, -1));
+	CHECK(ExerciseReport::findPassage(repeated, -1, -1)==std::make_pair(-1, -1));
+
 	// The incomplete measure of the beginning has no number
 	const Score pickup = createBeat(2, QByteArray(), "pickup 0.25\n");
 	const ExerciseReport first = createReport(createTake(pickup), {}, createGoal(90, 120));
@@ -887,4 +895,30 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 	CHECK(!statistics.open(dir.path()).isEmpty()); // A folder
 	CHECK(QFileInfo(dir.path()).isDir());
+}
+
+TEST(report, "a long passage has its own bars to work on")
+{
+	ExerciseTake take = createTake(createBeat(10));
+	take.firstMeasure = 2;
+	take.lastMeasure = 9;
+	for (int i=0; i<8; ++i) {take.expected[i].padType = Pad::UNKNOWN;} // The first two bars are not played
+	const ExerciseReport report = createReport(take, {16, 17, 18, 19}, createGoal(95, 120));
+	CHECK(report.bPractice && !report.isShortPractice());
+	CHECK(!report.getPlayedText().isEmpty() && report.getPlayedText().startsWith("Bars "));
+	CHECK(report.firstWorkBar>=0 && report.lastWorkBar-report.firstWorkBar<=1);
+	CHECK(report.next==ExerciseReport::NEXT_WORK && report.againTempo==0);
+	CHECK(createReport(take, {}, createGoal(90, 120)).grade==ExerciseReport::DONE);
+}
+
+TEST(exercise, "the voices without a staff are on the same one")
+{
+	const QString voices = "<<\n\\new DrumVoice { \\voiceOne \\drummode { sn4 << hhc sn >> } }\n\\new DrumVoice { \\voiceTwo \\drummode { bd4 bd } }\n>>";
+	const QString source = Score::complete(voices, 100, 3, 4);
+	CHECK_EQUAL(int(source.count("\\new DrumStaff")), 1);
+	CHECK(source.contains("\\time 3/4") && source.contains("\\tempo 4 = 100") && source.count("<<")==source.count(">>"));
+	for (const QString& complete : {"\\new DrumStaff "+voices, "\\score { "+voices+" }", voices+" "+voices, QString("\\new DrumVoice \\drummode { sn4 }")})
+	{
+		CHECK_EQUAL(Score::complete(complete, 100, 4, 4).toStdString(), complete.toStdString());
+	}
 }

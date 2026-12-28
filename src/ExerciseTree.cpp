@@ -41,7 +41,7 @@
 
 namespace
 {
-	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED};
+	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED, ROLE_PROVIDED};
 	enum Column {COLUMN_NAME, COLUMN_RESULT, COLUMN_COUNT};
 	const int ICON_SIZE(16);
 	const int BAR_HEIGHT(3);
@@ -213,7 +213,8 @@ void ExerciseTree::addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& 
 		QTreeWidgetItem* pItem = new QTreeWidgetItem(pParent, QStringList(pNode->name));
 		pItem->setData(0, ROLE_ID, pNode->id);
 		pItem->setData(0, ROLE_FOLDER, pNode->bFolder);
-		pItem->setIcon(0, Icons::get(pNode->bFolder ? Icons::OPEN : pNode->provided.isEmpty() ? Icons::TEMPLATE : Icons::DRUM));
+		pItem->setData(0, ROLE_PROVIDED, !pNode->provided.isEmpty());
+		updateIcon(pItem);
 		pItem->setToolTip(0, (pNode->path.isEmpty() ? pNode->name : pNode->name+"\n"+QDir::toNativeSeparators(pNode->path)).toHtmlEscaped().replace('\n', "<br>").prepend("<p>").append("</p>"));
 		pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | (pNode->bFolder ? Qt::ItemIsDropEnabled : Qt::NoItemFlags));
 		pItem->setData(0, ROLE_TEXT, toSearchText(pNode->bFolder ? pNode->name : pNode->name+"\n"+pNode->getTexts().instructions));
@@ -447,6 +448,24 @@ void ExerciseTree::setCurrentExercise(int id)
 		setCurrentItem(nullptr); // The user can choose it again
 	}
 	updateFonts();
+}
+
+void ExerciseTree::updateIcon(QTreeWidgetItem* pItem) const
+{
+	pItem->setIcon(0, Icons::get(isFolder(pItem) ? Icons::OPEN : _drawn.count(getId(pItem))>0 ? Icons::WAIT : pItem->data(0, ROLE_PROVIDED).toBool() ? Icons::DRUM : Icons::TEMPLATE));
+}
+
+void ExerciseTree::setDrawnExercises(const std::set<int>& ids)
+{
+	const QSignalBlocker blocker(this);
+	std::set<int> changedIds = _drawn;
+	changedIds.insert(ids.begin(), ids.end());
+	_drawn = ids;
+	for (const int id : changedIds)
+	{
+		if (QTreeWidgetItem* pItem = findItem(id)) {updateIcon(pItem);}
+	}
+	viewport()->update();
 }
 
 void ExerciseTree::updateFonts()

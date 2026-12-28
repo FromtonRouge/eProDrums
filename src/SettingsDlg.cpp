@@ -182,7 +182,7 @@ void SettingsDlg::createAssistantPage()
 	QWidget* pPage = new QWidget(this);
 	pPage->setObjectName("pageAssistant");
 	QVBoxLayout* pLayout = new QVBoxLayout(pPage);
-	QLabel* pLabel = new QLabel(tr("An assistant on this computer (Claude, Gemini...) can use eProDrums with the MCP protocol: exercises, sessions, metronome, settings... "
+	QLabel* pLabel = new QLabel(tr("An assistant on this computer (Claude, ChatGPT, Gemini...) can use eProDrums with the MCP protocol: exercises, sessions, metronome, settings... "
 			"It can't change your settings or your files without your agreement."), this);
 	pLabel->setWordWrap(true);
 	pLayout->addWidget(pLabel);

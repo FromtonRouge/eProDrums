@@ -22,6 +22,7 @@
 
 #include "ExercisePlayer.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QTimer>
 #include <QtGui/QPixmap>
 #include <QtWidgets/QAbstractScrollArea>
@@ -31,6 +32,7 @@
 #include <vector>
 
 class ExerciseReportView;
+class QLabel;
 class QPrinter;
 class QPushButton;
 class QSvgRenderer;
@@ -49,6 +51,17 @@ signals:
 	/// The score must be added to the list, see setAddVisible()
 	void signalAdd();
 
+	/// The user does not want to wait, see showProgress()
+	void signalCancel();
+
+	/// See setSelection()
+	void signalSelectionChanged();
+
+	void signalFullScreenChanged();
+
+	/// The report is displayed or hidden, or its height has changed
+	void signalReportChanged();
+
 public:
 	explicit ScoreView(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
 	virtual ~ScoreView();
@@ -58,16 +71,38 @@ public:
 
 	/// The drawing uses the whole width, but the next lines stay visible
 	void setFullScreen(bool state);
+	bool isFullScreen() const {return _bFullScreen;}
+
+	/// On the full screen, the mouse disappears when it does not move
+	void setMouseHidden(bool state);
 
 	/// Displayed only if there is no score
 	/// @param text Empty for the default one
 	/// @param button Under the text, empty if there is none
 	void setMessage(const QString& text, const QString& button);
 
+	/// A score is being drawn: in the center, with the time and a button to cancel, even if there is a score
+	/// @param text Empty when it is finished
+	void showProgress(const QString& text);
+
+	/**
+	 * Where the user wants to begin: they click on a bar, and with Shift on the last one. It disappears with another score.
+	 * @param firstBar Index in the drawing, -1 for the whole score
+	 * @param lastBar -1: until the end
+	 */
+	void setSelection(int firstBar, int lastBar);
+	int getFirstBar() const {return _firstBar;}
+	int getLastBar() const {return _lastBar;}
+
+	/// @return Place of a bar in the window, null if it does not exist
+	QRectF getBarRect(int bar) const;
+
 	/// Under the score
 	ExerciseReportView* getReportView() const {return _pReport;}
-	void setReportVisible(bool state);
+	/// @param bScroll The bars to work on must be visible
+	void setReportVisible(bool state, bool bScroll=true);
 	bool isReportVisible() const {return _bReport;}
+	int getReportHeight() const {return viewportMargins().bottom();}
 
 	/// "This score is not in the pack", above the score
 	void setAddVisible(bool state);
@@ -87,6 +122,10 @@ protected:
 	virtual void paintEvent(QPaintEvent* pEvent);
 	virtual void resizeEvent(QResizeEvent* pEvent);
 	virtual bool viewportEvent(QEvent* pEvent);
+	virtual void mousePressEvent(QMouseEvent* pEvent);
+	virtual void mouseMoveEvent(QMouseEvent* pEvent);
+	virtual void mouseReleaseEvent(QMouseEvent* pEvent);
+	virtual void mouseDoubleClickEvent(QMouseEvent* pEvent);
 
 private:
 	/// One line of the drawing
@@ -102,7 +141,14 @@ private:
 	void updateLayout();
 	void updateButton();
 	void updateReport();
+	void createProgress();
+	void updateProgress();
 	void drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const;
+	void drawSelection(QPainter& rPainter) const;
+	int getBarAt(const QPointF& position) const;	///< -1 if there is none, or if the user plays
+	void setHoveredBar(int bar);
+	int getMargin() const;							///< Around the paper, in pixels
+	int getPadding() const;							///< In the paper
 	int getSystem(double drawnMoment) const;
 	QRectF toView(const QRectF& rect) const;	///< From the drawing
 	const QPixmap& getColoredNote(int index, ScoreMatcher::Status status);
@@ -113,6 +159,11 @@ private:
 	ExercisePlayer*					_pPlayer;
 	QString							_message;
 	QPushButton*					_pButton;
+	QFrame*							_pProgress;
+	QLabel*							_pLabelProgress;
+	QLabel*							_pLabelElapsed;
+	QTimer							_timerElapsed;
+	QElapsedTimer					_elapsed;
 	QFrame*							_pAdd;
 	bool							_bAdd;
 	ExerciseReportView*				_pReport;
@@ -129,4 +180,9 @@ private:
 	bool							_bLiveColors;
 	bool							_bFullScreen;
 	int								_lastSystem;
+	int								_firstBar;	///< See setSelection()
+	int								_lastBar;
+	int								_hoveredBar;
+	int								_pressedBar;
+	bool							_bDragged;	///< The user chooses several bars
 };

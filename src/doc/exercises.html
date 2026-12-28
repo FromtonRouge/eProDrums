@@ -19,13 +19,24 @@
 <li>Click on <b>Play the Exercise</b>. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
 <li><b>Next</b> and <b>Previous</b> open the other exercises, in the order of the pack.</li>
 </ol>
-<p>The metronome uses the tempo and the time signature of the exercise, then it goes back to your own ones. The <b>clicks</b> are yours: sounds, volume, and pattern for this time signature. If you change them in the <a href="graph-sessions.html">metronome</a> during an exercise, you hear it at once. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+<p>During the exercise, the <a href="graph-sessions.html">metronome</a> shows the tempo and the time signature of the exercise. You can't change them there, and your own ones come back at the end. The <b>clicks</b> are yours: sounds, volume, and pattern for this time signature. You can change them during an exercise, and you hear it at once. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+
+<h3><a name="first-bar"></a>Begin at any bar</h3>
+<p>A song is long, and you want to play its end:</p>
+<ul>
+<li><b>Click on a bar</b> of the score. A blue mark shows it, and the button becomes <b>Play from Bar 23</b>. After the count, the exercise goes from this bar to the end.</li>
+<li><b>Shift+click</b> on another bar, or drag the mouse over several bars: only this <b>passage</b> is played, as many times as you have chosen beside the tempo.</li>
+<li>Click again on the first bar to remove the mark. It also disappears when you open another exercise.</li>
+</ul>
+<p>You have a result and a report as usual, but the color of the exercise in the list does not change: it is not played completely.</p>
 
 <h2><a name="full-screen"></a>Read the score from the drum kit</h2>
 <p>Press <b>F11</b>, or click on the button at the end of the time bar: the score takes the full screen, and the notes are larger. It moves by itself while you play.</p>
 <p align="center"><img src="images/screen-exercises-full-screen.png" alt="Score on the full screen, with its legend" /></p>
 <ul>
-<li>The buttons at the bottom are the ones of the tab: <b>Play the Exercise</b>, <b>Previous</b>, <b>Next</b> and the tempo. The key <b>Space</b> starts and stops the exercise.</li>
+<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo, stop, and leave the full screen. They disappear after two seconds, and the score does not move.</li>
+<li>Between two exercises, a small panel shows the goal and the pads to hit to play or to go on.</li>
+<li>The key <b>Space</b> starts and stops the exercise. The mouse wheel moves the score.</li>
 <li>Press <b>Esc</b> or F11 to go back to the main window.</li>
 <li>The small staff above the score is its <b>legend</b>: where each pad of this score is written.</li>
 </ul>
@@ -36,7 +47,7 @@
 <li><b>Bar by bar</b>: right notes of each bar. If one or two bars are much worse than the others, they are red in the score, and a button plays only these bars: more slowly, four times.</li>
 <li><b>Pads</b>: right notes, and time of your hits. <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
 <li><b>Your last attempts</b>: right notes in %, with the tempo under each bar.</li>
-<li>The button in bold is the best next step.</li>
+<li>The button in bold is the best next step. It can be in the <b>Exercises</b> tab: <b>Play the Exercise</b> and <b>Next</b> are not repeated in the report when you see this tab.</li>
 </ul>
 <h3><a name="colors"></a>The colors in the list</h3>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
@@ -140,7 +151,7 @@
 <p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">pack</a>. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
-<li>A score is drawn the first time that you open it: it takes about two seconds. The drawing is then kept on your computer.</li>
+<li>A score is drawn the first time that you open it: it takes about two seconds, and up to one minute for a whole song. The exercise is in the pack at once, with an hourglass. You can open another one meanwhile: the drawing goes on. It is then kept on your computer.</li>
 <li>To never wait, draw them in advance: right-click on the folders, <b>Draw the Scores of This Folder</b> or <b>Draw All the Scores</b>. A progress bar shows where it is. You can do something else meanwhile, and nothing is drawn while you play.</li>
 <li>The time signature and the tempo can change in the score: the metronome follows them. The tempo that you choose is the one of the beginning, the other ones change in the same proportion.</li>
 <li>If there are several scores in the file, only the longest one is used.</li>
@@ -165,12 +176,14 @@
 <p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Open...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
 
 <h2><a name="assistant"></a>Connect an assistant</h2>
-<p>An assistant like Claude or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
+<p>An assistant like Claude, ChatGPT or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
 <ol>
 <li>Open <b>Edit</b>, <b>Settings</b>, page <b>Assistant</b>, and check <b>Connect an assistant</b>. Its address is displayed under it: <code>http://127.0.0.1:47800/mcp</code></li>
 <li>Give this address to your assistant, only once. It must run on the same computer and know the protocol <b>MCP</b> (streamable HTTP). For example, in a terminal:
 <pre>claude mcp add --transport http eprodrums http://127.0.0.1:47800/mcp
-gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
+codex mcp add eprodrums --url http://127.0.0.1:47800/mcp
+gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
+<code>codex</code> is the one of OpenAI. In the ChatGPT application for the desktop, look at its page <b>Settings</b>, <b>MCP servers</b>: add a server with the type <b>Streamable HTTP</b> and this address.</li>
 <li>Tell your assistant what is wrong. LilyPond is needed: see <a href="#lilypond">above</a>.</li>
 </ol>
 <h3><a name="assistant-tools"></a>What it can do</h3>

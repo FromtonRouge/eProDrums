@@ -107,22 +107,38 @@ QString ExerciseReport::getGradeKey(Grade grade)
 	return KEYS[grade];
 }
 
+/// @param measure Of the performance
+static int getDrawnBar(const Score& score, int measure)
+{
+	return ExerciseReport::getBar(score, score.getDrawnMoment(std::max(0., score.getMeasures()[measure].begin)+10*EPSILON));
+}
+
+std::pair<int, int> ExerciseReport::findPassage(const Score& score, int firstBar, int lastBar)
+{
+	const int count = score.getMeasureCount();
+	int first = 0;
+	while (first<count && getDrawnBar(score, first)!=firstBar) {++first;}
+	if (firstBar<0 || first==count)
+	{
+		return std::make_pair(-1, -1);
+	}
+	int last = first;
+	while (last<count && getDrawnBar(score, last)!=lastBar) {++last;}
+	return std::make_pair(first, lastBar<0 ? count-1 : last<count ? last : first);
+}
+
 std::pair<int, int> ExerciseReport::findMeasures(const Score& score, int firstBar, int lastBar)
 {
-	const auto getDrawnBar = [&score](int measure)
-	{
-		return getBar(score, score.getDrawnMoment(std::max(0., score.getMeasures()[measure].begin)+10*EPSILON));
-	};
 	const int count = score.getMeasureCount();
 	int first = -1;
 	for (int measure=0; measure<count; ++measure)
 	{
-		if (getDrawnBar(measure)!=firstBar)
+		if (getDrawnBar(score, measure)!=firstBar)
 		{
 			continue;
 		}
 		int last = measure;
-		while (last+1<count && getDrawnBar(last+1)==firstBar+last+1-measure && firstBar+last+1-measure<=lastBar) {++last;}
+		while (last+1<count && getDrawnBar(score, last+1)==firstBar+last+1-measure && firstBar+last+1-measure<=lastBar) {++last;}
 		if (firstBar+last-measure==lastBar)
 		{
 			return std::make_pair(measure, last);
@@ -236,7 +252,7 @@ void ExerciseReport::readBars(const ExerciseTake& take, const ScoreMatcher::Repo
 void ExerciseReport::findWorkBars()
 {
 	const int errorCount = played.count-played.right;
-	if (bPractice)
+	if (isShortPractice())
 	{
 		if (!bars.empty())
 		{
@@ -272,14 +288,14 @@ void ExerciseReport::findWorkBars()
 	}
 }
 
-QString ExerciseReport::getWorkText() const
+QString ExerciseReport::getBarsText(int firstBar, int lastBar) const
 {
 	const auto getNumber = [this](int index)
 	{
 		const auto it = std::find_if(bars.begin(), bars.end(), [index](const Bar& bar) {return bar.index==index;});
 		return it==bars.end() ? index+1 : it->number;
 	};
-	return firstWorkBar==lastWorkBar ? tr("Bar %1").arg(getNumber(firstWorkBar)) : tr("Bars %1-%2").arg(getNumber(firstWorkBar)).arg(getNumber(lastWorkBar));
+	return firstBar==lastBar ? tr("Bar %1").arg(getNumber(firstBar)) : tr("Bars %1-%2").arg(getNumber(firstBar)).arg(getNumber(lastBar));
 }
 
 void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
@@ -305,7 +321,7 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 			advice << tr("%1: none of the %2 notes is right. Look at this pad in the graph when you hit it.").arg(Pad::DICT_NAMES[pad.first]).arg(pad.second.count);
 		}
 	}
-	if (!bPractice && firstWorkBar>=0)
+	if (!isShortPractice() && firstWorkBar>=0)
 	{
 		int count = 0;
 		for (const Bar& bar : bars) {count += bar.index>=firstWorkBar && bar.index<=lastWorkBar ? bar.count-bar.right : 0;}
@@ -376,6 +392,12 @@ void ExerciseReport::findNext()
 {
 	const int percent = played.getPercent();
 	const bool bRight = percent>=goal.right;
+	if (bPractice && !isShortPractice())
+	{
+		workTempo = limitTempo(std::round(played.tempo*WORK_TEMPO/TEMPO_STEP)*TEMPO_STEP);
+		next = !bRight && firstWorkBar>=0 ? NEXT_WORK : NEXT_AGAIN;
+		return;
+	}
 	if (bPractice)
 	{
 		workTempo = limitTempo(bRight ? played.tempo+TEMPO_STEP : percent<MIN_ALMOST ? played.tempo-SLOWER_STEP : played.tempo);

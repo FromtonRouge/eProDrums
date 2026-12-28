@@ -78,6 +78,9 @@ public:
 	bool isListed(int id) const {return _listed.count(id)>0;}
 	bool isEmpty() const {return _listed.empty();}	///< No exercise is visible
 
+	/// Their score is being drawn
+	void setDrawnExercises(const std::set<int>& ids);
+
 	/// What can be done with the selection
 	struct Selection
 	{
@@ -111,6 +114,7 @@ protected:
 private:
 	void addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& folder);
 	void updateFonts();
+	void updateIcon(QTreeWidgetItem* pItem) const;
 
 	/// Also in the tab, if it is too small for the whole list
 	void showItem(QTreeWidgetItem* pItem);
@@ -130,4 +134,5 @@ private:
 	QStringList				_words;			///< Of the filter
 	StateFilter				_stateFilter;
 	std::set<int>			_listed;		///< Visible exercises
+	std::set<int>			_drawn;			///< See setDrawnExercises()
 };

@@ -63,6 +63,8 @@ public:
 		DONE
 	};
 
+	static const int MAX_PRACTICE_BARS = 4; ///< See isShortPractice()
+
 	/// Less is TO_WORK_ON, in %
 	static const int MIN_ALMOST = 70;
 
@@ -106,11 +108,23 @@ public:
 	/// @return true if the attempt counts for the exercise
 	bool isComplete() const {return bHits && !bPractice && played.passCount>0;}
 
+	/// Some bars to repeat, not a long passage chosen by the user
+	bool isShortPractice() const {return bPractice && int(bars.size())<=MAX_PRACTICE_BARS;}
+
 	/// @return "Bar 5" or "Bars 5-6", for the bars to work on
-	QString getWorkText() const;
+	QString getWorkText() const {return getBarsText(firstWorkBar, lastWorkBar);}
+
+	/// @return Same thing for the bars which were played
+	QString getPlayedText() const {return bars.empty() ? QString() : getBarsText(bars.front().index, bars.back().index);}
 
 	/// @return First and last measures of the performance where these bars of the drawing are played for the first time
 	static std::pair<int, int> findMeasures(const Score& score, int firstBar, int lastBar);
+
+	/**
+	 * @param lastBar -1: until the end
+	 * @return First and last measures of the performance from this bar of the drawing, with the repeats. -1 if it is not played
+	 */
+	static std::pair<int, int> findPassage(const Score& score, int firstBar, int lastBar);
 
 	/// @return Measure of the drawing, from 0
 	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
@@ -139,6 +153,7 @@ public:
 	Next					next;			///< Best thing to do now
 
 private:
+	QString getBarsText(int firstBar, int lastBar) const;
 	void readBars(const ExerciseTake& take, const ScoreMatcher::Report& report);
 	void findWorkBars();
 	void findAdvice(const ScoreMatcher::Report& report);

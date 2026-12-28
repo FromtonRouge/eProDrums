@@ -67,6 +67,8 @@ namespace
 
 ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWidget(pParent),
 	_pPlayer(pPlayer),
+	_bPlayBest(false),
+	_bNextBest(false),
 	_current(ExerciseList::ROOT),
 	_bBusy(false)
 {
@@ -446,13 +448,13 @@ void ExercisesWidget::createFilter()
 	pLayout->addWidget(_pEditSearch, 1);
 	_pComboBoxState = new QComboBox(this);
 	_pComboBoxState->setObjectName("comboBoxState");
-	_pComboBoxState->addItem(tr("All"), int(ExerciseTree::ALL));
+	_pComboBoxState->addItem(Icons::get(Icons::DRUM), tr("All"), int(ExerciseTree::ALL));
 	const auto addState = [this](const QString& text, ExerciseReport::Grade grade, ExerciseTree::StateFilter filter)
 	{
 		_pComboBoxState->addItem(QIcon(ExerciseReportView::createIcon(grade, 16, devicePixelRatioF())), text, int(filter));
 	};
 	addState(tr("To work on"), ExerciseReport::ALMOST, ExerciseTree::TO_WORK_ON);
-	_pComboBoxState->addItem(tr("Not played yet"), int(ExerciseTree::NOT_PLAYED));
+	addState(tr("Not played yet"), ExerciseReport::NOT_PLAYED, ExerciseTree::NOT_PLAYED);
 	addState(tr("Done"), ExerciseReport::DONE, ExerciseTree::DONE);
 	_pComboBoxState->setToolTip(tr("State of the exercises. To work on: red or orange"));
 	_pComboBoxState->setFocusPolicy(Qt::StrongFocus);
@@ -508,9 +510,52 @@ void ExercisesWidget::setNeighbors(const QString& previous, const QString& next)
 	updateNeighbors();
 }
 
+void ExercisesWidget::setPlayText(const QString& text)
+{
+	_playText = text;
+	updatePlay();
+	emit signalPlayTextChanged();
+}
+
+QString ExercisesWidget::getPlayText() const
+{
+	return _playText.isEmpty() ? tr("Play the Exercise") : _playText;
+}
+
+void ExercisesWidget::setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest)
+{
+	_playPad = playPad;
+	_nextPad = nextPad;
+	_bPlayBest = bPlayBest;
+	_bNextBest = bNextBest;
+	updatePlay();
+}
+
+void ExercisesWidget::updatePlay()
+{
+	const auto setButton = [this](QPushButton* pButton, const QString& text, const QString& pad, bool bBest)
+	{
+		pButton->setText(pad.isEmpty() ? text : text+"  ("+tr("hit: %1").arg(pad)+")");
+		QFont buttonFont = font();
+		buttonFont.setBold(bBest);
+		pButton->setFont(buttonFont);
+	};
+	const bool bPlaying = _pPlayer->isPlaying();
+	setButton(_pButtonPlay, bPlaying ? tr("Stop") : getPlayText(), bPlaying ? QString() : _playPad, _bPlayBest && !bPlaying);
+	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
+	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
+	setButton(_pButtonNext, tr("Next"), bPlaying ? QString() : _nextPad, _bNextBest && !bPlaying);
+}
+
+void ExercisesWidget::setGoal(const QString& text)
+{
+	_goal = text;
+	_pLabelResult->setText(_resultText.isEmpty() ? _goal : _resultText);
+}
+
 void ExercisesWidget::updateNeighbors()
 {
-	const bool bEnabled = !_pPlayer->isPlaying() && !_bBusy;
+	const bool bEnabled = !_pPlayer->isPlaying();
 	_pButtonPrevious->setEnabled(bEnabled && !_previousName.isEmpty());
 	_pButtonPrevious->setToolTip(_previousName.toHtmlEscaped());
 	_pButtonNext->setEnabled(bEnabled && !_nextName.isEmpty());
@@ -692,7 +737,7 @@ int ExercisesWidget::getRepeatCount() const
 
 QString ExercisesWidget::getResultText() const
 {
-	return _pLabelResult->text();
+	return _resultText;
 }
 
 void ExercisesWidget::togglePlay()
@@ -792,11 +837,13 @@ void ExercisesWidget::onScoreChanged()
 void ExercisesWidget::onStateChanged()
 {
 	const bool bPlaying = _pPlayer->isPlaying();
-	_pButtonPlay->setText(bPlaying ? tr("Stop") : tr("Play the Exercise"));
-	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
-	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
+	updatePlay();
 	_pButtonPrint->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
-	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pButtonFolder, _pButtonList, _pSourceChanged, _pButtonEdit, _pEditSearch, _pComboBoxState})
+	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pButtonFolder, _pButtonEdit, _pEditSearch, _pComboBoxState})
+	{
+		pWidget->setEnabled(!bPlaying); // The user can do something else while a score is drawn
+	}
+	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pButtonList, _pSourceChanged})
 	{
 		pWidget->setEnabled(!bPlaying && !_bBusy);
 	}
@@ -812,7 +859,7 @@ void ExercisesWidget::updateReport()
 	const ScoreMatcher::Report& report = _pPlayer->getReport();
 	if (report.all.count==0)
 	{
-		_pLabelResult->setText(_pPlayer->isPlaying() && !_pPlayer->isCompared() ? tr("Click on Start to compare your hits with the score.") : QString());
+		_resultText = _pPlayer->isPlaying() && !_pPlayer->isCompared() ? tr("Click on Start to compare your hits with the score.") : QString();
 	}
 	else
 	{
@@ -829,9 +876,10 @@ void ExercisesWidget::updateReport()
 		addError(report.counts[ScoreMatcher::REMOVED], tr("removed by the settings: %1"));
 		addError(report.counts[ScoreMatcher::MISSING], tr("no hit: %1"));
 		addError(int(report.extraHits.size()), tr("extra hits: %1"));
-		_pLabelResult->setText(tr("<b>%1 % right</b> (%2 of %3)").arg(100.*report.all.right/report.all.count, 0, 'f', 0).arg(report.all.right).arg(report.all.count)
-				+(errors.isEmpty() ? QString() : "<br>"+errors.join(", ")));
+		_resultText = tr("<b>%1 % right</b> (%2 of %3)").arg(100.*report.all.right/report.all.count, 0, 'f', 0).arg(report.all.right).arg(report.all.count)
+				+(errors.isEmpty() ? QString() : "<br>"+errors.join(", "));
 	}
+	setGoal(_goal);
 
 	_pTable->setRowCount(int(report.pads.size()));
 	const int height = _pTable->horizontalHeader()->sizeHint().height()+_pTable->verticalHeader()->length()+2*_pTable->frameWidth();

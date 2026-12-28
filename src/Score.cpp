@@ -680,8 +680,40 @@ QString Score::findProgram(const QString& source)
 	return match.hasMatch() ? match.captured() : QString();
 }
 
+/// @return true if everything is between the first << and the last >>
+static bool isOneGroup(const QString& source)
+{
+	int depth = 0;
+	for (int i=0; i+1<source.size(); ++i)
+	{
+		const QString symbol = source.mid(i, 2);
+		if (symbol=="<<" || symbol==">>")
+		{
+			depth += symbol=="<<" ? 1 : -1;
+			++i;
+			if (depth==0)
+			{
+				return i==source.size()-1;
+			}
+		}
+		else if (depth==0)
+		{
+			return false;
+		}
+	}
+	return false;
+}
+
 QString Score::complete(const QString& source, double tempo, int beatCount, int beatUnit)
 {
+	// Only the voices: without a staff around them, LilyPond draws each one on its own staff
+	const QString voices = source.trimmed();
+	if (voices.contains("\\new DrumVoice") && !voices.contains(QRegularExpression("\\\\(score|header|book|DrumStaff)(?![A-Za-z])|DrumStaff|StaffGroup")) && isOneGroup(voices))
+	{
+		const QString signature = voices.contains("\\time") ? QString() : QString("\\time %1/%2 ").arg(beatCount).arg(beatUnit);
+		const QString speed = voices.contains("\\tempo") ? QString() : QString("\\tempo 4 = %1").arg(qRound(tempo));
+		return "\\version \"2.24.0\"\n\\score {\n  \\new DrumStaff <<\n    \\numericTimeSignature "+signature+speed+voices.mid(2)+"\n  \\layout { }\n}\n";
+	}
 	if (source.contains(QRegularExpression("\\\\(score|new|context|drummode|drums)(?![A-Za-z])")))
 	{
 		return source;

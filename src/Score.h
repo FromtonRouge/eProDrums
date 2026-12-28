@@ -141,7 +141,7 @@ public:
 	/// Reads the title and the instructions in the comments or in the header of the source
 	void readTexts();
 
-	/// @return A complete file if there are only the notes
+	/// @return A complete file if there are only the notes, or only the voices of one staff
 	static QString complete(const QString& source, double tempo, int beatCount, int beatUnit);
 
 private:

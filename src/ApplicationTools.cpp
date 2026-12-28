@@ -2699,7 +2699,7 @@ void ApplicationTools::addPlayTools()
 		Exercises::createSchema(QJsonObject{{"name", text("Name in list_exercises")}, {"id", integer("Instead of the name, if several exercises have the same one")}, {"path", text("Complete path of a file")},
 			{"folder", integer("With a path: id of the folder in list_exercises, the first level by default")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openExercise(arguments, reply);});
 
-	add("play_exercise", "Starts the current exercise, as the button Play the Exercise: one measure of count, then the user plays. Only when the user has said that they are ready. "
+	add("play_exercise", "Starts the current exercise, as the button Play the Exercise: one measure of count, then the user plays. Only when the user has said that they are ready. If some bars are marked on the score (marked_bars in get_state, see show_view), only these bars are played. "
 		"Without the drum kit, only the score moves with the metronome.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -2744,7 +2744,7 @@ void ApplicationTools::addPlayTools()
 					rWidget.setRepeatCount(times);
 					_pExercises->play(tempo, times);
 				}
-				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"hits_compared", rPlayer.isEngineRunning()}, {"last_event", _pExercises->getServer().getLastEvent()},
+				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isEngineRunning()}, {"last_event", _pExercises->getServer().getLastEvent()},
 					{"next", "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
 			}
 		});
@@ -2900,7 +2900,7 @@ void ApplicationTools::openExercise(const QJsonObject& arguments, const Reply& r
 	}
 	// The user can have to answer: a score can contain a program, and LilyPond can be missing
 	later(0, [this, path, folder]() {_pExercises->open({path}, folder);});
-	reply(QJsonObject{{"state", "opening"}, {"next", "A score takes a few seconds. Call get_state: the new exercise is there, or open_window tells that the user must answer a question."}}, QString());
+	reply(QJsonObject{{"state", "opening"}, {"next", "The exercise is in the pack at once, then LilyPond draws its score: some seconds, a minute for a long song. Call get_state: exercise_state tells if it is ready, or open_window tells that the user must answer a question."}}, QString());
 }
 
 void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Reply& reply)
@@ -3117,11 +3117,13 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 void ApplicationTools::addViewTools()
 {
 	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "exercises", "undo", "logs"});
-	add("show_view", "Changes what the main window shows. The curves and the lanes of the graph are settings: see graph in list_settings.",
+	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"center", choice({"graph", "score"})},
+			{"center", choice({"lanes", "classic", "score", "graph"}, "The three buttons under the graph. lanes: a line for each pad, classic: all the pads together, graph: the last one of these two")},
 			{"full_screen", boolean("The score on the full screen, to read it from the drum kit. false: back to the main window")},
+			{"from_bar", integer("Marks this bar on the score: the button Play and play_exercise then begin there, until the end. Same numbers as on the score, -1 removes the mark. The user does the same thing with a click")},
+			{"to_bar", integer("With from_bar: only this passage is played")},
 			{"from_ms", integer("Graph: begin of the displayed zone, same times as in read_session")},
 			{"to_ms", integer("Graph: end of the displayed zone")},
 			{"tab", choice(DOCKS, "Shows this tab in front of the other ones")},
@@ -3165,10 +3167,20 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	const bool bZone = arguments.contains("from_ms") || arguments.contains("to_ms");
 	const int begin = arguments["from_ms"].toInt(-1);
 	const int end = arguments["to_ms"].toInt(begin+1000*w._pSettings->getCurveWindowLength());
+	const bool bMark = arguments.contains("from_bar") || arguments.contains("to_bar");
+	const Score& score = _pExercises->getPlayer().getScore();
+	const int offset = score.isEmpty() ? 0 : ExerciseReport::getBarNumber(score, 0);
+	const int firstBar = arguments["from_bar"].toInt(-1);
+	const int lastBar = arguments["to_bar"].toInt(-1);
 	QString error;
-	if (!center.isEmpty() && center!="graph" && center!="score")
+	if (bMark && firstBar!=-1 && (score.isEmpty() || firstBar<offset || firstBar-offset>=int(score.getDrawnMeasures().size()) || (arguments.contains("to_bar") && lastBar<firstBar)))
 	{
-		error = "\"center\" must be graph or score.";
+		error = "from_bar and to_bar must be bars of the score which is displayed.";
+	}
+	const bool bGraph = QStringList({"lanes", "classic", "graph"}).contains(center);
+	if (!center.isEmpty() && !bGraph && center!="score")
+	{
+		error = "\"center\" must be lanes, classic, score or graph.";
 	}
 	for (const QString& name : {tab, hiddenTab})
 	{
@@ -3181,7 +3193,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		error = "from_ms must be before to_ms.";
 	}
-	if (arguments["full_screen"].toBool() && (bZone || center=="graph" || _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	if (arguments["full_screen"].toBool() && (bZone || bGraph || _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
 	{
 		error = "Only a score can be on the full screen: use show_exercise or open_exercise before.";
 	}
@@ -3195,8 +3207,20 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		w.resetLayout();
 	}
+	if (bMark)
+	{
+		_pExercises->getView()->setSelection(firstBar<0 ? -1 : firstBar-offset, lastBar<0 ? -1 : lastBar-offset);
+		if (center.isEmpty() && !bZone)
+		{
+			w.showScore(true);
+		}
+	}
 	if (!center.isEmpty() || bZone)
 	{
+		if (center=="lanes" || center=="classic")
+		{
+			w.setGraphLanes(center=="lanes");
+		}
 		w.showScore(center=="score" && !bZone);
 	}
 	if (arguments.contains("full_screen"))
@@ -3226,7 +3250,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		}
 	}
 	const QwtInterval interval = w.findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom).interval();
-	reply(QJsonObject{{"center", w._pGrapSubWindow->isHidden() ? "score" : "graph"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
+	reply(QJsonObject{{"center", w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
 }
 
 void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply& reply)

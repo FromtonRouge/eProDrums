@@ -246,6 +246,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_environment(environment),
 	_player(pMetronome, pEngine),
 	_drawingIndex(0),
+	_bSkipped(false),
 	_port(McpServer::DEFAULT_PORT),
 	_pWidget(new ExercisesWidget(&_player, pParent)),
 	_pView(new ScoreView(&_player, pParent)),
@@ -265,6 +266,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bPlaying(false),
 	_pEngine(pEngine),
 	_bReportClosed(false),
+	_bTabVisible(false),
 	_bReady(false)
 {
 	_player.setPatternFunction(_environment.getPattern);
@@ -321,8 +323,8 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalMarkDone, this, [this, TITLE](const std::vector<int>& ids, bool bDone) {showError(TITLE, setDone(ids, bDone));});
 	connect(_pWidget, &ExercisesWidget::signalReset, this, &Exercises::resetDialog);
-	connect(_pWidget, &ExercisesWidget::signalUndo, this, [this, TITLE]() {showError(TITLE, undo());});
-	connect(_pWidget, &ExercisesWidget::signalRedo, this, [this, TITLE]() {showError(TITLE, redo());});
+	connect(_pWidget, &ExercisesWidget::signalUndo, this, [this, TITLE]() {showError(TITLE, _undoStack.canUndo() ? undo() : QString());});
+	connect(_pWidget, &ExercisesWidget::signalRedo, this, [this, TITLE]() {showError(TITLE, _undoStack.canRedo() ? redo() : QString());});
 	connect(_pWidget, &ExercisesWidget::signalNext, this, [this]() {goTo(getNext());});
 	connect(_pWidget, &ExercisesWidget::signalPrevious, this, [this]() {goTo(getPrevious());});
 	connect(_pWidget, &ExercisesWidget::signalFilterChanged, this, &Exercises::updateNeighbors);
@@ -376,6 +378,13 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		{
 			action();
 		}
+	});
+	connect(_pView, &ScoreView::signalCancel, this, &Exercises::cancelScore);
+	connect(_pView, &ScoreView::signalSelectionChanged, this, &Exercises::updateSelection);
+	connect(_pView, &ScoreView::signalFullScreenChanged, this, [this]()
+	{
+		updateReport(false);
+		setDrumCommands(_timerCommands.isActive() || (_pView->isFullScreen() && _player.getState()==ExercisePlayer::READY));
 	});
 	const bool bColors = _environment.pSettings->value(KEY_COLORS, true).toBool();
 	_pWidget->setLiveColors(bColors);
@@ -686,7 +695,14 @@ QString Exercises::select(int id, const Callback& callback)
 	{
 		return error;
 	}
-	cancelSelection(tr("Another exercise was selected."));
+	if (_drawnId==id) // It goes on
+	{
+		finishSelection(tr("This exercise was selected again."));
+		_selectionCallback = callback;
+		emit signalShown();
+		return QString();
+	}
+	cancelSelection(tr("Another exercise was selected."), true);
 
 	_bReportClosed = false;
 	_bReady = false;
@@ -743,7 +759,14 @@ void Exercises::setMessage(const QString& text, const QString& button, const std
 {
 	_message = text;
 	_messageAction = action;
+	_pView->showProgress(QString());
 	_pView->setMessage(text, button);
+}
+
+void Exercises::showProgress(const QString& name)
+{
+	setMessage(tr("Drawing \"%1\"...").arg(name));
+	_pView->showProgress(_message);
 }
 
 /// @param error Empty if the score is shown
@@ -761,12 +784,19 @@ void Exercises::finishSelection(const QString& error)
 	}
 }
 
-void Exercises::cancelSelection(const QString& reason)
+/// @param bContinue The user looks at something else: the score of a file is still drawn, but the ones of the pack can wait
+void Exercises::cancelSelection(const QString& reason, bool bContinue)
 {
 	if (_drawnId!=ExerciseList::ROOT)
 	{
+		const ExerciseList::Node* pNode = findNode(_drawnId);
 		_drawnId = ExerciseList::ROOT;
 		_lilypond.cancel();
+		if (bContinue && pNode && !pNode->path.isEmpty())
+		{
+			drawLater(*pNode);
+		}
+		updateDrawn();
 	}
 	setMessage(QString());
 	Callback callback;
@@ -777,12 +807,16 @@ void Exercises::cancelSelection(const QString& reason)
 	}
 }
 
+bool Exercises::isTrusted(const ExerciseList::Node& node) const
+{
+	return !node.provided.isEmpty() || _trustedIds.count(node.id)>0 || _environment.pSettings->value(KEY_TRUST, false).toBool();
+}
+
 /**
  * The exercises only contain the text of the score: LilyPond draws it the first time. Nothing is asked in a dialog, the user can look
  * at several exercises one after the other.
- * @param bTrusted The user accepts the program which is in the score
  */
-void Exercises::drawCurrent(bool bTrusted)
+void Exercises::drawCurrent()
 {
 	const ExerciseList::Node* pNode = getNode();
 	if (!pNode || !pNode->take.isEmpty() || !pNode->score.isEmpty() || _drawnId!=ExerciseList::ROOT)
@@ -795,21 +829,25 @@ void Exercises::drawCurrent(bool bTrusted)
 		return;
 	}
 	const Score texts = pNode->score;
-	const QString& program = pNode->provided.isEmpty() && !bTrusted && !_environment.pSettings->value(KEY_TRUST, false).toBool() ? Score::findProgram(texts.source) : QString();
+	const QString& program = isTrusted(*pNode) ? QString() : Score::findProgram(texts.source);
 	if (!program.isEmpty())
 	{
 		setMessage(tr("The score of \"%1\" contains a program, or reads another file:\n\n%2\n\nIt is usual in a LilyPond score, but this program can do anything on your computer. "
-				"Only draw the scores that you have written or that come from someone you trust.").arg(pNode->name, program), tr("Draw This Score"), [this]() {drawCurrent(true);});
+				"Only draw the scores that you have written or that come from someone you trust.").arg(pNode->name, program), tr("Draw This Score"), [this]()
+		{
+			_trustedIds.insert(_current);
+			drawCurrent();
+		});
 		finishSelection(_message);
 		return;
 	}
 	if (_lilypond.getProgram().isEmpty())
 	{
-		setMessage(tr("LilyPond draws the scores of the exercises. It is a free program, which is not on this computer yet."), tr("Install LilyPond..."), [this, bTrusted]()
+		setMessage(tr("LilyPond draws the scores of the exercises. It is a free program, which is not on this computer yet."), tr("Install LilyPond..."), [this]()
 		{
 			if (findLilypond())
 			{
-				drawCurrent(bTrusted);
+				drawCurrent();
 			}
 		});
 		finishSelection(_message);
@@ -817,26 +855,116 @@ void Exercises::drawCurrent(bool bTrusted)
 	}
 
 	const int id = _current;
-	setMessage(tr("LilyPond draws the score..."));
+	showProgress(pNode->name);
+	if (isDrawnInBackground(id))
+	{
+		return; // See drawNext()
+	}
 	_drawnId = id;
-	_lilypond.draw(texts.source, texts.title, texts.instructions, getIncludeDir(*pNode), [this, id, bTrusted](const Score& score, const QString& error)
+	updateDrawn();
+	_lilypond.draw(texts.source, texts.title, texts.instructions, getIncludeDir(*pNode), [this, id](const Score& score, const QString& error)
 	{
 		if (_drawnId!=id)
 		{
 			return; // Cancelled
 		}
 		_drawnId = ExerciseList::ROOT;
-		if (!error.isEmpty())
+		if (error.isEmpty())
 		{
-			setMessage(tr("LilyPond can't draw this score:\n\n%1").arg(error), tr("Try Again"), [this, bTrusted]() {drawCurrent(bTrusted);});
-			finishSelection(_message);
-			return;
+			ScoreCache::write(score);
 		}
-		ScoreCache::write(score);
-		findNode(id)->score = score;
-		_player.setScore(score);
-		finishSelection(QString());
+		onDrawn(score, error);
+		updateDrawn();
 	});
+}
+
+/// The score of the current exercise
+void Exercises::onDrawn(const Score& score, const QString& error)
+{
+	if (!error.isEmpty())
+	{
+		setMessage(tr("LilyPond can't draw this score:\n\n%1").arg(error), tr("Try Again"), [this]()
+		{
+			if (isSourceChanged()) // The user has corrected the file
+			{
+				showError(tr("Exercises"), drawAgain(_current));
+			}
+			else
+			{
+				drawCurrent();
+			}
+		});
+		finishSelection(_message);
+		return;
+	}
+	getNode()->score = score;
+	_player.setScore(score);
+	finishSelection(QString());
+}
+
+bool Exercises::isDrawnInBackground(int id) const
+{
+	return _folderLilypond.isRunning() && !_bSkipped && _drawingIndex<_drawings.size() && _drawings[_drawingIndex].id==id;
+}
+
+bool Exercises::isCurrentDrawn() const
+{
+	const ExerciseList::Node* pNode = getNode();
+	return pNode && pNode->take.isEmpty() && pNode->score.isEmpty() && (_drawnId==_current || isDrawnInBackground(_current));
+}
+
+/// Button Cancel in the place of the score
+void Exercises::cancelScore()
+{
+	if (!isCurrentDrawn())
+	{
+		_lilypond.cancel(); // See draw()
+		return;
+	}
+	if (_drawnId!=ExerciseList::ROOT)
+	{
+		_drawnId = ExerciseList::ROOT;
+		_lilypond.cancel();
+	}
+	else
+	{
+		_bSkipped = true;
+		_folderLilypond.cancel();
+	}
+	setMessage(tr("This score is not drawn."), tr("Draw This Score"), [this]() {drawCurrent();});
+	finishSelection(tr("The user has cancelled the drawing."));
+	updateDrawn();
+}
+
+/// In the background, after the other ones
+void Exercises::drawLater(const ExerciseList::Node& node)
+{
+	if (_drawings.empty())
+	{
+		_drawingIndex = 0;
+		_notDrawn.clear();
+	}
+	_drawings.push_back(Drawing{node.name, node.getTexts(), getIncludeDir(node), isTrusted(node), node.id, true});
+	updateDrawn();
+	QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
+}
+
+/// Icons of the list
+void Exercises::updateDrawn()
+{
+	std::set<int> ids;
+	if (_drawnId!=ExerciseList::ROOT)
+	{
+		ids.insert(_drawnId);
+	}
+	for (size_t i=_drawingIndex; i<_drawings.size(); ++i)
+	{
+		if (_drawings[i].bOpened)
+		{
+			ids.insert(_drawings[i].id);
+		}
+	}
+	_pWidget->setDrawnExercises(ids);
 }
 
 bool Exercises::isSourceChanged() const
@@ -1311,7 +1439,7 @@ QString Exercises::drawFolder(int id)
 	{
 		if (pFolder->contains(pNode))
 		{
-			_drawings.push_back(Drawing{pNode->name, pNode->getTexts(), getIncludeDir(*pNode), !pNode->provided.isEmpty()});
+			_drawings.push_back(Drawing{pNode->name, pNode->getTexts(), getIncludeDir(*pNode), isTrusted(*pNode), pNode->id, false});
 		}
 	}
 	if (_drawings.size()==count)
@@ -1330,9 +1458,15 @@ QString Exercises::drawFolder(int id)
 
 void Exercises::cancelDrawing()
 {
+	const bool bCurrent = _drawnId==ExerciseList::ROOT && isCurrentDrawn();
 	_drawings.clear();
 	_folderLilypond.cancel();
 	_pWidget->hideDrawing();
+	updateDrawn();
+	if (bCurrent) // The user looks at this one
+	{
+		drawCurrent();
+	}
 }
 
 /**
@@ -1344,15 +1478,14 @@ void Exercises::drawNext()
 	{
 		return;
 	}
-	const bool bTrusted = _environment.pSettings->value(KEY_TRUST, false).toBool();
 	for (; _drawingIndex<_drawings.size(); ++_drawingIndex)
 	{
 		const Drawing drawing = _drawings[_drawingIndex];
-		if (ScoreCache::contains(drawing.texts))
+		if (ScoreCache::contains(drawing.texts) || (drawing.bOpened && (drawing.id==_drawnId || !findNode(drawing.id))))
 		{
 			continue;
 		}
-		if (drawing.texts.source.isEmpty() || (!drawing.bProvided && !bTrusted && !Score::findProgram(drawing.texts.source).isEmpty()))
+		if (drawing.texts.source.isEmpty() || (!drawing.bTrusted && !Score::findProgram(drawing.texts.source).isEmpty()))
 		{
 			_notDrawn << drawing.name; // The question is asked when it is opened
 			continue;
@@ -1366,31 +1499,41 @@ void Exercises::drawNext()
 		_pWidget->showDrawing(tr("LilyPond draws the scores..."), int(_drawingIndex), count);
 		_folderLilypond.draw(drawing.texts.source, drawing.texts.title, drawing.texts.instructions, drawing.includeDir, [this, name=drawing.name](const Score& score, const QString& error)
 		{
+			const bool bSkipped = _bSkipped;
+			_bSkipped = false;
 			if (_drawings.empty())
 			{
 				return; // Cancelled
 			}
+			const ExerciseList::Node* pNode = getNode();
+			const bool bCurrent = pNode && pNode->id==_drawings[_drawingIndex].id && pNode->take.isEmpty() && pNode->score.isEmpty() && _drawnId==ExerciseList::ROOT;
+			++_drawingIndex;
 			if (error.isEmpty())
 			{
 				ScoreCache::write(score);
 			}
-			else
+			else if (!bSkipped && !bCurrent)
 			{
 				_notDrawn << name;
 			}
-			++_drawingIndex;
+			if (bCurrent && !bSkipped) // The user waits for this one
+			{
+				onDrawn(score, error);
+			}
+			updateDrawn();
 			QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
 		});
 		return;
 	}
 
-	const int right = int(_drawings.size())-int(_notDrawn.size());
+	const int right = int(std::count_if(_drawings.begin(), _drawings.end(), [](const Drawing& drawing) {return ScoreCache::contains(drawing.texts);}));
 	QString text = tr("Scores ready: %1.").arg(right);
 	if (!_notDrawn.isEmpty())
 	{
 		text += " "+tr("Not drawn, open them to see why: %1").arg(_notDrawn.mid(0, MAX_NAMES).join(", ")+(_notDrawn.size()>MAX_NAMES ? "..." : ""));
 	}
 	_drawings.clear();
+	updateDrawn();
 	_pWidget->showDrawingResult(text, _notDrawn.isEmpty());
 }
 
@@ -1429,30 +1572,48 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 	{
 		texts.title = title;
 	}
-	cancelSelection(tr("Another score is opened.")); // It is drawn after this one
-	_pWidget->setProgress(tr("LilyPond draws the score..."));
+	cancelSelection(tr("Another score is opened."), true); // It is drawn after this one
+	const QString progress = tr("Drawing \"%1\"...").arg(texts.title);
+	_pWidget->setProgress(progress);
+	_pView->showProgress(progress);
 	_lilypond.draw(source, texts.title, texts.instructions, includeDir, [this, tempo, repeatCount, target, callback](const Score& score, const QString& error)
 	{
 		_pWidget->setProgress(QString());
+		_pView->showProgress(QString());
 		if (!error.isEmpty())
 		{
 			callback(error);
 			drawCurrent();
 			return;
 		}
-		if (_player.isPlaying())
+		const bool bReplaced = target.replacedId!=ExerciseList::ROOT;
+		if (_player.isPlaying() && (!bReplaced || target.replacedId==_current))
 		{
 			callback(tr("Another exercise is being played."));
 			return;
 		}
 		QString addError;
-		if (ExerciseList::Node* pReplaced = target.replacedId==ExerciseList::ROOT ? nullptr : _list.find(target.replacedId))
+		if (bReplaced)
 		{
+			ExerciseList::Node* pReplaced = _list.find(target.replacedId);
+			if (!pReplaced) // Removed by the user meanwhile
+			{
+				callback(QString());
+				drawCurrent();
+				return;
+			}
 			keepResults(*pReplaced);
 			pReplaced->take = ExerciseTake();
 			pReplaced->setScore(score);
 			pReplaced->digest = target.digest;
 			setListModified();
+			if (target.replacedId!=_current) // The user has chosen another one meanwhile
+			{
+				updateResults();
+				callback(QString());
+				drawCurrent();
+				return;
+			}
 			addError = select(target.replacedId);
 		}
 		else
@@ -1543,6 +1704,7 @@ void Exercises::openNext()
 	if (_files.empty())
 	{
 		drawCurrent();
+		drawNext();
 		const QString errors = _fileErrors.join("\n\n");
 		_fileErrors.clear();
 		showError(tr("Open exercises"), errors);
@@ -1611,6 +1773,7 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 		source = QString::fromLatin1(data);
 	}
 	const QString& program = Score::findProgram(source);
+	bool bAccepted = false;
 	if (!program.isEmpty() && !_environment.pSettings->value(KEY_TRUST, false).toBool())
 	{
 		QMessageBox box(QMessageBox::Warning, tr("Open an exercise"), tr("The score %1 contains a program, or reads another file:\n\n%2\n\n"
@@ -1626,6 +1789,7 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 			callback(QString());
 			return;
 		}
+		bAccepted = true;
 		if (pCheckBox->isChecked())
 		{
 			_environment.pSettings->setValue(KEY_TRUST, true);
@@ -1640,7 +1804,46 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 	Target target = openedFile.target;
 	target.path = info.absoluteFilePath();
 	target.digest = ExerciseList::getDigest(data);
-	draw(Score::complete(source, _pWidget->getTempo(), 4, 4), info.completeBaseName(), QString(), info.absolutePath(), 0, 1, target, callback);
+	source = Score::complete(source, _pWidget->getTempo(), 4, 4);
+	ExerciseList::Node* pReplaced = target.replacedId==ExerciseList::ROOT ? nullptr : _list.find(target.replacedId);
+	if (pReplaced)
+	{
+		pReplaced->load();
+		if (!pReplaced->score.isEmpty()) // It stays visible if LilyPond can't draw the new one
+		{
+			draw(source, info.completeBaseName(), QString(), info.absolutePath(), 0, 1, target, [callback](const QString& error) {callback(error==Lilypond::getCancelText() ? QString() : error);});
+			return;
+		}
+	}
+
+	// The exercise is in the list at once. LilyPond draws it when all the files are read, see openNext()
+	Score texts;
+	texts.source = source;
+	texts.readTexts();
+	texts.title = texts.title.isEmpty() ? info.completeBaseName() : texts.title;
+	ExerciseList::Node::Ptr pNew(new ExerciseList::Node);
+	ExerciseList::Node& rNode = pReplaced ? *pReplaced : *pNew;
+	const int id = rNode.id;
+	rNode.score = texts;
+	rNode.digest = target.digest;
+	if (bAccepted)
+	{
+		_trustedIds.insert(id);
+	}
+	if (pReplaced)
+	{
+		setListModified();
+		callback(select(id));
+		return;
+	}
+	pNew->name = texts.title;
+	pNew->path = target.path;
+	const QString& error = add(std::move(pNew), target.folder, target.position);
+	if (error.isEmpty() && !_files.empty() && rNode.score.isEmpty())
+	{
+		drawLater(rNode); // The last one is displayed
+	}
+	callback(error);
 }
 
 void Exercises::print()
@@ -1734,10 +1937,40 @@ void Exercises::play(int tempo, int repeatCount)
 	{
 		pNode->repeatCount = repeatCount;
 	}
+	const std::pair<int, int> measures = getSelectedMeasures();
+	if (measures.first>=0)
+	{
+		practice(measures.first, measures.second, tempo, repeatCount);
+		return;
+	}
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
 	_player.start(tempo, repeatCount);
 	emit signalShown();
+}
+
+/// Of the performance, -1 for the whole score
+std::pair<int, int> Exercises::getSelectedMeasures() const
+{
+	const Score& score = _player.getScore();
+	const std::pair<int, int> measures = _pView->getFirstBar()<0 ? std::make_pair(-1, -1) : ExerciseReport::findPassage(score, _pView->getFirstBar(), _pView->getLastBar());
+	return measures.first==0 && measures.second==score.getMeasureCount()-1 ? std::make_pair(-1, -1) : measures;
+}
+
+void Exercises::updateSelection()
+{
+	const int first = _pView->getFirstBar();
+	const int last = _pView->getLastBar();
+	QString text;
+	if (first>=0)
+	{
+		const Score& score = _player.getScore();
+		const int number = ExerciseReport::getBarNumber(score, first);
+		text = last<0 ? tr("Play from Bar %1").arg(number) : last==first ? tr("Play Bar %1").arg(number) : tr("Play Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
+	}
+	_pView->getReportView()->setPlayText(text);
+	_pWidget->setPlayText(text);
+	updateCommands();
 }
 
 void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount)
@@ -1855,7 +2088,7 @@ QJsonObject Exercises::toJson(const ExerciseReport& report)
 	QJsonObject object{{"state", ExerciseReport::getGradeKey(report.grade)}, {"percent", report.played.getPercent()}, {"complete_times", report.played.passCount}, {"only_some_bars", report.bPractice},
 		{"goal", QJsonObject{{"percent", report.goal.right}, {"tempo", report.goal.tempo}, {"times", report.goal.passCount}, {"written_in_instructions", report.goal.bWritten}}},
 		{"verdict", report.verdict}, {"advice", QJsonArray::fromStringList(report.advice)}, {"bars", bars}};
-	if (report.firstWorkBar>=0 && !report.bPractice)
+	if (report.firstWorkBar>=0 && !report.isShortPractice())
 	{
 		const int offset = report.bars.front().number-report.bars.front().index;
 		object["work_on"] = QJsonObject{{"first_bar", report.firstWorkBar+offset}, {"last_bar", report.lastWorkBar+offset}, {"tempo", report.workTempo}, {"times", int(PRACTICE_COUNT)}};
@@ -1945,19 +2178,33 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 	updateResults();
 }
 
-void Exercises::updateReport()
+bool Exercises::isTabVisible() const
 {
+	return !_pView->isFullScreen() && _bTabVisible;
+}
+
+void Exercises::setTabVisible(bool state)
+{
+	if (state!=_bTabVisible)
+	{
+		_bTabVisible = state;
+		updateReport(false);
+	}
+}
+
+/// @param bScroll See ScoreView::setReportVisible()
+void Exercises::updateReport(bool bScroll)
+{
+	ExerciseReportView* pReport = _pView->getReportView();
 	const ExerciseList::Node* pNode = getNode();
 	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode;
-	const bool bReady = _bReady && _player.getState()==ExercisePlayer::READY && pNode;
-	if (_bReportClosed || (!bFinished && !bReady))
-	{
-		_pView->setReportVisible(false);
-		return;
-	}
+	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode;
+	const bool bTab = isTabVisible();
+	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
+	pReport->setTabVisible(bTab);
 	const ExerciseList::Node* pNext = findNode(getNext());
 	const QString nextTitle = pNext ? pNext->name : QString();
-	if (bFinished)
+	if (bFinished && !_bReportClosed)
 	{
 		std::vector<Statistics::Attempt> attempts;
 		const Attempts& allAttempts = getAttempts();
@@ -1966,13 +2213,14 @@ void Exercises::updateReport()
 		{
 			for (const Statistics::Attempt* pAttempt : it->second) {attempts.push_back(*pAttempt);}
 		}
-		_pView->getReportView()->showReport(getReport(), attempts, nextTitle);
+		pReport->showReport(getReport(), attempts, nextTitle);
 	}
-	else
+	else if (bReady)
 	{
-		_pView->getReportView()->showReady(pNode->name, getGoal(*pNode), nextTitle);
+		pReport->showReady(pNode->name, getGoal(*pNode), nextTitle); // Even if it is hidden: the pads use its buttons
 	}
-	_pView->setReportVisible(true);
+	_pView->setReportVisible(!_bReportClosed && (bFinished || (bReady && !bTab)), bScroll);
+	updateCommands();
 }
 
 void Exercises::work()
@@ -1996,11 +2244,12 @@ void Exercises::playAgain()
 	{
 		return;
 	}
-	if (report.againTempo>0)
+	const bool bSelection = _pView->getFirstBar()>=0; // The advice is for the whole exercise
+	if (report.againTempo>0 && !bSelection)
 	{
 		_pWidget->setTempo(report.againTempo);
 	}
-	if (report.againPassCount>0)
+	if (report.againPassCount>0 && !bSelection)
 	{
 		_pWidget->setRepeatCount(report.againPassCount);
 	}
@@ -2032,7 +2281,8 @@ void Exercises::goTo(int id)
 void Exercises::setDrumCommands(bool state)
 {
 	ExerciseReportView::Commands commands;
-	if (state && _pWidget->isDrumCommands() && _pView->isReportVisible() && _player.isEngineRunning())
+	const bool bUsable = _pView->isReportVisible() || (_bReady && !_bReportClosed && _player.getState()==ExercisePlayer::READY);
+	if (state && _pWidget->isDrumCommands() && bUsable && _player.isEngineRunning())
 	{
 		const DrumKitMidiMap::Description& kit = _environment.getKit().getDescription();
 		const auto getName = [&kit](Pad::Type type)
@@ -2049,6 +2299,17 @@ void Exercises::setDrumCommands(bool state)
 		_timerCommands.stop();
 	}
 	_pView->getReportView()->setCommands(commands);
+	updateCommands();
+}
+
+/// The buttons of the tab replace the ones of the report
+void Exercises::updateCommands()
+{
+	const ExerciseReportView* pReport = _pView->getReportView();
+	const bool bAgain = _pView->isReportVisible() && pReport->isAgainVisible();
+	const bool bResult = _pView->isReportVisible() && isTabVisible() && _player.getState()==ExercisePlayer::FINISHED;
+	const ExerciseReport::Next next = pReport->getReport().next;
+	_pWidget->setCommands(bAgain ? QString() : pReport->getCommands().again, pReport->getCommands().next, bResult && !bAgain && next==ExerciseReport::NEXT_AGAIN, bResult && next==ExerciseReport::NEXT_EXERCISE);
 }
 
 void Exercises::onDrumHit(const MidiMessage& message)
@@ -2386,7 +2647,7 @@ QJsonObject Exercises::getState() const
 	object["exercise_state"] = STATES[_player.getState()];
 	if (_player.getState()==ExercisePlayer::EMPTY && _current!=ExerciseList::ROOT)
 	{
-		object["exercise_state"] = _drawnId==ExerciseList::ROOT ? "not drawn" : "being drawn";
+		object["exercise_state"] = isCurrentDrawn() ? "being drawn" : "not drawn";
 		object["message_to_user"] = _message;
 	}
 	if (_player.getState()!=ExercisePlayer::EMPTY)
@@ -2394,6 +2655,16 @@ QJsonObject Exercises::getState() const
 		object["exercise"] = _player.getScore().title;
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
+		if (_pView->getFirstBar()>=0)
+		{
+			const Score& score = _player.getScore();
+			QJsonObject bars{{"from_bar", ExerciseReport::getBarNumber(score, _pView->getFirstBar())}};
+			if (_pView->getLastBar()>=0)
+			{
+				bars["to_bar"] = ExerciseReport::getBarNumber(score, _pView->getLastBar());
+			}
+			object["marked_bars"] = bars;
+		}
 	}
 	if (!_drawings.empty())
 	{

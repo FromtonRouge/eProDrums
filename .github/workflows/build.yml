@@ -90,11 +90,6 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail
-          if [ "$RUNNER_OS" = Linux ]; then
-            ASAN_OPTIONS=detect_leaks=0 ctest --preset ${{ matrix.preset }} > "$RUNNER_TEMP/full.log" 2>&1 && exit 0
-            grep -E "ERROR: Addr|^ +#[0-9]+ |freed by|previously alloc|^(READ|WRITE)|FAILED|Failed|Timeout|testWindow.cpp\(" "$RUNNER_TEMP/full.log" | sed -E 's/ \(\/home.*$//; s/ \(BuildId.*$//; s/0x[0-9a-f]+ in //; s/\/home\/runner\/work\/eProDrums\/eProDrums\///; s/^ +#/#/' | cut -c1-120 | awk '/^#/ {n=substr($1,2)+0; if (n>14) next} {print}' | head -90 | tee "$RUNNER_TEMP/step.log"
-            exit 1
-          fi
           ctest --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
 
       - name: Start eProDrums for 10 seconds

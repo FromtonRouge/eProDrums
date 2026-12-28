@@ -65,6 +65,16 @@ public:
 	void showReady(const QString& title, const ExerciseGoal& goal, const QString& nextTitle);
 
 	void setCommands(const Commands& commands);
+	const Commands& getCommands() const {return _commands;}
+
+	/// The Exercises tab is visible: it has the same buttons for the next exercise and to play again
+	void setTabVisible(bool state);
+
+	/// @param text Of the button to play when the user has chosen some bars, empty for the whole exercise
+	void setPlayText(const QString& text);
+
+	/// @return false if this button is only in the tab
+	bool isAgainVisible() const;
 
 	/// Only the most useful things if the place is small
 	/// @return Height
@@ -90,6 +100,8 @@ private:
 	bool			_bReady;		///< See showReady()
 	QString			_nextTitle;
 	Commands		_commands;
+	bool			_bTab;			///< See setTabVisible()
+	QString			_playText;
 	QLabel*			_pLabelPercent;
 	QLabel*			_pLabelVerdict;
 	QLabel*			_pLabelText;

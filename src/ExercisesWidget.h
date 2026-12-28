@@ -27,6 +27,7 @@
 #include <QtWidgets/QWidget>
 
 #include <map>
+#include <set>
 #include <vector>
 
 class QAction;
@@ -67,6 +68,7 @@ signals:
 	void signalNext();
 	void signalPrevious();
 	void signalNeighborsChanged();
+	void signalPlayTextChanged();
 	void signalFilterChanged();
 	void signalDescriptionChanged(const QString& text);	///< While the user writes
 	void signalDescriptionFinished();
@@ -106,6 +108,19 @@ public:
 	const QString& getPreviousName() const {return _previousName;}
 	const QString& getNextName() const {return _nextName;}
 
+	/// @param text When the user has chosen some bars, empty for the whole exercise
+	void setPlayText(const QString& text);
+	QString getPlayText() const;	///< Without the pad
+
+	/// Pads which can be hit instead of a click on the buttons, and best thing to do now
+	void setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest);
+
+	/// In the place of the result when there is none
+	void setGoal(const QString& text);
+
+	/// Exercises whose score is being drawn, or waits for it
+	void setDrawnExercises(const std::set<int>& ids) {_pTree->setDrawnExercises(ids);}
+
 	/// @return false if the search hides this exercise
 	bool isListed(int id) const {return _pTree->isListed(id);}
 	void clearFilter();
@@ -144,6 +159,7 @@ public:
 	/// @return Rich text, empty if there is no result
 	QString getResultText() const;
 
+	/// The assistant shows a score, or a score is drawn again
 	/// @param message Empty if nothing is in progress
 	void setProgress(const QString& message);
 
@@ -167,6 +183,7 @@ private:
 	void updateFilter();
 	void editDescription(bool state);
 	void updateNeighbors();
+	void updatePlay();
 	void showListMenu(const QPoint& position);
 	void updateDescriptionHeight();
 	void onScoreChanged();
@@ -197,6 +214,13 @@ private:
 	QPushButton*	_pButtonNext;
 	QString			_previousName;
 	QString			_nextName;
+	QString			_playText;
+	QString			_playPad;
+	QString			_nextPad;
+	bool			_bPlayBest;
+	bool			_bNextBest;
+	QString			_goal;
+	QString			_resultText;
 	QWidget*		_pSourceChanged;
 	QLabel*			_pLabelSourceChanged;
 	int				_current;

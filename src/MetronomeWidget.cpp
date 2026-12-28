@@ -61,6 +61,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_bPadsAvailable(false),
 	_bPadTaps(false),
 	_bListeningPads(false),
+	_bExercise(false),
 	_bCurrentSong(false)
 {
 	const Rhythm& rhythm = pMetronome->getUserRhythm();
@@ -454,16 +455,22 @@ void MetronomeWidget::updateClockState()
 	{
 		onTapReset();
 	}
-	_pSpinBoxBpm->setEnabled(!bClock);
-	_pComboBoxBasis->setEnabled(!bClock);
-	_pSliderBpm->setEnabled(!bClock);
-	_pButtonSlower->setEnabled(!bClock);
-	_pButtonFaster->setEnabled(!bClock);
-	_pButtonTap->setEnabled(!bClock);
+	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pComboBoxBasis, _pSliderBpm, _pButtonSlower, _pButtonFaster, _pButtonTap})
+	{
+		pWidget->setEnabled(!bClock && !_bExercise);
+	}
+	for (QWidget* pWidget : std::vector<QWidget*>{_pComboBoxClock, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent})
+	{
+		pWidget->setEnabled(!_bExercise);
+	}
 	showSong();
-	_pButtonPlay->setEnabled(!bClock || _tempo>0 || _pButtonPlay->isChecked());
-	_pLabelClock->setVisible(bClock);
-	if (!_clockError.isEmpty())
+	_pButtonPlay->setEnabled(!bClock || _bExercise || _tempo>0 || _pButtonPlay->isChecked());
+	_pLabelClock->setVisible(bClock || _bExercise);
+	if (_bExercise)
+	{
+		_pLabelClock->setText(tr("Played by the exercise: your tempo comes back at the end"));
+	}
+	else if (!_clockError.isEmpty())
 	{
 		_pLabelClock->setText(_clockError);
 	}
@@ -515,6 +522,53 @@ Rhythm MetronomeWidget::readRhythm() const
 	return rhythm;
 }
 
+Rhythm MetronomeWidget::readUserRhythm() const
+{
+	Rhythm rhythm = readRhythm();
+	if (_bExercise)
+	{
+		rhythm.bpm = _pUserRhythm->bpm;
+		rhythm.basis = _pUserRhythm->basis;
+		rhythm.beatCount = _pUserRhythm->beatCount;
+		rhythm.beatUnit = _pUserRhythm->beatUnit;
+		rhythm.pattern = _patterns.value(getPatternKey(rhythm)).toString().toStdString();
+		rhythm.pattern = rhythm.getPattern().toString();
+	}
+	return rhythm;
+}
+
+/// Its tempo and its time signature
+void MetronomeWidget::showRhythm(const Rhythm& rhythm)
+{
+	const QSignalBlocker blockerBpm(_pSpinBoxBpm);
+	const QSignalBlocker blockerBasis(_pComboBoxBasis);
+	const QSignalBlocker blockerCount(_pSpinBoxBeatCount);
+	const QSignalBlocker blockerUnit(_pComboBoxBeatUnit);
+	_pSpinBoxBpm->setValue(rhythm.bpm);
+	_pComboBoxBasis->setCurrentIndex(_pComboBoxBasis->findData(rhythm.basis));
+	_pSpinBoxBeatCount->setValue(rhythm.beatCount);
+	_pComboBoxBeatUnit->setCurrentIndex(_pComboBoxBeatUnit->findData(rhythm.beatUnit));
+	_bCompound = rhythm.isCompound();
+}
+
+void MetronomeWidget::showExercise(const Rhythm* pRhythm)
+{
+	if (!pRhythm && !_bExercise)
+	{
+		return;
+	}
+	if (!_bExercise)
+	{
+		onTapReset();
+		_pUserRhythm.reset(new Rhythm(readRhythm()));
+	}
+	_bExercise = pRhythm!=nullptr;
+	showRhythm(pRhythm ? *pRhythm : *_pUserRhythm);
+	showTempo();
+	showPattern();
+	updateClockState();
+}
+
 /**
  * The slider follows the tempo, without rounding it.
  */
@@ -564,7 +618,7 @@ void MetronomeWidget::setPatterns(const QVariantMap& patterns)
 {
 	_patterns = patterns;
 	showPattern();
-	_pMetronome->setRhythm(readRhythm());
+	_pMetronome->setRhythm(readUserRhythm());
 }
 
 void MetronomeWidget::setPattern(const ClickPattern& pattern)
@@ -672,7 +726,7 @@ void MetronomeWidget::showSong()
 	const QString text = _songRhythm.getText();
 	_pLabelSong->setText(_songName.isEmpty() ? text : _songName+"\n"+text);
 	const bool bUsed = song.bpm==current.bpm && song.basis==current.basis && song.beatCount==current.beatCount && song.beatUnit==current.beatUnit;
-	_pButtonSong->setEnabled(!bUsed && _pComboBoxClock->currentIndex()<=0);
+	_pButtonSong->setEnabled(!bUsed && !_bExercise && _pComboBoxClock->currentIndex()<=0);
 }
 
 void MetronomeWidget::onUseSong()
@@ -751,7 +805,7 @@ void MetronomeWidget::onChanged()
 {
 	showTempo();
 	showMuting();
-	const Rhythm rhythm = readRhythm();
+	const Rhythm rhythm = readUserRhythm();
 	showPattern();
 	showSong();
 	_pMetronome->setRhythm(rhythm);

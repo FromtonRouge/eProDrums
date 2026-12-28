@@ -152,11 +152,16 @@ QString Lilypond::getProgram() const
 	return path;
 }
 
+QString Lilypond::getCancelText()
+{
+	return tr("Cancelled.");
+}
+
 void Lilypond::cancel()
 {
 	if (_pProcess)
 	{
-		finish(Score(), tr("Cancelled."));
+		finish(Score(), getCancelText());
 	}
 }
 

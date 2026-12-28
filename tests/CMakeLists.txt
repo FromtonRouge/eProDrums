@@ -51,10 +51,6 @@ function(eprodrums_add_program NAME)
     )
 
     # With the static Qt of vcpkg (Linux, macOS), only the usual platform plugin is in the program
-    if(UNIX AND NOT APPLE)
-        target_compile_options(${NAME} PRIVATE -fsanitize=address -fno-omit-frame-pointer -g1)
-        target_link_options(${NAME} PRIVATE -fsanitize=address)
-    endif()
     get_target_property(QT_TYPE Qt6::Core TYPE)
     if(QT_TYPE STREQUAL "STATIC_LIBRARY")
         qt_import_plugins(${NAME} INCLUDE Qt6::QMinimalIntegrationPlugin)
@@ -87,7 +83,7 @@ eprodrums_add_program(eProDrumsTests
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon clock doublehits exercise exercisepack exercisewindow export flamlearner flams graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome replay report reportmcp reportpads reportwindow slotchange slots timing triggers window yarg)
+foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow replay report reportmcp reportpads reportwindow slotchange slots timing triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
-    set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 240)
+    set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

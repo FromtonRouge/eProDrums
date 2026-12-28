@@ -100,6 +100,7 @@ namespace fs = boost::filesystem;
 #include <algorithm>
 #include <limits>
 #include <iostream>
+#include <set>
 
 BOOST_CLASS_EXPORT(HiHatPedalElement); 
 
@@ -107,6 +108,9 @@ namespace
 {
 	/// To change when a saved layout would hide the new one
 	const int LAYOUT_VERSION(1);
+
+	/// A session comes from another drum kit if more than one hit out of 5 has no pad
+	const int MIN_OTHER_KIT(5);
 }
 
 void MainWindow::toLog(const std::string& szText)
@@ -297,11 +301,7 @@ MainWindow::MainWindow():
 	_pGrapSubWindow->setLaneOrder(_pSettings->getGraphLaneOrder());
 	_pGrapSubWindow->setLanesVisible(_pSettings->isGraphLanes());
 	_pGrapSubWindow->setPadsVisible(_pSettings->isGraphPads());
-	connect(_pTimeBar, &TimeBar::signalLanesChanged, this, [this](bool state)
-	{
-		_pSettings->setGraphLanes(state);
-		_pGrapSubWindow->setLanesVisible(state);
-	});
+	connect(_pTimeBar, &TimeBar::signalLanesChanged, this, &MainWindow::setGraphLanes);
 	connect(_pGrapSubWindow, &GraphSubWindow::signalLaneOrderChanged, this, [this](const QStringList& keys) {_pSettings->setGraphLaneOrder(keys);});
 	connect(_pGrapSubWindow, &GraphSubWindow::signalPadsVisible, this, [this](bool state) {_pSettings->setGraphPads(state);});
 
@@ -488,6 +488,7 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, &MidiEngine::signalMidiIn, &_pExercises->getPlayer(), &ExercisePlayer::onMidiIn);
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
 	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
+	connect(dockWidgetExercises, &QDockWidget::visibilityChanged, _pExercises, &Exercises::setTabVisible); // Also if another tab is in front of it
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
 	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
 	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
@@ -501,11 +502,34 @@ MainWindow::MainWindow():
 		_pButtonAssistant->setToolTip(tr("An assistant can use eProDrums: %1").arg(_pExercises->getServer().getAddress()));
 	});
 	connect(_pTimeBar, &TimeBar::signalScoreChanged, this, &MainWindow::showScore);
+	for (auto pSignal : {&ExercisePlayer::signalStateChanged, &ExercisePlayer::signalRhythmChanged})
+	{
+		connect(&_pExercises->getPlayer(), pSignal, this, [this]() // Same tempo everywhere during an exercise
+		{
+			const ExercisePlayer& player = _pExercises->getPlayer();
+			_pMetronomeWidget->showExercise(player.isPlaying() ? &player.getRhythm() : nullptr);
+			updateMetronomeButtons();
+		});
+	}
 	_pScoreWindow = new ScoreWindow(&_pExercises->getPlayer(), _pExercises->getWidget(), this);
 	connect(_pTimeBar, &TimeBar::signalFullScreen, this, [this]() {showFullScreenScore(true);});
 	connect(_pScoreWindow, &ScoreWindow::signalLeft, this, [this]() {showFullScreenScore(false);});
 
 	layoutGraph->addWidget(_pExercises->getBanner());
+	_pWidgetOtherKit = new QWidget(this);
+	_pWidgetOtherKit->setObjectName("widgetOtherKit");
+	QHBoxLayout* pOtherKit = new QHBoxLayout(_pWidgetOtherKit);
+	pOtherKit->setContentsMargins(6, 2, 6, 2);
+	_pLabelOtherKit = new QLabel(this);
+	_pLabelOtherKit->setObjectName("labelOtherKit");
+	_pLabelOtherKit->setWordWrap(true);
+	pOtherKit->addWidget(_pLabelOtherKit, 1);
+	QPushButton* pButtonTriggers = new QPushButton(Icons::get(Icons::TRIGGER), tr("Triggers..."), this);
+	pButtonTriggers->setObjectName("buttonOtherKit");
+	connect(pButtonTriggers, &QPushButton::clicked, this, [this]() {openSettings(nullptr, SettingsDlg::SETTING_TRIGGERS);});
+	pOtherKit->addWidget(pButtonTriggers);
+	_pWidgetOtherKit->hide();
+	layoutGraph->addWidget(_pWidgetOtherKit);
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
 	layoutGraph->addWidget(_pExercises->getView(), 1);
 	_pExercises->getView()->hide();
@@ -661,6 +685,7 @@ MainWindow::~MainWindow()
 
 	// File > Quit does not close the window
 	saveRecording();
+	showFullScreenScore(false);
 
 	// Before the metronome and the engine
 	delete _pTools;
@@ -682,6 +707,7 @@ void MainWindow::onMidiEngineStarted()
 	// Back to the drum kit
 	_szSessionName.clear();
 	_pLabelSession->hide();
+	_pWidgetOtherKit->hide();
 	_pTimerReplay->stop();
 
 	_pGrapSubWindow->clearPlots();
@@ -1048,12 +1074,9 @@ void MainWindow::showSession(const QString& szName)
 {
 	const MidiSession::List& messages = _pSession->getMessages();
 	const int start = messages.front().time;
-	const int seconds = (messages.back().time-start)/1000;
 
 	_szSessionName = szName;
-	_pLabelSession->setText(tr("Session: %1 (%2:%3, %4 hits). Click on Start to go back to the drum kit").arg(szName)
-			.arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(_pSession->getHitCount()));
-	_pLabelSession->show();
+	updateSessionLabel();
 	showScore(false);
 
 	_pTimerReplay->stop();
@@ -1062,6 +1085,29 @@ void MainWindow::showSession(const QString& szName)
 	_pTimingWidget->clear();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
+}
+
+void MainWindow::updateSessionLabel()
+{
+	const MidiSession::List& messages = _pSession->getMessages();
+	const int seconds = (messages.back().time-messages.front().time)/1000;
+	_pLabelSession->setText(tr("Session: %1 (%2:%3, %4 hits). Click on Start to go back to the drum kit").arg(_szSessionName)
+			.arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(_pSession->getHitCount()));
+	_pLabelSession->show();
+
+	// Played on another drum kit: the graph would be empty without a reason
+	std::set<int> knownNotes;
+	for (const Trigger& trigger : _pSettings->getDrumKitMidiMap()->getTriggers())
+	{
+		for (size_t i=0; i<trigger.inputNotes.size(); ++i) {knownNotes.insert(trigger.inputNotes.at(i).midiNote);}
+	}
+	const int unknownCount = int(std::count_if(messages.begin(), messages.end(), [&knownNotes](const MidiSession::Message& message)
+	{
+		return MidiSession::isHit(message) && knownNotes.count(message.data1)==0;
+	}));
+	const int count = int(_pSession->getHitCount());
+	_pWidgetOtherKit->setVisible(unknownCount>=std::max(1, count/MIN_OTHER_KIT));
+	_pLabelOtherKit->setText(tr("%1 of the %2 hits of this session have no pad: it was probably played on another drum kit. Open the triggers of this drum kit in the settings to see them.").arg(unknownCount).arg(count));
 }
 
 QString MainWindow::updateSlotShortcut(int id)
@@ -1100,6 +1146,7 @@ void MainWindow::onReplayTimeout()
 	{
 		return;
 	}
+	updateSessionLabel(); // The drum kit can be another one
 	_pGrapSubWindow->beginReplay();
 	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
@@ -1405,6 +1452,12 @@ void MainWindow::applySettings(const Slot::Ptr& pSlot, const std::vector<std::pa
 	}
 }
 
+void MainWindow::setGraphLanes(bool state)
+{
+	_pSettings->setGraphLanes(state);
+	_pGrapSubWindow->setLanesVisible(state);
+}
+
 void MainWindow::showScore(bool state)
 {
 	if (state)
@@ -1594,7 +1647,7 @@ void MainWindow::updateMetronomeClock()
  */
 void MainWindow::updateMetronomeButtons()
 {
-	const Rhythm& rhythm = _pMetronome->getUserRhythm();
+	const Rhythm rhythm = _pMetronomeWidget->isExercise() ? _pMetronomeWidget->readRhythm() : _pMetronome->getUserRhythm();
 	const bool bRunning = _pMetronome->isRunning();
 	const QString tempo = _pMetronome->isClockMode() ? tr("Midi clock") : tr("%1 bpm").arg(rhythm.bpm);
 	_pButtonMetronome->setText(QString("%1  %2/%3").arg(tempo).arg(rhythm.beatCount).arg(rhythm.beatUnit));

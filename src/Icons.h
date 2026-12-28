@@ -67,6 +67,7 @@ namespace Icons
 		ASSISTANT,
 		PREVIOUS,
 		NEXT,
+		WAIT,
 		TYPE_COUNT
 	};
 
