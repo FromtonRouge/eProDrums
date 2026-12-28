@@ -37,6 +37,7 @@ namespace
 {
 	const int MARGIN(16);				// Around the paper and in it, in pixels
 	const int MAX_WIDTH(1300);			// Of the drawing
+	const double MIN_LINES(3);			// Visible lines of the score on the full screen
 	const int REFRESH_PERIOD(16);		// ms
 	const double CLEF_WIDTH(9);			// In the unit of the drawing: a space of the staff
 	const double CURSOR_MARGIN(3.5);	// Above and under the staff
@@ -51,6 +52,7 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_left(0),
 	_top(0),
 	_bLiveColors(true),
+	_bFullScreen(false),
 	_lastSystem(-1)
 {
 	setFrameShape(QFrame::NoFrame);
@@ -92,6 +94,13 @@ void ScoreView::setLiveColors(bool state)
 {
 	_bLiveColors = state;
 	viewport()->update();
+}
+
+void ScoreView::setFullScreen(bool state)
+{
+	_bFullScreen = state;
+	_lastSystem = -1;
+	updateLayout();
 }
 
 void ScoreView::onScoreChanged()
@@ -205,6 +214,8 @@ void ScoreView::readDrawing()
 			it->setY(std::max(it->y(), point.y())); // After the first hit of a flam
 		}
 	}
+	// The staff of a legend has no bar line and no played note
+	_systems.erase(std::remove_if(_systems.begin(), _systems.end(), [](const System& system) {return system.points.empty();}), _systems.end());
 	for (System& rSystem : _systems)
 	{
 		if (std::none_of(rSystem.points.begin(), rSystem.points.end(), [&rSystem](const QPointF& p) {return p.x()<rSystem.begin+EPSILON;}))
@@ -259,7 +270,17 @@ void ScoreView::updateLayout()
 	}
 
 	const QRectF& viewBox = _pRenderer->viewBoxF();
-	const int width = std::min(viewWidth-4*MARGIN, MAX_WIDTH);
+	int maxWidth = MAX_WIDTH;
+	if (_bFullScreen)
+	{
+		double lineHeight = 0;
+		for (size_t i=1; i<_systems.size(); ++i)
+		{
+			lineHeight = std::max(lineHeight, _systems[i].staff.center().y()-_systems[i-1].staff.center().y());
+		}
+		maxWidth = lineHeight>0 ? int(viewBox.width()*viewport()->height()/(MIN_LINES*lineHeight)) : viewWidth;
+	}
+	const int width = std::max(1, std::min(viewWidth-4*MARGIN, maxWidth));
 	const int height = qCeil(viewBox.height()*width/viewBox.width());
 	_scale = width/viewBox.width();
 	_left = (viewWidth-width-2*MARGIN)/2;

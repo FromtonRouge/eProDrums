@@ -902,8 +902,8 @@ void Exercises::addTools()
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
-		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymca (left crash), cymcb (right crash), cymr (ride). "
-		"Flam: \\acciaccatura sn8 sn4. Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
+		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
+		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject
 		{

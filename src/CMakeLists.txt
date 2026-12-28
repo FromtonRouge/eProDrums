@@ -74,6 +74,7 @@ set(EPRODRUMS_HEADERS
     Score.h
     ScoreMatcher.h
     ScoreView.h
+    ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
     SlotParameter.h
@@ -190,6 +191,7 @@ set(EPRODRUMS_SOURCES
     Score.cpp
     ScoreMatcher.cpp
     ScoreView.cpp
+    ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
     SlotParameter.cpp

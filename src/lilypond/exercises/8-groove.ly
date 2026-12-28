@@ -6,12 +6,12 @@
     \new DrumVoice \drummode {
     \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 100
     \repeat unfold 2 {
-      cymcb8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc |
+      cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc |
       hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hho | \break
       hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc |
       hhc8 hhc <hhc sn> hhc sn16 sn tomh tomh tomml tomml tomfl tomfl | \break
     }
-    cymcb1
+    cymc1
     \bar "|."
     }
     \new DrumVoice \drummode {

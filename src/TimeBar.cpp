@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "TimeBar.h"
+#include "Icons.h"
 #include "TimeSlider.h"
 #include "TimeSpinBox.h"
 #include "MidiMessage.h"
@@ -29,6 +30,7 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QToolButton>
 
 TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 {
@@ -68,6 +70,14 @@ TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 		pButtonLayout->addWidget(pButton);
 	}
 	pLayout->addLayout(pButtonLayout);
+	_pButtonFullScreen = new QToolButton(this);
+	_pButtonFullScreen->setObjectName("buttonFullScreen");
+	_pButtonFullScreen->setIcon(Icons::get(Icons::ZOOM_RESET));
+	_pButtonFullScreen->setAutoRaise(true);
+	_pButtonFullScreen->setToolTip(tr("Score on the full screen (F11)"));
+	_pButtonFullScreen->setEnabled(false);
+	connect(_pButtonFullScreen, &QToolButton::clicked, this, &TimeBar::signalFullScreen);
+	pLayout->addWidget(_pButtonFullScreen);
 	const auto onChosen = [this]()
 	{
 		if (!_pButtonScore->isChecked())
@@ -103,6 +113,11 @@ void TimeBar::setLanes(bool state)
 void TimeBar::setScore()
 {
 	_pButtonScore->setChecked(true);
+}
+
+void TimeBar::setFullScreenEnabled(bool state)
+{
+	_pButtonFullScreen->setEnabled(state);
 }
 
 void TimeBar::setTimes(int value, int maximum)

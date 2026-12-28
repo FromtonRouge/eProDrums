@@ -122,7 +122,7 @@ TEST(exercise, "a score with a legend, a pickup, a flam and percent repeats")
 TEST(exercise, "only music is accepted from an assistant")
 {
 	for (const char* text : {"hh8 sn", "\\tempo 4 = 90 hh8 % #(system \"x\")\n sn", "\\override Stem.direction = #UP", "\\set x = ##t", "a #3 b #'red #\"text #(\"", "%{ #(x) %} sn",
-		"sn^\"#(not a program)\"", "\\shape #'((0 . 0) (1 . -1)) Slur"})
+		"sn^\"#(not a program)\"", "\\shape #'((0 . 0) (1 . -1)) Slur", "sn8 \\ghost sn"})
 	{
 		CHECK_EQUAL(Score::findProgram(text).toStdString(), "");
 	}
@@ -178,7 +178,7 @@ TEST(exercise, "fast notes, a missing one does not shift the others")
 TEST(exercise, "the provided exercises are complete")
 {
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 8);
+	CHECK_EQUAL(int(files.size()), 9);
 	for (const QString& path : files)
 	{
 		QFile file(path);
@@ -187,6 +187,7 @@ TEST(exercise, "the provided exercises are complete")
 		CHECK_EQUAL(score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).toStdString(), "");
 		CHECK(score.getNotes().size()>=40 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty());
 		CHECK(score.getSvg().contains("id=\"staff\""));
+		CHECK(score.getSvg().contains(">snare</") || score.getSvg().contains(">hi-hat")); // The legend
 		for (const Score::Note& n : score.getNotes())
 		{
 			CHECK(n.padType!=Pad::UNKNOWN);

@@ -56,8 +56,8 @@ public:
 		STEP_RESULT
 	};
 
-	static const int FLAM_COUNT = 12;
-	static const int ROLL_COUNT = 32;
+	static constexpr int FLAM_COUNT = 12;
+	static constexpr int ROLL_COUNT = 32;
 	static const int BEAT_COUNT = LearnMetronome::BEAT_COUNT;
 
 	/**

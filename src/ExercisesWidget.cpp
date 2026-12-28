@@ -104,17 +104,8 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 
 	_pButtonPlay = new QPushButton(this);
 	_pButtonPlay->setObjectName("buttonPlayExercise");
-	connect(_pButtonPlay, &QPushButton::clicked, this, [this]()
-	{
-		if (_pPlayer->isPlaying())
-		{
-			_pPlayer->stop();
-		}
-		else
-		{
-			emit signalPlay(_pSpinBoxTempo->value(), _pSpinBoxRepeat->value());
-		}
-	});
+	connect(_pButtonPlay, &QPushButton::clicked, this, &ExercisesWidget::togglePlay);
+	connect(_pSpinBoxTempo, &QSpinBox::valueChanged, this, &ExercisesWidget::signalTempoChanged);
 	pGrid->addWidget(_pButtonPlay, 0, 0);
 
 	_pLabelProgress = new QLabel(this);
@@ -269,6 +260,23 @@ int ExercisesWidget::getTempo() const
 int ExercisesWidget::getRepeatCount() const
 {
 	return _pSpinBoxRepeat->value();
+}
+
+QString ExercisesWidget::getResultText() const
+{
+	return _pLabelResult->text();
+}
+
+void ExercisesWidget::togglePlay()
+{
+	if (_pPlayer->isPlaying())
+	{
+		_pPlayer->stop();
+	}
+	else if (_pButtonPlay->isEnabled())
+	{
+		emit signalPlay(_pSpinBoxTempo->value(), _pSpinBoxRepeat->value());
+	}
 }
 
 void ExercisesWidget::setProgress(const QString& message)
