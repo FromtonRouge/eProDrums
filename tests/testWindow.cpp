@@ -993,6 +993,13 @@ TEST(window, "timing of the hits")
 
 TEST(window, "the timing dock is added to the previous layout")
 {
+	// The visible region can't be used: it stays empty on a Mac without a screen. Qt moves the docks of the other tabs out of the window
+	const auto getPlace = [](const MainWindow& window, const char* szDock)
+	{
+		const QRect rect = window.findChild<QDockWidget*>(szDock)->geometry();
+		return window.rect().intersects(rect) ? std::string("shown") : QString("%1,%2 %3x%4 in %5x%6").arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height())
+				.arg(window.width()).arg(window.height()).toStdString();
+	};
 	struct Closer
 	{
 		~Closer() {QSettings().remove("windowState"); QSettings().remove("windowDocks");}
@@ -1013,12 +1020,14 @@ TEST(window, "the timing dock is added to the previous layout")
 			QDockWidget* pCurrent = window.findChild<QDockWidget*>(szCurrent);
 			pCurrent->raise();
 			bench.wait(20);
-			for (int i=0; i<50 && pCurrent->visibleRegion().isEmpty(); ++i)
+			for (int i=0; i<50 && getPlace(window, szCurrent)!="shown"; ++i)
 			{
 				pCurrent->raise(); // The tabs can be created later on a Mac
 				bench.wait(20);
 			}
-			CHECK(!pCurrent->visibleRegion().isEmpty());
+			const char* szOther = pCurrent==pSlots ? "dockWidgetMetronome" : "dockWidgetSlots";
+			CHECK_EQUAL(getPlace(window, szCurrent), "shown");
+			CHECK(getPlace(window, szOther)!="shown");
 			QSettings().setValue("windowState", window.saveState(1));
 			QSettings().sync();
 		}
@@ -1028,11 +1037,12 @@ TEST(window, "the timing dock is added to the previous layout")
 			QDockWidget* pTiming = window.findChild<QDockWidget*>("dockWidgetTiming");
 			CHECK_EQUAL(int(window.dockWidgetArea(pTiming)), int(Qt::LeftDockWidgetArea));
 			CHECK(window.tabifiedDockWidgets(window.findChild<QDockWidget*>("dockWidgetSlots")).contains(pTiming));
-			for (int i=0; i<50 && window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty(); ++i)
+			for (int i=0; i<50 && getPlace(window, szCurrent)!="shown"; ++i)
 			{
 				bench.wait(20); // The layout can be later on a Mac
 			}
-			CHECK(!window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty()); // The same tab is still selected
+			CHECK_EQUAL(getPlace(window, szCurrent), "shown"); // The same tab is still selected
+			CHECK(getPlace(window, "dockWidgetTiming")!="shown");
 			pTiming->close();
 			window.close();
 		}
@@ -5665,4 +5675,95 @@ TEST(export, "the user chooses what is exported")
 	pTree->topLevelItem(1)->setCheckState(0, Qt::Checked);
 	CHECK(!dialog.getItems()[0].bSelected && dialog.getItems()[1].bSelected);
 	CHECK_EQUAL(ExportDlg({}, "settings").getItems().size(), size_t(0));
+}
+
+TEST(exercisewindow, "all the scores of a folder are drawn in advance")
+{
+	QTemporaryDir cache; // Nothing is drawn
+	const QVariant oldCache = QSettings().value("ExerciseList/Cache");
+	QSettings().setValue("ExerciseList/Cache", cache.path());
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		const ExerciseList& list = rExercises.getList();
+		QWidget* pDrawing = bench.pWindow->findChild<QWidget*>("widgetDrawing");
+		QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelDrawing");
+		QProgressBar* pProgress = bench.pWindow->findChild<QProgressBar*>("progressDrawing");
+		QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("buttonCancelDrawing");
+		const auto isDrawing = [&rExercises]() {return rExercises.getState().contains("scores_being_drawn");};
+		const auto wait = [&]() {for (int i=0; i<500 && isDrawing(); ++i) {bench.wait(20);} return !isDrawing();};
+		const auto getCount = [&cache]() {return int(QDir(cache.path()).entryList(QDir::Files).size());};
+		CHECK(pDrawing->isHidden());
+
+		// One folder, another exercise is opened meanwhile
+		emit bench.pWindow->findChild<ExercisesWidget*>()->signalDrawFolder(findId(list, "Level 1: first steps"));
+		CHECK(isDrawing() && !pDrawing->isHidden() && !pProgress->isHidden());
+		CHECK_EQUAL(pProgress->maximum(), 12);
+		CHECK_EQUAL(pProgress->value(), 0);
+		CHECK_EQUAL(pButton->text().toStdString(), "Cancel");
+		CHECK(!rExercises.isDrawing() && bench.pWindow->findChild<ExerciseTree*>("treeExercises")->isEnabled());
+		bench.use("open_exercise", {{"name", "Rolls"}});
+		CHECK(rExercises.getPlayer().getState()==ExercisePlayer::READY);
+		CHECK(wait());
+		CHECK_EQUAL(getCount(), 13);
+		CHECK_EQUAL(pLabel->text().toStdString(), "Scores ready: 12.");
+		CHECK(pProgress->isHidden() && pButton->text()=="Close");
+		pButton->click();
+		CHECK(pDrawing->isHidden());
+
+		// It waits while the user plays
+		bench.use("edit_exercise_list", {{"action", "draw_folder"}, {"folder", findId(list, "Level 2: beginner")}});
+		CHECK(isDrawing());
+		bench.use("play_exercise");
+		bench.wait(500); // The current one is finished
+		const int played = getCount();
+		CHECK(played<=14 && isDrawing() && pLabel->text().contains("finished to play"));
+		bench.wait(200);
+		CHECK_EQUAL(getCount(), played);
+		bench.use("stop_exercise");
+		CHECK(wait());
+		CHECK_EQUAL(getCount(), 25);
+
+		// Cancelled, then the whole list: only the missing ones
+		bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions()[2]->trigger();
+		bench.pWindow->findChild<QAction*>("actionDrawAll")->trigger();
+		CHECK_EQUAL(pProgress->maximum(), 19);
+		for (int i=0; i<200 && getCount()<27; ++i)
+		{
+			bench.wait(10);
+		}
+		pButton->click();
+		CHECK(!isDrawing() && pDrawing->isHidden());
+		const int cancelled = getCount();
+		bench.wait(300);
+		CHECK_EQUAL(getCount(), cancelled);
+		CHECK(cancelled<44);
+		bench.use("edit_exercise_list", {{"action", "draw_folder"}});
+		CHECK_EQUAL(rExercises.getState()["scores_being_drawn"].toObject()["done"].toInt(), cancelled-25);
+		CHECK(wait());
+		CHECK_EQUAL(getCount(), 44);
+
+		// The ones which can't be drawn. Another list stops everything
+		QTemporaryDir dir;
+		ExerciseList mine;
+		for (const char* pSource : {"sn4 error", "sn4 #(system \"dir\")", "sn4 sn sn"})
+		{
+			ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+			pNode->name = QString(pSource).mid(4, 6).trimmed();
+			pNode->score.source = pSource;
+			CHECK(mine.add(std::move(pNode)).isEmpty());
+		}
+		CHECK(mine.write(dir.filePath("mine.exerciselist")).isEmpty() && rExercises.openList(dir.filePath("mine.exerciselist")).isEmpty());
+		CHECK(rExercises.drawFolder(ExerciseList::ROOT).isEmpty() && wait());
+		CHECK_EQUAL(pLabel->text().toStdString(), "Scores ready: 1. Not drawn, open them to see why: error, #(syst");
+		CHECK(!pDrawing->isHidden());
+		CHECK_EQUAL(getCount(), 45);
+		CHECK(rExercises.openProvidedList("Rock and metal").isEmpty() && pDrawing->isHidden());
+		CHECK(rExercises.drawFolder(ExerciseList::ROOT).isEmpty() && isDrawing());
+		CHECK(rExercises.newList().isEmpty() && !isDrawing());
+		CHECK(!rExercises.drawFolder(ExerciseList::ROOT).isEmpty() && !rExercises.drawFolder(-5).isEmpty()); // Empty
+		bench.refuse("edit_exercise_list", {{"action", "draw_folder"}, {"folder", 99999}});
+	}
+	QSettings().setValue("ExerciseList/Cache", oldCache);
+	ScoreCache::setDirectory(oldCache.toString());
 }

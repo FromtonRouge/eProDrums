@@ -2644,12 +2644,13 @@ void ApplicationTools::addPlayTools()
 		});
 
 	add("edit_exercise_list", "Changes the list of the exercises. add_folder, rename, move, describe (text of the user about the list), add_provided (the exercises of a list of eProDrums which are missing, name is one of provided_lists) and draw_again (the LilyPond file has changed) are done at once. "
+		"draw_folder draws in advance the scores of a folder, or of the whole list by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
 		"remove, and describe when it replaces a text, always wait for the agreement of the user. The file of the list does not change: see exercise_list_file.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "draw_again"})},
+			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "draw_again", "draw_folder", "cancel_drawing"})},
 			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove and draw_again")},
-			{"folder", integer("Id of the folder where it is added or moved, 0 for the first level, which is the default")},
+			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level, which is the default")},
 			{"position", integer("From 1 in this folder, at the end by default")},
 			{"name", text("For add_folder, rename and add_provided")},
 			{"description", text("For describe")},
@@ -2857,6 +2858,31 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 			reply(QJsonObject{{"state", "drawing"}, {"next", "A score takes a few seconds. Then use open_exercise with this id."}}, QString());
 			return;
 		}
+	}
+	else if (action=="draw_folder")
+	{
+		if (!_pExercises->isFolder(folder))
+		{
+			error = "This folder does not exist: see list_exercises.";
+		}
+		else if (!_pExercises->hasLilypond())
+		{
+			error = "LilyPond is not on this computer. eProDrums has just offered to download it: ask the user to accept, then call this tool again.";
+			later(0, [this]() {_pExercises->findLilypond();});
+		}
+		else
+		{
+			error = _pExercises->drawFolder(folder);
+			if (error.isEmpty())
+			{
+				reply(QJsonObject{{"state", "drawing"}, {"next", "scores_being_drawn is in get_state until it is finished. The user can play meanwhile."}}, QString());
+				return;
+			}
+		}
+	}
+	else if (action=="cancel_drawing")
+	{
+		_pExercises->cancelDrawing();
 	}
 	else if (action=="describe")
 	{

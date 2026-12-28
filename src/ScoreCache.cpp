@@ -31,7 +31,7 @@
 namespace
 {
 	const int VERSION(1);			// To change when the drawings of the same LilyPond text are not the same anymore
-	const int MAX_FILES(500);		// About 70 KB for each one
+	const int MAX_FILES(2500);		// About 70 KB for each one. More than the exercises of a list: they can all be drawn at once
 	const char* const SUFFIX(".score");
 
 	QString cacheDirectory;
@@ -73,6 +73,11 @@ bool ScoreCache::read(Score& rScore)
 	}
 	rScore = score;
 	return true;
+}
+
+bool ScoreCache::contains(const Score& score)
+{
+	return QFile::exists(QDir(getDirectory()).filePath(getFileName(score)));
 }
 
 void ScoreCache::write(const Score& score)

@@ -24,6 +24,7 @@
 #include "ExerciseTree.h"
 #include "SettingsProposal.h"
 
+#include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
 #include <vector>
@@ -34,6 +35,7 @@ class QGroupBox;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -57,6 +59,8 @@ signals:
 	void signalExpanded(int id, bool bExpanded);
 	void signalDescriptionChanged(const QString& text);
 	void signalDrawAgain(int id);
+	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
+	void signalCancelDrawing();
 	void signalNewList();
 	void signalOpenList();
 	void signalOpenRecentList(const QString& path);
@@ -111,6 +115,13 @@ public:
 	/// @param message Empty if nothing is in progress
 	void setProgress(const QString& message);
 
+	/// Scores drawn in advance, with a progress bar. The other buttons can be used
+	void showDrawing(const QString& text, int done, int count);
+
+	/// @param bHide The text disappears after some seconds
+	void showDrawingResult(const QString& text, bool bHide);
+	void hideDrawing();
+
 	/// Replaces the previous one
 	/// @param text Rich text
 	/// @param bWait The buttons wait a little: a double click on the previous proposal must not accept this one
@@ -152,6 +163,11 @@ private:
 	QLabel*			_pLabelSourceChanged;
 	int				_current;
 	QLabel*			_pLabelProgress;
+	QWidget*		_pDrawing;
+	QLabel*			_pLabelDrawing;
+	QProgressBar*	_pProgressDrawing;
+	QPushButton*	_pButtonDrawing;
+	QTimer			_timerDrawing;		///< Hides the result
 	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
 	QSpinBox*		_pSpinBoxRepeat;

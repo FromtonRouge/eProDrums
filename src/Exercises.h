@@ -112,11 +112,19 @@ public:
 	QString remove(const std::vector<int>& ids);
 	QString addProvided(const QString& title);
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
+	QString drawFolder(int id);								///< In the background, with a progress bar: the scores which are not drawn yet, ExerciseList::ROOT for the whole list
 	QString openList(const QString& path);					///< The current list is lost if it is not saved
 	QString saveList(const QString& path);
 	QString openProvidedList(const QString& title);				///< See ExerciseList::getProvidedLists(). The current list is lost if it is not saved
 	QString newList();											///< The current list is lost if it is not saved
 	void setDescription(const QString& text);
+
+	/// Stops drawFolder(), the scores already drawn are kept
+	void cancelDrawing();
+
+	/// @return false if it is not on this computer and if the user does not want to install it
+	bool findLilypond();
+	bool hasLilypond() const {return !_lilypond.getProgram().isEmpty();}
 
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
 	bool isSourceChanged() const;
@@ -137,6 +145,9 @@ public:
 
 	/// Notes, instructions and duration of the current exercise
 	QJsonObject getScoreSummary() const;
+
+	/// Folder of the LilyPond file, which can include other ones. Empty if it is not on this computer
+	static QString getIncludeDir(const ExerciseList::Node& node);
 
 	static QJsonObject createSchema(const QJsonObject& properties, const QStringList& required=QStringList());
 
@@ -183,6 +194,15 @@ private:
 		Target	target;
 	};
 
+	/// Score to draw in advance
+	struct Drawing
+	{
+		QString	name;
+		Score	texts;
+		QString	includeDir;
+		bool	bProvided;
+	};
+
 	/// Asked to the user, who has accepted it or not
 	struct Change
 	{
@@ -213,7 +233,7 @@ private:
 	void showError(const QString& title, const QString& error);
 	void openNext();
 	void openFile(const File& file, const Callback& callback);
-	bool findLilypond();
+	void drawNext();
 	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Target& target, const Callback& callback);
 	void openDialog(int folder);
 	void print();
@@ -234,6 +254,10 @@ private:
 private:
 	Environment			_environment;
 	Lilypond			_lilypond;
+	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
+	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
+	size_t				_drawingIndex;
+	QStringList			_notDrawn;
 	ExercisePlayer		_player;
 	McpServer			_server;
 	int					_port;

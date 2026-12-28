@@ -36,6 +36,9 @@ public:
 	/// @return false if this score is not drawn yet, or with another version of eProDrums
 	static bool read(Score& rScore);
 
+	/// @return true if this score is already drawn, without reading it
+	static bool contains(const Score& score);
+
 	static void write(const Score& score);
 
 private:

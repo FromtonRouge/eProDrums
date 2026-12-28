@@ -77,7 +77,7 @@ struct FakeLilypond
 
 	static bool isStarted(int argc, char** argv) {return argc>1 && std::string(argv[1])=="--svg";}
 
-	/// The drawing is always the same one, except if the source contains "error" or "crash"
+	/// The drawing is always the same one, except if the source contains "sn4 error" or "sn4 crash": the instructions can contain these words
 	static int run()
 	{
 		const auto write = [](const char* pName, const QByteArray& data) {QFile file(pName); return file.open(QIODevice::WriteOnly) && file.write(data)==data.size();};
@@ -87,12 +87,12 @@ struct FakeLilypond
 			return EXIT_FAILURE;
 		}
 		const QByteArray text = source.readAll();
-		if (text.contains("error"))
+		if (text.contains("sn4 error"))
 		{
 			std::cout << "score.ly:1:1: error: this is not music" << std::endl;
 			return EXIT_FAILURE;
 		}
-		if (text.contains("crash") && !QFile::exists("crash.txt"))
+		if (text.contains("sn4 crash") && !QFile::exists("crash.txt"))
 		{
 			write("crash.txt", "Only the first time");
 			return 3;

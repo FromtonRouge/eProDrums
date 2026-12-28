@@ -136,6 +136,19 @@ QString ExerciseList::Node::load()
 	return QString();
 }
 
+Score ExerciseList::Node::getTexts() const
+{
+	if (!provided.isEmpty())
+	{
+		return readProvided(provided);
+	}
+	Score texts;
+	texts.title = score.title;
+	texts.instructions = score.instructions;
+	texts.source = score.source;
+	return texts;
+}
+
 void ExerciseList::Node::setScore(const Score& newScore)
 {
 	score = newScore;

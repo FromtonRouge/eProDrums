@@ -66,6 +66,9 @@ public:
 		/// @return Error message, empty if the score can be drawn
 		QString load();
 
+		/// @return Title, instructions and source, without the drawing. The source is empty if this exercise is not in this version
+		Score getTexts() const;
+
 		/// The score of the user is replaced
 		void setScore(const Score& newScore);
 
