@@ -28,6 +28,7 @@
 #include <QtCore/QObject>
 
 #include <functional>
+#include <utility>
 #include <vector>
 
 class ExercisesWidget;
@@ -90,6 +91,12 @@ public:
 
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
+
+	/// @return Title and content of the last result of each exercise, same content as the files of save()
+	std::vector<std::pair<QString, QByteArray>> getResults() const;
+
+	/// Folder of the last opened exercise or of the last saved result, empty if there is none
+	QString getDirectory() const;
 
 	/// For the assistant
 	QJsonObject getState() const;

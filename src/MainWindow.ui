@@ -57,6 +57,7 @@
     <addaction name="actionSave_Session"/>
     <addaction name="actionReplay_Session"/>
     <addaction name="actionShow_Recordings"/>
+    <addaction name="actionExport"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
@@ -268,6 +269,14 @@
    </property>
    <property name="statusTip">
     <string>Open the folder of the last sessions: they are recorded automatically at each Stop</string>
+   </property>
+  </action>
+  <action name="actionExport">
+   <property name="text">
+    <string>Export Everything...</string>
+   </property>
+   <property name="statusTip">
+    <string>One file with the sessions, the results of the exercises and all the settings, to study them on another computer</string>
    </property>
   </action>
   <action name="actionReplay_Session">

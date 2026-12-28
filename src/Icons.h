@@ -36,6 +36,7 @@ namespace Icons
 		SESSION_OPEN,
 		SESSION_SAVE,
 		SESSION_REPLAY,
+		EXPORT,
 		CLOSE,
 		ABOUT,
 		HELP,

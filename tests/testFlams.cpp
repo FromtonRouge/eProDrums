@@ -494,6 +494,10 @@ TEST(flams, "points of the curve")
 	check(QPointF(80, 1.2), QPointF(170, 2.5), QPolygonF({QPointF(0, 1), QPointF(45, 1), QPointF(45, 1.15), QPointF(150, 2)}));
 	check(QPointF(20, 1), QPointF(20, 1.4), QPolygonF({QPointF(0, 1.4), QPointF(45, 1.4), QPointF(45, 1.15), QPointF(80, 1.2)}));
 	check(QPointF(45, 1.075), QPointF(20, 1.075), QPolygonF({QPointF(0, 1), QPointF(20, 1), QPointF(20, 1.15), QPointF(80, 1.2)}));
+	for (double offset : {-0.7, 0.7}) // A few pixels on each side of the vertical line
+	{
+		check(QPointF(45+offset, 1.075), QPointF(20+offset, 1.075), QPolygonF({QPointF(0, 1), QPointF(20, 1), QPointF(20, 1.15), QPointF(80, 1.2)}));
+	}
 }
 
 /**

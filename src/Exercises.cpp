@@ -71,6 +71,8 @@ namespace
 
 	double round1(double value) {return std::round(value*10)/10;}
 
+	QByteArray toData(const ExerciseTake& take) {return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);}
+
 	QJsonObject getSpread(std::vector<double> values)
 	{
 		std::sort(values.begin(), values.end());
@@ -423,13 +425,31 @@ void Exercises::saveDialog()
 QString Exercises::save(const QString& path)
 {
 	QSaveFile file(path);
-	const QByteArray& data = QJsonDocument(_player.getTake().toJson()).toJson(QJsonDocument::Compact);
+	const QByteArray& data = toData(_player.getTake());
 	if (!file.open(QIODevice::WriteOnly) || file.write(data)!=data.size() || !file.commit())
 	{
 		return file.errorString();
 	}
 	_environment.pSettings->setValue(KEY_DIR, QFileInfo(path).absolutePath());
 	return QString();
+}
+
+std::vector<std::pair<QString, QByteArray>> Exercises::getResults() const
+{
+	std::vector<std::pair<QString, QByteArray>> results;
+	for (const Item& item : _items)
+	{
+		if (!item.take.isEmpty())
+		{
+			results.push_back(std::make_pair(item.take.score.title, toData(item.take)));
+		}
+	}
+	return results;
+}
+
+QString Exercises::getDirectory() const
+{
+	return _environment.pSettings->value(KEY_DIR).toString();
 }
 
 QStringList Exercises::getNames() const

@@ -25,6 +25,7 @@
 #include "Pad.h"
 #include "StreamSink.h"
 #include "GraphSubWindow.h"
+#include "Export.h"
 #include "UserSettings.h"
 #include "SlotItemModel.h"
 
@@ -90,6 +91,7 @@ private slots:
 	void on_actionOpen_Session_triggered();
 	void on_actionSave_Session_triggered();
 	void on_actionShow_Recordings_triggered();
+	void on_actionExport_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
@@ -137,6 +139,12 @@ private:
 	void		openSession(const QString& filePath);
 	void		showSession(const QString& szName);
 	void saveRecording();
+
+	/// @return Error message, empty if everything which was played is in the list
+	QString		findExportItems(Export::List& rItems);
+
+	/// @return Error message, empty if the file is written. See Export
+	QString		writeExport(const QString& filePath, const Export::List& items);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
