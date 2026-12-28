@@ -32,7 +32,7 @@ Features
 
   ![Verse and chorus of a study after it was played: the right notes are green, the missing ones are orange, with the report under the score](src/doc/images/readme-exercises.png)
 
-  ![Study of a metal song in full screen, with the legend of its pads and the result of each note](src/doc/images/readme-exercises-full-screen.png)
+  ![Review of all the rhythms on the snare in full screen, with rolls, flams, accents and ghost notes: the violet notes were played with the wrong force](src/doc/images/readme-exercises-full-screen.png)
 
 - **Your assistant can help** (Claude, ChatGPT, Gemini... with the MCP protocol): it can use all the features of eProDrums. It can be your drum teacher: it looks at your results, chooses or writes your next exercise, and tells you what to improve. It can also read what you played in a recorded session, try other settings (many values at once) with the same hits, prepare a slot or the metronome... It knows when you have finished to play, without a word from you. Your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open, on the port of your choice.
 - **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.

@@ -1275,6 +1275,8 @@ namespace
 		{
 			int count = 0;
 			int index = 0;
+			int accentCount = 0;
+			int ghostCount = 0;
 			for (const Score::Note& note : score.getNotes())
 			{
 				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
@@ -1292,7 +1294,10 @@ namespace
 				}
 				if (missed>0 ? ++index%missed!=missed/2 : count%23!=15)
 				{
-					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType), 80+int((random>>18)%30), QString()});
+					// Sometimes with the wrong force
+					const int spread = int((random>>18)%30);
+					const int velocity = note.force==Score::FORCE_ACCENT ? (++accentCount%5==3 ? 85 : 120) : note.force==Score::FORCE_GHOST ? (++ghostCount%9==5 ? 82 : 30+spread/2) : note.force==Score::FORCE_ANY && accentCount+ghostCount>0 ? 80+spread/4 : 80+spread;
+					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType), velocity, QString()});
 				}
 			}
 		}
@@ -1300,16 +1305,21 @@ namespace
 		return take;
 	}
 
-	/// Opens an exercise of eProDrums, and plays it with a few errors
-	void playExercise(MainWindow& window, Writer& writer, const char* szProvided, double tempo, int missed)
+	/// Opens an exercise, and plays it with a few errors
+	/// @param szExercise One of eProDrums, or a file .ly of this directory
+	void playExercise(MainWindow& window, Writer& writer, const char* szExercise, double tempo, int missed)
 	{
 		Exercises& rExercises = *window.findChild<Exercises*>();
 		rExercises.getPlayer().setScore(Score());
+		if (QString(szExercise).endsWith(".ly"))
+		{
+			rExercises.open({QDir(DOC_IMAGES_DIR).filePath(szExercise)});
+		}
 		for (const ExerciseList::Node* pNode : rExercises.getList().getExercises())
 		{
-			if (pNode->provided==szProvided)
+			if (pNode->provided==szExercise)
 			{
-				writer.check(rExercises.select(pNode->id).isEmpty(), szProvided);
+				writer.check(rExercises.select(pNode->id).isEmpty(), szExercise);
 				break;
 			}
 		}
@@ -1328,7 +1338,7 @@ namespace
 		writer.check(rPlayer.getReport().all.right>100, "hits of the exercise");
 	}
 
-	/// Two rich scores: the lesson with its report, and a song in full screen
+	/// Two rich scores: the lesson with its report, and all the rhythms on the snare in full screen
 	void createReadmeExerciseImages(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1347,18 +1357,17 @@ namespace
 			return window.grab().toImage();
 		});
 
-		writer.check(rExercises.addProvided("Rock and metal").isEmpty(), "second pack");
-		playExercise(window, writer, "metal-study", 110, 41);
+		playExercise(window, writer, "very-big-review.ly", 60, 43);
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();
 		QWidget* pFullScreen = window.findChild<QWidget*>("scoreWindow");
 		pFullScreen->showNormal();
-		pFullScreen->resize(1400, 960);
+		pFullScreen->resize(1400, 900);
 		wait(300);
 		if (pFullScreen->findChild<ScoreView*>()->isReportVisible())
 		{
 			pFullScreen->findChild<QToolButton*>("buttonCloseReport")->click();
 		}
-		pFullScreen->findChild<ScoreView*>()->verticalScrollBar()->setValue(0);
+		pFullScreen->findChild<ScoreView*>()->verticalScrollBar()->setValue(300); // The notes, not the title
 		wait(100);
 		writer.save("readme-exercises-full-screen.png", pFullScreen->grab().toImage());
 		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();

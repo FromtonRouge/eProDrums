@@ -15,3 +15,6 @@ eprodrums_add_program(eProDrumsDocImages
     Screens.h
     main.cpp
 )
+
+# Scores of the images which are not in eProDrums
+target_compile_definitions(eProDrumsDocImages PRIVATE DOC_IMAGES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
