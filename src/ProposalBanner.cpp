@@ -50,7 +50,7 @@ namespace
 
 		void updateHeight()
 		{
-			const int height = widget()->heightForWidth(std::max(1, width()));
+			const int height = std::max(0, widget()->heightForWidth(std::max(1, width()))); // Negative without a text
 			const int maxHeight = MAX_LINES*fontMetrics().lineSpacing();
 			setVerticalScrollBarPolicy(height>maxHeight ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
 			setFixedHeight(std::min(height, maxHeight));

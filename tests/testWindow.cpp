@@ -5016,7 +5016,7 @@ TEST(mcpfiles, "an assistant organizes the exercises")
 	bench.rExercises.getPlayer().stop();
 }
 
-TEST(mcp, "the exercises, the windows, the images and the help")
+TEST(mcpwindow, "the exercises, the windows, the images and the help")
 {
 	ToolBench bench;
 	const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
@@ -5415,7 +5415,7 @@ TEST(mcpevents, "the assistant receives the events")
 	CHECK_EQUAL(client.call("events/subscribe", QJsonObject{{"name", "song_finished"}})["error"]["code"].toInt(), -32026);
 }
 
-TEST(mcp, "the server started by the command line is not kept in the settings")
+TEST(mcpwindow, "the server started by the command line is not kept in the settings")
 {
 	WindowBench bench;
 	int port = 0;
