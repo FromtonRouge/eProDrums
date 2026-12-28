@@ -4315,6 +4315,8 @@ namespace
 	/// A window with a connected assistant
 	struct ToolBench : public WindowBench
 	{
+		const FakeAudioOutput::Installer installer; ///< The tools can play an exercise: a computer without a sound card would stop it
+
 		ToolBench():
 			rExercises(*pWindow->findChild<Exercises*>()),
 			error(rExercises.getServer().start(0)),
