@@ -4,9 +4,9 @@
 \score {
   \new DrumStaff \drummode {
     \numericTimeSignature \time 4/4 \tempo 4 = 80
-    \repeat unfold 4 { <cymca cymcb>2 <cymca cymcb> } \break
-    \repeat unfold 4 { <cymcb sn>2 <cymca sn> } \break
-    \repeat unfold 4 { <cymcb cymr>2 <cymca hhc> } \break
+    \repeat unfold 4 { <cymca cymc>4 r <cymca cymc> r } \break
+    \repeat unfold 4 { <cymc sn>4 r <cymca sn> r } \break
+    \repeat unfold 4 { <cymc cymr>4 r <cymca hhc> r } \break
     \bar "|."
   }
   \layout { }

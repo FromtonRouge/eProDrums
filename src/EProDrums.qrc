@@ -21,5 +21,6 @@
     <file>lilypond/exercises/6-flams.exercise</file>
     <file>lilypond/exercises/7-crashes.exercise</file>
     <file>lilypond/exercises/8-groove.exercise</file>
+    <file>lilypond/exercises/9-ghost-notes.exercise</file>
   </qresource>
 </RCC>

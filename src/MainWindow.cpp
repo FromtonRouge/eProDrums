@@ -52,6 +52,7 @@
 #include "ExportDlg.h"
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
+#include "ScoreWindow.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
 #include "HiHatLearnDlg.h"
@@ -478,11 +479,15 @@ MainWindow::MainWindow():
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
 	connect(_pExercises, &Exercises::signalProposed, this, [this, pScrollExercises]()
 	{
+		showFullScreenScore(false); // The answer is in the main window
 		dockWidgetExercises->show();
 		dockWidgetExercises->raise();
 		pScrollExercises->verticalScrollBar()->setValue(0); // It is at the top
 	});
 	connect(_pTimeBar, &TimeBar::signalScoreChanged, this, &MainWindow::showScore);
+	_pScoreWindow = new ScoreWindow(&_pExercises->getPlayer(), _pExercises->getWidget(), this);
+	connect(_pTimeBar, &TimeBar::signalFullScreen, this, [this]() {showFullScreenScore(true);});
+	connect(_pScoreWindow, &ScoreWindow::signalLeft, this, [this]() {showFullScreenScore(false);});
 
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
 	layoutGraph->addWidget(_pExercises->getView(), 1);
@@ -596,6 +601,17 @@ MainWindow::MainWindow():
 	menuWindows->addMenu(pDocksMenu);
 	QAction* pActionLayout = menuWindows->addAction(tr("Default Layout"), this, &MainWindow::resetLayout);
 	pActionLayout->setObjectName("actionDefaultLayout");
+
+	QAction* pActionFullScreen = menuWindows->addAction(Icons::get(Icons::ZOOM_RESET), tr("Score on the Full Screen"), this, [this]() {showFullScreenScore(true);});
+	pActionFullScreen->setObjectName("actionFullScreenScore");
+	pActionFullScreen->setShortcut(QKeySequence(Qt::Key_F11));
+	pActionFullScreen->setEnabled(false);
+	connect(&_pExercises->getPlayer(), &ExercisePlayer::signalScoreChanged, this, [this, pActionFullScreen]()
+	{
+		const bool bScore = _pExercises->getPlayer().getState()!=ExercisePlayer::EMPTY;
+		pActionFullScreen->setEnabled(bScore);
+		_pTimeBar->setFullScreenEnabled(bScore);
+	});
 
 	QMenu* pThemeMenu = menuWindows->addMenu(Icons::get(Icons::THEME), tr("Theme"));
 	pThemeMenu->setObjectName("menuTheme");
@@ -1370,12 +1386,43 @@ void MainWindow::showScore(bool state)
 	{
 		_pTimeBar->setScore();
 	}
-	else
+	else if (isFullScreenScore())
+	{
+		showFullScreenScore(false);
+	}
+	if (!state)
 	{
 		_pTimeBar->setLanes(_pSettings->isGraphLanes());
 	}
 	_pGrapSubWindow->setVisible(!state);
 	_pExercises->getView()->setVisible(state);
+}
+
+bool MainWindow::isFullScreenScore() const
+{
+	return !_pScoreWindow->isHidden();
+}
+
+void MainWindow::showFullScreenScore(bool state)
+{
+	if (state==isFullScreenScore() || (state && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	{
+		return;
+	}
+	ScoreView* pView = _pExercises->getView();
+	if (state)
+	{
+		showScore(true);
+		_pScoreWindow->open(pView);
+	}
+	else
+	{
+		layoutGraph->insertWidget(layoutGraph->indexOf(_pTimeBar), pView, 1);
+		pView->setFullScreen(false);
+		pView->show();
+		_pScoreWindow->hide();
+		activateWindow();
+	}
 }
 
 void MainWindow::learnHiHat()
@@ -1688,6 +1735,7 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
+	showFullScreenScore(false); // The application is closed with its last window
 	QSettings* pSettings = _pSettings->getQSettings();
     pSettings->setValue("geometry", saveGeometry());
     pSettings->setValue("windowState", saveState(LAYOUT_VERSION));

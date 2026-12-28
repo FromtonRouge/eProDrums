@@ -44,6 +44,7 @@ class MetronomeWidget;
 class TimingWidget;
 class ApplicationTools;
 class Exercises;
+class ScoreWindow;
 class MidiClockInput;
 class Settings;
 class HitHistory;
@@ -157,6 +158,8 @@ private:
 	void		learnHiHat();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
+	void		showFullScreenScore(bool state);
+	bool		isFullScreenScore() const;
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
@@ -180,6 +183,7 @@ private:
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
 	Exercises*				_pExercises;
+	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed

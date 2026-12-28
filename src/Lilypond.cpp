@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "Lilypond.h"
+#include "SvgText.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -64,6 +65,22 @@ namespace
 			}
 		}
 		return QString();
+	}
+
+	/// The texts are above the score, as in the other scores of LilyPond. The ones of the file replace them
+	QString getHeader(const QString& title, const QString& instructions)
+	{
+		const auto quote = [](QString text) {return '"'+text.replace('\\', "\\\\").replace('"', "\\\"")+'"';};
+		QString header;
+		if (!title.isEmpty())
+		{
+			header += "\n\\header { title = "+quote(title)+" }\n";
+		}
+		if (!instructions.isEmpty())
+		{
+			header += "\n#(set! epd-instructions "+quote(QString(instructions).replace('\n', "\n\n"))+")\n";
+		}
+		return header;
 	}
 
 	/// The messages for the user, without the progress of the program
@@ -133,7 +150,7 @@ void Lilypond::cancel()
 	}
 }
 
-void Lilypond::draw(const QString& source, const QString& includeDir, const Callback& callback)
+void Lilypond::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback)
 {
 	cancel();
 
@@ -145,13 +162,16 @@ void Lilypond::draw(const QString& source, const QString& includeDir, const Call
 		callback(Score(), tr("LilyPond is not installed."));
 		return;
 	}
-	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")))
+	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()))
 	{
 		callback(Score(), tr("The temporary files can't be written."));
 		return;
 	}
 
 	_source = source;
+	_title = title;
+	_instructions = instructions;
+	_fontDir = SvgText::findFontDir(program);
 	_callback = callback;
 	_pProcess = new QProcess(this);
 	_pProcess->setWorkingDirectory(dir.path());
@@ -200,8 +220,11 @@ void Lilypond::onFinished(int exitCode)
 		return;
 	}
 	Score score;
-	const QString& error = score.load(svg, read(dir.filePath("eprodrums.notes")));
+	const QString& error = score.load(SvgText::toOutlines(svg, _fontDir), read(dir.filePath("eprodrums.notes")));
 	score.source = _source;
+	score.title = _title;
+	score.instructions = _instructions;
+	score.bDrawnTexts = true;
 	finish(error.isEmpty() ? score : Score(), error);
 }
 

@@ -475,6 +475,7 @@ QJsonObject ApplicationTools::getState() const
 		state["song_in_yarg"] = QJsonObject{{"name", w._pMetronomeWidget->getSongName()}, {"tempo", song.getText()}};
 	}
 	state["center"] = w._pGrapSubWindow->isHidden() ? "score" : "graph";
+	state["full_screen"] = w.isFullScreenScore();
 	state["undo"] = w._pUndoStack->undoText();
 	state["redo"] = w._pUndoStack->redoText();
 	state["changes_need_agreement"] = !_pExercises->isDirect();
@@ -2730,6 +2731,7 @@ void ApplicationTools::addViewTools()
 		Exercises::createSchema(QJsonObject
 		{
 			{"center", choice({"graph", "score"})},
+			{"full_screen", boolean("The score on the full screen, to read it from the drum kit. false: back to the main window")},
 			{"from_ms", integer("Graph: begin of the displayed zone, same times as in read_session")},
 			{"to_ms", integer("Graph: end of the displayed zone")},
 			{"tab", choice(DOCKS, "Shows this tab in front of the other ones")},
@@ -2789,6 +2791,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		error = "from_ms must be before to_ms.";
 	}
+	if (arguments["full_screen"].toBool() && (bZone || center=="graph" || _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	{
+		error = "Only a score can be on the full screen: use show_exercise or open_exercise before.";
+	}
 	if (!error.isEmpty())
 	{
 		reply(QJsonObject(), error);
@@ -2802,6 +2808,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	if (!center.isEmpty() || bZone)
 	{
 		w.showScore(center=="score" && !bZone);
+	}
+	if (arguments.contains("full_screen"))
+	{
+		w.showFullScreenScore(arguments["full_screen"].toBool());
 	}
 	if (bZone)
 	{
@@ -2826,7 +2836,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		}
 	}
 	const QwtInterval interval = w.findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom).interval();
-	reply(QJsonObject{{"center", w._pGrapSubWindow->isHidden() ? "score" : "graph"}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
+	reply(QJsonObject{{"center", w._pGrapSubWindow->isHidden() ? "score" : "graph"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
 }
 
 void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply& reply)

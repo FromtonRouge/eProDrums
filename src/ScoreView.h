@@ -47,6 +47,9 @@ public:
 	/// Colors of the notes during the exercise. They are always visible when it is finished
 	void setLiveColors(bool state);
 
+	/// The drawing uses the whole width, but the next lines stay visible
+	void setFullScreen(bool state);
+
 	void print(QPrinter& rPrinter) const;
 
 	/// @return Line of the cursor in the drawing, null if this moment is not found
@@ -93,5 +96,6 @@ private:
 	int								_left;		///< Of the paper
 	int								_top;		///< Of the drawing, under the title
 	bool							_bLiveColors;
+	bool							_bFullScreen;
 	int								_lastSystem;
 };

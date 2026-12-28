@@ -739,6 +739,7 @@ TEST(window, "position of the metronome dock")
 
 TEST(window, "layout and top bar")
 {
+	FakeAudioOutput::Installer installer;
 	struct Closer
 	{
 		~Closer() {QSettings().remove("windowState");}
@@ -3585,6 +3586,62 @@ TEST(window, "an exercise takes the place of the graph, its hits follow the sett
 	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
 }
 
+TEST(window, "a score on the full screen")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	QWidget* pFullScreen = bench.pWindow->findChild<QWidget*>("scoreWindow");
+	QAction* pAction = bench.pWindow->findChild<QAction*>("actionFullScreenScore");
+	QToolButton* pButton = bench.pWindow->findChild<QToolButton*>("buttonFullScreen");
+	CHECK(pFullScreen->isHidden() && !pAction->isEnabled() && !pButton->isEnabled()); // No score
+	QWidget* pParent = pView->parentWidget();
+
+	bench.pWindow->findChild<QListWidget*>("listExercises")->setCurrentRow(0);
+	CHECK(pAction->isEnabled() && pButton->isEnabled());
+	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
+	pAction->trigger(); // Also from the graph
+	bench.wait(30);
+	CHECK(!pFullScreen->isHidden() && pView->window()==pFullScreen && pView->isVisible());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+
+	// The same tempo and the same exercise in the two windows
+	QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+	QSpinBox* pFullScreenTempo = pFullScreen->findChild<QSpinBox*>("spinBoxTempoFullScreen");
+	CHECK_EQUAL(pFullScreenTempo->value(), 90);
+	pFullScreenTempo->setValue(120);
+	CHECK_EQUAL(pTempo->value(), 120);
+	pTempo->setValue(100);
+	CHECK_EQUAL(pFullScreenTempo->value(), 100);
+	QPushButton* pPlay = pFullScreen->findChild<QPushButton*>("buttonPlayFullScreen");
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	pPlay->click();
+	CHECK(rPlayer.isPlaying() && !pFullScreenTempo->isEnabled());
+	CHECK_EQUAL(pPlay->text().toStdString(), "Stop");
+	pPlay->click();
+	CHECK(!rPlayer.isPlaying());
+
+	// The view goes back above the time bar
+	pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+	bench.wait(30);
+	CHECK(pFullScreen->isHidden() && pView->parentWidget()==pParent && pView->isVisible());
+	CHECK(pView->geometry().bottom()<bench.pWindow->findChild<TimeBar*>()->geometry().top());
+
+	// Closed with the keyboard, or with the graph
+	pButton->click();
+	CHECK(!pFullScreen->isHidden());
+	pFullScreen->close();
+	CHECK(pFullScreen->isHidden() && pView->parentWidget()==pParent);
+	pButton->click();
+	bench.pWindow->findChild<QPushButton*>("buttonClassic")->click();
+	CHECK(pFullScreen->isHidden() && pView->isHidden() && pView->parentWidget()==pParent);
+
+	// The application is closed from the full screen
+	pAction->trigger();
+	bench.pWindow->close();
+	CHECK(pFullScreen->isHidden() && pView->parentWidget()==pParent);
+}
+
 namespace
 {
 	/// Assistant connected to the window
@@ -4408,7 +4465,7 @@ TEST(mcp, "the exercises, the windows, the images and the help")
 {
 	ToolBench bench;
 	const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
-	CHECK_EQUAL(names.size(), 8);
+	CHECK_EQUAL(names.size(), 9);
 	CHECK(bench.refuse("play_exercise").contains("show_exercise"));
 	bench.use("open_exercise", QJsonObject{{"name", names[1]}});
 	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), "score");
@@ -4454,6 +4511,15 @@ TEST(mcp, "the exercises, the windows, the images and the help")
 	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "logs"}})["width"].toInt()>0);
 	CHECK(bench.use("read_log").contains("lines"));
 	bench.use("show_view", QJsonObject{{"default_layout", true}, {"center", "graph"}});
+
+	// The score on the full screen
+	CHECK(bench.use("show_view", QJsonObject{{"full_screen", true}})["full_screen"].toBool());
+	CHECK(bench.use("get_state")["full_screen"].toBool());
+	bench.refuse("show_view", QJsonObject{{"full_screen", true}, {"center", "graph"}});
+	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "center"}})["width"].toInt()>0);
+	CHECK(!bench.use("show_view", QJsonObject{{"full_screen", false}})["full_screen"].toBool());
+	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), "score");
+	bench.use("show_view", QJsonObject{{"center", "graph"}});
 
 	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 10);
 	CHECK(bench.use("read_help", QJsonObject{{"page", "hi-hat"}})["text"].toString().size()>1000);

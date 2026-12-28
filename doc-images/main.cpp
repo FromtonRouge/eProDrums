@@ -50,11 +50,12 @@ namespace
 			if (error.isEmpty())
 			{
 				QEventLoop loop;
-				lilypond.draw(QString::fromUtf8(file.readAll()), dir.path(), [&](const Score& drawnScore, const QString& drawError)
+				Score texts;
+				texts.source = QString::fromUtf8(file.readAll());
+				Exercises::readTexts(texts);
+				lilypond.draw(texts.source, texts.title, texts.instructions, dir.path(), [&](const Score& score, const QString& drawError)
 				{
 					error = drawError;
-					Score score = drawnScore;
-					Exercises::readTexts(score);
 					QFile result(dir.filePath(QFileInfo(name).completeBaseName()+".exercise"));
 					if (error.isEmpty() && (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(score.toJson()).toJson())<0))
 					{

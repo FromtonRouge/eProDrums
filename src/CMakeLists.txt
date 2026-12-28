@@ -74,6 +74,7 @@ set(EPRODRUMS_HEADERS
     Score.h
     ScoreMatcher.h
     ScoreView.h
+    ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
     SlotParameter.h
@@ -103,6 +104,7 @@ set(EPRODRUMS_HEADERS
     MetronomeWidget.h
     SongTempo.h
     TapTempo.h
+    SvgText.h
     TimingStats.h
     TimingWidget.h
     Theme.h
@@ -190,6 +192,7 @@ set(EPRODRUMS_SOURCES
     Score.cpp
     ScoreMatcher.cpp
     ScoreView.cpp
+    ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
     SlotParameter.cpp
@@ -218,6 +221,7 @@ set(EPRODRUMS_SOURCES
     MetronomeSounds.cpp
     MetronomeSoundsDlg.cpp
     MetronomeWidget.cpp
+    SvgText.cpp
     TimingStats.cpp
     TimingWidget.cpp
     MidiClock.cpp

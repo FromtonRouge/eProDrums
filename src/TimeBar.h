@@ -26,6 +26,7 @@
 class MidiMessage;
 class QLabel;
 class QPushButton;
+class QToolButton;
 class TimeSlider;
 class TimeSpinBox;
 
@@ -42,6 +43,8 @@ signals:
 	/// The user has chosen the score or a graph
 	void signalScoreChanged(bool);
 
+	void signalFullScreen();
+
 public:
 	TimeBar(QWidget* pParent);
 	virtual ~TimeBar();
@@ -50,6 +53,9 @@ public:
 	void setTimes(int value, int maximum);
 	void setLanes(bool state);	///< Also hides the score
 	void setScore();
+
+	/// A score can be displayed on the full screen
+	void setFullScreenEnabled(bool state);
 
 public slots:
 	void onTimeSliderChanged(int);
@@ -67,5 +73,6 @@ private:
 	QPushButton*	_pButtonLanes;
 	QPushButton*	_pButtonClassic;
 	QPushButton*	_pButtonScore;
+	QToolButton*	_pButtonFullScreen;
 };
 

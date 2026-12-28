@@ -46,6 +46,7 @@ signals:
 	void signalPrint();
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
+	void signalTempoChanged(int tempo);
 	void signalFindSettings();
 	void signalProposal(bool bAccepted);
 	void signalLiveColors(bool);
@@ -67,6 +68,9 @@ public:
 	int getTempo() const;
 	int getRepeatCount() const;
 
+	/// @return Rich text, empty if there is no result
+	QString getResultText() const;
+
 	/// @param message Empty if nothing is in progress
 	void setProgress(const QString& message);
 
@@ -83,6 +87,10 @@ public:
 	void setAssistantDirect(bool state);
 
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value
+
+public slots:
+	/// Starts or stops the exercise
+	void togglePlay();
 
 private:
 	void onScoreChanged();

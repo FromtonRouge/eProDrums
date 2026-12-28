@@ -277,8 +277,19 @@ bool Exercises::findLilypond()
 
 void Exercises::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Callback& callback)
 {
+	Score texts;
+	texts.source = source;
+	readTexts(texts);
+	if (!instructions.isEmpty())
+	{
+		texts.instructions = instructions;
+	}
+	if (texts.title.isEmpty() || !instructions.isEmpty())
+	{
+		texts.title = title;
+	}
 	_pWidget->setProgress(tr("LilyPond draws the score..."));
-	_lilypond.draw(source, includeDir, [this, title, instructions, tempo, repeatCount, callback](const Score& drawnScore, const QString& error)
+	_lilypond.draw(source, texts.title, texts.instructions, includeDir, [this, tempo, repeatCount, callback](const Score& score, const QString& error)
 	{
 		_pWidget->setProgress(QString());
 		if (!error.isEmpty())
@@ -290,16 +301,6 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 		{
 			callback(tr("Another exercise is being played."));
 			return;
-		}
-		Score score = drawnScore;
-		readTexts(score);
-		if (!instructions.isEmpty())
-		{
-			score.instructions = instructions;
-		}
-		if (score.title.isEmpty() || !instructions.isEmpty())
-		{
-			score.title = title;
 		}
 		add(Item{QString(), score.title, score, ExerciseTake(), repeatCount});
 		if (tempo>0)
@@ -902,8 +903,8 @@ void Exercises::addTools()
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
-		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymca (left crash), cymcb (right crash), cymr (ride). "
-		"Flam: \\acciaccatura sn8 sn4. Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
+		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
+		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject
 		{

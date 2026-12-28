@@ -1221,6 +1221,16 @@ namespace
 			return window.grab().toImage();
 		});
 
+		// The size does not depend on the screen
+		window.findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = window.findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1280, 720);
+		wait(300);
+		writer.save("screen-exercises-full-screen.png", pFullScreen->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		wait(100);
+
 		// Settings proposed from the hits
 		QString error;
 		SettingsProposal proposal = SettingsProposal::create(pSlot, QJsonObject{{"hihat.secured_position", 12}, {"hihat.position.threshold", 18}}, error);
