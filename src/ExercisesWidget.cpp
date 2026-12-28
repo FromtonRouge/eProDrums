@@ -40,6 +40,7 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPlainTextEdit>
+#include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTableWidget>
@@ -54,6 +55,7 @@ namespace
 	const int MAX_REPEATS(99);
 	const int MAX_DESCRIPTION_LINES(5);
 	const int WAIT_PROPOSAL(600);	///< In ms
+	const int RESULT_DELAY(5000);	///< In ms
 	enum Column {COLUMN_PAD, COLUMN_RIGHT, COLUMN_AVERAGE, COLUMN_DEVIATION, COLUMN_COUNT};
 }
 
@@ -124,6 +126,31 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pLabelProgress->setWordWrap(true);
 	_pLabelProgress->hide();
 	pLayout->addWidget(_pLabelProgress);
+
+	_pDrawing = new QWidget(this);
+	_pDrawing->setObjectName("widgetDrawing");
+	QGridLayout* pDrawing = new QGridLayout(_pDrawing);
+	pDrawing->setContentsMargins(0, 0, 0, 0);
+	_pLabelDrawing = new QLabel(this);
+	_pLabelDrawing->setObjectName("labelDrawing");
+	_pLabelDrawing->setTextFormat(Qt::PlainText);
+	_pLabelDrawing->setWordWrap(true);
+	pDrawing->addWidget(_pLabelDrawing, 0, 0);
+	_pProgressDrawing = new QProgressBar(this);
+	_pProgressDrawing->setObjectName("progressDrawing");
+	_pProgressDrawing->setFormat("%v / %m");
+	_pProgressDrawing->setAlignment(Qt::AlignCenter);
+	pDrawing->addWidget(_pProgressDrawing, 1, 0);
+	_pButtonDrawing = new QPushButton(this);
+	_pButtonDrawing->setObjectName("buttonCancelDrawing");
+	connect(_pButtonDrawing, &QPushButton::clicked, this, &ExercisesWidget::signalCancelDrawing);
+	pDrawing->addWidget(_pButtonDrawing, 0, 1, 2, 1, Qt::AlignBottom);
+	pDrawing->setColumnStretch(0, 1);
+	_pDrawing->hide();
+	pLayout->addWidget(_pDrawing);
+	_timerDrawing.setSingleShot(true);
+	_timerDrawing.setInterval(RESULT_DELAY);
+	connect(&_timerDrawing, &QTimer::timeout, this, &ExercisesWidget::hideDrawing);
 
 	_pLabelResult = new QLabel(this);
 	_pLabelResult->setObjectName("labelResult");
@@ -269,7 +296,20 @@ void ExercisesWidget::createList()
 	addAction(Icons::SAVE, tr("Save List"), "actionSaveList", &ExercisesWidget::signalSaveList);
 	addAction(Icons::SAVE_AS, tr("Save List As..."), "actionSaveListAs", &ExercisesWidget::signalSaveListAs);
 	pMenu->addSeparator();
-	_pActionProvided = addAction(Icons::DRUM, tr("Add the eProDrums Exercises"), "actionAddProvided", &ExercisesWidget::signalAddProvided);
+	QAction* pActionDraw = pMenu->addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw All the Scores"), this, [this]() {emit signalDrawFolder(ExerciseList::ROOT);});
+	pActionDraw->setObjectName("actionDrawAll");
+	pActionDraw->setToolTip(tr("LilyPond draws each score the first time that you open it. This draws them all now"));
+	pMenu->setToolTipsVisible(true);
+	pMenu->addSeparator();
+	QMenu* pMenuProvided = pMenu->addMenu(Icons::get(Icons::DRUM), tr("eProDrums Lists"));
+	pMenuProvided->setObjectName("menuProvidedLists");
+	_pMenuAddProvided = pMenu->addMenu(tr("Add to This List"));
+	_pMenuAddProvided->setObjectName("menuAddProvided");
+	for (const QString& title : ExerciseList::getProvidedLists())
+	{
+		pMenuProvided->addAction(title, this, [this, title]() {emit signalOpenProvidedList(title);});
+		_pMenuAddProvided->addAction(title, this, [this, title]() {emit signalAddProvided(title);});
+	}
 	_pButtonList->setMenu(pMenu);
 	pTitle->addWidget(_pButtonList);
 	pLayout->addLayout(pTitle);
@@ -337,6 +377,8 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 	QMenu menu(this);
 	menu.addAction(Icons::get(Icons::OPEN), tr("Add Scores Here..."), this, [this, folder]() {emit signalAddFiles(folder);});
 	menu.addAction(Icons::get(Icons::ADD), tr("New Folder"), this, [this, folder]() {emit signalAddFolder(folder);});
+	menu.addAction(Icons::get(Icons::SESSION_REPLAY), folder==ExerciseList::ROOT ? tr("Draw All the Scores") : tr("Draw the Scores of This Folder"), this, [this, folder]() {emit signalDrawFolder(folder);})
+			->setObjectName("actionDrawFolder");
 	if (pItem)
 	{
 		menu.addSeparator();
@@ -359,7 +401,10 @@ void ExercisesWidget::updateDescriptionHeight()
 void ExercisesWidget::setList(const ExerciseList& list)
 {
 	_pTree->setList(list);
-	_pActionProvided->setEnabled(!list.hasAllProvided());
+	for (QAction* pAction : _pMenuAddProvided->actions())
+	{
+		pAction->setEnabled(!list.hasAllProvided(pAction->text()));
+	}
 	setDescription(list.description);
 }
 
@@ -387,9 +432,9 @@ void ExercisesWidget::editName(int id)
 	}
 }
 
-void ExercisesWidget::setListFile(const QString& path, bool bModified)
+void ExercisesWidget::setListFile(const QString& path, const QString& title, bool bModified)
 {
-	const QString name = path.isEmpty() ? tr("New list") : QFileInfo(path).completeBaseName();
+	const QString name = path.isEmpty() ? (title.isEmpty() ? tr("New list") : title) : QFileInfo(path).completeBaseName();
 	_pLabelList->setText(bModified ? name+" *" : name);
 	_pLabelList->setToolTip(QString("<p>%1%2</p>").arg(path.isEmpty() ? tr("This list has no file yet") : QDir::toNativeSeparators(path).toHtmlEscaped(),
 			bModified ? "<br>"+tr("The last changes are not in the file. They are not lost if you close eProDrums") : QString()));
@@ -472,6 +517,35 @@ void ExercisesWidget::setProgress(const QString& message)
 	_pLabelProgress->setText(message);
 	_pLabelProgress->setVisible(_bBusy);
 	onStateChanged();
+}
+
+void ExercisesWidget::showDrawing(const QString& text, int done, int count)
+{
+	_timerDrawing.stop();
+	_pLabelDrawing->setText(text);
+	_pProgressDrawing->setRange(0, count);
+	_pProgressDrawing->setValue(done);
+	_pProgressDrawing->show();
+	_pButtonDrawing->setText(tr("Cancel"));
+	_pDrawing->show();
+}
+
+void ExercisesWidget::showDrawingResult(const QString& text, bool bHide)
+{
+	_pLabelDrawing->setText(text);
+	_pProgressDrawing->hide();
+	_pButtonDrawing->setText(tr("Close"));
+	_pDrawing->show();
+	if (bHide)
+	{
+		_timerDrawing.start();
+	}
+}
+
+void ExercisesWidget::hideDrawing()
+{
+	_timerDrawing.stop();
+	_pDrawing->hide();
 }
 
 void ExercisesWidget::setAssistant(bool bEnabled, const QString& address)

@@ -221,7 +221,7 @@ ghost = #(define-music-function (music) (ly:music?)
        (set! closed-signs '())
        (set! text? #f)))))
 
-%% The crash cymbals are above the hi-hat: the usual one (cymc), then the two other ones. The other notations are kept for the instruments that this one
+%% The left foot of a double pedal (bda) is under the right one (bd). The crash cymbals are above the hi-hat: the usual one (cymc), then the two other ones. The other notations are kept for the instruments that this one
 %% does not have
 #(define epd-style-table
    (let ((table (alist->hash-table (if (hash-table? drums-style) (hash-table->alist drums-style) drums-style)))
@@ -231,7 +231,8 @@ ghost = #(define-music-function (music) (ly:music?)
                 (cond ((hash-table? weinberg) (hash-table->alist weinberg))
                       ((pair? weinberg) weinberg)
                       (else '()))
-                '((crashcymbala cross #f 7)
+                '((acousticbassdrum default #f -4)
+                  (crashcymbala cross #f 7)
                   (crashcymbalb cross #f 8))))
      table))
 
@@ -264,7 +265,7 @@ ghost = #(define-music-function (music) (ly:music?)
 %% In the order of the legend. The names are the ones of the pads, see getPadType() in Score.cpp
 #(define epd-low-names
    '((snare . "snare") (acousticsnare . "snare") (electricsnare . "snare") (sidestick . "side stick")
-     (bassdrum . "bass drum") (acousticbassdrum . "bass drum")
+     (bassdrum . "bass drum") (acousticbassdrum . "bd left")
      (hightom . "tom 1") (himidtom . "tom 1") (lowmidtom . "tom 2") (lowtom . "tom 2") (highfloortom . "tom 3") (lowfloortom . "tom 3")
      (pedalhihat . "hi-hat pedal")))
 #(define epd-high-names
@@ -275,9 +276,11 @@ ghost = #(define-music-function (music) (ly:music?)
 
 #(define (epd-used? drum) (or (memq drum epd-drums) (assq drum epd-ghosts)))
 
-%% The usual crash is the right one if there is also a left one
+%% The usual crash is the right one if there is also a left one. With a double pedal, bd is the right foot and bda the left one
 #(define (epd-get-name drum name)
-   (if (and (eq? drum 'crashcymbal) (epd-used? 'crashcymbala) (not (epd-used? 'crashcymbalb))) "right crash" name))
+   (cond ((and (eq? drum 'crashcymbal) (epd-used? 'crashcymbala) (not (epd-used? 'crashcymbalb))) "right crash")
+         ((and (eq? drum 'bassdrum) (epd-used? 'acousticbassdrum)) "bd right")
+         (else name)))
 
 %% A closed note has usually no sign
 #(define (epd-get-legend-drum drum) (if (eq? drum 'closedhihat) 'hihat drum))

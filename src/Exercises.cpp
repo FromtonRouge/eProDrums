@@ -24,6 +24,7 @@
 #include "LilypondDlg.h"
 #include "MidiEngine.h"
 #include "Pad.h"
+#include "ScoreCache.h"
 #include "ScoreView.h"
 
 #include <QtCore/QDir>
@@ -64,6 +65,7 @@ namespace
 	const char* const KEY_LIST_FILE("ExerciseList/File");
 	const char* const KEY_LIST_MODIFIED("ExerciseList/Modified");
 	const char* const KEY_LIST_COPY("ExerciseList/Copy");		// Only for the tests
+	const char* const KEY_CACHE("ExerciseList/Cache");			// Only for the tests
 	const char* const KEY_LIST_DIR("ExerciseList/Dir");
 	const char* const KEY_LIST_RECENT("ExerciseList/Recent");
 	const qint64 MAX_FILE_SIZE(100*1024*1024);
@@ -75,6 +77,7 @@ namespace
 	const int MAX_TEXT(2000);
 	const int MAX_SCAN(50);
 	const int MAX_REPEATS(99);
+	const int MAX_NAMES(5);				// Of the scores which are not drawn
 	const int MAX_DURATION(30);			// Minutes
 	const int PEDAL_TIMES[] = {-100, -50, -25, 0, 25, 50, 100}; // ms around a hit
 
@@ -110,6 +113,7 @@ QJsonObject Exercises::createSchema(const QJsonObject& properties, const QString
 Exercises::Exercises(const Environment& environment, Metronome* pMetronome, MidiEngine* pEngine, QWidget* pParent): QObject(pParent),
 	_environment(environment),
 	_player(pMetronome, pEngine),
+	_drawingIndex(0),
 	_port(McpServer::DEFAULT_PORT),
 	_pWidget(new ExercisesWidget(&_player, pParent)),
 	_pView(new ScoreView(&_player, pParent)),
@@ -117,12 +121,20 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bListModified(false),
 	_bCopyNeeded(false),
 	_current(ExerciseList::ROOT),
+	_drawnId(ExerciseList::ROOT),
 	_bOpening(false),
 	_lastChangeId(0),
 	_bDialog(false),
 	_bPlaying(false)
 {
-	_lilypond.setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
+	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond})
+	{
+		pLilypond->setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
+	}
+	if (_environment.pSettings->contains(KEY_CACHE))
+	{
+		ScoreCache::setDirectory(_environment.pSettings->value(KEY_CACHE).toString());
+	}
 	restoreList();
 	updateList();
 	_timerCopy.setSingleShot(true);
@@ -162,6 +174,14 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalDescriptionChanged, this, &Exercises::setDescription);
 	connect(_pWidget, &ExercisesWidget::signalDrawAgain, this, [this, TITLE](int id) {showError(TITLE, drawAgain(id));});
+	connect(_pWidget, &ExercisesWidget::signalDrawFolder, this, [this, TITLE](int folder)
+	{
+		if (findLilypond())
+		{
+			showError(TITLE, drawFolder(folder));
+		}
+	});
+	connect(_pWidget, &ExercisesWidget::signalCancelDrawing, this, &Exercises::cancelDrawing);
 	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this, TITLE]()
 	{
 		if (isReplacementAccepted())
@@ -173,7 +193,14 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalOpenRecentList, this, [this](const QString& path) {open({path});});
 	connect(_pWidget, &ExercisesWidget::signalSaveList, this, [this]() {saveListDialog(false);});
 	connect(_pWidget, &ExercisesWidget::signalSaveListAs, this, [this]() {saveListDialog(true);});
-	connect(_pWidget, &ExercisesWidget::signalAddProvided, this, [this, TITLE]() {showError(TITLE, addProvided());});
+	connect(_pWidget, &ExercisesWidget::signalAddProvided, this, [this, TITLE](const QString& title) {showError(TITLE, addProvided(title));});
+	connect(_pWidget, &ExercisesWidget::signalOpenProvidedList, this, [this, TITLE](const QString& title)
+	{
+		if (isReplacementAccepted())
+		{
+			showError(TITLE, openProvidedList(title));
+		}
+	});
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
@@ -190,6 +217,14 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	{
 		_environment.pSettings->setValue(KEY_COLORS, state);
 		_pView->setLiveColors(state);
+	});
+	connect(_pView, &ScoreView::signalButton, this, [this]()
+	{
+		const std::function<void()> action = _messageAction;
+		if (action)
+		{
+			action();
+		}
 	});
 	const bool bColors = _environment.pSettings->value(KEY_COLORS, true).toBool();
 	_pWidget->setLiveColors(bColors);
@@ -230,7 +265,7 @@ void Exercises::updateList()
 {
 	_pWidget->setList(_list);
 	_pWidget->setCurrentExercise(_current);
-	_pWidget->setListFile(_listPath, _bListModified);
+	_pWidget->setListFile(_listPath, _list.title, _bListModified);
 
 	QStringList recentLists;
 	for (const QString& path : _environment.pSettings->value(KEY_LIST_RECENT).toStringList())
@@ -246,7 +281,7 @@ void Exercises::updateList()
 void Exercises::setListModified(bool state)
 {
 	_bListModified = state;
-	_pWidget->setListFile(_listPath, _bListModified);
+	_pWidget->setListFile(_listPath, _list.title, _bListModified);
 	_bCopyNeeded = true;
 	_timerCopy.start();
 }
@@ -295,12 +330,21 @@ void Exercises::restoreList()
 		}
 		if (_list.read(getCopyPath()).isEmpty())
 		{
-			return;
+			const bool bProvided = _listPath.isEmpty() && !_bListModified;
+			if (bProvided && !_list.title.isEmpty())
+			{
+				_list.addProvided(_list.title); // The new ones of this version
+			}
+			if (!bProvided || !_list.title.isEmpty() || _list.getRoot().children.empty())
+			{
+				return;
+			}
+			// It has the exercises of the first version of the lists, without any change
 		}
 		_listPath.clear();
 		_bListModified = false;
 	}
-	_list.addProvided();
+	_list.readProvidedList(ExerciseList::getProvidedLists().value(0));
 }
 
 void Exercises::addRecentList(const QString& path)
@@ -329,7 +373,7 @@ void Exercises::keepResults(const ExerciseList::Node& node)
 	}
 }
 
-QString Exercises::select(int id)
+QString Exercises::select(int id, const Callback& callback)
 {
 	ExerciseList::Node* pNode = _list.find(id);
 	if (!pNode || pNode->bFolder)
@@ -345,6 +389,7 @@ QString Exercises::select(int id)
 	{
 		return error;
 	}
+	cancelSelection(tr("Another exercise was selected."));
 
 	_current = id;
 	_pWidget->setCurrentExercise(id);
@@ -360,8 +405,118 @@ QString Exercises::select(int id)
 		_player.setTake(pNode->take, pSlot ? pNode->take.play(_environment.getKit(), *pSlot, _environment.getBuffer()) : std::vector<ScoreMatcher::Hit>());
 	}
 	_pWidget->showSourceChanged(pNode->isSourceChanged() ? QFileInfo(pNode->path).fileName() : QString());
+	_selectionCallback = callback;
 	emit signalShown();
+	if (_player.getScore().isEmpty())
+	{
+		drawCurrent();
+	}
+	else
+	{
+		finishSelection(QString());
+	}
 	return QString();
+}
+
+/// In the place of the score
+void Exercises::setMessage(const QString& text, const QString& button, const std::function<void()>& action)
+{
+	_message = text;
+	_messageAction = action;
+	_pView->setMessage(text, button);
+}
+
+/// @param error Empty if the score is shown
+void Exercises::finishSelection(const QString& error)
+{
+	if (error.isEmpty())
+	{
+		setMessage(QString());
+	}
+	Callback callback;
+	callback.swap(_selectionCallback);
+	if (callback)
+	{
+		callback(error);
+	}
+}
+
+void Exercises::cancelSelection(const QString& reason)
+{
+	if (_drawnId!=ExerciseList::ROOT)
+	{
+		_drawnId = ExerciseList::ROOT;
+		_lilypond.cancel();
+	}
+	setMessage(QString());
+	Callback callback;
+	callback.swap(_selectionCallback);
+	if (callback)
+	{
+		callback(reason);
+	}
+}
+
+/**
+ * The exercises only contain the text of the score: LilyPond draws it the first time. Nothing is asked in a dialog, the user can look
+ * at several exercises one after the other.
+ * @param bTrusted The user accepts the program which is in the score
+ */
+void Exercises::drawCurrent(bool bTrusted)
+{
+	const ExerciseList::Node* pNode = _list.find(_current);
+	if (_current==ExerciseList::ROOT || !pNode || !pNode->take.isEmpty() || !pNode->score.isEmpty() || _drawnId!=ExerciseList::ROOT)
+	{
+		return;
+	}
+	if (isDrawing())
+	{
+		setMessage(tr("LilyPond draws another score...")); // See draw()
+		return;
+	}
+	const Score texts = pNode->score;
+	const QString& program = pNode->provided.isEmpty() && !bTrusted && !_environment.pSettings->value(KEY_TRUST, false).toBool() ? Score::findProgram(texts.source) : QString();
+	if (!program.isEmpty())
+	{
+		setMessage(tr("The score of \"%1\" contains a program, or reads another file:\n\n%2\n\nIt is usual in a LilyPond score, but this program can do anything on your computer. "
+				"Only draw the scores that you have written or that come from someone you trust.").arg(pNode->name, program), tr("Draw This Score"), [this]() {drawCurrent(true);});
+		finishSelection(_message);
+		return;
+	}
+	if (_lilypond.getProgram().isEmpty())
+	{
+		setMessage(tr("LilyPond draws the scores of the exercises. It is a free program, which is not on this computer yet."), tr("Install LilyPond..."), [this, bTrusted]()
+		{
+			if (findLilypond())
+			{
+				drawCurrent(bTrusted);
+			}
+		});
+		finishSelection(_message);
+		return;
+	}
+
+	const int id = _current;
+	setMessage(tr("LilyPond draws the score..."));
+	_drawnId = id;
+	_lilypond.draw(texts.source, texts.title, texts.instructions, getIncludeDir(*pNode), [this, id, bTrusted](const Score& score, const QString& error)
+	{
+		if (_drawnId!=id)
+		{
+			return; // Cancelled
+		}
+		_drawnId = ExerciseList::ROOT;
+		if (!error.isEmpty())
+		{
+			setMessage(tr("LilyPond can't draw this score:\n\n%1").arg(error), tr("Try Again"), [this, bTrusted]() {drawCurrent(bTrusted);});
+			finishSelection(_message);
+			return;
+		}
+		ScoreCache::write(score);
+		_list.find(id)->score = score;
+		_player.setScore(score);
+		finishSelection(QString());
+	});
 }
 
 bool Exercises::isSourceChanged() const
@@ -481,6 +636,7 @@ QString Exercises::remove(const std::vector<int>& ids)
 	{
 		_current = ExerciseList::ROOT;
 		_pWidget->showSourceChanged(QString());
+		cancelSelection(tr("This exercise was removed."));
 	}
 	setListModified();
 	updateList();
@@ -524,9 +680,9 @@ void Exercises::removeDialog(const std::vector<int>& ids)
 	showError(tr("Remove from the List"), remove(ids));
 }
 
-QString Exercises::addProvided()
+QString Exercises::addProvided(const QString& title)
 {
-	if (_list.addProvided())
+	if (_list.addProvided(title))
 	{
 		setListModified();
 		updateList();
@@ -550,6 +706,8 @@ QString Exercises::newList()
 	{
 		return tr("Another exercise is being played."); // Its result would be lost
 	}
+	cancelSelection(tr("Another list is open."));
+	cancelDrawing();
 	keepResults(_list.getRoot());
 	_list = ExerciseList();
 	_listPath.clear();
@@ -558,6 +716,20 @@ QString Exercises::newList()
 	setListModified(false);
 	updateList();
 	return QString();
+}
+
+QString Exercises::openProvidedList(const QString& title)
+{
+	ExerciseList list;
+	QString error = list.readProvidedList(title);
+	error = error.isEmpty() ? newList() : error;
+	if (error.isEmpty())
+	{
+		_list = std::move(list);
+		setListModified(false);
+		updateList();
+	}
+	return error;
 }
 
 QString Exercises::openList(const QString& path)
@@ -600,7 +772,7 @@ bool Exercises::saveListDialog(bool bNewFile)
 	if (bNewFile || path.isEmpty())
 	{
 		const QDir dir(_environment.pSettings->value(KEY_LIST_DIR, QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString());
-		path = QFileDialog::getSaveFileName(_pParent, TITLE, path.isEmpty() ? dir.filePath(tr("My exercises")+"."+ExerciseList::SUFFIX) : path, tr("Lists of exercises (*.%1)").arg(ExerciseList::SUFFIX));
+		path = QFileDialog::getSaveFileName(_pParent, TITLE, path.isEmpty() ? dir.filePath((_list.title.isEmpty() ? tr("My exercises") : _list.title)+"."+ExerciseList::SUFFIX) : path, tr("Lists of exercises (*.%1)").arg(ExerciseList::SUFFIX));
 		if (path.isEmpty())
 		{
 			return false;
@@ -643,20 +815,109 @@ void Exercises::refresh()
 	}
 }
 
-void Exercises::readTexts(Score& rScore)
+QString Exercises::getIncludeDir(const ExerciseList::Node& node)
 {
-	const auto find = [&rScore](const char* pattern) {return QRegularExpression(pattern, QRegularExpression::MultilineOption).match(rScore.source).captured(1).trimmed();};
-	rScore.title = find("^%+\\s*title:(.*)$");
-	rScore.instructions = find("^%+\\s*instructions:(.*)$");
-	if (rScore.title.isEmpty())
+	const QFileInfo info(node.path);
+	return !node.path.isEmpty() && ExerciseList::isLocalPath(node.path) && info.dir().exists() ? info.absolutePath() : QString();
+}
+
+QString Exercises::drawFolder(int id)
+{
+	const ExerciseList::Node* pFolder = _list.find(id);
+	if (!pFolder || !pFolder->bFolder)
 	{
-		rScore.title = find("^[^%\\n]*\\btitle\\s*=\\s*\"([^\"]*)\"");
-		const QString composer = find("^[^%\\n]*\\bcomposer\\s*=\\s*\"([^\"]*)\"");
-		if (!rScore.title.isEmpty() && !composer.isEmpty())
+		return tr("This folder does not exist.");
+	}
+	if (!hasLilypond())
+	{
+		return tr("LilyPond is not on this computer.");
+	}
+	const size_t count = _drawings.size();
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		if (pFolder->contains(pNode))
 		{
-			rScore.title = composer+" - "+rScore.title;
+			_drawings.push_back(Drawing{pNode->name, pNode->getTexts(), getIncludeDir(*pNode), !pNode->provided.isEmpty()});
 		}
 	}
+	if (_drawings.size()==count)
+	{
+		return tr("There is no exercise in this folder.");
+	}
+	if (count==0)
+	{
+		_drawingIndex = 0;
+		_notDrawn.clear();
+	}
+	drawCurrent(); // LilyPond can have been installed just before
+	drawNext();
+	return QString();
+}
+
+void Exercises::cancelDrawing()
+{
+	_drawings.clear();
+	_folderLilypond.cancel();
+	_pWidget->hideDrawing();
+}
+
+/**
+ * One score after the other, to keep the computer available. Nothing starts while the user plays.
+ */
+void Exercises::drawNext()
+{
+	if (_drawings.empty() || _folderLilypond.isRunning())
+	{
+		return;
+	}
+	const bool bTrusted = _environment.pSettings->value(KEY_TRUST, false).toBool();
+	for (; _drawingIndex<_drawings.size(); ++_drawingIndex)
+	{
+		const Drawing drawing = _drawings[_drawingIndex];
+		if (ScoreCache::contains(drawing.texts))
+		{
+			continue;
+		}
+		if (drawing.texts.source.isEmpty() || (!drawing.bProvided && !bTrusted && !Score::findProgram(drawing.texts.source).isEmpty()))
+		{
+			_notDrawn << drawing.name; // The question is asked when it is opened
+			continue;
+		}
+		const int count = int(_drawings.size());
+		if (_player.isPlaying())
+		{
+			_pWidget->showDrawing(tr("The other scores are drawn when you have finished to play."), int(_drawingIndex), count); // See onStateChanged()
+			return;
+		}
+		_pWidget->showDrawing(tr("LilyPond draws the scores..."), int(_drawingIndex), count);
+		_folderLilypond.draw(drawing.texts.source, drawing.texts.title, drawing.texts.instructions, drawing.includeDir, [this, name=drawing.name](const Score& score, const QString& error)
+		{
+			if (_drawings.empty())
+			{
+				return; // Cancelled
+			}
+			if (error.isEmpty())
+			{
+				ScoreCache::write(score);
+			}
+			else
+			{
+				_notDrawn << name;
+			}
+			++_drawingIndex;
+			QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
+		});
+		return;
+	}
+
+	const int right = int(_drawings.size())-int(_notDrawn.size());
+	QString text = tr("Scores ready: %1.").arg(right);
+	if (!_notDrawn.isEmpty())
+	{
+		text += " "+tr("Not drawn, open them to see why: %1").arg(_notDrawn.mid(0, MAX_NAMES).join(", ")+(_notDrawn.size()>MAX_NAMES ? "..." : ""));
+	}
+	_drawings.clear();
+	_pWidget->showDrawingResult(text, _notDrawn.isEmpty());
 }
 
 bool Exercises::findLilypond()
@@ -675,6 +936,7 @@ bool Exercises::findLilypond()
 	{
 		_environment.pSettings->setValue(KEY_PROGRAM, dialog.getProgram());
 		_lilypond.setProgram(dialog.getProgram());
+		_folderLilypond.setProgram(dialog.getProgram());
 	}
 	_bDialog = false;
 	return !_lilypond.getProgram().isEmpty();
@@ -684,7 +946,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 {
 	Score texts;
 	texts.source = source;
-	readTexts(texts);
+	texts.readTexts();
 	if (!instructions.isEmpty())
 	{
 		texts.instructions = instructions;
@@ -693,6 +955,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 	{
 		texts.title = title;
 	}
+	cancelSelection(tr("Another score is opened.")); // It is drawn after this one
 	_pWidget->setProgress(tr("LilyPond draws the score..."));
 	_lilypond.draw(source, texts.title, texts.instructions, includeDir, [this, tempo, repeatCount, target, callback](const Score& score, const QString& error)
 	{
@@ -700,6 +963,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 		if (!error.isEmpty())
 		{
 			callback(error);
+			drawCurrent();
 			return;
 		}
 		if (_player.isPlaying())
@@ -792,6 +1056,7 @@ void Exercises::openNext()
 	}
 	if (_files.empty())
 	{
+		drawCurrent();
 		const QString errors = _fileErrors.join("\n\n");
 		_fileErrors.clear();
 		showError(tr("Open exercises"), errors);
@@ -843,7 +1108,8 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 	{
 		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
 		pNode->name = info.completeBaseName();
-		const QString& error = pNode->take.fromJson(QJsonDocument::fromJson(data).object());
+		QString error = pNode->take.fromJson(QJsonDocument::fromJson(data).object());
+		error = error.isEmpty() && pNode->take.score.source.isEmpty() ? tr("The LilyPond text of the score is missing.") : error;
 		if (error.isEmpty())
 		{
 			pNode->setScore(pNode->take.score);
@@ -992,6 +1258,7 @@ void Exercises::onStateChanged()
 	_bPlaying = _player.isPlaying();
 	if (bFinished)
 	{
+		QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
 		const bool bHits = _player.getState()==ExercisePlayer::FINISHED;
 		QJsonObject data{{"exercise", _player.getScore().title}, {"hits_compared", bHits}};
 		if (bHits)
@@ -1236,11 +1503,20 @@ QJsonObject Exercises::getState() const
 	static const char* const STATES[] = {"no exercise", "ready, not played", "playing", "playing", "finished"};
 	QJsonObject object;
 	object["exercise_state"] = STATES[_player.getState()];
+	if (_player.getState()==ExercisePlayer::EMPTY && _current!=ExerciseList::ROOT)
+	{
+		object["exercise_state"] = _drawnId==ExerciseList::ROOT ? "not drawn" : "being drawn";
+		object["message_to_user"] = _message;
+	}
 	if (_player.getState()!=ExercisePlayer::EMPTY)
 	{
 		object["exercise"] = _player.getScore().title;
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
+	}
+	if (!_drawings.empty())
+	{
+		object["scores_being_drawn"] = QJsonObject{{"done", int(_drawingIndex)}, {"count", int(_drawings.size())}};
 	}
 	QJsonArray changes;
 	for (const Change& change : _changes)
@@ -1409,7 +1685,7 @@ void Exercises::addTools()
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
-		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
+		"Drums: bd (right foot), bda (left foot, only with a double pedal), sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
 		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject

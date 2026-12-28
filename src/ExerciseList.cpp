@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ExerciseList.h"
+#include "ScoreCache.h"
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QFile>
@@ -35,7 +36,7 @@ namespace
 {
 	const char* const FORMAT("eProDrums exercise list");
 	const char* const PROVIDED_DIR(":/lilypond/exercises");
-	const int VERSION(1);
+	const int VERSION(2);							// 1: with the drawings, they are not read anymore
 	const int MAX_COUNT(2000);					// Folders and exercises
 	const int MAX_DEPTH(20);					// Sub-folders
 	const int MAX_NAME(200);
@@ -43,13 +44,43 @@ namespace
 	const qint64 MAX_FILE_SIZE(500*1024*1024);
 	const qint64 MAX_SOURCE_SIZE(20*1024*1024);
 
-	QString getProvidedPath(const QString& name) {return QString("%1/%2.exercise").arg(PROVIDED_DIR, name);}
+	QString getProvidedPath(const QString& name) {return QString("%1/%2.ly").arg(PROVIDED_DIR, name);}
 
-	/// @return Empty if this exercise is not in this version
-	QJsonObject readProvided(const QString& name)
+	/// @return Only the texts. The source is empty if this exercise is not in this version
+	Score readProvided(const QString& name)
 	{
 		QFile file(getProvidedPath(name));
-		return QRegularExpression("^[\\w-]+$").match(name).hasMatch() && file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+		Score score;
+		if (QRegularExpression("^[\\w-]+$").match(name).hasMatch() && file.open(QIODevice::ReadOnly))
+		{
+			score.source = QString::fromUtf8(file.readAll());
+			score.readTexts();
+		}
+		return score;
+	}
+
+	QJsonArray readProvidedLists()
+	{
+		QFile file(QString(PROVIDED_DIR)+"/lists.json");
+		return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).array() : QJsonArray();
+	}
+
+	/// @return Empty if it does not exist
+	QJsonObject findProvidedList(const QString& title)
+	{
+		for (const QJsonValue& list : readProvidedLists())
+		{
+			if (list["title"].toString()==title)
+			{
+				return list.toObject();
+			}
+		}
+		return QJsonObject();
+	}
+
+	bool isProvidedIn(const std::vector<ExerciseList::Node*>& nodes, const QString& name)
+	{
+		return std::any_of(nodes.begin(), nodes.end(), [&name](const ExerciseList::Node* pNode) {return pNode->provided==name;});
 	}
 
 	QString toName(const QString& text)
@@ -93,25 +124,36 @@ QString ExerciseList::Node::load()
 	{
 		return QString();
 	}
-	const QJsonObject& object = provided.isEmpty() ? data : readProvided(provided);
-	if (object.isEmpty())
+	if (!provided.isEmpty())
+	{
+		score = readProvided(provided);
+	}
+	if (score.source.isEmpty())
 	{
 		return QObject::tr("The exercise \"%1\" is not in this version of eProDrums.").arg(name);
 	}
-	Score newScore;
-	const QString& error = newScore.fromJson(object);
-	if (error.isEmpty())
+	ScoreCache::read(score);
+	return QString();
+}
+
+Score ExerciseList::Node::getTexts() const
+{
+	if (!provided.isEmpty())
 	{
-		score = newScore;
+		return readProvided(provided);
 	}
-	return error;
+	Score texts;
+	texts.title = score.title;
+	texts.instructions = score.instructions;
+	texts.source = score.source;
+	return texts;
 }
 
 void ExerciseList::Node::setScore(const Score& newScore)
 {
 	score = newScore;
-	data = newScore.toJson();
 	provided.clear();
+	ScoreCache::write(score);
 }
 
 bool ExerciseList::Node::isSourceChanged() const
@@ -274,46 +316,97 @@ QStringList ExerciseList::getProvidedFiles()
 {
 	QStringList files;
 	const QDir dir(PROVIDED_DIR);
-	for (const QString& name : dir.entryList({"*.exercise"}, QDir::Files, QDir::Name))
+	for (const QString& name : dir.entryList({"*.ly"}, QDir::Files, QDir::Name))
 	{
 		files << dir.filePath(name);
 	}
 	return files;
 }
 
-bool ExerciseList::hasAllProvided() const
+QStringList ExerciseList::getProvidedLists()
+{
+	QStringList titles;
+	for (const QJsonValue& list : readProvidedLists())
+	{
+		titles << list["title"].toString();
+	}
+	return titles;
+}
+
+QString ExerciseList::readProvidedList(const QString& providedTitle)
+{
+	const QJsonObject& content = findProvidedList(providedTitle);
+	if (content.isEmpty())
+	{
+		return QObject::tr("The list \"%1\" is not in this version of eProDrums.").arg(providedTitle);
+	}
+	ExerciseList list;
+	list.title = providedTitle;
+	list.description = content["description"].toString();
+	list.addProvided(providedTitle);
+	*this = std::move(list);
+	return QString();
+}
+
+bool ExerciseList::hasAllProvided(const QString& providedTitle) const
 {
 	const std::vector<Node*>& nodes = getExercises();
-	for (const QString& path : getProvidedFiles())
+	for (const QJsonValue& folder : findProvidedList(providedTitle)["folders"].toArray())
 	{
-		const QString name = QFileInfo(path).completeBaseName();
-		if (std::none_of(nodes.begin(), nodes.end(), [&name](const Node* pNode) {return pNode->provided==name;}))
+		for (const QJsonValue& exercise : folder["exercises"].toArray())
 		{
-			return false;
+			if (!isProvidedIn(nodes, exercise.toString()))
+			{
+				return false;
+			}
 		}
 	}
 	return true;
 }
 
-bool ExerciseList::addProvided()
+bool ExerciseList::addProvided(const QString& providedTitle)
 {
 	const std::vector<Node*>& nodes = getExercises();
-	Node::Ptr pFolder(new Node);
-	pFolder->bFolder = true;
-	pFolder->name = QObject::tr("eProDrums exercises");
-	for (const QString& path : getProvidedFiles())
+	bool bAdded = false;
+	for (const QJsonValue& folder : findProvidedList(providedTitle)["folders"].toArray())
 	{
-		const QString name = QFileInfo(path).completeBaseName();
-		if (std::none_of(nodes.begin(), nodes.end(), [&name](const Node* pNode) {return pNode->provided==name;}))
+		for (const QJsonValue& exercise : folder["exercises"].toArray())
 		{
+			const QString name = exercise.toString();
+			if (isProvidedIn(nodes, name))
+			{
+				continue;
+			}
+			int parent = ROOT;
+			if (title!=providedTitle)
+			{
+				parent = getFolder(providedTitle, ROOT, true);
+			}
+			parent = getFolder(folder["folder"].toString(), parent, folder["expanded"].toBool());
 			Node::Ptr pNode(new Node);
 			pNode->provided = name;
-			pNode->name = toName(readProvided(name)["title"].toString());
-			pNode->pParent = pFolder.get();
-			pFolder->children.push_back(std::move(pNode));
+			pNode->name = toName(readProvided(name).title);
+			bAdded = add(std::move(pNode), parent).isEmpty() || bAdded;
 		}
 	}
-	return !pFolder->children.empty() && add(std::move(pFolder)).isEmpty();
+	return bAdded;
+}
+
+int ExerciseList::getFolder(const QString& name, int parent, bool bExpanded)
+{
+	for (const Node::Ptr& pNode : find(parent)->children)
+	{
+		if (pNode->bFolder && pNode->name==name)
+		{
+			return pNode->id;
+		}
+	}
+	Node::Ptr pFolder(new Node);
+	pFolder->bFolder = true;
+	pFolder->bExpanded = bExpanded;
+	pFolder->name = name;
+	const int id = pFolder->id;
+	return add(std::move(pFolder), parent).isEmpty() ? id : parent; // The list can be full
 }
 
 bool ExerciseList::isLocalPath(const QString& path)
@@ -343,11 +436,13 @@ QJsonArray ExerciseList::toArray(const Node& folder, const QDir* pDir)
 			object["times"] = pNode->repeatCount;
 			if (!pNode->provided.isEmpty())
 			{
-				object["provided"] = pNode->provided; // The drawing of the installed version is used
+				object["provided"] = pNode->provided; // The score of the installed version is used
 			}
 			else
 			{
-				object["score"] = pNode->data;
+				object["title"] = pNode->score.title;
+				object["instructions"] = pNode->score.instructions;
+				object["lilypond"] = pNode->score.source;
 			}
 			if (!pNode->path.isEmpty())
 			{
@@ -363,7 +458,7 @@ QJsonArray ExerciseList::toArray(const Node& folder, const QDir* pDir)
 
 QJsonObject ExerciseList::toJson(const QDir* pDir) const
 {
-	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"description", description}, {"items", toArray(*_pRoot, pDir)}};
+	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"title", title}, {"description", description}, {"items", toArray(*_pRoot, pDir)}};
 }
 
 QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const QDir& dir, int depth, int& rCount)
@@ -392,8 +487,11 @@ QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const 
 		{
 			pNode->repeatCount = std::clamp(object["times"].toInt(1), 0, 99);
 			pNode->provided = object["provided"].toString();
-			pNode->data = object["score"].toObject();
-			if (pNode->provided.isEmpty() && pNode->data.isEmpty())
+			const QJsonObject& texts = object.contains("score") ? object["score"].toObject() : object; // Version 1
+			pNode->score.title = texts["title"].toString();
+			pNode->score.instructions = texts["instructions"].toString();
+			pNode->score.source = texts["lilypond"].toString();
+			if (pNode->provided.isEmpty() && pNode->score.source.isEmpty())
 			{
 				return QObject::tr("The score of \"%1\" is missing.").arg(pNode->name);
 			}
@@ -422,6 +520,7 @@ QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
 	if (error.isEmpty())
 	{
 		_pRoot.swap(list._pRoot);
+		title = object["title"].toString().simplified().left(MAX_NAME);
 		description = object["description"].toString().left(MAX_DESCRIPTION);
 	}
 	return error;

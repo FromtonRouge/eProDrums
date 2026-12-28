@@ -51,9 +51,28 @@
 <p><b>Apply</b> changes the selected slot. <b>Do Not Change</b> keeps your settings. You can also apply, then use <b>Edit</b>, <b>Undo</b>. The detections of the hi-hat are not enabled or disabled: if nothing is better, eProDrums says it, and the errors that are left come from your foot.</p>
 <p>To set the hi-hat for the first time, use <a href="hi-hat.html#learn">Learn Hi-Hat</a>. Then an exercise is the best way to check the result.</p>
 
+<h2><a name="lessons"></a>Learn with the lists of eProDrums</h2>
+<p>The button <b>List</b>, <b>eProDrums Lists</b> opens one of these lists. The first one is there when you start eProDrums for the first time.</p>
+<p align="center"><img src="images/screen-exercise-list.png" alt="Drum lessons: description of the list, folders and exercises" /></p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>List</th><th>For whom</th></tr>
+<tr><td><b>Drum lessons</b></td><td>From the first hit to complete songs: the levels 1 and 2. Its first folder, <b>Check your kit</b>, is not a lesson: it shows if the settings follow your hits</td></tr>
+<tr><td><b>Rock and metal</b></td><td>You can already play a beat and a fill: rock, hard rock, punk, then metal up to the blast beat</td></tr>
+<tr><td><b>Double pedal</b></td><td>From the first steps of the left foot to the speed</td></tr>
+</table>
+<ul>
+<li>The scores are drawn by <a href="#lilypond">LilyPond</a>, a free program. If it is not on your computer, a button to install it takes the place of the first score.</li>
+<li>Follow the order of the list. Under the title, each score tells what to do and its <b>goal</b>: for example 90 % at 80 bpm.</li>
+<li>Start at the tempo of the score. When 90 % of the notes are right, add 5 bpm.</li>
+<li>R and L under a note are the right and the left <b>hand</b>. If you are left-handed, exchange them.</li>
+<li>With a double pedal, the <b>right foot</b> is in the first space of the staff, and the <b>left foot</b> just under it, on the bottom line.</li>
+<li>eProDrums checks the pad, the time and the hi-hat. It does not know which hand or which foot has played, nor if a hit was strong or soft: listen to yourself.</li>
+<li>When your left foot is on the double pedal, the hi-hat stays open. These exercises are played on the ride and on the crash.</li>
+<li>Fast bass drum notes are missing in the result? They can be removed by the settings against the <a href="triggers.html">double hits</a>.</li>
+</ul>
+
 <h2><a name="list"></a>Organize your exercises</h2>
-<p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a list to improve the hi-hat, or one folder for each band.</p>
-<p align="center"><img src="images/screen-exercise-list.png" alt="List of exercises with its description, its folders and its sub-folders" /></p>
+<p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a list to improve the hi-hat, or one folder for each band. You can change the lists of eProDrums too: the original ones are always in the menu.</p>
 <ul>
 <li><b>New Folder</b> adds a folder in the selected one. Click on the empty part of the list, or right-click, to choose another place.</li>
 <li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift. The files of your scores can be dropped from the file explorer directly into a folder.</li>
@@ -62,18 +81,20 @@
 </ul>
 <p>The button <b>List</b> saves all this in one file (<code>.exerciselist</code>), and opens another one:</p>
 <ul>
-<li>The file <b>contains the scores</b>. Take only this file to another computer, or give it to a friend: LilyPond and the files <code>.ly</code> are not needed there. Your results are not in it: see <a href="#save">Keep a result</a>.</li>
+<li><b>Share your exercises</b>: give this file to a friend, or take it to another computer. It is small and contains the text of all your scores, the files <code>.ly</code> are not needed. eProDrums draws the scores there with <a href="#lilypond">LilyPond</a>. Your results are not in it: see <a href="#save">Keep a result</a>.</li>
 <li>A star after the name means that the last changes are not in the file yet. <b>Nothing is lost</b> if you close eProDrums: it keeps the list as it is, and opens it again the next time.</li>
 <li>If you change a file <code>.ly</code> on the same computer, eProDrums sees it when you choose the exercise: click on <b>Draw Again</b> to use the new version.</li>
-<li><b>Add the eProDrums Exercises</b> puts back the exercises that you have removed, or adds them to a new list.</li>
+<li><b>Add to This List</b> adds the exercises of a list of eProDrums to yours, or puts back the ones that you have removed.</li>
 </ul>
 
 <h2><a name="lilypond"></a>Use your own scores</h2>
 <p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">list</a>. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
-<li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums do not need it.</li>
+<li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
+<li>A score is drawn the first time that you open it: it takes about two seconds. The drawing is then kept on your computer.</li>
+<li>To never wait, draw them in advance: right-click on a folder, <b>Draw the Scores of This Folder</b>, or click on <b>List</b>, <b>Draw All the Scores</b>. A progress bar shows where it is. You can do something else meanwhile, and nothing is drawn while you play.</li>
 <li>The time signature and the tempo must not change in the score. If there are several scores in the file, only the longest one is used.</li>
-<li>A LilyPond file can contain a program. eProDrums warns you before it opens such a file: accept only your own scores, or the ones that come from someone you trust.</li>
+<li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the list of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
 <li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
 <li>eProDrums adds a <b>legend</b> above the score, with the pads that are used. If your file already has one, nothing is added.</li>
 <li><b>Print...</b> prints the score, or saves it as a PDF file.</li>
@@ -83,7 +104,7 @@
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Pad</th><th>In the score</th><th>Pad</th><th>In the score</th></tr>
 <tr><td>Snare</td><td><code>sn</code></td><td>Hi-hat closed, half-open, open</td><td><code>hhc</code>, <code>hhho</code>, <code>hho</code></td></tr>
-<tr><td>Bass drum</td><td><code>bd</code></td><td>Hi-hat with the foot</td><td><code>hhp</code></td></tr>
+<tr><td>Bass drum, left foot of a double pedal</td><td><code>bd</code>, <code>bda</code></td><td>Hi-hat with the foot</td><td><code>hhp</code></td></tr>
 <tr><td>Toms 1, 2 and 3</td><td><code>tomh</code>, <code>tomml</code>, <code>tomfl</code></td><td>Left crash, right crash</td><td><code>cymca</code>, <code>cymc</code></td></tr>
 <tr><td>Ride</td><td><code>cymr</code></td><td>Flam on the snare</td><td><code>\acciaccatura sn8 sn4</code></td></tr>
 <tr><td>Ghost note on the snare</td><td><code>\ghost sn</code></td><td>Ghost note on another pad</td><td><code>\ghost tomh</code></td></tr>

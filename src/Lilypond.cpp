@@ -104,7 +104,7 @@ namespace
 	}
 }
 
-Lilypond::Lilypond(QObject* pParent): QObject(pParent), _pProcess(nullptr)
+Lilypond::Lilypond(QObject* pParent): QObject(pParent), _pProcess(nullptr), _bRetried(false)
 {
 	_timer.setSingleShot(true);
 	connect(&_timer, &QTimer::timeout, this, [this]() {finish(Score(), tr("LilyPond takes too much time: the score is too long."));});
@@ -198,7 +198,8 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	{
 		arguments << "-I" << QDir::fromNativeSeparators(includeDir);
 	}
-	arguments << "-o" << "score" << "score.ly";
+	_arguments = arguments << "-o" << "score" << "score.ly";
+	_bRetried = false;
 	connect(_pProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {onFinished(status==QProcess::NormalExit ? exitCode : -1);});
 	connect(_pProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error)
 	{
@@ -209,7 +210,12 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	});
 	_timer.start(TIMEOUT);
 	emit signalRunning(true);
-	_pProcess->start(program, arguments);
+	start();
+}
+
+void Lilypond::start()
+{
+	_pProcess->start(getProgram(), _arguments);
 }
 
 void Lilypond::onFinished(int exitCode)
@@ -219,6 +225,12 @@ void Lilypond::onFinished(int exitCode)
 	if (exitCode!=0)
 	{
 		const QString& errors = getErrors(output, QDir::fromNativeSeparators(dir.path()));
+		if (errors.isEmpty() && !_bRetried)
+		{
+			_bRetried = true; // It can crash when several ones run at the same time
+			QMetaObject::invokeMethod(_pProcess, [this]() {start();}, Qt::QueuedConnection);
+			return;
+		}
 		finish(Score(), errors.isEmpty() ? tr("LilyPond has failed (%1).").arg(exitCode) : errors);
 		return;
 	}

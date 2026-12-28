@@ -31,6 +31,7 @@
 #include <vector>
 
 class QPrinter;
+class QPushButton;
 class QSvgRenderer;
 
 /**
@@ -39,6 +40,10 @@ class QSvgRenderer;
 class ScoreView : public QAbstractScrollArea
 {
 	Q_OBJECT
+
+signals:
+	/// See setMessage()
+	void signalButton();
 
 public:
 	explicit ScoreView(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
@@ -49,6 +54,11 @@ public:
 
 	/// The drawing uses the whole width, but the next lines stay visible
 	void setFullScreen(bool state);
+
+	/// Displayed only if there is no score
+	/// @param text Empty for the default one
+	/// @param button Under the text, empty if there is none
+	void setMessage(const QString& text, const QString& button);
 
 	void print(QPrinter& rPrinter) const;
 
@@ -78,6 +88,7 @@ private:
 
 	void readDrawing();
 	void updateLayout();
+	void updateButton();
 	int getSystem(double drawnMoment) const;
 	QRectF toView(const QRectF& rect) const;	///< From the drawing
 	const QPixmap& getColoredNote(int index, ScoreMatcher::Status status);
@@ -86,6 +97,8 @@ private:
 
 private:
 	ExercisePlayer*					_pPlayer;
+	QString							_message;
+	QPushButton*					_pButton;
 	std::unique_ptr<QSvgRenderer>	_pRenderer;
 	std::map<int, QRectF>			_notes;		///< Position of the note heads, by index
 	std::vector<System>				_systems;

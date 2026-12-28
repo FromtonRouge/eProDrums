@@ -74,6 +74,7 @@ set(EPRODRUMS_HEADERS
     EProPlotIntervalData.h
     IntervalLayer.h
     Score.h
+    ScoreCache.h
     ScoreMatcher.h
     ScoreView.h
     ScoreWindow.h
@@ -194,6 +195,7 @@ set(EPRODRUMS_SOURCES
     LilypondDlg.cpp
     McpServer.cpp
     Score.cpp
+    ScoreCache.cpp
     ScoreMatcher.cpp
     ScoreView.cpp
     ScoreWindow.cpp

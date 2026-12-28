@@ -24,6 +24,7 @@
 #include "ExerciseTree.h"
 #include "SettingsProposal.h"
 
+#include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
 #include <vector>
@@ -34,6 +35,7 @@ class QGroupBox;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -57,12 +59,15 @@ signals:
 	void signalExpanded(int id, bool bExpanded);
 	void signalDescriptionChanged(const QString& text);
 	void signalDrawAgain(int id);
+	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
+	void signalCancelDrawing();
 	void signalNewList();
 	void signalOpenList();
 	void signalOpenRecentList(const QString& path);
 	void signalSaveList();
 	void signalSaveListAs();
-	void signalAddProvided();
+	void signalAddProvided(const QString& title);
+	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
@@ -87,7 +92,7 @@ public:
 	void editName(int id);
 
 	/// @param path Empty if the list has no file
-	void setListFile(const QString& path, bool bModified);
+	void setListFile(const QString& path, const QString& title, bool bModified);
 	void setRecentLists(const QStringList& paths);
 
 	/// @return Folder which is selected, or the first level
@@ -109,6 +114,13 @@ public:
 
 	/// @param message Empty if nothing is in progress
 	void setProgress(const QString& message);
+
+	/// Scores drawn in advance, with a progress bar. The other buttons can be used
+	void showDrawing(const QString& text, int done, int count);
+
+	/// @param bHide The text disappears after some seconds
+	void showDrawingResult(const QString& text, bool bHide);
+	void hideDrawing();
 
 	/// Replaces the previous one
 	/// @param text Rich text
@@ -144,13 +156,18 @@ private:
 	QPushButton*	_pButtonList;
 	QPlainTextEdit*	_pEditDescription;
 	QMenu*			_pMenuRecent;
-	QAction*		_pActionProvided;
+	QMenu*	_pMenuAddProvided;	///< Lists of eProDrums
 	QAction*		_pActionRename;
 	QAction*		_pActionRemove;
 	QWidget*		_pSourceChanged;
 	QLabel*			_pLabelSourceChanged;
 	int				_current;
 	QLabel*			_pLabelProgress;
+	QWidget*		_pDrawing;
+	QLabel*			_pLabelDrawing;
+	QProgressBar*	_pProgressDrawing;
+	QPushButton*	_pButtonDrawing;
+	QTimer			_timerDrawing;		///< Hides the result
 	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
 	QSpinBox*		_pSpinBoxRepeat;
