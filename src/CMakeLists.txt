@@ -44,9 +44,11 @@ set(EPRODRUMS_HEADERS
     DialogFunction.h
     DoubleHitLearner.h
     DoubleHitLearnDlg.h
+    ExerciseList.h
     ExercisePlayer.h
     Exercises.h
     ExercisesWidget.h
+    ExerciseTree.h
     Export.h
     ExportDlg.h
     FlamLearner.h
@@ -169,9 +171,11 @@ set(EPRODRUMS_SOURCES
     DialogFunction.cpp
     DoubleHitLearner.cpp
     DoubleHitLearnDlg.cpp
+    ExerciseList.cpp
     ExercisePlayer.cpp
     Exercises.cpp
     ExercisesWidget.cpp
+    ExerciseTree.cpp
     Export.cpp
     ExportDlg.cpp
     FlamLearner.cpp

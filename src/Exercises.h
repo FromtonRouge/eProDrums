@@ -22,10 +22,12 @@
 
 #include "ExercisePlayer.h"
 #include "Lilypond.h"
+#include "ExerciseList.h"
 #include "McpServer.h"
 #include "SettingsProposal.h"
 
 #include <QtCore/QObject>
+#include <QtCore/QTimer>
 
 #include <functional>
 #include <utility>
@@ -37,6 +39,7 @@ class QSettings;
 
 /**
  * The exercises: provided ones, scores of the user and the ones of an assistant (see McpServer).
+ * Their list is kept when eProDrums is closed, even if the user has not saved it.
  */
 class Exercises : public QObject
 {
@@ -72,7 +75,7 @@ public:
 	/// Provided by eProDrums: ":/lilypond/exercises"
 	static QStringList getProvidedFiles();
 
-	/// @return true if the file is a score or a saved result
+	/// @return true if the file is a score, a saved result or a list
 	static bool isExerciseFile(const QString& path);
 
 	/// Starts the server for an assistant if the user has checked the box. All the tools must be added before
@@ -81,12 +84,38 @@ public:
 	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
 	void startServer(int port);
 
-	/// The errors are shown to the user
-	void open(const QString& path);
+	/// The scores are added to the list, or the list is opened. The errors are shown to the user
+	/// @param folder See ExerciseList
+	void open(const QStringList& paths, int folder=ExerciseList::ROOT, int position=ExerciseList::END);
 
-	QStringList getNames() const;
-	int getCurrent() const {return _current;}
-	void select(int index);
+	/// LilyPond draws a score: the list must not be replaced
+	bool isDrawing() const {return _lilypond.isRunning() || _bOpening;}
+
+	const ExerciseList& getList() const {return _list;}
+	const QString& getListPath() const {return _listPath;}	///< Empty if the list has no file
+	bool isListModified() const {return _bListModified;}	///< The last changes are not in the file
+
+	QStringList getNames() const;							///< All the exercises, in the order of the list
+	int getCurrent() const {return _current;}				///< Id in the list, ExerciseList::ROOT if there is none
+
+	bool isFolder(int id) const;							///< true for ExerciseList::ROOT
+
+	/// All these functions return an error message, empty if it is done
+	QString select(int id);
+	QString addFolder(const QString& name, int folder, int position=ExerciseList::END, int* pId=nullptr);
+	QString rename(int id, const QString& name);
+	QString move(const std::vector<int>& ids, int folder, int position=ExerciseList::END);
+	QString remove(const std::vector<int>& ids);
+	QString addProvided();
+	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
+	QString openList(const QString& path);					///< The current list is lost if it is not saved
+	QString saveList(const QString& path);
+	void newList();											///< The current list is lost if it is not saved
+	void setDescription(const QString& text);
+
+	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
+	bool isSourceChanged() const;
+
 	void play(int tempo, int repeatCount);
 
 	/// @return Error message, empty if the last result is saved
@@ -136,13 +165,20 @@ public:
 	static void readTexts(Score& rScore);
 
 private:
-	struct Item
+	/// Where a new score is added
+	struct Target
 	{
-		QString							path;	///< Empty if it is loaded
-		QString							name;
-		Score							score;
-		ExerciseTake					take;	///< Last result
-		int								repeatCount;
+		int		folder;
+		int		position;
+		int		replacedId;	///< Exercise drawn again, ExerciseList::ROOT for a new one
+		QString	path;		///< LilyPond file, empty if there is none
+		QString	digest;
+	};
+
+	struct File
+	{
+		QString	path;
+		Target	target;
 	};
 
 	/// Asked to the user, who has accepted it or not
@@ -159,10 +195,24 @@ private:
 	typedef std::function<void(const QString& error)> Callback;
 
 	void updateList();
-	void add(const Item& item);
+	void setListModified(bool state=true);
+	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
+	int getAssistantFolder();
+	void keepResults(const ExerciseList::Node& node);
+	void restoreList();
+	void saveCopy();
+	QString getCopyPath() const;
+	void addRecentList(const QString& path);
+	bool isReplacementAccepted();
+	void openListDialog();
+	bool saveListDialog(bool bNewFile);
+	void removeDialog(const std::vector<int>& ids);
+	void showError(const QString& title, const QString& error);
+	void openNext();
+	void openFile(const File& file, const Callback& callback);
 	bool findLilypond();
-	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Callback& callback);
-	void openDialog();
+	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Target& target, const Callback& callback);
+	void openDialog(int folder);
 	void print();
 	void saveDialog();
 	void onStateChanged();
@@ -187,9 +237,16 @@ private:
 	ExercisesWidget*	_pWidget;
 	ScoreView*			_pView;
 	QWidget*			_pParent;
-	std::vector<Item>	_items;
-	int					_providedCount;
+	ExerciseList		_list;
+	QString				_listPath;
+	bool				_bListModified;
+	bool				_bCopyNeeded;	///< The copy of the list is older than the list
+	QTimer				_timerCopy;
 	int					_current;
+	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
+	std::vector<File>	_files;			///< Not opened yet
+	QStringList			_fileErrors;
+	bool				_bOpening;
 	std::vector<Change>	_changes;		///< The first one which waits is displayed
 	int					_lastChangeId;
 	bool				_bDialog;

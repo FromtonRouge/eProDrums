@@ -28,7 +28,7 @@ Features
 
   ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
-- **Exercises**: play a score with the metronome, and see each note that was not right. eProDrums can then look for better hi-hat settings with your own hits. Nine exercises are included, and you can open your own LilyPond drum scores. The score can take the full screen, with a legend of its pads.
+- **Exercises**: play a score with the metronome, and see each note that was not right. eProDrums can then look for better hi-hat settings with your own hits. Nine exercises are included, and you can open your own LilyPond drum scores. Sort them in folders, and save the list with its description and its scores in one file. The score can take the full screen, with a legend of its pads.
 
   ![Score of an exercise after it was played: the right notes are green, the wrong ones are red](src/doc/images/readme-exercises.png)
 

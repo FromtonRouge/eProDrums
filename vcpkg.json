@@ -17,6 +17,14 @@
           "platform": "windows"
         },
         {
+          "name": "openssl",
+          "platform": "linux"
+        },
+        {
+          "name": "securetransport",
+          "platform": "osx"
+        },
+        {
           "name": "xcb",
           "platform": "linux"
         },

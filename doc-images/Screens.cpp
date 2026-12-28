@@ -28,6 +28,7 @@
 #include "EProPlot.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
+#include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
 #include "DoubleHitLearnDlg.h"
 #include "FlamLearnDlg.h"
@@ -75,7 +76,6 @@
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
-#include <QtWidgets/QListWidget>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QToolButton>
@@ -398,6 +398,8 @@ namespace
 			QSettings().setValue("TriggersConfigFile", "");
 			QSettings().setValue("YargDir", "");
 			QSettings().setValue("RecordingDir", QFileInfo(QSettings().fileName()).dir().filePath("Sessions"));
+			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exerciselist"));
+			QSettings().remove("ExerciseList/Modified");
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
 			QSettings().remove("SongSections");
@@ -1200,10 +1202,10 @@ namespace
 		bench.selectSlot(1);
 		window.findChild<QDockWidget*>("dockWidgetPadSettings")->hide();
 		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
-		QListWidget* pList = window.findChild<QListWidget*>("listExercises");
-		pList->setCurrentRow(0);
+		ExerciseTree* pTree = window.findChild<ExerciseTree*>("treeExercises");
+		pTree->setCurrentItem(pTree->topLevelItem(0)->child(0));
 		wait(200);
-		writer.check(pList->count()==Exercises::getProvidedFiles().size(), "exercises");
+		writer.check(pTree->topLevelItem(0)->childCount()==Exercises::getProvidedFiles().size(), "exercises");
 
 		// The result
 		ExercisePlayer& rPlayer = window.findChild<Exercises*>()->getPlayer();
@@ -1220,6 +1222,33 @@ namespace
 			wait(200);
 			return window.grab().toImage();
 		});
+
+		// The same exercises in folders
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		const auto findId = [&rExercises](const QString& name)
+		{
+			for (const ExerciseList::Node* pNode : rExercises.getList().getExercises())
+			{
+				if (pNode->name==name)
+				{
+					return pNode->id;
+				}
+			}
+			return int(ExerciseList::ROOT);
+		};
+		int warmUp = 0, hiHat = 0, songs = 0;
+		rExercises.setDescription("Exercises to improve my hi-hat.\nTen minutes each day, slowly at first: the foot before the speed.");
+		rExercises.addFolder("Warm-up", ExerciseList::ROOT, 0, &warmUp);
+		rExercises.addFolder("Hi-hat", ExerciseList::ROOT, 1, &hiHat);
+		rExercises.addFolder("With the hands", hiHat, 0, &songs);
+		rExercises.move({findId("Rolls"), findId("Ghost notes")}, warmUp);
+		rExercises.move({findId("Hi-hat: closed and open"), findId("Hi-hat: closed, half-open, open")}, songs);
+		rExercises.move({findId("Hi-hat: foot")}, hiHat);
+		writer.check(rExercises.saveList(QFileInfo(QSettings().fileName()).dir().filePath("My practice.exerciselist")).isEmpty(), "list of exercises");
+		wait(100);
+		QWidget* pTab = window.findChild<ExercisesWidget*>();
+		const QWidget* pLast = window.findChild<QPushButton*>("buttonOpenExercise");
+		writer.save("screen-exercise-list.png", pTab->grab(QRect(0, 0, pTab->width(), pLast->geometry().bottom()+6)).toImage());
 
 		// The size does not depend on the screen
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();

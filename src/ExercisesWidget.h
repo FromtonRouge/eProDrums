@@ -21,28 +21,48 @@
 #pragma once
 
 #include "ExercisePlayer.h"
+#include "ExerciseTree.h"
 #include "SettingsProposal.h"
 
 #include <QtWidgets/QWidget>
 
+#include <vector>
+
+class QAction;
 class QCheckBox;
 class QGroupBox;
 class QLabel;
-class QListWidget;
+class QMenu;
+class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
 
 /**
- * Tab of the exercises: list, tempo, result, settings proposed for the last result, and connection of an assistant.
+ * Tab of the exercises: list in folders, tempo, result, settings proposed for the last result, and connection of an assistant.
  */
 class ExercisesWidget : public QWidget
 {
 	Q_OBJECT
 
 signals:
-	void signalExerciseChosen(int index);
+	void signalExerciseChosen(int id);
 	void signalOpen();
+	void signalAddFiles(int folder);
+	void signalFilesDropped(const QStringList& paths, int folder, int position);
+	void signalAddFolder(int folder);
+	void signalRenamed(int id, const QString& name);
+	void signalMoved(const std::vector<int>& ids, int folder, int position);
+	void signalRemove(const std::vector<int>& ids);
+	void signalExpanded(int id, bool bExpanded);
+	void signalDescriptionChanged(const QString& text);
+	void signalDrawAgain(int id);
+	void signalNewList();
+	void signalOpenList();
+	void signalOpenRecentList(const QString& path);
+	void signalSaveList();
+	void signalSaveListAs();
+	void signalAddProvided();
 	void signalPrint();
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
@@ -57,9 +77,25 @@ public:
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
 	virtual ~ExercisesWidget();
 
-	/// The first ones are provided by eProDrums
-	void setExercises(const QStringList& names, int providedCount);
-	void setCurrentExercise(int index);
+	void setList(const ExerciseList& list);
+	void setDescription(const QString& text);
+
+	/// @param id ExerciseList::ROOT if there is none
+	void setCurrentExercise(int id);
+
+	/// The user writes the name of this folder
+	void editName(int id);
+
+	/// @param path Empty if the list has no file
+	void setListFile(const QString& path, bool bModified);
+	void setRecentLists(const QStringList& paths);
+
+	/// @return Folder which is selected, or the first level
+	int getSelectedFolder() const;
+
+	/// The file of the current exercise has changed since it was drawn
+	/// @param fileName Empty to hide the message
+	void showSourceChanged(const QString& fileName);
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
@@ -93,13 +129,27 @@ public slots:
 	void togglePlay();
 
 private:
+	void createList();
+	void showListMenu(const QPoint& position);
+	void updateDescriptionHeight();
 	void onScoreChanged();
 	void onStateChanged();
 	void updateReport();
 
 private:
 	ExercisePlayer*	_pPlayer;
-	QListWidget*	_pList;
+	ExerciseTree*	_pTree;
+	QLabel*			_pLabelList;
+	QPushButton*	_pButtonFolder;
+	QPushButton*	_pButtonList;
+	QPlainTextEdit*	_pEditDescription;
+	QMenu*			_pMenuRecent;
+	QAction*		_pActionProvided;
+	QAction*		_pActionRename;
+	QAction*		_pActionRemove;
+	QWidget*		_pSourceChanged;
+	QLabel*			_pLabelSourceChanged;
+	int				_current;
 	QLabel*			_pLabelProgress;
 	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;

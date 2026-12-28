@@ -51,8 +51,25 @@
 <p><b>Apply</b> changes the selected slot. <b>Do Not Change</b> keeps your settings. You can also apply, then use <b>Edit</b>, <b>Undo</b>. The detections of the hi-hat are not enabled or disabled: if nothing is better, eProDrums says it, and the errors that are left come from your foot.</p>
 <p>To set the hi-hat for the first time, use <a href="hi-hat.html#learn">Learn Hi-Hat</a>. Then an exercise is the best way to check the result.</p>
 
+<h2><a name="list"></a>Organize your exercises</h2>
+<p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a list to improve the hi-hat, or one folder for each band.</p>
+<p align="center"><img src="images/screen-exercise-list.png" alt="List of exercises with its description, its folders and its sub-folders" /></p>
+<ul>
+<li><b>New Folder</b> adds a folder in the selected one. Click on the empty part of the list, or right-click, to choose another place.</li>
+<li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift. The files of your scores can be dropped from the file explorer directly into a folder.</li>
+<li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the list (<b>Del</b>). Your files are never deleted.</li>
+<li>Write in the field above the folders what the list is for: goal, instructions, order of the exercises...</li>
+</ul>
+<p>The button <b>List</b> saves all this in one file (<code>.exerciselist</code>), and opens another one:</p>
+<ul>
+<li>The file <b>contains the scores</b>. Take only this file to another computer, or give it to a friend: LilyPond and the files <code>.ly</code> are not needed there. Your results are not in it: see <a href="#save">Keep a result</a>.</li>
+<li>A star after the name means that the last changes are not in the file yet. <b>Nothing is lost</b> if you close eProDrums: it keeps the list as it is, and opens it again the next time.</li>
+<li>If you change a file <code>.ly</code> on the same computer, eProDrums sees it when you choose the exercise: click on <b>Draw Again</b> to use the new version.</li>
+<li><b>Add the eProDrums Exercises</b> puts back the exercises that you have removed, or adds them to a new list.</li>
+</ul>
+
 <h2><a name="lilypond"></a>Use your own scores</h2>
-<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop the file on the main window. The repeats, the D.S. and the codas are played in the right order.</p>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">list</a>. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums do not need it.</li>
 <li>The time signature and the tempo must not change in the score. If there are several scores in the file, only the longest one is used.</li>
@@ -93,6 +110,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <li>"Make a metronome exercise at 95, with one silent measure out of four."</li>
 <li>"Copy my slot, and set the copy for brushes."</li>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
+<li>"Prepare a list of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>
 <p>Three requests are ready to use, if your assistant can display them (<i>prompts</i>). In Claude Code for example, type <code>/</code> then <code>eprodrums</code>:</p>
@@ -115,16 +133,16 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <table border="1" cellspacing="0" cellpadding="4">
 <tr><th>What</th><th>When</th></tr>
 <tr><td>Read the settings, the sessions, the results and this help. Take a picture of the window of eProDrums</td><td>At once</td></tr>
-<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, write a <b>new</b> file</td><td>At once</td></tr>
+<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, add an exercise or a folder, move or rename them, write a <b>new</b> file</td><td>At once</td></tr>
 <tr><td>Change the settings of a slot, the buffer, the shortcuts or the connection with YARG. Rename, move or remove a slot, undo or redo</td><td>When you click on <b>Apply</b></td></tr>
-<tr><td>Change the drum kit or its triggers, open another configuration, save the current one</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, or changes are lost</td></tr>
+<tr><td>Change the drum kit or its triggers, open another configuration, save the current one. Remove an exercise or a folder, replace your description, save the list of exercises in its file, open another list if the current one is not saved</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, or changes are lost</td></tr>
 </table>
 <ul>
 <li>You see each change in the tab <b>Exercises</b>, with its reason. Click on <b>Apply</b> or <b>Do Not Change</b>. If there are several changes, they wait one after the other.</li>
 <li>A change can be refused after your click: you have opened another configuration, or changed something else since the request, or a file can't be written. eProDrums then tells the reason to you and to the assistant, and nothing is changed.</li>
 <li>If you check <b>It can change the settings without asking</b>, the third line of the table is done at once too. The last line still needs your click. This box is displayed when the connection is open, and it is not checked by default.</li>
 <li>The assistant never answers a question of eProDrums for you: while a window waits for you, it can only read. It never replaces an existing file without your click, and it can't open a file of another computer.</li>
-<li>eProDrums tells the assistant which tools can lose something without an undo: the configuration and the drum kit. Some assistants also ask you before they use them: you then answer twice, in the assistant and in eProDrums.</li>
+<li>eProDrums tells the assistant which tools can lose something without an undo: the configuration, the drum kit and the list of exercises. Some assistants also ask you before they use them: you then answer twice, in the assistant and in eProDrums.</li>
 <li>Only the programs of this computer can connect, not a web page and not another computer. What the assistant reads (your settings, your sessions, the pictures of the window) is sent to the company of this assistant.</li>
 <li>The connection is closed by default. Uncheck the box when you do not need it.</li>
 </ul>
