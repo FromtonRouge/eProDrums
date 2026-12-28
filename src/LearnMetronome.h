@@ -36,8 +36,9 @@ public:
 	/// Starts a new measure: a loud click on each beat, and a soft one between two beats (MidiSession::BEAT_WEAK)
 	void start(double bpm);
 
-	/// Starts a new measure of this rhythm, with the volume of the user
-	void start(const Rhythm& rhythm);
+	/// Starts the first measure
+	/// @param borrower See Metronome::lend(): the settings that the user changes meanwhile can be used at once
+	void start(const Metronome::Borrower& borrower);
 
 	/// Used at once if it is playing
 	void setTempo(double bpm);
@@ -49,7 +50,6 @@ public:
 
 private:
 	Metronome*	_pMetronome;
-	Rhythm		_previousRhythm;
 	bool		_bPreviousRunning;
 	bool		_bPreviousClock;
 	bool		_bUsed;	///< It must be restored

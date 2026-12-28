@@ -107,17 +107,11 @@ QString ExerciseReport::getGradeKey(Grade grade)
 	return KEYS[grade];
 }
 
-int ExerciseReport::getBar(const Score& score, double drawnMoment)
-{
-	return std::max(0, int(std::floor((score.getOffset()+drawnMoment)/score.getMeasureLength()+EPSILON)));
-}
-
 std::pair<int, int> ExerciseReport::findMeasures(const Score& score, int firstBar, int lastBar)
 {
 	const auto getDrawnBar = [&score](int measure)
 	{
-		const double begin = measure*score.getMeasureLength()-score.getOffset();
-		return getBar(score, score.getDrawnMoment(std::max(0., begin)+10*EPSILON));
+		return getBar(score, score.getDrawnMoment(std::max(0., score.getMeasures()[measure].begin)+10*EPSILON));
 	};
 	const int count = score.getMeasureCount();
 	int first = -1;

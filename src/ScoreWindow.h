@@ -61,6 +61,8 @@ private:
 	ExercisesWidget*	_pWidget;
 	QVBoxLayout*		_pLayout;
 	QPushButton*		_pButtonPlay;
+	QPushButton*		_pButtonPrevious;
+	QPushButton*		_pButtonNext;
 	QSpinBox*			_pSpinBoxTempo;
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelResult;

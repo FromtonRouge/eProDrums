@@ -4,21 +4,15 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 70
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr8 cymr <cymr sn> cymr cymr cymr <cymr sn> cymr | cymr8 cymr <cymr sn> cymr cymr cymr <cymr sn> cymr | \break
-    cymr8 cymr <cymr sn> cymr cymr cymr <cymr sn> cymr | cymr8 cymr <cymr sn> cymr cymr cymr <cymr sn> cymr | \break
-    cymc4 <cymc sn> cymc <cymc sn> | cymc4 <cymc sn> cymc <cymc sn> | cymc1 |
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 70
+    \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | } \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | } \break
+    \repeat volta 4 { cymr8 cymr <cymr sn> cymr cymr cymr <cymr sn> cymr | \textEndMark "x 4" } \repeat volta 2 { cymc4 <cymc sn> cymc <cymc sn> | } cymc1 |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd16 bda bd bda bd4 bd16 bda bd bda bd4 | bd16 bda bd bda bd4 bd16 bda bd bda bd4 |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  | bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda  | bd1 |
+    \repeat volta 2 { bd16 bda bd bda bd4 bd16 bda bd bda bd4 | } \repeat volta 2 { bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | }
+    \repeat volta 4 { bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | } \repeat volta 2 { bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | } bd1 |
     }
   >>
   \layout { }

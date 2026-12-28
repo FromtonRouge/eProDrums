@@ -27,6 +27,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QString>
 
+#include <map>
 #include <vector>
 
 struct sqlite3;
@@ -75,6 +76,16 @@ public:
 		QString	playedHiHat;
 	};
 
+	/// What the user has decided for an exercise
+	struct Mark
+	{
+		Mark(): bDone(false), lastIgnored(0) {}
+
+		bool	bDone;			///< "Mark as Done": green even if it is not played
+		qint64	lastIgnored;	///< "Reset the Result": the attempts until this id do not count anymore
+	};
+	typedef std::map<QString, Mark> Marks;	///< By exercise
+
 	struct Day
 	{
 		QDate	date;
@@ -110,6 +121,14 @@ public:
 	const std::vector<Attempt>& getAttempts() const {return _attempts;}
 	const Attempt* find(qint64 id) const;
 
+	Mark getMark(const QString& exercise) const;
+
+	/// @return Error message, empty if they are written
+	QString setMarks(const Marks& marks);
+
+	/// @return 0 if there is no attempt
+	qint64 getLastId() const;
+
 	/// Since this day
 	std::vector<Day> getDays(const QDate& since) const;
 
@@ -132,4 +151,5 @@ private:
 private:
 	sqlite3*				_pDatabase;
 	std::vector<Attempt>	_attempts;
+	Marks					_marks;
 };

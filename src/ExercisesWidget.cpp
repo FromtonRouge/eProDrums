@@ -19,7 +19,9 @@
 // 
 // ============================================================ 
 #include "ExercisesWidget.h"
+#include "ExerciseReportView.h"
 #include "Icons.h"
+#include "MarkdownView.h"
 #include "Pad.h"
 #include "ScoreView.h"
 
@@ -30,31 +32,35 @@
 #include <QtCore/QTimer>
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QAction>
-#include <QtGui/QClipboard>
-#include <QtGui/QGuiApplication>
+#include <QtGui/QFocusEvent>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QShortcut>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QComboBox>
 #include <QtWidgets/QGridLayout>
-#include <QtWidgets/QGroupBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTableWidget>
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
 #include <initializer_list>
 
 namespace
 {
 	const int DEFAULT_TEMPO(90);
 	const int MAX_REPEATS(99);
-	const int MAX_DESCRIPTION_LINES(5);
-	const int WAIT_PROPOSAL(600);	///< In ms
+	const int MAX_DESCRIPTION_LINES(7);		///< The exercises stay visible in a small window
+	const int MAX_EDITED_LINES(12);
 	const int RESULT_DELAY(5000);	///< In ms
 	enum Column {COLUMN_PAD, COLUMN_RIGHT, COLUMN_AVERAGE, COLUMN_DEVIATION, COLUMN_COUNT};
 }
@@ -65,31 +71,6 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_bBusy(false)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
-
-	// The most useful things first: the dock is often small
-	_pGroupProposal = new QGroupBox(this);
-	_pGroupProposal->setObjectName("groupProposal");
-	QVBoxLayout* pProposal = new QVBoxLayout(_pGroupProposal);
-	_pLabelProposal = new QLabel(this);
-	_pLabelProposal->setObjectName("labelProposal");
-	_pLabelProposal->setTextFormat(Qt::RichText);
-	_pLabelProposal->setWordWrap(true);
-	_pLabelProposal->setOpenExternalLinks(false);
-	pProposal->addWidget(_pLabelProposal);
-	QHBoxLayout* pChoice = new QHBoxLayout;
-	QPushButton* pButtonApply = new QPushButton(tr("Apply"), this);
-	pButtonApply->setObjectName("buttonApplyProposal");
-	pButtonApply->setToolTip(tr("Edit > Undo cancels the changes of a slot"));
-	QPushButton* pButtonReject = new QPushButton(tr("Do Not Change"), this);
-	pButtonReject->setObjectName("buttonRejectProposal");
-	connect(pButtonApply, &QPushButton::clicked, this, [this]() {emit signalProposal(true);});
-	connect(pButtonReject, &QPushButton::clicked, this, [this]() {emit signalProposal(false);});
-	pChoice->addWidget(pButtonApply);
-	pChoice->addWidget(pButtonReject);
-	pChoice->addStretch(1);
-	pProposal->addLayout(pChoice);
-	_pGroupProposal->hide();
-	pLayout->addWidget(_pGroupProposal);
 
 	QGridLayout* pGrid = new QGridLayout;
 	_pSpinBoxTempo = new QSpinBox(this);
@@ -120,6 +101,16 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	connect(_pButtonPlay, &QPushButton::clicked, this, &ExercisesWidget::togglePlay);
 	connect(_pSpinBoxTempo, &QSpinBox::valueChanged, this, &ExercisesWidget::signalTempoChanged);
 	pGrid->addWidget(_pButtonPlay, 0, 0);
+	QHBoxLayout* pNeighbors = new QHBoxLayout;
+	_pButtonPrevious = new QPushButton(Icons::get(Icons::PREVIOUS), tr("Previous"), this);
+	_pButtonPrevious->setObjectName("buttonPreviousExercise");
+	connect(_pButtonPrevious, &QPushButton::clicked, this, &ExercisesWidget::signalPrevious);
+	_pButtonNext = new QPushButton(Icons::get(Icons::NEXT), tr("Next"), this);
+	_pButtonNext->setObjectName("buttonNextExercise");
+	connect(_pButtonNext, &QPushButton::clicked, this, &ExercisesWidget::signalNext);
+	pNeighbors->addWidget(_pButtonPrevious, 1);
+	pNeighbors->addWidget(_pButtonNext, 1);
+	pGrid->addLayout(pNeighbors, 1, 0, 1, 3);
 
 	_pLabelProgress = new QLabel(this);
 	_pLabelProgress->setObjectName("labelProgress");
@@ -161,7 +152,7 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	QHBoxLayout* pFiles = new QHBoxLayout;
 	QPushButton* pButtonOpen = new QPushButton(Icons::get(Icons::OPEN), tr("Open..."), this);
 	pButtonOpen->setObjectName("buttonOpenExercise");
-	pButtonOpen->setToolTip(tr("Add drum scores of LilyPond (.ly) or saved results (.exercise) to the list, in the selected folder. They can also be dropped on the window"));
+	pButtonOpen->setToolTip(tr("Add drum scores of LilyPond (.ly) or saved results (.exercise) to the pack, in the selected folder. They can also be dropped on the window"));
 	connect(pButtonOpen, &QPushButton::clicked, this, &ExercisesWidget::signalOpen);
 	pFiles->addWidget(pButtonOpen);
 	_pButtonPrint = new QPushButton(Icons::get(Icons::TEMPLATE), tr("Print..."), this);
@@ -208,33 +199,8 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pTable->verticalHeader()->setDefaultSectionSize(fontMetrics().height()+6);
 	_pTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	_pTable->setSelectionMode(QAbstractItemView::NoSelection);
-	_pTable->setMinimumHeight(6*fontMetrics().lineSpacing());
+	_pTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
 	pLayout->addWidget(_pTable, 1);
-
-	QHBoxLayout* pAssistant = new QHBoxLayout;
-	_pCheckBoxAssistant = new QCheckBox(tr("Connect an assistant"), this);
-	_pCheckBoxAssistant->setObjectName("checkBoxAssistant");
-	_pCheckBoxAssistant->setToolTip(tr("An assistant on this computer (Claude, Gemini...) can use eProDrums with the MCP protocol: exercises, sessions, metronome, settings...\n"
-			"It can't change your settings or your files without your agreement"));
-	connect(_pCheckBoxAssistant, &QCheckBox::clicked, this, &ExercisesWidget::signalAssistant);
-	pAssistant->addWidget(_pCheckBoxAssistant);
-	pAssistant->addStretch(1);
-	_pButtonCopy = new QPushButton(Icons::get(Icons::COPY), tr("Copy Address"), this);
-	_pButtonCopy->setObjectName("buttonCopyAddress");
-	connect(_pButtonCopy, &QPushButton::clicked, this, [this]() {QGuiApplication::clipboard()->setText(_pLabelAddress->text());});
-	pAssistant->addWidget(_pButtonCopy);
-	pLayout->addLayout(pAssistant);
-	_pLabelAddress = new QLabel(this);
-	_pLabelAddress->setObjectName("labelAddress");
-	_pLabelAddress->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	pLayout->addWidget(_pLabelAddress);
-	_pCheckBoxDirect = new QCheckBox(tr("It can change the settings without asking"), this);
-	_pCheckBoxDirect->setObjectName("checkBoxAssistantDirect");
-	_pCheckBoxDirect->setToolTip(tr("Unchecked: you accept or reject each change.\n"
-			"Checked: the settings are changed at once. eProDrums still asks before it replaces a file or the drum kit"));
-	connect(_pCheckBoxDirect, &QCheckBox::clicked, this, &ExercisesWidget::signalAssistantDirect);
-	pLayout->addWidget(_pCheckBoxDirect);
-	setAssistant(false, QString());
 
 	connect(pPlayer, &ExercisePlayer::signalScoreChanged, this, &ExercisesWidget::onScoreChanged);
 	connect(pPlayer, &ExercisePlayer::signalStateChanged, this, &ExercisesWidget::onStateChanged);
@@ -270,6 +236,16 @@ void ExercisesWidget::createList()
 	pLayout->addWidget(_pSourceChanged);
 
 	QHBoxLayout* pTitle = new QHBoxLayout;
+	_pButtonFold = new QToolButton(this);
+	_pButtonFold->setObjectName("buttonFoldDescription");
+	_pButtonFold->setAutoRaise(true);
+	_pButtonFold->setToolTip(tr("Show or hide the description"));
+	connect(_pButtonFold, &QToolButton::clicked, this, [this]()
+	{
+		setDescriptionFolded(!_pDescription->isHidden());
+		emit signalDescriptionFolded(_pDescription->isHidden());
+	});
+	pTitle->addWidget(_pButtonFold);
 	_pLabelList = new QLabel(this);
 	_pLabelList->setObjectName("labelList");
 	_pLabelList->setTextFormat(Qt::PlainText);
@@ -283,9 +259,9 @@ void ExercisesWidget::createList()
 	_pButtonFolder->setToolTip(tr("Add a folder in the selected folder. Drag the exercises to move them"));
 	connect(_pButtonFolder, &QPushButton::clicked, this, [this]() {emit signalAddFolder(getSelectedFolder());});
 	pTitle->addWidget(_pButtonFolder);
-	_pButtonList = new QPushButton(tr("List"), this);
+	_pButtonList = new QPushButton(tr("Exercise Pack"), this);
 	_pButtonList->setObjectName("buttonList");
-	_pButtonList->setToolTip(tr("Open or save a list of exercises, with its folders and its scores"));
+	_pButtonList->setToolTip(tr("Open or save a pack of exercises, with its folders and its scores"));
 	QMenu* pMenu = new QMenu(_pButtonList);
 	pMenu->setObjectName("menuList");
 	const auto addAction = [this, pMenu](Icons::Type icon, const QString& text, const char* pName, void (ExercisesWidget::*pSignal)())
@@ -294,22 +270,33 @@ void ExercisesWidget::createList()
 		pAction->setObjectName(pName);
 		return pAction;
 	};
-	addAction(Icons::ADD, tr("New List"), "actionNewList", &ExercisesWidget::signalNewList);
-	addAction(Icons::OPEN, tr("Open List..."), "actionOpenList", &ExercisesWidget::signalOpenList);
-	_pMenuRecent = pMenu->addMenu(tr("Recent Lists"));
+	addAction(Icons::ADD, tr("New Pack"), "actionNewList", &ExercisesWidget::signalNewList);
+	addAction(Icons::OPEN, tr("Open Pack..."), "actionOpenList", &ExercisesWidget::signalOpenList);
+	_pMenuRecent = pMenu->addMenu(tr("Recent Packs"));
 	_pMenuRecent->setObjectName("menuRecentLists");
 	pMenu->addSeparator();
-	addAction(Icons::SAVE, tr("Save List"), "actionSaveList", &ExercisesWidget::signalSaveList);
-	addAction(Icons::SAVE_AS, tr("Save List As..."), "actionSaveListAs", &ExercisesWidget::signalSaveListAs);
+	addAction(Icons::SAVE, tr("Save Pack"), "actionSaveList", &ExercisesWidget::signalSaveList);
+	addAction(Icons::SAVE_AS, tr("Save Pack As..."), "actionSaveListAs", &ExercisesWidget::signalSaveListAs);
+	pMenu->addSeparator();
+	_pActionUndo = pMenu->addAction(Icons::get(Icons::UNDO), tr("Undo"), this, &ExercisesWidget::signalUndo);
+	_pActionUndo->setObjectName("actionUndoList");
+	_pActionUndo->setShortcut(QKeySequence::Undo);
+	_pActionRedo = pMenu->addAction(Icons::get(Icons::REDO), tr("Redo"), this, &ExercisesWidget::signalRedo);
+	_pActionRedo->setObjectName("actionRedoList");
+	_pActionRedo->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y));
+	for (QAction* pAction : {_pActionUndo, _pActionRedo})
+	{
+		pAction->setShortcutContext(Qt::WidgetShortcut); // Only written in the menu, see ExerciseTree
+	}
 	pMenu->addSeparator();
 	QAction* pActionDraw = pMenu->addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw All the Scores"), this, [this]() {emit signalDrawFolder(ExerciseList::ROOT);});
 	pActionDraw->setObjectName("actionDrawAll");
 	pActionDraw->setToolTip(tr("LilyPond draws each score the first time that you open it. This draws them all now"));
 	pMenu->setToolTipsVisible(true);
 	pMenu->addSeparator();
-	QMenu* pMenuProvided = pMenu->addMenu(Icons::get(Icons::DRUM), tr("eProDrums Lists"));
+	QMenu* pMenuProvided = pMenu->addMenu(Icons::get(Icons::DRUM), tr("eProDrums Packs"));
 	pMenuProvided->setObjectName("menuProvidedLists");
-	_pMenuAddProvided = pMenu->addMenu(tr("Add to This List"));
+	_pMenuAddProvided = pMenu->addMenu(tr("Add to This Pack"));
 	_pMenuAddProvided->setObjectName("menuAddProvided");
 	for (const QString& title : ExerciseList::getProvidedLists())
 	{
@@ -320,21 +307,15 @@ void ExercisesWidget::createList()
 	pTitle->addWidget(_pButtonList);
 	pLayout->addLayout(pTitle);
 
-	_pEditDescription = new QPlainTextEdit(this);
-	_pEditDescription->setObjectName("editDescription");
-	_pEditDescription->setPlaceholderText(tr("Description of the list: goal, instructions..."));
-	_pEditDescription->setTabChangesFocus(true);
-	_pEditDescription->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-	connect(_pEditDescription, &QPlainTextEdit::textChanged, this, [this]() {emit signalDescriptionChanged(_pEditDescription->toPlainText());});
-	connect(_pEditDescription->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, &ExercisesWidget::updateDescriptionHeight);
-	pLayout->addWidget(_pEditDescription);
-	updateDescriptionHeight();
+	createDescription();
+	createFilter();
 
 	_pTree = new ExerciseTree(this);
 	_pTree->setObjectName("treeExercises");
 	_pTree->setMinimumHeight(8*fontMetrics().lineSpacing());
 	_pTree->setContextMenuPolicy(Qt::CustomContextMenu);
 	pLayout->addWidget(_pTree, 2);
+	pLayout->addWidget(_pLabelNoExercise);
 	connect(_pTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* pItem)
 	{
 		if (pItem && !ExerciseTree::isFolder(pItem))
@@ -352,17 +333,27 @@ void ExercisesWidget::createList()
 		const QString name = pItem->text(0);
 		QTimer::singleShot(0, this, [this, id, name]() {emit signalRenamed(id, name);});
 	});
-	connect(_pTree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* pItem) {emit signalExpanded(ExerciseTree::getId(pItem), true);});
-	connect(_pTree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* pItem) {emit signalExpanded(ExerciseTree::getId(pItem), false);});
+	for (const bool bExpanded : {true, false})
+	{
+		connect(_pTree, bExpanded ? &QTreeWidget::itemExpanded : &QTreeWidget::itemCollapsed, this, [this, bExpanded](QTreeWidgetItem* pItem)
+		{
+			if (!_pTree->isFiltered()) // The search opens all the folders
+			{
+				emit signalExpanded(ExerciseTree::getId(pItem), bExpanded);
+			}
+		});
+	}
 	connect(_pTree, &ExerciseTree::signalMoved, this, &ExercisesWidget::signalMoved);
 	connect(_pTree, &ExerciseTree::signalFilesDropped, this, &ExercisesWidget::signalFilesDropped);
+	connect(_pTree, &ExerciseTree::signalUndo, this, &ExercisesWidget::signalUndo);
+	connect(_pTree, &ExerciseTree::signalRedo, this, &ExercisesWidget::signalRedo);
 	connect(_pTree, &QWidget::customContextMenuRequested, this, &ExercisesWidget::showListMenu);
 
 	_pActionRename = new QAction(tr("Rename"), this);
 	_pActionRename->setObjectName("actionRenameExercise");
 	_pActionRename->setShortcut(QKeySequence(Qt::Key_F2));
 	connect(_pActionRename, &QAction::triggered, this, [this]() {editName(ExerciseTree::getId(_pTree->currentItem()));});
-	_pActionRemove = new QAction(Icons::get(Icons::TRASH), tr("Remove from the List"), this);
+	_pActionRemove = new QAction(Icons::get(Icons::TRASH), tr("Remove from the Pack"), this);
 	_pActionRemove->setObjectName("actionRemoveExercise");
 	_pActionRemove->setShortcut(QKeySequence(Qt::Key_Delete));
 	connect(_pActionRemove, &QAction::triggered, this, [this]()
@@ -380,6 +371,153 @@ void ExercisesWidget::createList()
 	}
 }
 
+/**
+ * Formatted text, replaced by its Markdown text when the user clicks on the pencil.
+ */
+void ExercisesWidget::createDescription()
+{
+	_pDescription = new QWidget(this);
+	_pDescription->setObjectName("widgetDescription");
+	QHBoxLayout* pLayout = new QHBoxLayout(_pDescription);
+	pLayout->setContentsMargins(0, 0, 0, 0);
+	_pViewDescription = new MarkdownView(MAX_DESCRIPTION_LINES, this);
+	_pViewDescription->setObjectName("viewDescription");
+	_pViewDescription->setPlaceholderText(tr("Description of the pack: goal, instructions..."));
+	pLayout->addWidget(_pViewDescription, 1);
+	_pEditDescription = new QPlainTextEdit(this);
+	_pEditDescription->setObjectName("editDescription");
+	_pEditDescription->setPlaceholderText(tr("**bold**, *italic*, # title, - list, [link](https://...)"));
+	_pEditDescription->setTabChangesFocus(true);
+	_pEditDescription->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	_pEditDescription->installEventFilter(this);
+	_pEditDescription->hide();
+	connect(_pEditDescription, &QPlainTextEdit::textChanged, this, [this]() {emit signalDescriptionChanged(_pEditDescription->toPlainText());});
+	connect(_pEditDescription->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, &ExercisesWidget::updateDescriptionHeight);
+	pLayout->addWidget(_pEditDescription, 1);
+	_pButtonEdit = new QToolButton(this);
+	_pButtonEdit->setObjectName("buttonEditDescription");
+	_pButtonEdit->setAutoRaise(true);
+	_pButtonEdit->setIcon(Icons::get(Icons::EDIT));
+	_pButtonEdit->setToolTip(tr("Write the description, in Markdown"));
+	_pButtonEdit->setFocusPolicy(Qt::NoFocus); // A second click ends the edition
+	connect(_pButtonEdit, &QToolButton::clicked, this, [this]() {editDescription(_pEditDescription->isHidden());});
+	pLayout->addWidget(_pButtonEdit, 0, Qt::AlignTop);
+	layout()->addWidget(_pDescription);
+	updateDescriptionHeight();
+	setDescriptionFolded(false);
+}
+
+void ExercisesWidget::setDescriptionFolded(bool bFolded)
+{
+	_pButtonFold->setArrowType(bFolded ? Qt::RightArrow : Qt::DownArrow);
+	_pDescription->setHidden(bFolded);
+}
+
+void ExercisesWidget::editDescription(bool state)
+{
+	if (state!=_pEditDescription->isHidden())
+	{
+		return;
+	}
+	_pViewDescription->setVisible(!state);
+	_pEditDescription->setVisible(state);
+	if (state)
+	{
+		updateDescriptionHeight();
+		_pEditDescription->setFocus();
+	}
+	else
+	{
+		_pViewDescription->setText(_pEditDescription->toPlainText());
+		emit signalDescriptionFinished();
+	}
+}
+
+void ExercisesWidget::createFilter()
+{
+	QHBoxLayout* pLayout = new QHBoxLayout;
+	_pEditSearch = new QLineEdit(this);
+	_pEditSearch->setObjectName("editSearch");
+	_pEditSearch->setPlaceholderText(tr("Search (Ctrl+F)"));
+	_pEditSearch->setClearButtonEnabled(true);
+	_pEditSearch->setToolTip(tr("Words of the name, of the folder or of the instructions, in any order"));
+	_pEditSearch->installEventFilter(this);
+	connect(_pEditSearch, &QLineEdit::textChanged, this, &ExercisesWidget::updateFilter);
+	pLayout->addWidget(_pEditSearch, 1);
+	_pComboBoxState = new QComboBox(this);
+	_pComboBoxState->setObjectName("comboBoxState");
+	_pComboBoxState->addItem(tr("All"), int(ExerciseTree::ALL));
+	const auto addState = [this](const QString& text, ExerciseReport::Grade grade, ExerciseTree::StateFilter filter)
+	{
+		_pComboBoxState->addItem(QIcon(ExerciseReportView::createIcon(grade, 16, devicePixelRatioF())), text, int(filter));
+	};
+	addState(tr("To work on"), ExerciseReport::ALMOST, ExerciseTree::TO_WORK_ON);
+	_pComboBoxState->addItem(tr("Not played yet"), int(ExerciseTree::NOT_PLAYED));
+	addState(tr("Done"), ExerciseReport::DONE, ExerciseTree::DONE);
+	_pComboBoxState->setToolTip(tr("State of the exercises. To work on: red or orange"));
+	_pComboBoxState->setFocusPolicy(Qt::StrongFocus);
+	_pComboBoxState->installEventFilter(this);
+	connect(_pComboBoxState, &QComboBox::currentIndexChanged, this, &ExercisesWidget::updateFilter);
+	pLayout->addWidget(_pComboBoxState);
+	static_cast<QVBoxLayout*>(layout())->addLayout(pLayout);
+	_pLabelNoExercise = new QLabel(tr("No exercise found."), this);
+	_pLabelNoExercise->setObjectName("labelNoExercise");
+	_pLabelNoExercise->hide();
+	QShortcut* pShortcut = new QShortcut(QKeySequence::Find, this);
+	connect(pShortcut, &QShortcut::activated, this, [this]()
+	{
+		_pEditSearch->setFocus(Qt::ShortcutFocusReason);
+		_pEditSearch->selectAll();
+	});
+}
+
+void ExercisesWidget::updateFilter()
+{
+	_pTree->setFilter(_pEditSearch->text(), ExerciseTree::StateFilter(_pComboBoxState->currentData().toInt()));
+	_pLabelNoExercise->setVisible(_pTree->isFiltered() && _pTree->isEmpty());
+	emit signalFilterChanged();
+}
+
+void ExercisesWidget::clearFilter()
+{
+	if (_pTree->isFiltered())
+	{
+		const QSignalBlocker blockerSearch(_pEditSearch);
+		const QSignalBlocker blockerState(_pComboBoxState);
+		_pEditSearch->clear();
+		_pComboBoxState->setCurrentIndex(0);
+		updateFilter();
+	}
+}
+
+void ExercisesWidget::setUndo(const QString& undoText, const QString& redoText)
+{
+	const auto update = [](QAction* pAction, const QString& name, const QString& text)
+	{
+		pAction->setText(text.isEmpty() ? name : name+" "+QString(text).replace('&', "&&"));
+		pAction->setEnabled(!text.isEmpty());
+	};
+	update(_pActionUndo, tr("Undo"), undoText);
+	update(_pActionRedo, tr("Redo"), redoText);
+}
+
+void ExercisesWidget::setNeighbors(const QString& previous, const QString& next)
+{
+	_previousName = previous;
+	_nextName = next;
+	updateNeighbors();
+}
+
+void ExercisesWidget::updateNeighbors()
+{
+	const bool bEnabled = !_pPlayer->isPlaying() && !_bBusy;
+	_pButtonPrevious->setEnabled(bEnabled && !_previousName.isEmpty());
+	_pButtonPrevious->setToolTip(_previousName.toHtmlEscaped());
+	_pButtonNext->setEnabled(bEnabled && !_nextName.isEmpty());
+	_pButtonNext->setToolTip(_nextName.toHtmlEscaped());
+	emit signalNeighborsChanged();
+}
+
 void ExercisesWidget::showListMenu(const QPoint& position)
 {
 	const QTreeWidgetItem* pItem = _pTree->itemAt(position);
@@ -387,23 +525,47 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 	QMenu menu(this);
 	menu.addAction(Icons::get(Icons::OPEN), tr("Add Scores Here..."), this, [this, folder]() {emit signalAddFiles(folder);});
 	menu.addAction(Icons::get(Icons::ADD), tr("New Folder"), this, [this, folder]() {emit signalAddFolder(folder);});
-	menu.addAction(Icons::get(Icons::SESSION_REPLAY), folder==ExerciseList::ROOT ? tr("Draw All the Scores") : tr("Draw the Scores of This Folder"), this, [this, folder]() {emit signalDrawFolder(folder);})
-			->setObjectName("actionDrawFolder");
+	if (folder!=ExerciseList::ROOT)
+	{
+		menu.addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw the Scores of This Folder"), this, [this, folder]() {emit signalDrawFolder(folder);})->setObjectName("actionDrawFolder");
+	}
+	menu.addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw All the Scores"), this, [this]() {emit signalDrawFolder(ExerciseList::ROOT);})->setObjectName("actionDrawAll");
 	if (pItem)
 	{
+		const std::vector<int> ids = _pTree->getSelectedIds();
+		const ExerciseTree::Selection selection = _pTree->getSelection();
+		menu.addSeparator();
+		const auto addAction = [this, &menu](const QIcon& icon, const QString& text, const char* pName, bool bEnabled, const std::function<void()>& action)
+		{
+			QAction* pAction = menu.addAction(icon, text, this, action);
+			pAction->setObjectName(pName);
+			pAction->setEnabled(bEnabled);
+		};
+		if (selection.bMarked && !selection.bNotDone)
+		{
+			addAction(QIcon(), tr("Remove the Mark"), "actionRemoveMark", true, [this, ids]() {emit signalMarkDone(ids, false);});
+		}
+		else
+		{
+			addAction(QIcon(ExerciseReportView::createIcon(ExerciseReport::DONE, 16, devicePixelRatioF())), tr("Mark as Done"), "actionMarkDone", selection.bNotDone, [this, ids]() {emit signalMarkDone(ids, true);});
+		}
+		addAction(QIcon(), selection.count>1 ? tr("Reset the Results...") : tr("Reset the Result"), "actionResetResult", selection.bResult, [this, ids]() {emit signalReset(ids);});
 		menu.addSeparator();
 		menu.addAction(_pActionRename);
 		menu.addAction(_pActionRemove);
 	}
+	menu.addSeparator();
+	menu.addAction(_pActionUndo);
+	menu.addAction(_pActionRedo);
 	menu.exec(_pTree->viewport()->mapToGlobal(position));
 }
 
 /**
- * One line if it is empty, five lines at most.
+ * Of the Markdown text: two lines at least.
  */
 void ExercisesWidget::updateDescriptionHeight()
 {
-	const int lineCount = std::clamp(int(_pEditDescription->document()->size().height()), 1, MAX_DESCRIPTION_LINES); // In lines, for a plain text
+	const int lineCount = std::clamp(int(_pEditDescription->document()->size().height()), 2, MAX_EDITED_LINES); // In lines, for a plain text
 	const int height = lineCount*_pEditDescription->fontMetrics().lineSpacing()+int(2*_pEditDescription->document()->documentMargin())+2*_pEditDescription->frameWidth()+2;
 	_pEditDescription->setFixedHeight(height);
 }
@@ -425,11 +587,16 @@ void ExercisesWidget::setDescription(const QString& text)
 		const QSignalBlocker blocker(_pEditDescription);
 		_pEditDescription->setPlainText(text);
 	}
+	if (_pEditDescription->isHidden())
+	{
+		_pViewDescription->setText(text);
+	}
 }
 
 void ExercisesWidget::setResults(const std::map<int, ExerciseTree::Result>& results)
 {
 	_pTree->setResults(results);
+	_pLabelNoExercise->setVisible(_pTree->isFiltered() && _pTree->isEmpty());
 }
 
 void ExercisesWidget::setDrumCommands(bool state)
@@ -444,6 +611,10 @@ bool ExercisesWidget::isDrumCommands() const
 
 void ExercisesWidget::setCurrentExercise(int id)
 {
+	if (id!=_current && id!=ExerciseList::ROOT && _pTree->findItem(id) && !_pTree->isListed(id))
+	{
+		clearFilter(); // It must be visible
+	}
 	_current = id;
 	_pTree->setCurrentExercise(id);
 }
@@ -459,9 +630,9 @@ void ExercisesWidget::editName(int id)
 
 void ExercisesWidget::setListFile(const QString& path, const QString& title, bool bModified)
 {
-	const QString name = path.isEmpty() ? (title.isEmpty() ? tr("New list") : title) : QFileInfo(path).completeBaseName();
+	const QString name = path.isEmpty() ? (title.isEmpty() ? tr("New pack") : title) : QFileInfo(path).completeBaseName();
 	_pLabelList->setText(bModified ? name+" *" : name);
-	_pLabelList->setToolTip(QString("<p>%1%2</p>").arg(path.isEmpty() ? tr("This list has no file yet") : QDir::toNativeSeparators(path).toHtmlEscaped(),
+	_pLabelList->setToolTip(QString("<p>%1%2</p>").arg(path.isEmpty() ? tr("This pack has no file yet") : QDir::toNativeSeparators(path).toHtmlEscaped(),
 			bModified ? "<br>"+tr("The last changes are not in the file. They are not lost if you close eProDrums") : QString()));
 }
 
@@ -573,22 +744,30 @@ void ExercisesWidget::hideDrawing()
 	_pDrawing->hide();
 }
 
-void ExercisesWidget::setAssistant(bool bEnabled, const QString& address)
-{
-	_pCheckBoxAssistant->setChecked(bEnabled);
-	_pLabelAddress->setText(address);
-	_pLabelAddress->setVisible(!address.isEmpty());
-	_pButtonCopy->setVisible(!address.isEmpty());
-	_pCheckBoxDirect->setVisible(!address.isEmpty());
-}
-
-void ExercisesWidget::setAssistantDirect(bool state)
-{
-	_pCheckBoxDirect->setChecked(state);
-}
-
 bool ExercisesWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 {
+	if (pObject==_pEditDescription)
+	{
+		if (pEvent->type()==QEvent::FocusOut && static_cast<QFocusEvent*>(pEvent)->reason()!=Qt::PopupFocusReason && static_cast<QFocusEvent*>(pEvent)->reason()!=Qt::ActiveWindowFocusReason)
+		{
+			QTimer::singleShot(0, this, [this]() {editDescription(false);}); // The editor must have received it
+		}
+		return QWidget::eventFilter(pObject, pEvent);
+	}
+	if (pObject==_pEditSearch && pEvent->type()==QEvent::KeyPress)
+	{
+		const int key = static_cast<QKeyEvent*>(pEvent)->key();
+		if (key==Qt::Key_Escape)
+		{
+			clearFilter();
+			return true;
+		}
+		if (key==Qt::Key_Down)
+		{
+			_pTree->setFocus();
+			return true;
+		}
+	}
 	if (pEvent->type()==QEvent::Wheel)
 	{
 		pEvent->ignore();
@@ -617,10 +796,11 @@ void ExercisesWidget::onStateChanged()
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
 	_pButtonPrint->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
-	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pButtonFolder, _pButtonList, _pSourceChanged})
+	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pButtonFolder, _pButtonList, _pSourceChanged, _pButtonEdit, _pEditSearch, _pComboBoxState})
 	{
 		pWidget->setEnabled(!bPlaying && !_bBusy);
 	}
+	updateNeighbors();
 	_pSpinBoxTempo->setEnabled(!bPlaying);
 	_pSpinBoxRepeat->setEnabled(!bPlaying);
 	_pButtonSave->setEnabled(_pPlayer->getState()==ExercisePlayer::FINISHED);
@@ -654,6 +834,10 @@ void ExercisesWidget::updateReport()
 	}
 
 	_pTable->setRowCount(int(report.pads.size()));
+	const int height = _pTable->horizontalHeader()->sizeHint().height()+_pTable->verticalHeader()->length()+2*_pTable->frameWidth();
+	_pTable->setMinimumHeight(std::min(height, 6*fontMetrics().lineSpacing()));
+	_pTable->setMaximumHeight(height); // The exercises have the height which is left
+	_pTable->setVisible(!report.pads.empty());
 	int row = 0;
 	for (const auto& pad : report.pads)
 	{
@@ -673,21 +857,4 @@ void ExercisesWidget::updateReport()
 		}
 		++row;
 	}
-}
-
-void ExercisesWidget::showProposal(const QString& title, const QString& text, bool bWait)
-{
-	if (bWait)
-	{
-		_pGroupProposal->setEnabled(false);
-		QTimer::singleShot(WAIT_PROPOSAL, _pGroupProposal, [this]() {_pGroupProposal->setEnabled(true);});
-	}
-	_pGroupProposal->setTitle(title);
-	_pLabelProposal->setText(text);
-	_pGroupProposal->show();
-}
-
-void ExercisesWidget::hideProposal()
-{
-	_pGroupProposal->hide();
 }

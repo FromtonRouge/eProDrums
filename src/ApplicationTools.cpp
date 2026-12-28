@@ -99,11 +99,11 @@ namespace
 
 	const char* const INSTRUCTIONS =
 		"eProDrums is between an electronic drum kit and a game (Rock Band, YARG): it converts the hits with the settings of the selected slot. You can use all its features for its user. "
-		"What only shows or plays something is done at once. The changes of the settings and of the files wait for the click of the user on Apply in the Exercises tab, unless the user has accepted all the changes: "
+		"What only shows or plays something is done at once. The changes of the settings and of the files wait for the click of the user on Apply at the top of the main window, unless the user has accepted all the changes: "
 		"wait_for gives the answer when it comes, get_state gives all of them. Several changes can wait. Never insist after a refusal. "
 		"Begin with get_state. read_help explains each feature and setting to you, in English. Answer in the language of the user. "
 		"A problem in a game: list_sessions, then read_session. Everything that the drum kit sends is recorded, so a past session shows what really happened; try_on_session gives the hits that would change with other settings, and can try many values of one setting in one call. "
-		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise. 2. start_drum_kit, tell the user what to play, "
+		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise (show_score only shows some notes, for an explanation). 2. start_drum_kit, tell the user what to play, "
 		"and play_exercise when they are ready: one measure of count, then they play. You do not hear them: use wait_for with exercise_finished. 3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
@@ -161,6 +161,10 @@ namespace
 			{
 				const Exercises::Progress progress = exercises.getProgress(*pNode);
 				object["state"] = ExerciseReport::getGradeKey(progress.grade);
+				if (progress.bMarked)
+				{
+					object["marked_by_user"] = true;
+				}
 				if (progress.pBest)
 				{
 					object["best"] = QJsonObject{{"percent", progress.pBest->played.getPercent()}, {"tempo", progress.pBest->played.tempo}};
@@ -500,7 +504,7 @@ QJsonObject ApplicationTools::getState() const
 	state["configuration_file"] = QString::fromStdString(w._userSettings.filePath);
 	state["session_in_graph"] = w._szSessionName.isEmpty() ? QString("live") : w._szSessionName;
 	state["hits_played_or_opened"] = int(w._pSession->getHitCount());
-	const Rhythm& rhythm = w._pMetronome->getRhythm();
+	const Rhythm& rhythm = w._pMetronome->getUserRhythm();
 	state["metronome"] = QJsonObject{{"playing", w._pMetronome->isRunning()}, {"tempo", rhythm.bpm}, {"time_signature", QString("%1/%2").arg(rhythm.beatCount).arg(rhythm.beatUnit)}};
 	const SongRhythm& song = w._pMetronomeWidget->getSongRhythm();
 	if (song.isValid())
@@ -547,10 +551,10 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 
 	// Metronome: the time signature is first, the pattern depends on it
 	typedef std::function<void(Rhythm&)> Change;
-	const auto getRhythm = [pWindow]() -> const Rhythm& {return pWindow->_pMetronome->getRhythm();};
+	const auto getRhythm = [pWindow]() -> const Rhythm& {return pWindow->_pMetronome->getUserRhythm();};
 	const auto changeRhythm = [pWindow](const Change& change)
 	{
-		Rhythm rhythm = pWindow->_pMetronome->getRhythm();
+		Rhythm rhythm = pWindow->_pMetronome->getUserRhythm();
 		change(rhythm);
 		pWindow->_pMetronomeWidget->setRhythm(rhythm);
 	};
@@ -2655,24 +2659,25 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "List of the exercises: names of all of them, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played) with the best attempt, description written by the user (goal of the list, instructions) and file of the list.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();
-			const ExerciseList::Node* pSelected = _pExercises->getCurrent()==ExerciseList::ROOT ? nullptr : list.find(_pExercises->getCurrent());
+			const ExerciseList::Node* pSelected = _pExercises->getCurrentNode();
 			int count = 0, doneCount = 0;
 			const QJsonArray& tree = toTree(*_pExercises, list.getRoot(), count, doneCount);
 			reply(QJsonObject{{"exercises", QJsonArray::fromStringList(_pExercises->getNames())}, {"selected", pSelected ? pSelected->name : QString()}, {"selected_id", pSelected ? pSelected->id : 0},
-				{"tree", tree}, {"exercise_count", count}, {"done_count", doneCount}, {"title", list.title}, {"description", list.description}, {"provided_lists", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
+				{"tree", tree}, {"exercise_count", count}, {"done_count", doneCount}, {"title", list.title}, {"description", list.description}, {"provided_packs", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
 		});
 
-	add("edit_exercise_list", "Changes the list of the exercises. add_folder, rename, move, describe (text of the user about the list), add_provided (the exercises of a list of eProDrums which are missing, name is one of provided_lists) and draw_again (the LilyPond file has changed) are done at once. "
-		"draw_folder draws in advance the scores of a folder, or of the whole list by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
-		"remove, and describe when it replaces a text, always wait for the agreement of the user. The file of the list does not change: see exercise_list_file.",
+	add("edit_exercise_pack", "Changes the exercise pack. add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed) "
+		"and add_shown (adds the score of show_score) are done at once. mark_done makes an exercise or a folder green without playing it, for what the user already knows; remove_mark cancels it. undo and redo work on all these changes, as Ctrl+Z in the list. "
+		"draw_folder draws in advance the scores of a folder, or of the whole pack by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
+		"remove, reset_result (the exercises are shown as not played), and describe when it replaces a text, always wait for the agreement of the user. The file of the pack does not change: see exercise_pack_file.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "draw_again", "draw_folder", "cancel_drawing"})},
-			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove and draw_again")},
+			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "draw_folder", "cancel_drawing"})},
+			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result and draw_again")},
 			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level, which is the default")},
 			{"position", integer("From 1 in this folder, at the end by default")},
 			{"name", text("For add_folder, rename and add_provided")},
@@ -2680,17 +2685,17 @@ void ApplicationTools::addPlayTools()
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {editExerciseList(arguments, reply);}, true);
 
-	add("exercise_list_file", "Files of the lists of exercises (.exerciselist). They contain the folders, the description and the LilyPond text of the scores, not the results: small files that the users can give to each other. new: empty list; open; open_provided: a list of eProDrums; save: in the file of the current list; save_as: in a new file. "
-		"save always waits for the agreement of the user, and so do new, open and open_provided if the current list has changes which are not in its file.",
+	add("exercise_pack_file", "Files of the exercise packs (.exercisepack). They contain the folders, the description and the LilyPond text of the scores, not the results: small files that the users can give to each other. new: empty pack; open; open_provided: a pack of eProDrums; save: in the file of the current pack; save_as: in a new file. "
+		"save always waits for the agreement of the user, and so do new, open and open_provided if the current pack has changes which are not in its file.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"action", choice({"new", "open", "open_provided", "save", "save_as"})},
-			{"path", text("Complete path of a file .exerciselist, for open and save_as")},
-			{"name", text("One of provided_lists in list_exercises, for open_provided")},
+			{"path", text("Complete path of a file .exercisepack, for open and save_as")},
+			{"name", text("One of provided_packs in list_exercises, for open_provided")},
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {useExerciseListFile(arguments, reply);}, true);
 
-	add("open_exercise", "Shows an exercise of the list, or adds a file to the list: a LilyPond drum score (.ly) or a saved result (.exercise). To write a new one, use show_exercise.",
+	add("open_exercise", "Shows an exercise of the pack, or adds a file to the pack: a LilyPond drum score (.ly) or a saved result (.exercise). To write a new one, use show_exercise.",
 		Exercises::createSchema(QJsonObject{{"name", text("Name in list_exercises")}, {"id", integer("Instead of the name, if several exercises have the same one")}, {"path", text("Complete path of a file")},
 			{"folder", integer("With a path: id of the folder in list_exercises, the first level by default")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openExercise(arguments, reply);});
 
@@ -2868,7 +2873,7 @@ void ApplicationTools::openExercise(const QJsonObject& arguments, const Reply& r
 			QJsonObject result = _pExercises->getScoreSummary();
 			if (_pExercises->isSourceChanged())
 			{
-				result["file_changed"] = "The LilyPond file has changed since this score was drawn: edit_exercise_list with draw_again draws the new one.";
+				result["file_changed"] = "The LilyPond file has changed since this score was drawn: edit_exercise_pack with draw_again draws the new one.";
 			}
 			result["exercise_state"] = _pExercises->getState()["exercise_state"];
 			result["last_event"] = _pExercises->getServer().getLastEvent();
@@ -2908,13 +2913,13 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	const QString description = arguments["description"].toString().left(MAX_DESCRIPTION);
 	const ExerciseList& list = _pExercises->getList();
 	const ExerciseList::Node* pNode = id==ExerciseList::ROOT ? nullptr : list.find(id);
-	const QString TITLE = tr("The assistant wants to change the list of exercises");
+	const QString TITLE = tr("The assistant wants to change the exercise pack");
 	QString error;
 	if (_pExercises->isDrawing())
 	{
 		error = "A score is being drawn: try again in a few seconds.";
 	}
-	else if (QStringList({"rename", "move", "remove", "draw_again"}).contains(action) && !pNode)
+	else if (QStringList({"rename", "move", "remove", "mark_done", "remove_mark", "reset_result", "draw_again"}).contains(action) && !pNode)
 	{
 		error = "This exercise or folder does not exist: see list_exercises.";
 	}
@@ -2940,6 +2945,29 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	{
 		error = _pExercises->rename(id, name);
 	}
+	else if (action=="mark_done" || action=="remove_mark")
+	{
+		error = _pExercises->setDone({id}, action=="mark_done");
+	}
+	else if (action=="reset_result")
+	{
+		const QString text = pNode->bFolder ? tr("Reset the results of the folder <b>%1</b>: its exercises are shown as not played").arg(pNode->name.toHtmlEscaped())
+				: tr("Reset the result of <b>%1</b>: it is shown as not played").arg(pNode->name.toHtmlEscaped());
+		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id]() {return _pExercises->resetResults({id});}), QString());
+		return;
+	}
+	else if (action=="undo")
+	{
+		error = _pExercises->undo();
+	}
+	else if (action=="redo")
+	{
+		error = _pExercises->redo();
+	}
+	else if (action=="add_shown")
+	{
+		error = _pExercises->addTemporary();
+	}
 	else if (action=="move")
 	{
 		// Position after the move: the exercise itself does not count
@@ -2953,8 +2981,8 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	}
 	else if (action=="add_provided")
 	{
-		error = !ExerciseList::getProvidedLists().contains(name) ? QString("Give the name of a list of eProDrums: see provided_lists in list_exercises.")
-				: list.hasAllProvided(name) ? QString("They are all in the list.") : _pExercises->addProvided(name);
+		error = !ExerciseList::getProvidedLists().contains(name) ? QString("Give the name of a pack of eProDrums: see provided_packs in list_exercises.")
+				: list.hasAllProvided(name) ? QString("They are all in the pack.") : _pExercises->addProvided(name);
 	}
 	else if (action=="draw_again")
 	{
@@ -3014,8 +3042,8 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	}
 	else if (action=="remove")
 	{
-		const QString text = pNode->bFolder ? tr("Remove the folder <b>%1</b> and everything in it from the list").arg(pNode->name.toHtmlEscaped())
-				: tr("Remove <b>%1</b> from the list").arg(pNode->name.toHtmlEscaped());
+		const QString text = pNode->bFolder ? tr("Remove the folder <b>%1</b> and everything in it from the pack").arg(pNode->name.toHtmlEscaped())
+				: tr("Remove <b>%1</b> from the pack").arg(pNode->name.toHtmlEscaped());
 		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id]() {return _pExercises->remove({id});}), QString());
 		return;
 	}
@@ -3032,7 +3060,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 	const QString path = arguments["path"].toString();
 	const QString current = _pExercises->getListPath();
 	const bool bModified = _pExercises->isListModified();
-	const QString LOST = tr("The changes of the current list which are not in its file are lost.");
+	const QString LOST = tr("The changes of the current pack which are not in its file are lost.");
 	QString error;
 	QString text;
 	Exercises::Apply apply;
@@ -3047,19 +3075,19 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 	}
 	else if (action=="save")
 	{
-		error = current.isEmpty() ? QString("The list has no file yet: use save_as.") : QString();
-		text = tr("Save the list of exercises in <b>%1</b>").arg(QDir::toNativeSeparators(current).toHtmlEscaped());
+		error = current.isEmpty() ? QString("The pack has no file yet: use save_as.") : QString();
+		text = tr("Save the exercise pack in <b>%1</b>").arg(QDir::toNativeSeparators(current).toHtmlEscaped());
 		apply = [this, current]()
 		{
-			return _pExercises->getListPath()==current ? _pExercises->saveList(current) : tr("Another list is open now, nothing is saved in %1.").arg(current);
+			return _pExercises->getListPath()==current ? _pExercises->saveList(current) : tr("Another pack is open now, nothing is saved in %1.").arg(current);
 		};
 	}
 	else if (action=="open" || action=="new" || action=="open_provided")
 	{
 		const bool bOpen = action=="open";
 		const QString name = action=="open_provided" ? arguments["name"].toString() : QString();
-		error = action=="open_provided" && !ExerciseList::getProvidedLists().contains(name) ? QString("This list does not exist: see provided_lists in list_exercises.") : bOpen ? checkInputFile(path, {ExerciseList::SUFFIX}) : QString();
-		text = (bOpen ? tr("Open the list of exercises <b>%1</b>.").arg(QDir::toNativeSeparators(path).toHtmlEscaped()) : name.isEmpty() ? tr("Begin a new list of exercises.") : tr("Open the list of exercises <b>%1</b>.").arg(name))+" "+LOST;
+		error = action=="open_provided" && !ExerciseList::getProvidedLists().contains(name) ? QString("This pack does not exist: see provided_packs in list_exercises.") : bOpen ? checkInputFile(path, {ExerciseList::SUFFIX, ExerciseList::OLD_SUFFIX}) : QString();
+		text = (bOpen ? tr("Open the exercise pack <b>%1</b>.").arg(QDir::toNativeSeparators(path).toHtmlEscaped()) : name.isEmpty() ? tr("Begin a new exercise pack.") : tr("Open the exercise pack <b>%1</b>.").arg(name))+" "+LOST;
 		apply = [this, bOpen, path, name]()
 		{
 			if (_pExercises->isDrawing())
@@ -3080,7 +3108,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 	}
 	if (error.isEmpty() && apply)
 	{
-		reply(_pExercises->ask(tr("The assistant wants to change the list of exercises"), getReason(arguments)+"<p>"+text+"</p>", true, apply), QString());
+		reply(_pExercises->ask(tr("The assistant wants to change the exercise pack"), getReason(arguments)+"<p>"+text+"</p>", true, apply), QString());
 		return;
 	}
 	reply(error.isEmpty() ? QJsonObject{{"state", "done"}, {"file", _pExercises->getListPath()}} : QJsonObject(), error);
@@ -3109,8 +3137,8 @@ void ApplicationTools::addViewTools()
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"window", choice({"learn_hihat", "learn_flams", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_list", "save_exercise_list_as", "save_exercise_result", "print_score", "help", "about"})},
+			{"window", choice({"learn_hihat", "learn_flams", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "help", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
 
@@ -3238,6 +3266,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"settings_graph", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_CURVE);}},
 		{"settings_slots", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_SLOTS);}},
 		{"settings_yarg", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_YARG);}},
+		{"settings_assistant", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_ASSISTANT);}},
 		{"metronome_sounds", [pWindow]() {pWindow->_pMetronomeWidget->showSounds();}},
 		{"open_configuration", [pWindow]() {pWindow->on_actionOpen_triggered();}},
 		{"save_configuration_as", [pWindow]() {pWindow->on_actionSave_As_triggered();}},
@@ -3246,8 +3275,8 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"recordings_folder", [pWindow]() {pWindow->on_actionShow_Recordings_triggered();}},
 		{"export_everything", [pWindow]() {pWindow->on_actionExport_triggered();}},
 		{"open_exercise", [pExercises]() {emit pExercises->signalOpen();}},
-		{"open_exercise_list", [pExercises]() {emit pExercises->signalOpenList();}},
-		{"save_exercise_list_as", [pExercises]() {emit pExercises->signalSaveListAs();}},
+		{"open_exercise_pack", [pExercises]() {emit pExercises->signalOpenList();}},
+		{"save_exercise_pack_as", [pExercises]() {emit pExercises->signalSaveListAs();}},
 		{"save_exercise_result", [pExercises]() {emit pExercises->signalSave();}},
 		{"print_score", [pExercises]() {emit pExercises->signalPrint();}},
 		{"help", [pWindow]() {pWindow->on_actionAssistant_triggered();}},

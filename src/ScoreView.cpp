@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "ScoreView.h"
 #include "ExerciseReportView.h"
+#include "Icons.h"
 
 #include <QtCore/QXmlStreamReader>
 #include <QtGui/QHelpEvent>
@@ -27,6 +28,8 @@
 #include <QtGui/QTextDocument>
 #include <QtPrintSupport/QPrinter>
 #include <QtSvg/QSvgRenderer>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QToolTip>
@@ -56,6 +59,8 @@ namespace
 ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScrollArea(pParent),
 	_pPlayer(pPlayer),
 	_pButton(new QPushButton(viewport())),
+	_pAdd(new QFrame(this)),
+	_bAdd(false),
 	_pReport(new ExerciseReportView(this)),
 	_bReport(false),
 	_scale(1),
@@ -70,6 +75,16 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_pButton->hide();
 	connect(_pButton, &QPushButton::clicked, this, &ScoreView::signalButton);
 	setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	_pAdd->setObjectName("frameAddToPack");
+	_pAdd->setAutoFillBackground(true);
+	QHBoxLayout* pAddLayout = new QHBoxLayout(_pAdd);
+	pAddLayout->addWidget(new QLabel(tr("This score is not in the pack: its results are not recorded."), _pAdd), 1);
+	QPushButton* pButtonAdd = new QPushButton(Icons::get(Icons::ADD), tr("Add to the Pack"), _pAdd);
+	pButtonAdd->setObjectName("buttonAddToPack");
+	pButtonAdd->setFocusPolicy(Qt::NoFocus);
+	connect(pButtonAdd, &QPushButton::clicked, this, &ScoreView::signalAdd);
+	pAddLayout->addWidget(pButtonAdd);
+	_pAdd->hide();
 	_timer.setInterval(REFRESH_PERIOD);
 	_timer.setTimerType(Qt::PreciseTimer);
 	connect(&_timer, &QTimer::timeout, this, [this]()
@@ -137,9 +152,16 @@ void ScoreView::setReportVisible(bool state)
 	{
 		const Score& score = _pPlayer->getScore();
 		_lastSystem = -1;
-		showSystem(getSystem(std::max(0., bar*score.getMeasureLength()-score.getOffset())));
+		showSystem(getSystem(std::max(0., score.getDrawnMeasures()[std::min(bar, int(score.getDrawnMeasures().size())-1)].begin)));
 	}
 	viewport()->update();
+}
+
+void ScoreView::setAddVisible(bool state)
+{
+	_bAdd = state;
+	updateReport();
+	updateLayout();
 }
 
 void ScoreView::updateReport()
@@ -148,10 +170,13 @@ void ScoreView::updateReport()
 	const int reportWidth = width()-verticalScrollBar()->sizeHint().width();
 	const int maxHeight = int(height()*MAX_REPORT);
 	const int reportHeight = bVisible ? std::min(maxHeight, _pReport->updateHeight(reportWidth, maxHeight)) : 0;
-	if (viewportMargins().bottom()!=reportHeight)
+	const int addHeight = _bAdd ? _pAdd->sizeHint().height() : 0;
+	if (viewportMargins().bottom()!=reportHeight || viewportMargins().top()!=addHeight)
 	{
-		setViewportMargins(0, 0, 0, reportHeight);
+		setViewportMargins(0, addHeight, 0, reportHeight);
 	}
+	_pAdd->setGeometry(0, 0, width(), addHeight);
+	_pAdd->setVisible(_bAdd);
 	_pReport->setGeometry(0, height()-reportHeight, reportWidth, reportHeight);
 	_pReport->setVisible(bVisible);
 }
@@ -419,11 +444,11 @@ const QPixmap& ScoreView::getColoredNote(int index, ScoreMatcher::Status status)
 
 void ScoreView::drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const
 {
-	const Score& score = _pPlayer->getScore();
-	for (int bar=firstBar; bar<=lastBar; ++bar)
+	const std::vector<Score::Measure>& measures = _pPlayer->getScore().getDrawnMeasures();
+	for (int bar=firstBar; bar<=lastBar && bar<int(measures.size()); ++bar)
 	{
-		const double begin = std::max(0., bar*score.getMeasureLength()-score.getOffset());
-		const double end = (bar+1)*score.getMeasureLength()-score.getOffset();
+		const double begin = std::max(0., measures[bar].begin);
+		const double end = measures[bar].begin+measures[bar].length;
 		const int system = getSystem(begin+10*EPSILON);
 		if (system<0)
 		{
@@ -471,7 +496,7 @@ void ScoreView::paintEvent(QPaintEvent*)
 		const ExerciseTake& take = _pPlayer->getTake();
 		for (int measure=take.firstMeasure; measure<=take.lastMeasure; ++measure)
 		{
-			const double begin = std::max(0., measure*score.getMeasureLength()-score.getOffset());
+			const double begin = std::max(0., score.getMeasures()[measure].begin);
 			const int bar = ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON));
 			drawBars(painter, bar, bar, COLOR_PRACTICE);
 		}

@@ -4,23 +4,13 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 80
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \break
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \break
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \break
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \break
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \break
-    \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | cymc1 |
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 80
+    \repeat volta 4 { \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \textEndMark "x 4" } \repeat volta 4 { \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \textEndMark "x 4" } \repeat volta 4 { \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } \tuplet 3/2 { hhc8 r hhc } \tuplet 3/2 { <hhc sn>8 r hhc } | \textEndMark "x 4" } cymc1 |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd4 s bd s | bd4 s bd s |
-    bd4 s bd s | bd4 s bd s |
-    bd4 s \tuplet 3/2 { bd8 s bd } s4 | bd4 s \tuplet 3/2 { bd8 s bd } s4 |
-    bd4 s \tuplet 3/2 { bd8 s bd } s4 | bd4 s \tuplet 3/2 { bd8 s bd } s4 |
-    \tuplet 3/2 { bd8 s bd } s4 \tuplet 3/2 { bd8 s bd } s4 | \tuplet 3/2 { bd8 s bd } s4 \tuplet 3/2 { bd8 s bd } s4 |
-    \tuplet 3/2 { bd8 s bd } s4 \tuplet 3/2 { bd8 s bd } s4 | \tuplet 3/2 { bd8 s bd } s4 \tuplet 3/2 { bd8 s bd } s4 | bd1 |
+    \repeat volta 4 { bd4 s bd s | } \repeat volta 4 { bd4 s \tuplet 3/2 { bd8 s bd } s4 | } \repeat volta 4 { \tuplet 3/2 { bd8 s bd } s4 \tuplet 3/2 { bd8 s bd } s4 | } bd1 |
     }
   >>
   \layout { }

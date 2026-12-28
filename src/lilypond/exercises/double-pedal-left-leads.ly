@@ -4,23 +4,12 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 60
-    cymr4 cymr cymr cymr | cymr4 cymr cymr cymr | \break
-    cymr4 cymr cymr cymr | cymr4 cymr cymr cymr | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> | \break
-    cymr4 <cymr sn> cymr <cymr sn> | cymr4 <cymr sn> cymr <cymr sn> |
-    \bar "|."
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    \repeat volta 4 { cymr4 cymr cymr cymr | \textEndMark "x 4" } \repeat volta 4 { cymr4 <cymr sn> cymr <cymr sn> | \textEndMark "x 4" } \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | } \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | }
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bda8 bd bda bd bda bd bda bd | bda8 bd bda bd bda bd bda bd |
-    bda8 bd bda bd bda bd bda bd | bda8 bd bda bd bda bd bda bd |
-    bda8 bd bda bd bda bd bda bd | bda8 bd bda bd bda bd bda bd |
-    bda8 bd bda bd bda bd bda bd | bda8 bd bda bd bda bd bda bd |
-    bd8 bda bd bda bd bda bd bda | bd8 bda bd bda bd bda bd bda |
-    bda8 bd bda bd bda bd bda bd | bda8 bd bda bd bda bd bda bd |
+    \repeat volta 4 { bda8 bd bda bd bda bd bda bd | } \repeat volta 4 { bda8 bd bda bd bda bd bda bd | } \repeat volta 2 { bd8 bda bd bda bd bda bd bda | } \repeat volta 2 { bda8 bd bda bd bda bd bda bd | }
     }
   >>
   \layout { }

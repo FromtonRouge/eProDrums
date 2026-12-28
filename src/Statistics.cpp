@@ -33,7 +33,7 @@
 
 namespace
 {
-	const int VERSION(1);			// PRAGMA user_version
+	const int VERSION(2);			// PRAGMA user_version
 	const int BUSY_TIMEOUT(500);	// ms, eProDrums can be started twice
 	const char* const DATE_FORMAT("yyyy-MM-ddTHH:mm:ssZ");
 
@@ -48,6 +48,10 @@ namespace
 		"CREATE TABLE notes (attempt INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE, pass INTEGER NOT NULL, bar INTEGER NOT NULL, beat REAL NOT NULL,"
 		" pad TEXT NOT NULL, hihat TEXT NOT NULL, status TEXT NOT NULL, difference REAL, velocity INTEGER, played_pad TEXT, played_hihat TEXT);"
 		"CREATE INDEX notes_attempt ON notes(attempt);");
+
+	/// Added by the version 2
+	const char* const MARKS_TABLE(
+		"CREATE TABLE marks (exercise TEXT PRIMARY KEY, done INTEGER NOT NULL, last_ignored INTEGER NOT NULL);");
 
 	/// Prepared request, the values are bound in the order of the calls
 	class Statement
@@ -163,6 +167,7 @@ void Statistics::close()
 	sqlite3_close(_pDatabase);
 	_pDatabase = nullptr;
 	_attempts.clear();
+	_marks.clear();
 }
 
 QString Statistics::getError() const
@@ -199,10 +204,11 @@ bool Statistics::openFile(const QString& path, QString& rError)
 			return false;
 		}
 	}
-	if (version==0) // New file
+	if (version==0 || version==1) // New file, or the one of a previous version
 	{
 		Transaction transaction(_pDatabase);
-		if (!transaction.isStarted() || !execute(_pDatabase, TABLES) || !execute(_pDatabase, "PRAGMA user_version=1") || !transaction.commit())
+		if (!transaction.isStarted() || (version==0 && !execute(_pDatabase, TABLES)) || !execute(_pDatabase, MARKS_TABLE)
+				|| !execute(_pDatabase, "PRAGMA user_version=2") || !transaction.commit())
 		{
 			rError = getError();
 		}
@@ -276,6 +282,49 @@ void Statistics::readAttempts()
 		attempt.played.passCount = statement.toInt(16);
 		_attempts.push_back(attempt);
 	}
+
+	_marks.clear();
+	Statement marks(_pDatabase, "SELECT exercise, done, last_ignored FROM marks");
+	while (marks.next())
+	{
+		Mark& rMark = _marks[marks.toText(0)];
+		rMark.bDone = marks.toInt(1)!=0;
+		rMark.lastIgnored = marks.toInt64(2);
+	}
+}
+
+Statistics::Mark Statistics::getMark(const QString& exercise) const
+{
+	const auto it = _marks.find(exercise);
+	return it==_marks.end() ? Mark() : it->second;
+}
+
+QString Statistics::setMarks(const Marks& marks)
+{
+	if (!_pDatabase)
+	{
+		return getError();
+	}
+	Transaction transaction(_pDatabase);
+	bool bDone = transaction.isStarted();
+	for (const auto& mark : marks)
+	{
+		bDone = bDone && (Statement(_pDatabase, "INSERT OR REPLACE INTO marks (exercise, done, last_ignored) VALUES (?, ?, ?)")
+				<< mark.first << int(mark.second.bDone) << mark.second.lastIgnored).execute();
+	}
+	if (!bDone || !transaction.commit())
+	{
+		return getError();
+	}
+	for (const auto& mark : marks) {_marks[mark.first] = mark.second;}
+	return QString();
+}
+
+qint64 Statistics::getLastId() const
+{
+	qint64 id = 0;
+	for (const Attempt& attempt : _attempts) {id = std::max(id, attempt.id);}
+	return id;
 }
 
 const Statistics::Attempt* Statistics::find(qint64 id) const

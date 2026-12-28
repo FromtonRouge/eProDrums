@@ -63,7 +63,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_bListeningPads(false),
 	_bCurrentSong(false)
 {
-	const Rhythm& rhythm = pMetronome->getRhythm();
+	const Rhythm& rhythm = pMetronome->getUserRhythm();
 
 	QGridLayout* pLayout = new QGridLayout;
 
@@ -482,9 +482,19 @@ void MetronomeWidget::updateClockState()
 }
 
 /// The patterns of 3/4 and 6/8 are not the same
+static QString getPatternKey(int beatCount, int beatUnit)
+{
+	return QString("%1/%2").arg(beatCount).arg(beatUnit);
+}
+
 static QString getPatternKey(const Rhythm& rhythm)
 {
-	return QString("%1/%2").arg(rhythm.beatCount).arg(rhythm.beatUnit);
+	return getPatternKey(rhythm.beatCount, rhythm.beatUnit);
+}
+
+QString MetronomeWidget::getPattern(int beatCount, int beatUnit) const
+{
+	return _patterns.value(getPatternKey(beatCount, beatUnit)).toString();
 }
 
 Rhythm MetronomeWidget::readRhythm() const

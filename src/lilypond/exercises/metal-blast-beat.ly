@@ -3,12 +3,8 @@
 \version "2.24.0"
 \score {
   \new DrumStaff \drummode {
-    \numericTimeSignature \time 4/4 \tempo 4 = 60 \override TextScript.font-size = #-1 \override TextScript.staff-padding = #3
-    <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd>16 sn <cymr bd> sn <cymr bd>4 | <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd>16 sn <cymr bd> sn <cymr bd>4 | \break
-    <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd> | <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd> | \break
-    <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn | <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn | \break
-    <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn | <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn |
-    \bar "|."
+    \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    \repeat volta 2 { <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd>16 sn <cymr bd> sn <cymr bd>4 | } \repeat volta 2 { <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>4 <cymr bd> | } \repeat volta 4 { <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn <cymr bd>16 sn <cymr bd> sn | \textEndMark "x 4" }
   }
   \layout { }
 }

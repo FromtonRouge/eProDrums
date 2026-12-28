@@ -52,6 +52,18 @@ ScoreWindow::ScoreWindow(ExercisePlayer* pPlayer, ExercisesWidget* pWidget, QWid
 	_pButtonPlay->setFocusPolicy(Qt::NoFocus); // The keys are for the window
 	connect(_pButtonPlay, &QPushButton::clicked, pWidget, &ExercisesWidget::togglePlay);
 	pBar->addWidget(_pButtonPlay);
+	_pButtonPrevious = new QPushButton(Icons::get(Icons::PREVIOUS), tr("Previous"), this);
+	_pButtonPrevious->setObjectName("buttonPreviousFullScreen");
+	connect(_pButtonPrevious, &QPushButton::clicked, pWidget, &ExercisesWidget::signalPrevious);
+	_pButtonNext = new QPushButton(Icons::get(Icons::NEXT), tr("Next"), this);
+	_pButtonNext->setObjectName("buttonNextFullScreen");
+	connect(_pButtonNext, &QPushButton::clicked, pWidget, &ExercisesWidget::signalNext);
+	for (QPushButton* pButton : {_pButtonPrevious, _pButtonNext})
+	{
+		pButton->setFocusPolicy(Qt::NoFocus);
+		pBar->addWidget(pButton);
+	}
+	connect(pWidget, &ExercisesWidget::signalNeighborsChanged, this, &ScoreWindow::updateControls);
 
 	_pSpinBoxTempo = new QSpinBox(this);
 	_pSpinBoxTempo->setObjectName("spinBoxTempoFullScreen");
@@ -113,6 +125,10 @@ void ScoreWindow::updateControls()
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
 	_pSpinBoxTempo->setEnabled(!bPlaying);
+	_pButtonPrevious->setEnabled(!bPlaying && !_pWidget->getPreviousName().isEmpty());
+	_pButtonPrevious->setToolTip(_pWidget->getPreviousName().toHtmlEscaped());
+	_pButtonNext->setEnabled(!bPlaying && !_pWidget->getNextName().isEmpty());
+	_pButtonNext->setToolTip(_pWidget->getNextName().toHtmlEscaped());
 	_pLabelTitle->setText(_pPlayer->getScore().title.toHtmlEscaped());
 	_pLabelResult->setText(_pWidget->getResultText().replace("<br>", " - "));
 }

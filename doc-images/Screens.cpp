@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 
+#include "ProposalBanner.h"
 #include "Screens.h"
 
 #include "Bench.h"
@@ -440,7 +441,7 @@ namespace
 			QSettings().setValue("TriggersConfigFile", "");
 			QSettings().setValue("YargDir", "");
 			QSettings().setValue("RecordingDir", QFileInfo(QSettings().fileName()).dir().filePath("Sessions"));
-			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exerciselist"));
+			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exercisepack"));
 			QSettings().remove("ExerciseList/Modified");
 			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
 			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
@@ -1208,7 +1209,7 @@ namespace
 		take.tempo = score.getTempo();
 		take.begin = 5000;
 		const double whole = 4*60000/take.tempo;
-		const double pass = score.getMeasureCount()*score.getMeasureLength()*whole;
+		const double pass = 1000*score.getDuration(take.tempo); // The tempo does not change in this score
 		take.end = take.begin+int(passCount*pass);
 		unsigned int random = 1;
 		int position = 0; // Of the pedal
@@ -1280,7 +1281,7 @@ namespace
 		// Folders of the first list
 		for (const ExerciseList::Node::Ptr& pNode : rExercises.getList().getRoot().children)
 		{
-			window.findChild<ExerciseTree*>("treeExercises")->findItem(pNode->id)->setExpanded(!pNode->name.startsWith("Check"));
+			window.findChild<ExerciseTree*>("treeExercises")->findItem(pNode->id)->setExpanded(pNode->name.startsWith("Read") || pNode->name.startsWith("Find") || pNode->name=="Fills");
 		}
 		window.findChild<ExerciseTree*>("treeExercises")->scrollToTop();
 		wait(100);
@@ -1303,12 +1304,11 @@ namespace
 		SettingsProposal proposal = SettingsProposal::create(pSlot, QJsonObject{{"hihat.secured_position", 12}, {"hihat.position.threshold", 18}}, error);
 		const QString reason = "<p>Two open notes were sent as closed ones: your foot was at 22, under the control position.</p>";
 		proposal.compare(take, *settings.getDrumKitMidiMap(), 0);
-		ExercisesWidget* pWidget = window.findChild<ExercisesWidget*>();
-		pWidget->showProposal("The assistant proposes these settings", reason+proposal.getText());
+		ProposalBanner* pBanner = rExercises.getBanner();
+		pBanner->show("The assistant proposes these settings", reason+proposal.getText());
 		wait(200);
-		QWidget* pGroup = window.findChild<QWidget*>("groupProposal");
-		writer.save("screen-exercises-proposal.png", pWidget->grab().toImage().copy(pGroup->geometry().adjusted(-8, -8, 8, 8)));
-		pWidget->hideProposal();
+		writer.save("screen-exercises-proposal.png", pBanner->grab().toImage());
+		pBanner->hide();
 
 		rPlayer.setScore(Score());
 		window.findChild<QPushButton*>("buttonLanes")->click();

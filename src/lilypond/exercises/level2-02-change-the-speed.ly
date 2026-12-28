@@ -4,23 +4,12 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 65
-    sn4 sn sn sn | sn8 sn sn sn sn sn sn sn | \break
-    sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn | sn8 sn sn sn sn sn sn sn | \break
-    sn4 sn sn sn | sn8 sn sn sn sn sn sn sn | \break
-    sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn | sn8 sn sn sn sn sn sn sn | \break
-    sn4 sn sn sn | sn8 sn sn sn sn sn sn sn | \break
-    sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn | sn8 sn sn sn sn sn sn sn |
-    \bar "|."
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 65
+    \repeat volta 3 { sn4 sn sn sn | sn8 sn sn sn sn sn sn sn | sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn sn16 sn sn sn | sn8 sn sn sn sn sn sn sn | \textEndMark "x 3" }
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd |
-    bd4 bd bd bd | bd4 bd bd bd |
+    \repeat volta 3 { bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | bd4 bd bd bd | }
     }
   >>
   \layout { }

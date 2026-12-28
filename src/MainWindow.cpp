@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "ProposalBanner.h"
 #include "ApplicationTools.h"
 #include "Icons.h"
 #include "Theme.h"
@@ -241,6 +242,14 @@ MainWindow::MainWindow():
 	_pLabelSession = new QLabel(this);
 	_pLabelSession->hide();
 	statusbar->addPermanentWidget(_pLabelSession);
+	_pButtonAssistant = new QToolButton(this);
+	_pButtonAssistant->setObjectName("buttonAssistant");
+	_pButtonAssistant->setAutoRaise(true);
+	_pButtonAssistant->setIcon(Icons::get(Icons::ASSISTANT));
+	_pButtonAssistant->setText(tr("Assistant"));
+	_pButtonAssistant->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	_pButtonAssistant->hide();
+	connect(_pButtonAssistant, &QToolButton::clicked, this, [this]() {openSettings(nullptr, SettingsDlg::SETTING_ASSISTANT);});
 
 	// When a setting changes the session is replayed after a short idle time
 	_pTimerReplay = new QTimer(this);
@@ -463,6 +472,7 @@ MainWindow::MainWindow():
 	environment.getKit = [this]() -> DrumKitMidiMap& {return *_pSettings->getDrumKitMidiMap();};
 	environment.getBuffer = [this]() {return _pSpinBoxInputBuffer->value();};
 	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
+	environment.getPattern = [this](int beatCount, int beatUnit) {return _pMetronomeWidget->getPattern(beatCount, beatUnit);};
 	environment.getKitName = [this]() {return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();};
 	environment.isActive = []() {return QGuiApplication::applicationState()==Qt::ApplicationActive;};
 	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
@@ -479,18 +489,23 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
 	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
-	connect(_pExercises, &Exercises::signalProposed, this, [this, pScrollExercises]()
+	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
+	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
 	{
-		showFullScreenScore(false); // The answer is in the main window
-		dockWidgetExercises->show();
-		dockWidgetExercises->raise();
-		pScrollExercises->verticalScrollBar()->setValue(0); // It is at the top
+		statusbar->removeWidget(_pButtonAssistant); // Even hidden, it would make the status bar higher
+		if (_pExercises->isAssistant())
+		{
+			statusbar->addPermanentWidget(_pButtonAssistant);
+			_pButtonAssistant->show();
+		}
+		_pButtonAssistant->setToolTip(tr("An assistant can use eProDrums: %1").arg(_pExercises->getServer().getAddress()));
 	});
 	connect(_pTimeBar, &TimeBar::signalScoreChanged, this, &MainWindow::showScore);
 	_pScoreWindow = new ScoreWindow(&_pExercises->getPlayer(), _pExercises->getWidget(), this);
 	connect(_pTimeBar, &TimeBar::signalFullScreen, this, [this]() {showFullScreenScore(true);});
 	connect(_pScoreWindow, &ScoreWindow::signalLeft, this, [this]() {showFullScreenScore(false);});
 
+	layoutGraph->addWidget(_pExercises->getBanner());
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
 	layoutGraph->addWidget(_pExercises->getView(), 1);
 	_pExercises->getView()->hide();
@@ -1509,6 +1524,12 @@ void MainWindow::openSettings(const MidiMessage* pHit, int page)
 	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
 	settings.setMetronome(_pMetronome);
 	settings.setHitsReceived(_midiEngine.isRunning());
+	const auto showAssistant = [this, &settings](const QString& error)
+	{
+		settings.setAssistant(_pExercises->isAssistant() ? _pExercises->getServer().getAddress() : QString(), _pExercises->isDirect(), error);
+	};
+	showAssistant(QString());
+	connect(&settings, &SettingsDlg::signalAssistant, this, [this, showAssistant](bool bEnabled, bool bDirect) {showAssistant(_pExercises->setAssistant(bEnabled, bDirect));});
 	if (page>=0)
 	{
 		settings.showPage(SettingsDlg::SettingIndex(page));
@@ -1570,7 +1591,7 @@ void MainWindow::updateMetronomeClock()
  */
 void MainWindow::updateMetronomeButtons()
 {
-	const Rhythm& rhythm = _pMetronome->getRhythm();
+	const Rhythm& rhythm = _pMetronome->getUserRhythm();
 	const bool bRunning = _pMetronome->isRunning();
 	const QString tempo = _pMetronome->isClockMode() ? tr("Midi clock") : tr("%1 bpm").arg(rhythm.bpm);
 	_pButtonMetronome->setText(QString("%1  %2/%3").arg(tempo).arg(rhythm.beatCount).arg(rhythm.beatUnit));

@@ -41,6 +41,33 @@
     <file>lilypond/exercises/double-pedal-study.ly</file>
     <file>lilypond/exercises/double-pedal-triplets.ly</file>
     <file>lilypond/exercises/double-pedal-whole-measures.ly</file>
+    <file>lilypond/exercises/fill-accents-1-moving-accents.ly</file>
+    <file>lilypond/exercises/fill-accents-2-ghost-notes.ly</file>
+    <file>lilypond/exercises/fill-accents-3-flams.ly</file>
+    <file>lilypond/exercises/fill-accents-4-paradiddle.ly</file>
+    <file>lilypond/exercises/fill-cymbals-1-open-hi-hat.ly</file>
+    <file>lilypond/exercises/fill-cymbals-2-crashes-inside.ly</file>
+    <file>lilypond/exercises/fill-cymbals-3-crash-before-the-1.ly</file>
+    <file>lilypond/exercises/fill-cymbals-4-snare-and-hi-hat.ly</file>
+    <file>lilypond/exercises/fill-feet-1-three-against-four.ly</file>
+    <file>lilypond/exercises/fill-feet-2-hands-then-feet.ly</file>
+    <file>lilypond/exercises/fill-feet-3-triplets.ly</file>
+    <file>lilypond/exercises/fill-feet-4-the-foot-pushes.ly</file>
+    <file>lilypond/exercises/fill-first-1-one-beat.ly</file>
+    <file>lilypond/exercises/fill-first-2-half-measure.ly</file>
+    <file>lilypond/exercises/fill-first-3-question-and-answer.ly</file>
+    <file>lilypond/exercises/fill-first-4-the-foot-answers.ly</file>
+    <file>lilypond/exercises/fill-first-5-before-the-beat.ly</file>
+    <file>lilypond/exercises/fill-first-6-silence.ly</file>
+    <file>lilypond/exercises/fill-sixteenth-1-one-beat.ly</file>
+    <file>lilypond/exercises/fill-sixteenth-2-gallop.ly</file>
+    <file>lilypond/exercises/fill-sixteenth-3-leave-space.ly</file>
+    <file>lilypond/exercises/fill-sixteenth-4-going-up.ly</file>
+    <file>lilypond/exercises/fill-sixteenth-5-three-three-two.ly</file>
+    <file>lilypond/exercises/fill-style-1-shuffle.ly</file>
+    <file>lilypond/exercises/fill-style-2-swing.ly</file>
+    <file>lilypond/exercises/fill-style-3-funk.ly</file>
+    <file>lilypond/exercises/fill-style-4-bossa-nova.ly</file>
     <file>lilypond/exercises/level1-01-find-the-beat.ly</file>
     <file>lilypond/exercises/level1-02-rests.ly</file>
     <file>lilypond/exercises/level1-03-eighth-notes.ly</file>
@@ -65,17 +92,28 @@
     <file>lilypond/exercises/level2-10-fill-and-crash.ly</file>
     <file>lilypond/exercises/level2-11-first-accents.ly</file>
     <file>lilypond/exercises/level2-12-study.ly</file>
-    <file>lilypond/exercises/lists.json</file>
     <file>lilypond/exercises/metal-blast-beat.ly</file>
     <file>lilypond/exercises/metal-breakdown.ly</file>
     <file>lilypond/exercises/metal-double-bass-beat.ly</file>
+    <file>lilypond/exercises/metal-fill-over-double-bass.ly</file>
     <file>lilypond/exercises/metal-gallop.ly</file>
     <file>lilypond/exercises/metal-half-time.ly</file>
     <file>lilypond/exercises/metal-hands-and-feet.ly</file>
     <file>lilypond/exercises/metal-study.ly</file>
     <file>lilypond/exercises/metal-thrash.ly</file>
+    <file>lilypond/exercises/read-1-lines.ly</file>
+    <file>lilypond/exercises/read-2-measure.ly</file>
+    <file>lilypond/exercises/read-3-eighth-notes.ly</file>
+    <file>lilypond/exercises/read-4-rests.ly</file>
+    <file>lilypond/exercises/read-5-together.ly</file>
+    <file>lilypond/exercises/read-6-hi-hat-signs.ly</file>
+    <file>lilypond/exercises/read-7-repeat-bars.ly</file>
+    <file>lilypond/exercises/read-8-review.ly</file>
     <file>lilypond/exercises/rock-big-fills.ly</file>
     <file>lilypond/exercises/rock-crash-chorus.ly</file>
+    <file>lilypond/exercises/rock-fill-flams.ly</file>
+    <file>lilypond/exercises/rock-fill-three-three-two.ly</file>
+    <file>lilypond/exercises/rock-fill-triplets.ly</file>
     <file>lilypond/exercises/rock-floor-tom.ly</file>
     <file>lilypond/exercises/rock-half-time.ly</file>
     <file>lilypond/exercises/rock-open-hi-hat.ly</file>
@@ -87,5 +125,14 @@
     <file>lilypond/exercises/rock-solid.ly</file>
     <file>lilypond/exercises/rock-stops.ly</file>
     <file>lilypond/exercises/rock-study.ly</file>
+    <file>lilypond/exercises/way-1-repeats.ly</file>
+    <file>lilypond/exercises/way-2-three-or-four-times.ly</file>
+    <file>lilypond/exercises/way-3-endings.ly</file>
+    <file>lilypond/exercises/way-4-same-measure.ly</file>
+    <file>lilypond/exercises/way-5-da-capo.ly</file>
+    <file>lilypond/exercises/way-6-dal-segno.ly</file>
+    <file>lilypond/exercises/way-7-coda.ly</file>
+    <file>lilypond/exercises/way-8-complete-song.ly</file>
+    <file>lilypond/exercises/lists.json</file>
   </qresource>
 </RCC>

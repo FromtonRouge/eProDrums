@@ -3,11 +3,8 @@
 \version "2.24.0"
 \score {
   \new DrumStaff \drummode {
-    \numericTimeSignature \time 4/4 \tempo 4 = 60 \override TextScript.font-size = #-1 \override TextScript.staff-padding = #3
-    bd4 sn bd sn | bd4 sn bd sn | bd4 sn bd sn | bd4 sn bd sn | \break
-    bd4 <bd sn> bd <bd sn> | bd4 <bd sn> bd <bd sn> | bd4 <bd sn> bd <bd sn> | bd4 <bd sn> bd <bd sn> | \break
-    bd8 bd sn4 bd sn | bd4 sn bd8 bd sn4 | bd8 bd sn4 bd sn | bd4 sn bd8 bd sn4 |
-    \bar "|."
+    \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    \repeat volta 4 { bd4 sn bd sn | \textEndMark "x 4" } \repeat volta 4 { bd4 <bd sn> bd <bd sn> | \textEndMark "x 4" } \repeat volta 2 { bd8 bd sn4 bd sn | bd4 sn bd8 bd sn4 | }
   }
   \layout { }
 }

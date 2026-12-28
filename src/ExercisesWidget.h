@@ -22,7 +22,6 @@
 
 #include "ExercisePlayer.h"
 #include "ExerciseTree.h"
-#include "SettingsProposal.h"
 
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
@@ -31,18 +30,21 @@
 #include <vector>
 
 class QAction;
+class MarkdownView;
 class QCheckBox;
-class QGroupBox;
+class QComboBox;
 class QLabel;
+class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
+class QToolButton;
 
 /**
- * Tab of the exercises: list in folders, tempo, result, settings proposed for the last result, and connection of an assistant.
+ * Tab of the exercises: list in folders with its description and its search, tempo and result.
  */
 class ExercisesWidget : public QWidget
 {
@@ -58,7 +60,17 @@ signals:
 	void signalMoved(const std::vector<int>& ids, int folder, int position);
 	void signalRemove(const std::vector<int>& ids);
 	void signalExpanded(int id, bool bExpanded);
-	void signalDescriptionChanged(const QString& text);
+	void signalMarkDone(const std::vector<int>& ids, bool bDone);
+	void signalReset(const std::vector<int>& ids);
+	void signalUndo();
+	void signalRedo();
+	void signalNext();
+	void signalPrevious();
+	void signalNeighborsChanged();
+	void signalFilterChanged();
+	void signalDescriptionChanged(const QString& text);	///< While the user writes
+	void signalDescriptionFinished();
+	void signalDescriptionFolded(bool bFolded);
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
@@ -74,11 +86,8 @@ signals:
 	void signalPlay(int tempo, int repeatCount);
 	void signalTempoChanged(int tempo);
 	void signalFindSettings();
-	void signalProposal(bool bAccepted);
 	void signalLiveColors(bool);
 	void signalDrumCommands(bool);
-	void signalAssistant(bool);
-	void signalAssistantDirect(bool);
 
 public:
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
@@ -86,6 +95,20 @@ public:
 
 	void setList(const ExerciseList& list);
 	void setDescription(const QString& text);
+
+	void setDescriptionFolded(bool bFolded);
+
+	/// Texts of the commands, empty if there is nothing to undo or to redo
+	void setUndo(const QString& undoText, const QString& redoText);
+
+	/// Names of the exercises around the current one, empty if there is none
+	void setNeighbors(const QString& previous, const QString& next);
+	const QString& getPreviousName() const {return _previousName;}
+	const QString& getNextName() const {return _nextName;}
+
+	/// @return false if the search hides this exercise
+	bool isListed(int id) const {return _pTree->isListed(id);}
+	void clearFilter();
 
 	/// @param id ExerciseList::ROOT if there is none
 	void setCurrentExercise(int id);
@@ -131,19 +154,7 @@ public:
 	void showDrawingResult(const QString& text, bool bHide);
 	void hideDrawing();
 
-	/// Replaces the previous one
-	/// @param text Rich text
-	/// @param bWait The buttons wait a little: a double click on the previous proposal must not accept this one
-	void showProposal(const QString& title, const QString& text, bool bWait=false);
-	void hideProposal();
-
-	/// @param address Empty if the server is stopped
-	void setAssistant(bool bEnabled, const QString& address);
-
-	/// The assistant can change the settings without asking
-	void setAssistantDirect(bool state);
-
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value
+	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value, and keys of the search
 
 public slots:
 	/// Starts or stops the exercise
@@ -151,6 +162,11 @@ public slots:
 
 private:
 	void createList();
+	void createDescription();
+	void createFilter();
+	void updateFilter();
+	void editDescription(bool state);
+	void updateNeighbors();
 	void showListMenu(const QPoint& position);
 	void updateDescriptionHeight();
 	void onScoreChanged();
@@ -163,11 +179,24 @@ private:
 	QLabel*			_pLabelList;
 	QPushButton*	_pButtonFolder;
 	QPushButton*	_pButtonList;
-	QPlainTextEdit*	_pEditDescription;
+	QToolButton*	_pButtonFold;
+	QWidget*		_pDescription;
+	MarkdownView*	_pViewDescription;
+	QPlainTextEdit*	_pEditDescription;	///< Markdown text
+	QToolButton*	_pButtonEdit;
+	QLineEdit*		_pEditSearch;
+	QComboBox*		_pComboBoxState;
+	QLabel*			_pLabelNoExercise;
 	QMenu*			_pMenuRecent;
 	QMenu*	_pMenuAddProvided;	///< Lists of eProDrums
 	QAction*		_pActionRename;
 	QAction*		_pActionRemove;
+	QAction*		_pActionUndo;
+	QAction*		_pActionRedo;
+	QPushButton*	_pButtonPrevious;
+	QPushButton*	_pButtonNext;
+	QString			_previousName;
+	QString			_nextName;
 	QWidget*		_pSourceChanged;
 	QLabel*			_pLabelSourceChanged;
 	int				_current;
@@ -187,11 +216,5 @@ private:
 	QTableWidget*	_pTable;
 	QPushButton*	_pButtonFind;
 	QPushButton*	_pButtonSave;
-	QGroupBox*		_pGroupProposal;
-	QLabel*			_pLabelProposal;
-	QCheckBox*		_pCheckBoxAssistant;
-	QCheckBox*		_pCheckBoxDirect;
-	QLabel*			_pLabelAddress;
-	QPushButton*	_pButtonCopy;
 	bool			_bBusy;
 };

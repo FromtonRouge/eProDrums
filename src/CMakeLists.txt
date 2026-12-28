@@ -60,6 +60,8 @@ set(EPRODRUMS_HEADERS
     LearnMetronome.h
     Lilypond.h
     LilypondDlg.h
+    MarkdownView.h
+    ProposalBanner.h
     McpServer.h
     PadLabel.h
     FlamLearnDlg.h
@@ -199,6 +201,8 @@ set(EPRODRUMS_SOURCES
     IntervalLayer.cpp
     Lilypond.cpp
     LilypondDlg.cpp
+    MarkdownView.cpp
+    ProposalBanner.cpp
     McpServer.cpp
     Score.cpp
     ScoreCache.cpp

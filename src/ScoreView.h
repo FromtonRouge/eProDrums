@@ -46,6 +46,9 @@ signals:
 	/// See setMessage()
 	void signalButton();
 
+	/// The score must be added to the list, see setAddVisible()
+	void signalAdd();
+
 public:
 	explicit ScoreView(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
 	virtual ~ScoreView();
@@ -65,6 +68,9 @@ public:
 	ExerciseReportView* getReportView() const {return _pReport;}
 	void setReportVisible(bool state);
 	bool isReportVisible() const {return _bReport;}
+
+	/// "This score is not in the pack", above the score
+	void setAddVisible(bool state);
 
 	void print(QPrinter& rPrinter) const;
 
@@ -107,6 +113,8 @@ private:
 	ExercisePlayer*					_pPlayer;
 	QString							_message;
 	QPushButton*					_pButton;
+	QFrame*							_pAdd;
+	bool							_bAdd;
 	ExerciseReportView*				_pReport;
 	bool							_bReport;
 	std::unique_ptr<QSvgRenderer>	_pRenderer;

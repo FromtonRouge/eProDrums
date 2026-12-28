@@ -69,6 +69,9 @@ public:
 	/// Patterns changed by the user, for each time signature. No signal is emitted
 	void setPatterns(const QVariantMap& patterns);
 
+	/// @return Pattern chosen by the user for this time signature, empty for the default one
+	QString getPattern(int beatCount, int beatUnit) const;
+
 	/// Same thing as the user in all the controls. An empty pattern keeps the one of this time signature
 	void setRhythm(const Rhythm& rhythm);
 	void setSounds(const MetronomeSounds& sounds);

@@ -4,17 +4,17 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 90
-    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \break
-    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \break
-    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | cymc1 |
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 90
+    cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \repeat volta 2 { hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | } cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \break
+    hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \repeat volta 2 { hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | } cymc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | \break
+    hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | hhc8 hhc <hhc sn> hhc hhc hhc <hhc sn> hhc | cymc1 |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd8 bd s4 s8 bd s4 | bd8 bd s4 s8 bd s4 | bd8 bd s4 s8 bd s4 | bd8 bd s4 s8 bd s4 |
-    bd4 s8 bd s bd s4 | bd4 s8 bd s bd s4 | bd4 s8 bd s bd s4 | bd4 s8 bd s bd s4 |
-    bd8 bd s4 s8 bd s4 | bd4 s8 bd s bd s4 | bd8 bd s4 s8 bd s4 | bd4 s8 bd s bd s4 | bd1 |
+    bd8 bd s4 s8 bd s4 | bd8 bd s4 s8 bd s4 | \repeat volta 2 { bd8 bd s4 s8 bd s4 | } bd4 s8 bd s bd s4 |
+    bd4 s8 bd s bd s4 | \repeat volta 2 { bd4 s8 bd s bd s4 | } bd8 bd s4 s8 bd s4 | bd4 s8 bd s bd s4 |
+    bd8 bd s4 s8 bd s4 | bd4 s8 bd s bd s4 | bd1 |
     }
   >>
   \layout { }

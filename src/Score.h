@@ -60,6 +60,16 @@ public:
 		double end;
 	};
 
+	/// The time signature and the tempo can change in the score
+	struct Measure
+	{
+		double	begin;		///< Negative for the first one if it is not complete
+		double	length;
+		int		beatCount;
+		int		beatUnit;
+		double	tempo;		///< Quarter notes per minute, 0 if it is not written
+	};
+
 	struct DrawnNote
 	{
 		int		index;
@@ -67,7 +77,7 @@ public:
 	};
 
 public:
-	Score(): _length(0), _drawnLength(0), _pickup(0), _tempo(0), _beatCount(4), _beatUnit(4) {}
+	Score(): _length(0) {}
 
 	/**
 	 * @param notes Content of the file eprodrums.notes
@@ -84,17 +94,30 @@ public:
 	const std::vector<Segment>& getSegments() const {return _segments;}
 
 	double getLength() const {return _length;}				///< Of the performance
-	double getMeasureLength() const {return double(_beatCount)/_beatUnit;}
-
-	/// Silence at the beginning of the first measure if it is not complete
-	double getOffset() const {return _pickup>0 ? getMeasureLength()-_pickup : 0;}
 
 	/// Measures of the performance, the first one included even if it is not complete
-	int getMeasureCount() const;
+	const std::vector<Measure>& getMeasures() const {return _measures;}
+	int getMeasureCount() const {return int(_measures.size());}
 
-	double getTempo() const {return _tempo;}				///< Quarter notes per minute, 0 if it is not written
-	int getBeatCount() const {return _beatCount;}
-	int getBeatUnit() const {return _beatUnit;}
+	/// @return Index of the measure of the performance, always valid if the score is not empty
+	int findMeasure(double moment) const {return find(_measures, moment);}
+
+	/// Same thing in the drawing
+	const std::vector<Measure>& getDrawnMeasures() const {return _drawnMeasures;}
+	int findDrawnMeasure(double drawnMoment) const {return find(_drawnMeasures, drawnMoment);}
+
+	/// Silence at the beginning of the first measure if it is not complete
+	double getOffset() const {return _measures.empty() ? 0 : -_measures.front().begin;}
+
+	double getTempo() const {return _measures.empty() ? 0 : _measures.front().tempo;}	///< At the beginning, in quarter notes per minute, 0 if it is not written
+
+	/// @return true if the tempo is not the same in the whole score
+	bool isTempoChanged() const;
+
+	/// @param tempo At the beginning, in quarter notes per minute. The other ones change in the same way
+	/// @return Duration of a measure of the performance, in seconds
+	double getDuration(int measure, double tempo) const;
+	double getDuration(double tempo) const;					///< Of the whole performance
 
 	/// @return Moment in the drawing
 	double getDrawnMoment(double moment) const;
@@ -132,7 +155,9 @@ private:
 		std::vector<int>	passes;
 	};
 
+	static std::vector<Repeat> removeCopies(const std::vector<Repeat>& repeats);
 	static std::vector<Segment> computeSegments(const std::vector<Repeat>& repeats, double length);
+	static int find(const std::vector<Measure>& measures, double moment);
 
 private:
 	QByteArray				_svg;
@@ -140,10 +165,7 @@ private:
 	std::vector<Note>		_notes;
 	std::vector<DrawnNote>	_drawnNotes;
 	std::vector<Segment>	_segments;
+	std::vector<Measure>	_measures;
+	std::vector<Measure>	_drawnMeasures;
 	double					_length;
-	double					_drawnLength;
-	double					_pickup;
-	double					_tempo;
-	int						_beatCount;
-	int						_beatUnit;
 };

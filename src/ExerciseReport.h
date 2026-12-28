@@ -113,7 +113,7 @@ public:
 	static std::pair<int, int> findMeasures(const Score& score, int firstBar, int lastBar);
 
 	/// @return Measure of the drawing, from 0
-	static int getBar(const Score& score, double drawnMoment);
+	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
 
 	/// @return Number written on the score
 	static int getBarNumber(const Score& score, int bar) {return bar+(score.getOffset()>0 ? 0 : 1);}

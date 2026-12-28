@@ -96,6 +96,9 @@ TEST(exercise, "the repeats are played like a musician")
 	CHECK_EQUAL(getOrder(3, "repeat 1.0 start 3\nrepeat 2.0 end 2\n"), {1, 2, 2, 2, 3});
 	// Two endings
 	CHECK_EQUAL(getOrder(4, "repeat 0.0 start 2\nrepeat 1.0 alternative -1 1\nrepeat 2.0 end 1\nrepeat 2.0 alternative 0 2\nrepeat 3.0 alternative 1\n"), {1, 2, 1, 3, 4});
+	// Written in the voice of the hands and in the one of the feet
+	CHECK_EQUAL(getOrder(4, "repeat 0.0 start 2\nrepeat 0.0 start 2\nrepeat 1.0 alternative -1 1\nrepeat 1.0 alternative -1 1\nrepeat 2.0 end 1\nrepeat 2.0 alternative 0 2\n"
+			"repeat 2.0 end 1\nrepeat 2.0 alternative 0 2\nrepeat 3.0 alternative 1\nrepeat 3.0 alternative 1\n"), {1, 2, 1, 3, 4});
 	// A repeat in a repeat with endings, then a D.S. with its own endings, then a fine
 	CHECK_EQUAL(getOrder(9, "repeat 0.0 start 3\nrepeat 1.0 start 2\nrepeat 2.0 end 1\nrepeat 2.0 alternative -1 1 2\nrepeat 3.0 end 2\nrepeat 3.0 alternative 0 3\n"
 			"repeat 4.0 alternative 1\nrepeat 4.0 segno\nrepeat 5.0 coda\nrepeat 6.0 dal-segno 1\nrepeat 6.0 coda\nrepeat 7.0 start 2\nrepeat 8.0 fine\nrepeat 9.0 end 1\n"),
@@ -131,7 +134,41 @@ TEST(exercise, "a score with a legend, a pickup, a flam and percent repeats")
 
 	CHECK(!score.load("<svg/>", "music\nlength 1.0\nscore\n").isEmpty());
 	CHECK(!score.load("<svg/>", "").isEmpty());
-	CHECK(!score.load("<svg/>", createNotes(2, "signature 1.0 3 4\n")).isEmpty()); // Not supported
+	CHECK(!score.load("<svg/>", createNotes(2, "signature 1.0 5 64\n")).isEmpty()); // Not supported
+	CHECK(!score.load("<svg/>", createNotes(2, "signature 0.29 3 4\n")).isEmpty()); // In the middle of a triplet
+}
+
+TEST(exercise, "the time signature and the tempo change in a score")
+{
+	const auto getMeasures = [](const std::vector<Score::Measure>& measures)
+	{
+		QStringList texts;
+		for (const Score::Measure& measure : measures) {texts << QString("%1: %2/%3 %4").arg(measure.begin).arg(measure.beatCount).arg(measure.beatUnit).arg(measure.tempo);}
+		return texts.join(", ").toStdString();
+	};
+	// 4/4, 7/4 played twice, then 6/8
+	Score score;
+	const QByteArray changes = "signature 1.0 7 4\nsignature 2.75 6 8\ntempo 0.0 120.0\ntempo 2.75 90.0\n";
+	CHECK_EQUAL(score.load("<svg/>", createNotes(4, changes+"repeat 1.0 start 2\nrepeat 2.75 end 1\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getDrawnMeasures()), "0: 4/4 120, 1: 7/4 120, 2.75: 6/8 90, 3.5: 6/8 90");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "0: 4/4 120, 1: 7/4 120, 2.75: 7/4 120, 4.5: 6/8 90, 5.25: 6/8 90");
+	CHECK(score.isTempoChanged());
+	CHECK_EQUAL(score.findMeasure(0.99), 0);
+	CHECK_EQUAL(score.findMeasure(2.75), 2);
+	CHECK_EQUAL(score.findMeasure(100), 4);
+	CHECK_EQUAL(score.getDuration(1, 120), 3.5);
+	CHECK_EQUAL(score.getDuration(3, 60), 4.); // The other tempo changes in the same way: 45
+	CHECK_EQUAL(score.getDuration(120), 2+3.5+3.5+2+2);
+
+	// A measure cut by the next time signature, after an incomplete one
+	CHECK_EQUAL(score.load("<svg/>", createNotes(3, "pickup 0.25\nsignature 1.625 3 4\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "-0.75: 4/4 0, 0.25: 4/4 0, 1.25: 3/8 0, 1.625: 3/4 0, 2.375: 3/4 0");
+	CHECK_EQUAL(ExerciseReport::getBar(score, 1.5), 2);
+	CHECK_EQUAL(ExerciseReport::getBarNumber(score, 2), 2);
+
+	// A repeat which begins in the middle of a measure, as before
+	CHECK_EQUAL(score.load("<svg/>", createNotes(3, "repeat 0.75 start 2\nrepeat 1.75 end 1\n")).toStdString(), "");
+	CHECK_EQUAL(getMeasures(score.getMeasures()), "0: 4/4 0, 1: 4/4 0, 2: 4/4 0, 3: 4/4 0");
 }
 
 TEST(exercise, "only music is accepted from an assistant")
@@ -210,7 +247,7 @@ TEST(exercise, "the lists of eProDrums")
 		}
 	}
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 73);
+	CHECK_EQUAL(int(files.size()), 120);
 	CHECK_EQUAL(int(used.size()), int(files.size()));
 	ExerciseList list;
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
@@ -430,7 +467,7 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	CHECK(!content["items"][0]["items"][0]["items"][0].toObject().contains("lilypond")); // The one of the installed version
 	const QJsonObject song = content["items"][1]["items"][0].toObject();
 	CHECK_EQUAL(song["lilypond"].toString().toStdString(), pProvided->score.source.toStdString());
-	CHECK(!song.contains("score") && !song.contains("svg") && file.size()<20000); // Without the drawing
+	CHECK(!song.contains("score") && !song.contains("svg") && file.size()<40000); // Without the drawing
 
 	ExerciseList copy;
 	CHECK_EQUAL(copy.read(path).toStdString(), "");
@@ -525,7 +562,7 @@ namespace
 		take.end = int(passCount*score.getMeasureCount()*2000);
 		for (int pass=0; pass<passCount; ++pass)
 		{
-			for (const Score::Note& n : score.getNotes()) {take.expected.push_back(note((pass*score.getMeasureCount()*score.getMeasureLength()+n.moment)*2000, n.padType));}
+			for (const Score::Note& n : score.getNotes()) {take.expected.push_back(note((pass*score.getMeasureCount()*score.getMeasures().front().length+n.moment)*2000, n.padType));}
 		}
 		return take;
 	}
@@ -614,8 +651,8 @@ TEST(report, "the goal is read in the instructions")
 			writtenCount += goal.bWritten ? 1 : 0;
 		}
 	}
-	CHECK_EQUAL(count, 73);
-	CHECK_EQUAL(writtenCount, 64);
+	CHECK_EQUAL(count, 120);
+	CHECK_EQUAL(writtenCount, 111);
 }
 
 TEST(report, "done, almost or to work on")
@@ -832,8 +869,21 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK(statistics.open(path).contains("newer"));
 	CHECK(!statistics.isOpen() && !statistics.write(attempt, {}).isEmpty());
 	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).size(), 2);
-	CHECK(executeSql(path, "PRAGMA user_version=1"));
+	CHECK(executeSql(path, "PRAGMA user_version=2"));
 	CHECK(statistics.open(path).isEmpty());
+	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
+
+	// Written by the previous version, which had no marks
+	statistics.close();
+	CHECK(executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
+	CHECK(statistics.open(path).isEmpty());
+	CHECK(!statistics.getMark("a").bDone);
+	Statistics::Mark mark;
+	mark.bDone = true;
+	mark.lastIgnored = 1;
+	CHECK(statistics.setMarks({{"a", mark}}).isEmpty());
+	statistics.close();
+	CHECK(statistics.open(path).isEmpty() && statistics.getMark("a").bDone && statistics.getMark("a").lastIgnored==1);
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 	CHECK(!statistics.open(dir.path()).isEmpty()); // A folder
 	CHECK(QFileInfo(dir.path()).isDir());

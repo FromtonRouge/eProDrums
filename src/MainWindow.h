@@ -188,6 +188,7 @@ private:
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;
+	QToolButton*			_pButtonAssistant;	///< Visible if an assistant can connect
 	QTimer*					_pTimerReplay;
 	TimeBar*				_pTimeBar;
 	GlobalShortcuts*		_pGlobalShortcuts;

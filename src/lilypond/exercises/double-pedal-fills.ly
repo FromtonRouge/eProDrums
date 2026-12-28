@@ -4,19 +4,15 @@
 \score {
   \new DrumStaff <<
     \new DrumVoice \drummode {
-    \voiceOne \numericTimeSignature \time 4/4 \tempo 4 = 60
-    cymr4 <cymr sn> cymr <cymr sn> | sn16 sn s8 sn16 sn s8 sn16 sn s8 sn16 sn s8 | \break
-    cymr4 <cymr sn> cymr <cymr sn> | sn16 sn sn sn s4 tomh16 tomh tomh tomh s4 | \break
-    cymr4 <cymr sn> cymr <cymr sn> | \tuplet 3/2 { sn8 sn s } \tuplet 3/2 { tomh8 tomh s } \tuplet 3/2 { tomml8 tomml s } \tuplet 3/2 { tomfl8 tomfl s } | \break
-    cymr4 <cymr sn> cymr <cymr sn> | sn16 sn s8 tomh16 tomh s8 tomml16 tomml s8 tomfl16 tomfl s8 | cymc1 |
+    \voiceOne \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60
+    \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | \alternative { \volta 1 { sn16 sn s8 sn16 sn s8 sn16 sn s8 sn16 sn s8 | } \volta 2 { sn16 sn sn sn s4 tomh16 tomh tomh tomh s4 | } } } \break
+    \repeat volta 2 { cymr4 <cymr sn> cymr <cymr sn> | \alternative { \volta 1 { \tuplet 3/2 { sn8 sn s } \tuplet 3/2 { tomfl8 tomfl s } \tuplet 3/2 { sn8 tomh s } \tuplet 3/2 { sn8 tomfl s } | } \volta 2 { sn16 tomfl s8 sn16 tomfl s8 tomh16 tomfl s8 sn16 sn s8 | } } } cymc1 |
     \bar "|."
     }
     \new DrumVoice \drummode {
     \voiceTwo
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | s8 bd16 bda s8 bd16 bda s8 bd16 bda s8 bd16 bda |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | s4 bd16 bda bd bda s4 bd16 bda bd bda |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } |
-    bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | s8 bd16 bda s8 bd16 bda s8 bd16 bda s8 bd16 bda | bd1 |
+    \repeat volta 2 { bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | \alternative { \volta 1 { s8 bd16 bda s8 bd16 bda s8 bd16 bda s8 bd16 bda | } \volta 2 { s4 bd16 bda bd bda s4 bd16 bda bd bda | } } }
+    \repeat volta 2 { bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda bd16 bda bd bda | \alternative { \volta 1 { \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } \tuplet 3/2 { s4 bd8 } | } \volta 2 { s8 bd16 bda s8 bd16 bda s8 bd16 bda s8 bd16 bda | } } } bd1 |
     }
   >>
   \layout { }
