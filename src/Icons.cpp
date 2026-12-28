@@ -112,6 +112,7 @@ namespace
 		case Icons::PREVIOUS: return {"", NONE, "M6 5.5v13", BLUE, "M18.5 5v14l-10-7z", BLUE};
 		case Icons::NEXT: return {"", NONE, "M18 5.5v13", BLUE, "M5.5 5v14l10-7z", BLUE};
 		case Icons::WAIT: return {"M7.5 4v3.5l4.5 4.5l4.5-4.5v-3.5z M7.5 20v-3.5l4.5-4.5l4.5 4.5v3.5z", ORANGE, "M6 4h12 M6 20h12", ORANGE, "M8.5 19.5h7v-1.5l-3.5-2.5l-3.5 2.5z", ORANGE};
+		case Icons::PACK: return {"M4.5 8.5h15v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z", ORANGE, "M3.5 4h17v4.5h-17z", ORANGE, "M12.2 10.6h1.3c.2 1.4 2.2 1.7 2.2 3.8-.6-.9-1.4-1.2-2.2-1.3v3.6a2.3 1.8 0 1 1-1.3-1.6z", PURPLE};
 		default: return {"", NONE, "", NONE, "", NONE};
 		}
 	}

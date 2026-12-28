@@ -98,7 +98,6 @@ public:
 	virtual void reject();
 
 	/// The wheel never changes the offset of the beats
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
 
 public slots:
 	void forwardMidiIn(const MidiMessage& msg);

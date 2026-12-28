@@ -43,6 +43,7 @@
 #include <QtCore/QTimer>
 #include <QtPrintSupport/QPrintDialog>
 #include <QtPrintSupport/QPrinter>
+#include <QtGui/QShortcut>
 #include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -82,7 +83,9 @@ namespace
 	const int MAX_WAIT(5000);			// ms, even if the user goes on playing
 	const int MIN_COMMAND_DELAY(100);	// ms, between two commands on the same pad
 	const int MIN_OTHER_DELAY(300);		// ms, after another pad: somebody who plays does not give commands
-	const int MIN_COMMAND_VELOCITY(20);	// The vibrations of another pad are not commands
+	const int VIBRATION_RATIO(3);		// A hit so much softer than another one is a vibration or a rebound, if it is close. The other soft hits are commands
+	const int MAX_VELOCITY(127);
+	const int SOFT_COMMAND_DELAY(40);	// ms, the vibration of another pad can be received before its hit
 	const int MAX_HIT_DELAY(500);		// ms, an older hit is a session which is played again
 	const char* const KEY_LIST_DIR("ExerciseList/Dir");
 	const char* const KEY_LIST_RECENT("ExerciseList/Recent");
@@ -282,7 +285,9 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bReady(false),
 	_bCommands(false),
 	_commandsWait(0),
-	_lastPad(Pad::UNKNOWN)
+	_lastPad(Pad::UNKNOWN),
+	_lastVelocity(0),
+	_softCommand(COMMAND_COUNT)
 {
 	_player.setPatternFunction(_environment.getPattern);
 	openStatistics();
@@ -418,10 +423,16 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_pView->setLiveColors(bColors);
 	connect(&_player, &ExercisePlayer::signalStateChanged, this, &Exercises::onStateChanged);
 
+	// In the main window and on the full screen: the shortcut follows the score
+	QShortcut* pPlay = new QShortcut(QKeySequence(Qt::Key_Space), _pView);
+	pPlay->setAutoRepeat(false);
+	connect(pPlay, &QShortcut::activated, _pWidget, &ExercisesWidget::togglePlay);
+
 	// Report, and pads used as buttons
 	ExerciseReportView* pReport = _pView->getReportView();
 	connect(pReport, &ExerciseReportView::signalWork, this, &Exercises::work);
 	connect(pReport, &ExerciseReportView::signalAgain, this, &Exercises::playAgain);
+	connect(pReport, &ExerciseReportView::signalFaster, this, &Exercises::playFaster);
 	connect(pReport, &ExerciseReportView::signalNext, this, [this]() {goTo(getNext());});
 	connect(pReport, &ExerciseReportView::signalPrevious, this, [this]() {goTo(getPrevious());});
 	connect(pReport, &ExerciseReportView::signalClosed, this, [this]() {closeReport(true);});
@@ -442,6 +453,9 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	}
 	_timerCommands.setInterval(COMMANDS_PERIOD);
 	connect(&_timerCommands, &QTimer::timeout, this, &Exercises::updateCommands);
+	_timerSoftCommand.setSingleShot(true);
+	_timerSoftCommand.setInterval(SOFT_COMMAND_DELAY);
+	connect(&_timerSoftCommand, &QTimer::timeout, this, [this]() {useCommand(_softCommand);});
 	connect(pEngine, &MidiEngine::signalMidiOut, this, &Exercises::onDrumHit);
 	const ScoreMatcher::ForceCheck defaultCheck;
 	ScoreMatcher::ForceCheck check;
@@ -1753,7 +1767,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 
 void Exercises::openDialog(int folder)
 {
-	const QStringList& paths = QFileDialog::getOpenFileNames(_pParent, tr("Open exercises"), _environment.pSettings->value(KEY_DIR).toString(),
+	const QStringList& paths = QFileDialog::getOpenFileNames(_pParent, tr("Add scores"), _environment.pSettings->value(KEY_DIR).toString(),
 			tr("Exercises (*.ly *.%1);;LilyPond scores (*.ly);;Saved results (*.%1)").arg(EXTENSION));
 	open(paths, folder);
 }
@@ -1807,7 +1821,7 @@ void Exercises::openNext()
 		drawNext();
 		const QString errors = _fileErrors.join("\n\n");
 		_fileErrors.clear();
-		showError(tr("Open exercises"), errors);
+		showError(tr("Add scores"), errors);
 		return;
 	}
 	const File file = _files.front();
@@ -2188,6 +2202,10 @@ QJsonObject Exercises::toJson(const ExerciseReport& report)
 	QJsonObject object{{"state", ExerciseReport::getGradeKey(report.grade)}, {"percent", report.played.getPercent()}, {"complete_times", report.played.passCount}, {"only_some_bars", report.bPractice},
 		{"goal", QJsonObject{{"percent", report.goal.right}, {"tempo", report.goal.tempo}, {"times", report.goal.passCount}, {"written_in_instructions", report.goal.bWritten}}},
 		{"verdict", report.verdict}, {"advice", QJsonArray::fromStringList(report.advice)}, {"bars", bars}};
+	if (report.fasterTempo>0)
+	{
+		object["easy_faster_tempo"] = report.fasterTempo;
+	}
 	if (report.firstWorkBar>=0 && !report.isShortPractice())
 	{
 		const int offset = report.bars.front().number-report.bars.front().index;
@@ -2410,6 +2428,17 @@ void Exercises::playAgain()
 	play(_pWidget->getTempo(), _pWidget->getRepeatCount());
 }
 
+void Exercises::playFaster()
+{
+	const int tempo = _pView->getReportView()->getReport().fasterTempo;
+	if (!_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY && tempo>0)
+	{
+		_pView->setSelection(-1, -1); // The whole exercise
+		_pWidget->setTempo(tempo);
+		play(tempo, _pWidget->getRepeatCount());
+	}
+}
+
 /// The exercise can then be started from the drum kit
 void Exercises::goTo(int id)
 {
@@ -2475,12 +2504,14 @@ void Exercises::setPad(DrumCommand command, int padType)
 void Exercises::setDrumCommands(bool state, int wait)
 {
 	_bCommands = state && _pWidget->isDrumCommands();
+	_timerSoftCommand.stop();
 	if (_bCommands)
 	{
 		_commandsTime.start();
 		_commandsWait = wait;
 		_lastHit.start();
 		_lastPad = Pad::UNKNOWN;
+		_lastVelocity = 0;
 		_timerCommands.start();
 	}
 	else
@@ -2542,14 +2573,25 @@ void Exercises::updateCommands()
 void Exercises::onDrumHit(const MidiMessage& message)
 {
 	ScoreMatcher::Hit hit;
-	if (!isDrumCommandsUsable() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL || hit.velocity<MIN_COMMAND_VELOCITY
+	if (!isDrumCommandsUsable() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL || hit.ignoreReason!=MidiMessage::NOT_IGNORED
 			|| std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
 	{
 		return;
 	}
-	const int delay = int(_lastHit.restart());
+	const int delay = int(_lastHit.elapsed());
+	if (delay<MIN_OTHER_DELAY && hit.velocity*VIBRATION_RATIO<=_lastVelocity)
+	{
+		return; // It does not change what the user can hit next
+	}
 	const bool bSamePad = hit.padType==_lastPad;
+	const bool bVibrationBefore = !bSamePad && _timerSoftCommand.isActive() && _lastVelocity*VIBRATION_RATIO<=hit.velocity;
+	if (bVibrationBefore)
+	{
+		_timerSoftCommand.stop();
+	}
+	_lastHit.start();
 	_lastPad = hit.padType;
+	_lastVelocity = hit.velocity;
 	const int now = int(_commandsTime.elapsed());
 	if (!_environment.isActive())
 	{
@@ -2562,11 +2604,17 @@ void Exercises::onDrumHit(const MidiMessage& message)
 		return;
 	}
 	const int* pPad = std::find(std::begin(_commandPads), std::end(_commandPads), hit.padType);
-	if (pPad==std::end(_commandPads) || delay<(bSamePad ? MIN_COMMAND_DELAY : MIN_OTHER_DELAY))
+	if (pPad==std::end(_commandPads) || (!bVibrationBefore && delay<(bSamePad ? MIN_COMMAND_DELAY : MIN_OTHER_DELAY)))
 	{
 		return;
 	}
 	const DrumCommand command = DrumCommand(pPad-std::begin(_commandPads));
+	if (hit.velocity*VIBRATION_RATIO<=MAX_VELOCITY)
+	{
+		_softCommand = command;
+		_timerSoftCommand.start();
+		return;
+	}
 	QMetaObject::invokeMethod(this, [this, command]() {useCommand(command);}, Qt::QueuedConnection);
 }
 

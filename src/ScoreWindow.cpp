@@ -79,10 +79,13 @@ ScoreWindow::ScoreWindow(ExercisePlayer* pPlayer, ExercisesWidget* pWidget, QWid
 	_pSpinBoxTempo->setRange(ExercisePlayer::MIN_TEMPO, ExercisePlayer::MAX_TEMPO);
 	_pSpinBoxTempo->setSuffix(tr(" bpm"));
 	_pSpinBoxTempo->setFocusPolicy(Qt::ClickFocus);
-	_pSpinBoxTempo->installEventFilter(pWidget); // The wheel never changes a value
 	connect(_pSpinBoxTempo, &QSpinBox::valueChanged, pWidget, &ExercisesWidget::setTempo);
 	connect(pWidget, &ExercisesWidget::signalTempoChanged, _pSpinBoxTempo, &QSpinBox::setValue);
-	pBar->addWidget(_pSpinBoxTempo);
+	_pButtonSlower = ExercisesWidget::createTempoButton(_pSpinBoxTempo, -ExercisesWidget::TEMPO_STEP);
+	_pButtonSlower->setObjectName("buttonSlowerFullScreen");
+	_pButtonFaster = ExercisesWidget::createTempoButton(_pSpinBoxTempo, ExercisesWidget::TEMPO_STEP);
+	_pButtonFaster->setObjectName("buttonFasterFullScreen");
+	for (QWidget* pTempo : std::initializer_list<QWidget*>{_pButtonSlower, _pSpinBoxTempo, _pButtonFaster}) {pBar->addWidget(pTempo);}
 
 	_pLabelTitle = new QLabel(this);
 	pBar->addSpacing(12);
@@ -113,7 +116,6 @@ ScoreWindow::ScoreWindow(ExercisePlayer* pPlayer, ExercisesWidget* pWidget, QWid
 	{
 		connect(new QShortcut(QKeySequence(key), this), &QShortcut::activated, this, &ScoreWindow::signalLeft);
 	}
-	connect(new QShortcut(QKeySequence(Qt::Key_Space), this), &QShortcut::activated, _pButtonPlay, [this]() {_pButtonPlay->click();});
 
 	connect(pPlayer, &ExercisePlayer::signalScoreChanged, this, &ScoreWindow::updateControls);
 	connect(pPlayer, &ExercisePlayer::signalStateChanged, this, &ScoreWindow::updateControls);
@@ -207,6 +209,8 @@ void ScoreWindow::updateControls()
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
 	_pSpinBoxTempo->setEnabled(!bPlaying);
+	_pButtonSlower->setEnabled(!bPlaying);
+	_pButtonFaster->setEnabled(!bPlaying);
 	_pButtonPrevious->setEnabled(!bPlaying && !_pWidget->getPreviousName().isEmpty());
 	_pButtonPrevious->setToolTip(_pWidget->getPreviousName().toHtmlEscaped());
 	_pButtonNext->setEnabled(!bPlaying && !_pWidget->getNextName().isEmpty());

@@ -39,6 +39,9 @@ namespace
 	const double MAX_DEVIATION(35);		// ms, not regular
 	const int TEMPO_STEP(5);
 	const int SLOWER_STEP(10);
+	const int MIN_EASY(98);				// %, the user can skip some tempos
+	const int EASY_STEP(10);
+	const int LAST_STEP(15);			// Directly to the goal
 	const double WORK_TEMPO(0.85);		// Of the exercise
 	const int MAX_ADVICE(2);
 	const double EPSILON(1e-6);
@@ -157,6 +160,7 @@ ExerciseReport::ExerciseReport():
 	workTempo(0),
 	againTempo(0),
 	againPassCount(0),
+	fasterTempo(0),
 	next(NEXT_AGAIN)
 {
 }
@@ -435,6 +439,20 @@ int ExerciseReport::getNextTempo(const ExerciseGoal& goal, const Played& played)
 	return limitTempo(grade==TO_WORK_ON ? played.tempo-SLOWER_STEP : played.tempo);
 }
 
+int ExerciseReport::getFasterTempo(const ExerciseGoal& goal, const Played& played)
+{
+	int tempo = 0;
+	if (getGrade(goal, played)==DONE)
+	{
+		tempo = limitTempo(played.tempo+TEMPO_STEP);
+	}
+	else if (played.passCount>0 && played.getPercent()>=std::max(MIN_EASY, goal.right) && !played.hasTooManyExtras(goal) && played.tempo<goal.tempo)
+	{
+		tempo = limitTempo(goal.tempo-played.tempo<=LAST_STEP ? goal.tempo : played.tempo+EASY_STEP);
+	}
+	return tempo>getNextTempo(goal, played) ? tempo : 0;
+}
+
 void ExerciseReport::findNext()
 {
 	const int percent = played.getPercent();
@@ -454,6 +472,7 @@ void ExerciseReport::findNext()
 
 	workTempo = limitTempo(std::round(played.tempo*WORK_TEMPO/TEMPO_STEP)*TEMPO_STEP);
 	againTempo = bHits ? getNextTempo(goal, played) : limitTempo(played.tempo);
+	fasterTempo = bHits ? getFasterTempo(goal, played) : 0;
 	if (!bHits || played.passCount==0)
 	{
 		next = NEXT_AGAIN;

@@ -21,8 +21,6 @@
 
 #include "TimeSpinBox.h"
 
-#include <QtGui/QWheelEvent>
-
 #include <algorithm>
 
 namespace
@@ -68,12 +66,4 @@ void TimeSpinBox::stepBy(int steps)
 QAbstractSpinBox::StepEnabled TimeSpinBox::stepEnabled() const
 {
 	return StepUpEnabled|StepDownEnabled;
-}
-
-/**
- * The wheel never changes a value.
- */
-void TimeSpinBox::wheelEvent(QWheelEvent* pEvent)
-{
-	pEvent->ignore();
 }

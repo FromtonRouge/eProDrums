@@ -192,17 +192,8 @@ void TriggerItemDelegate::initStyleOption(QStyleOptionViewItem* pOption, const Q
 	}
 }
 
-/**
- * The wheel scrolls the view, it never changes a value.
- */
 bool TriggerItemDelegate::eventFilter(QObject* pObject, QEvent* pEvent)
 {
-	if (pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore(); // Forwarded to the parent
-		return true;
-	}
-
 	if (pEvent->type()==QEvent::FocusIn)
 	{
 		// Select the edited trigger

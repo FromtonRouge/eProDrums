@@ -108,6 +108,56 @@ TEST(exercise, "the repeats are played like a musician")
 	CHECK_EQUAL(getOrder(6, "repeat 0.0 segno\nrepeat 1.0 coda\nrepeat 3.0 dal-segno 1\nrepeat 4.0 start 2\nrepeat 5.0 end 1\n"), {1, 2, 3, 1, 4, 5, 5, 6});
 }
 
+namespace
+{
+	/// @return Number of times of each measure of the performance: "1/2", or "-" without a repeat
+	std::string getRounds(int measureCount, const QByteArray& repeats, int firstMeasure=0, int lastMeasure=1000)
+	{
+		Score score;
+		CHECK_EQUAL(score.load("<svg/>", createNotes(measureCount, repeats)).toStdString(), "");
+		QStringList rounds;
+		for (int i=firstMeasure; i<=std::min(lastMeasure, score.getMeasureCount()-1); ++i)
+		{
+			const double begin = score.getMeasures()[i].begin;
+			const auto getText = [&](double moment)
+			{
+				const Score::Round round = score.getRound(moment, firstMeasure, lastMeasure);
+				return round.count>1 ? QString("%1/%2").arg(round.number).arg(round.count) : QString("-");
+			};
+			CHECK(getText(begin)==getText(begin+0.99)); // The same from the first note to the bar line
+			rounds << getText(begin+0.5);
+		}
+		return rounds.join(" ").toStdString();
+	}
+}
+
+TEST(exercise, "the number on the cursor is the one of the current repeat")
+{
+	CHECK_EQUAL(getRounds(3, ""), "- - -");
+	CHECK_EQUAL(getRounds(3, "repeat 1.0 start 3\nrepeat 2.0 end 2\n"), "- 1/3 2/3 3/3 -");
+	CHECK_EQUAL(getRounds(3, "repeat 0.0 start 2\nrepeat 1.0 end 1\nrepeat 1.0 start 2\nrepeat 2.0 end 1\n"), "1/2 2/2 1/2 2/2 -");
+
+	// "First and second endings": the endings have the number of their repeat, also the one which is played two times
+	CHECK_EQUAL(getRounds(13, "repeat 0.0 start 2\nrepeat 3.0 alternative -1 1\nrepeat 4.0 end 1\nrepeat 4.0 alternative 0 2\nrepeat 5.0 alternative 1\nrepeat 5.0 start 2\n"
+			"repeat 7.0 alternative -1 1\nrepeat 8.0 end 1\nrepeat 8.0 alternative 0 2\nrepeat 9.0 alternative 1\nrepeat 9.0 start 3\nrepeat 11.0 alternative -1 1 2\n"
+			"repeat 12.0 end 2\nrepeat 12.0 alternative 0 3\nrepeat 13.0 alternative 1\n"),
+		"1/2 1/2 1/2 1/2 2/2 2/2 2/2 2/2 1/2 1/2 1/2 2/2 2/2 2/2 1/3 1/3 1/3 2/3 2/3 2/3 3/3 3/3 3/3");
+
+	// "Find your way: a complete song": it begins again after the D.S.
+	const QByteArray song = "repeat 2.0 segno\nrepeat 2.0 start 2\nrepeat 4.0 alternative -1 1\nrepeat 5.0 end 1\nrepeat 5.0 alternative 0 2\nrepeat 6.0 alternative 1\nrepeat 6.0 start 3\n"
+			"repeat 7.0 end 2\nrepeat 7.0 coda\nrepeat 9.0 dal-segno 1\n";
+	const std::string verse = "1/2 1/2 1/2 2/2 2/2 2/2 ";
+	CHECK_EQUAL(getRounds(12, song), "- - "+verse+"1/3 2/3 3/3 - - "+verse+"1/3 2/3 3/3 - - -");
+
+	// A repeat in another one
+	CHECK_EQUAL(getRounds(3, "repeat 0.0 start 2\nrepeat 1.0 start 2\nrepeat 2.0 end 1\nrepeat 3.0 end 1\n"), "1/2 1/2 2/2 1/2 2/2 1/2 2/2 2/2");
+
+	// Only some bars: not repeated, then repeated
+	CHECK_EQUAL(getRounds(12, song, 2, 4), "- - -");
+	CHECK_EQUAL(getRounds(12, song, 4, 6), "1/2 2/2 2/2");
+	CHECK_EQUAL(getRounds(12, song, 9, 10), "2/3 3/3");
+}
+
 TEST(exercise, "a note with a slash on its stem is played two times")
 {
 	Score score;
@@ -886,6 +936,30 @@ TEST(report, "done, almost or to work on")
 	CHECK(slow.grade==ExerciseReport::ALMOST && slow.next==ExerciseReport::NEXT_AGAIN);
 	CHECK_EQUAL(slow.againTempo, 123);
 	CHECK_EQUAL(createReport(take, {}, createGoal(90, 160)).againTempo, 125);
+
+	// Too easy: some tempos are skipped, then the goal is not a limit
+	const auto getFaster = [](int right, double tempo, double goalTempo, int extraCount=0)
+	{
+		ExerciseReport::Played played;
+		played.count = 100;
+		played.right = right;
+		played.tempo = tempo;
+		played.passCount = 1;
+		played.extraCount = extraCount;
+		return ExerciseReport::getFasterTempo(createGoal(90, goalTempo), played);
+	};
+	CHECK_EQUAL(getFaster(98, 60, 90), 70);
+	CHECK_EQUAL(getFaster(100, 75, 90), 90);
+	CHECK_EQUAL(getFaster(97, 60, 90), 0);
+	CHECK_EQUAL(getFaster(100, 60, 90, 50), 0); // Too many hits
+	CHECK_EQUAL(getFaster(100, 85, 90), 0); // The next tempo is already the goal
+	CHECK_EQUAL(getFaster(90, 90, 90), 95);
+	CHECK_EQUAL(getFaster(92, 105, 90), 110);
+	CHECK_EQUAL(getFaster(80, 105, 90), 0);
+	CHECK_EQUAL(getFaster(100, ExercisePlayer::MAX_TEMPO, 90), 0);
+	CHECK_EQUAL(slow.fasterTempo, 0);
+	CHECK_EQUAL(createReport(take, {}, createGoal(90, 160)).fasterTempo, 130);
+	CHECK_EQUAL(bad.fasterTempo, 0);
 
 	// What is left until the goal
 	CHECK(ExerciseReport::getTempos(80, 92)==std::vector<int>({80, 85, 90, 92}));

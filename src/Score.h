@@ -136,15 +136,18 @@ public:
 	/// @return End in the drawing of the passage played at this moment, before a repeat, a D.S...: the next notes are somewhere else
 	double getPassageEnd(double moment) const;
 
-	/// How many times the same bar of the drawing is played
-	struct Visit
+	/// Part of the performance in the same time of a repeat, with its endings
+	struct Round
 	{
-		int number;	///< From 1
-		int count;
+		double	begin;	///< Until the next one
+		int		repeat;	///< Another one if the repeat is played again after a D.S. or a D.C., 0 without a repeat
+		int		number;	///< From 1
+		int		count;	///< Written on the score
 	};
 
 	/// @param firstMeasure Of the performance, the other ones are not played
-	Visit getVisit(int measure, int firstMeasure, int lastMeasure) const;
+	/// @return The count is 1 if nothing is repeated in these measures at this moment
+	Round getRound(double moment, int firstMeasure, int lastMeasure) const;
 
 	static QString getNoteId(int index) {return QString("note%1").arg(index);}
 
@@ -180,7 +183,7 @@ private:
 	};
 
 	static std::vector<Repeat> removeCopies(const std::vector<Repeat>& repeats);
-	static std::vector<Segment> computeSegments(const std::vector<Repeat>& repeats, double length);
+	static std::vector<Segment> computeSegments(const std::vector<Repeat>& repeats, double length, std::vector<Round>& rRounds);
 	static int find(const std::vector<Measure>& measures, double moment);
 
 private:
@@ -189,6 +192,7 @@ private:
 	std::vector<Note>		_notes;
 	std::vector<DrawnNote>	_drawnNotes;
 	std::vector<Segment>	_segments;
+	std::vector<Round>		_rounds;	///< Empty without a repeat
 	std::vector<Measure>	_measures;
 	std::vector<Measure>	_drawnMeasures;
 	double					_length;

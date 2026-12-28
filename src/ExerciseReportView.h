@@ -43,6 +43,7 @@ class ExerciseReportView : public QFrame
 signals:
 	void signalWork();		///< Only some bars
 	void signalAgain();		///< The whole exercise
+	void signalFaster();	///< Same thing, at ExerciseReport::fasterTempo
 	void signalNext();
 	void signalPrevious();
 	void signalClosed();
@@ -108,6 +109,7 @@ private:
 	Neighbor		_previous;
 	Neighbor		_next;
 	bool			_bAttempts;
+	bool			_bReached;		///< The goal, in one of the attempts
 	bool			_bTab;			///< See setTab()
 	int				_tabTempo;
 	QString			_playText;

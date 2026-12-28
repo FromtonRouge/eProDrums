@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "FieldFilter.h"
 #include "ProposalBanner.h"
 #include "ApplicationTools.h"
 #include "Icons.h"
@@ -128,6 +129,7 @@ MainWindow::MainWindow():
 	qRegisterMetaType<MidiMessage>();
 
 	setupUi(this);
+	new FieldFilter(this);
 	setAcceptDrops(true);
 	setWindowTitle(QApplication::applicationName());
 	setWindowIcon(Icons::getApplication());

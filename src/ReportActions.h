@@ -42,6 +42,7 @@ public:
 	enum Action
 	{
 		AGAIN,
+		FASTER,
 		WORK,
 		NEXT,
 		PREVIOUS,

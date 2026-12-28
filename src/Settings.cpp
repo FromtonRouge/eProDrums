@@ -505,7 +505,7 @@ void Settings::setCurveWindowLength(int value)
 
 bool Settings::isContinuousScrolling() const
 {
-	return _qSettings.value("ContinuousScrolling", false).toBool();
+	return _qSettings.value("ContinuousScrolling", true).toBool();
 }
 
 void Settings::setContinuousScrolling(bool state)

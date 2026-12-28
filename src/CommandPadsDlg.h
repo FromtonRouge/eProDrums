@@ -38,7 +38,6 @@ public:
 	CommandPadsDlg(Exercises& rExercises, QWidget* pParent);
 
 	/// The wheel never changes a value
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
 
 private:
 	void updateControls();

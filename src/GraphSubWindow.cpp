@@ -114,7 +114,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QW
 	_bRedrawState(true),
 	_bReplay(false),
 	_replayStartTime(0),
-	_bContinuousScrolling(false),
+	_bContinuousScrolling(true),
 	_latestTime(0),
 	_redrawPeriod(25)
 {

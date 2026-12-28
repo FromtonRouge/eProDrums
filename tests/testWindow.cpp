@@ -63,6 +63,7 @@
 #include "Lilypond.h"
 #include "LilypondDlg.h"
 #include "ScoreView.h"
+#include "ScoreWindow.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -92,6 +93,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QShortcut>
 #include <QtGui/QPainter>
 #include <QtGui/QUndoStack>
 #include <QtGui/QWheelEvent>
@@ -2745,7 +2747,8 @@ TEST(graphwindow, "scrolling of the graph")
 		CHECK(bUsed);
 	};
 
-	// By default a new page starts with the hit that does not fit
+	// Continuous by default. Page by page: a new page starts with the hit that does not fit
+	select(1, 0);
 	hit();
 	CHECK_EQUAL(getTimes().minValue(), 0.);
 	pPlot->setAxisScale(QwtPlot::xBottom, 0, 50); // Zoom
@@ -3641,6 +3644,45 @@ namespace
 	}
 }
 
+TEST(exercisewindow, "a folder is added at the first level from the menu of another one")
+{
+	WindowBench bench;
+	ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+	const auto click = [pTree](QTreeWidgetItem* pItem, const QString& text)
+	{
+		pTree->scrollToItem(pItem);
+		bool bFound = false;
+		QTimer::singleShot(50, [&bFound, text]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+			{
+				if (pAction->text()==text)
+				{
+					bFound = true;
+					pAction->trigger();
+				}
+			}
+			if (pMenu)
+			{
+				pMenu->close();
+			}
+		});
+		emit pTree->customContextMenuRequested(pTree->visualItemRect(pItem).center());
+		return bFound;
+	};
+	QTreeWidgetItem* pFirst = pTree->topLevelItem(0);
+	pFirst->setExpanded(true);
+	const int count = pFirst->childCount();
+	CHECK(!click(pFirst->child(0), "New Root Folder")); // Only on the folders of the first level
+	CHECK(click(pTree->topLevelItem(0), "New Root Folder"));
+	CHECK_EQUAL(pTree->topLevelItemCount(), 7);
+	CHECK_EQUAL(pTree->topLevelItem(0)->childCount(), count);
+	CHECK(click(pTree->topLevelItem(0), "New Folder"));
+	CHECK_EQUAL(pTree->topLevelItemCount(), 7);
+	CHECK_EQUAL(pTree->topLevelItem(0)->childCount(), count+1);
+}
+
 TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 {
 	QTemporaryDir dir;
@@ -3667,14 +3709,14 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 
 		// Folder and sub-folder, with their names
 		pTree->setCurrentItem(nullptr);
-		QPushButton* pFolder = bench.pWindow->findChild<QPushButton*>("buttonNewFolder");
-		pFolder->click();
+		ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+		emit pWidget->signalAddFolder(pWidget->getSelectedFolder());
 		CHECK_EQUAL(pLabel->text().toStdString(), "Drum lessons *");
 		CHECK_EQUAL(pTree->topLevelItemCount(), 7);
 		pTree->topLevelItem(6)->setText(0, "Songs");
 		bench.wait(20);
 		pTree->setCurrentItem(pTree->topLevelItem(6));
-		pFolder->click();
+		emit pWidget->signalAddFolder(pWidget->getSelectedFolder());
 		CHECK_EQUAL(pTree->topLevelItem(6)->childCount(), 1);
 		pTree->topLevelItem(6)->child(0)->setText(0, "Hard <b>");
 		bench.wait(20);
@@ -4188,6 +4230,9 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	const QJsonObject info = client.call("initialize", QJsonObject{{"protocolVersion", "2025-03-26"}, {"capabilities", QJsonObject()}})["result"].toObject();
 	CHECK_EQUAL(info["protocolVersion"].toString().toStdString(), "2025-03-26");
 	CHECK(info["capabilities"].toObject().contains("tools") && !info["instructions"].toString().isEmpty());
+	const QString& instructions = info["instructions"].toString();
+	CHECK(instructions.contains("To learn and practice: 1. get_statistics"));
+	CHECK(instructions.indexOf("5. change_settings.")>0 && instructions.indexOf("5. change_settings.")<2000); // The end is not read by some assistants
 	QByteArray reply;
 	CHECK_EQUAL(client.post("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", reply), 202);
 	CHECK_EQUAL(client.post("{", reply), 200);
@@ -5108,10 +5153,20 @@ TEST(mcpwindow, "the exercises, the windows, the images and the help")
 	// The score on the full screen
 	CHECK(bench.use("show_view", QJsonObject{{"full_screen", true}})["full_screen"].toBool());
 	CHECK(bench.use("get_state")["full_screen"].toBool());
+	const auto isScreenshotOf = [&bench](const QWidget* pWidget, bool bFullScreen)
+	{
+		const QJsonObject& screenshot = bench.use("take_screenshot");
+		const double ratio = double(pWidget->height())/pWidget->width();
+		return screenshot["full_screen"].toBool()==bFullScreen && std::abs(screenshot["height"].toDouble()/screenshot["width"].toDouble()-ratio)<0.005;
+	};
+	ScoreWindow* pScoreWindow = bench.pWindow->findChild<ScoreWindow*>();
+	CHECK(pScoreWindow && std::abs(double(pScoreWindow->height())/pScoreWindow->width()-double(bench.pWindow->height())/bench.pWindow->width())>0.01);
+	CHECK(isScreenshotOf(pScoreWindow, true)); // What the user sees
 	bench.refuse("show_view", QJsonObject{{"full_screen", true}, {"center", "graph"}});
 	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "center"}})["width"].toInt()>0);
 	CHECK(!bench.use("show_view", QJsonObject{{"full_screen", false}})["full_screen"].toBool());
 	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), "score");
+	CHECK(isScreenshotOf(bench.pWindow.get(), false));
 	bench.use("show_view", QJsonObject{{"center", "graph"}});
 
 	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 10);
@@ -6088,6 +6143,184 @@ TEST(reportpads, "the list of the report is used with four pads")
 	CHECK(!rPlayer.isPlaying());
 	pCheckBox->click();
 	CHECK(pActions->getCommands().state!=Commands::OFF);
+}
+
+TEST(reportpads, "a soft hit is a command, not a vibration")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	ReportActions* pActions = bench.pWindow->findChild<ScoreView*>()->getReportView()->getActions();
+	rExercises.setActiveFunction([]() {return true;});
+	const auto hit = [&bench](Pad::Type type, int velocity) {bench.send(0x99, inputNote(type), velocity);};
+	const auto isMoved = [&bench, pActions](ReportActions::Action before)
+	{
+		bench.wait(80);
+		return pActions->getSelected()!=before;
+	};
+	selectExercise(bench, 4);
+	rExercises.practice(0, 0, 300, 1);
+	playExercise(bench);
+	for (int i=0; i<200 && pActions->getCommands().state!=ReportActions::Commands::READY; ++i) {bench.wait(20);}
+	bench.wait(320);
+
+	for (const int velocity : {1, 8, 19, 40, 60})
+	{
+		const ReportActions::Action before = pActions->getSelected();
+		hit(Pad::TOM2, velocity);
+		CHECK(isMoved(before));
+		bench.wait(320);
+	}
+
+	// The pad vibrates or the stick rebounds: only one command
+	ReportActions::Action before = pActions->getSelected();
+	hit(Pad::TOM2, 100);
+	CHECK(isMoved(before));
+	bench.wait(50);
+	before = pActions->getSelected();
+	hit(Pad::TOM2, 20);
+	hit(Pad::TOM1, 10);
+	CHECK(!isMoved(before));
+
+	// The vibration does not prevent the next hit
+	hit(Pad::TOM2, 90);
+	CHECK(isMoved(before));
+	bench.wait(320);
+
+	// It can be received before its hit: down only
+	hit(Pad::TOM2, 100);
+	bench.wait(400);
+	before = pActions->getSelected();
+	hit(Pad::TOM1, 5);
+	hit(Pad::TOM2, 100);
+	CHECK(isMoved(before));
+	const ReportActions::Action after = pActions->getSelected();
+	bench.wait(320);
+	hit(Pad::TOM1, 30);
+	CHECK(isMoved(after));
+	CHECK_EQUAL(int(pActions->getSelected()), int(before));
+
+	// The vibration of a pad which is not a command
+	bench.wait(320);
+	hit(Pad::LEFT_CRASH, 120);
+	hit(Pad::TOM2, 15);
+	CHECK(!isMoved(before));
+}
+
+TEST(reportsettings, "the user plays faster if the exercise is too easy")
+{
+	WindowBench bench;
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	ExercisePlayer& rPlayer = rExercises.getPlayer();
+	ExerciseReportView* pReport = bench.pWindow->findChild<ScoreView*>()->getReportView();
+	QPushButton* pFaster = pReport->findChild<QPushButton*>("buttonReportFaster");
+	selectExercise(bench, 4);
+	ExerciseReport report;
+	report.bHits = true;
+	report.grade = ExerciseReport::DONE;
+	report.next = ExerciseReport::NEXT_EXERCISE;
+	report.goal.tempo = 90;
+	report.played.tempo = 90;
+	report.played.count = report.played.right = 10;
+	report.played.passCount = 1;
+	report.againTempo = 90;
+	pReport->showReport(report, {}, ExerciseReportView::Neighbor(), {"Flams", "10 / 12", QString()});
+	CHECK(pFaster->isHidden());
+	report.fasterTempo = 95;
+	pReport->showReport(report, {}, ExerciseReportView::Neighbor(), {"Flams", "10 / 12", QString()});
+	CHECK(!pFaster->isHidden());
+	CHECK_EQUAL(pFaster->text().toStdString(), "Play Faster at 95 bpm");
+	CHECK_EQUAL(int(pReport->getActions()->getSelected()), int(ReportActions::NEXT)); // Only if the user wants it
+	pFaster->click();
+	CHECK(rPlayer.isPlaying() && !rPlayer.isPractice());
+	CHECK_EQUAL(rPlayer.getTake().tempo, 95.);
+	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->value(), 95);
+	rPlayer.stop();
+}
+
+TEST(reportsettings, "the wheel only changes the field where the user has clicked")
+{
+	WindowBench bench;
+	selectExercise(bench, 0);
+	bench.wait(30);
+	QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+	QSpinBox* pRepeat = bench.pWindow->findChild<QSpinBox*>("spinBoxRepeat");
+	QComboBox* pState = bench.pWindow->findChild<QComboBox*>("comboBoxState");
+	const auto turnWheel = [](QWidget* pWidget, int delta)
+	{
+		const QPointF position(5, 5);
+		QWheelEvent event(position, pWidget->mapToGlobal(position), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(pWidget, &event);
+	};
+	const auto click = [](QWidget* pWidget)
+	{
+		QWidget* pEdit = pWidget->findChild<QLineEdit*>();
+		const QPointF position(5, 5);
+		QMouseEvent event(QEvent::MouseButtonPress, position, pEdit->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(pEdit, &event);
+	};
+	const int tempo = pTempo->value();
+	turnWheel(pTempo, 120);
+	CHECK_EQUAL(pTempo->value(), tempo);
+	click(pTempo);
+	turnWheel(pTempo, 120); // Forward: faster
+	CHECK_EQUAL(pTempo->value(), tempo+1);
+	turnWheel(pTempo, -120);
+	CHECK_EQUAL(pTempo->value(), tempo);
+	turnWheel(pRepeat, 120);
+	CHECK_EQUAL(pRepeat->value(), 1);
+	const int state = pState->currentIndex();
+	turnWheel(pState, -120);
+	CHECK_EQUAL(pState->currentIndex(), state);
+	CHECK(pState->focusPolicy()==Qt::StrongFocus); // Not the wheel
+
+	// Another application, then back. Then another field
+	const auto leave = [pTempo](Qt::FocusReason reason)
+	{
+		QFocusEvent event(QEvent::FocusOut, reason);
+		QApplication::sendEvent(pTempo, &event);
+	};
+	leave(Qt::ActiveWindowFocusReason);
+	turnWheel(pTempo, 120);
+	CHECK_EQUAL(pTempo->value(), tempo+1);
+	leave(Qt::MouseFocusReason);
+	turnWheel(pTempo, 120);
+	CHECK_EQUAL(pTempo->value(), tempo+1);
+
+	// Click while the exercise is played: the field is disabled
+	pTempo->setEnabled(false);
+	click(pTempo);
+	pTempo->setEnabled(true);
+	turnWheel(pTempo, 120);
+	CHECK_EQUAL(pTempo->value(), tempo+1);
+
+	// -5 and +5, in the tab and on the full screen
+	bench.pWindow->findChild<QPushButton*>("buttonFasterExercise")->click();
+	CHECK_EQUAL(pTempo->value(), tempo+6);
+	bench.pWindow->findChild<QPushButton*>("buttonSlowerFullScreen")->click();
+	CHECK_EQUAL(pTempo->value(), tempo+1);
+	bench.pWindow->findChild<QPushButton*>("buttonFasterFullScreen")->click();
+	CHECK_EQUAL(pTempo->value(), tempo+6);
+
+	// Space plays the exercise, also from the tempo, but it is a character in a text
+	const auto isTaken = [](QWidget* pWidget)
+	{
+		QKeyEvent event(QEvent::ShortcutOverride, Qt::Key_Space, Qt::NoModifier, " ");
+		event.ignore();
+		QApplication::sendEvent(pWidget, &event);
+		return event.isAccepted();
+	};
+	CHECK(!isTaken(pTempo) && !isTaken(pState) && !isTaken(bench.pWindow->findChild<QCheckBox*>("checkBoxColors")));
+	CHECK(isTaken(bench.pWindow->findChild<QLineEdit*>("editSearch")));
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	QShortcut* pShortcut = pView->findChild<QShortcut*>(QString(), Qt::FindDirectChildrenOnly);
+	CHECK(pShortcut && pShortcut->key()==QKeySequence(Qt::Key_Space) && !pShortcut->autoRepeat());
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	emit pShortcut->activated();
+	CHECK(rPlayer.isPlaying());
+	CHECK(!bench.pWindow->findChild<QPushButton*>("buttonFasterExercise")->isEnabled() && !bench.pWindow->findChild<QPushButton*>("buttonSlowerFullScreen")->isEnabled());
+	emit pShortcut->activated();
+	CHECK(!rPlayer.isPlaying());
 }
 
 TEST(reportsettings, "the pads of the report are chosen by the user or by an assistant")
@@ -7242,6 +7475,7 @@ TEST(scoreview, "each pad of the report has its line on the full screen")
 	report.grade = ExerciseReport::ALMOST;
 	report.next = ExerciseReport::NEXT_AGAIN;
 	report.againTempo = 85;
+	report.fasterTempo = 90;
 	report.workTempo = 60;
 	report.firstWorkBar = report.lastWorkBar = 17;
 	ReportActions::Commands commands[4];

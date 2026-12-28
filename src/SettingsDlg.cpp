@@ -139,8 +139,6 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 		}
 	});
 
-	comboBoxScrolling->installEventFilter(this);
-	spinBoxBeatOffset->installEventFilter(this);
 	_pTimerYargDir->setSingleShot(true);
 	_pTimerYargDir->setInterval(300);
 	connect(_pTimerYargDir, SIGNAL(timeout()), this, SLOT(checkYargDir()));
@@ -322,16 +320,6 @@ void SettingsDlg::on_checkBoxSongSections_clicked(bool state)
 void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
 {
 	_pSettings->setBeatOffset(value);
-}
-
-bool SettingsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
-{
-	if ((pObject==spinBoxBeatOffset || pObject==comboBoxScrolling) && pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore();
-		return true;
-	}
-	return QDialog::eventFilter(pObject, pEvent);
 }
 
 void SettingsDlg::on_pushButtonBrowseYargDir_clicked(bool)

@@ -16,7 +16,7 @@
 <li>Click on <b>Start</b>, as for a game. Without the drum kit, the score only moves with the metronome.</li>
 <li>Open the tab <b>Exercises</b>, behind the slots, and choose an exercise. Its score takes the place of the graph.</li>
 <li>Choose the tempo, and how many times the score is played. With 0 it is played until you click on Stop.</li>
-<li>Click on <b>Play the Exercise</b>. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
+<li>Click on <b>Play the Exercise</b>, or press <b>Space</b> when the score is visible. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
 <li><b>Next</b> and <b>Previous</b> open the other exercises, in the order of the pack.</li>
 </ol>
 <p>During the exercise, the <a href="graph-sessions.html">metronome</a> shows the tempo and the time signature of the exercise. You can't change them there, and your own ones come back at the end. The <b>clicks</b> are yours: sounds, volume, and pattern for this time signature. You can change them during an exercise, and you hear it at once. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
@@ -35,9 +35,9 @@
 <p align="center"><img src="images/screen-exercises-full-screen.png" alt="Score on the full screen, with its legend" /></p>
 <ul>
 <li>At the top left is the number of the exercise in its folder, for example 3 / 7.</li>
-<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo, stop, and leave the full screen. They disappear after two seconds, and the score does not move.</li>
+<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo (<b>-5</b> and <b>+5</b> to change it quickly), stop, and leave the full screen. They disappear after two seconds, and the score does not move.</li>
 <li>Between two exercises, a small panel shows the goal and the pads to hit to play or to go on.</li>
-<li>The key <b>Space</b> starts and stops the exercise. The mouse wheel moves the score.</li>
+<li>The key <b>Space</b> starts and stops the exercise, also in the main window when the score is visible. The mouse wheel moves the score.</li>
 <li>Press <b>Esc</b> or F11 to go back to the main window.</li>
 <li>The small staff above the score is its <b>legend</b>: where each pad of this score is written.</li>
 </ul>
@@ -50,6 +50,7 @@
 <li><b>Your last attempts</b>: right notes in %, with the tempo under each bar.</li>
 <li><b>The tempos</b>, at the top: the one that you have played, the next one, and the one of the goal.</li>
 <li><b>The list of what you can do now</b>: play again, work on the difficult bars, next exercise, previous exercise. The best next step is already selected. The second line says how many tempos are left before the goal, also for the previous exercise.</li>
+<li><b>Play Faster</b> is in this list when the exercise is too easy. Before the goal, with 98 % or more, it skips some tempos. When the goal is reached, it adds 5 bpm each time, as long as you want: the exercise stays green, even if you miss some notes at a faster tempo.</li>
 </ul>
 <h3><a name="colors"></a>The colors in the list</h3>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
@@ -70,7 +71,7 @@
 <p>You do not need the mouse between two exercises. Move in the list of the report with your pads, as in the menus of Rock Band:</p>
 <p align="center"><img src="images/screen-exercises-report.png" alt="Report with the list of actions and the pads" /></p>
 <ul>
-<li><b>Tom 1</b> goes up, <b>tom 2</b> goes down. After the last line, it goes back to the first one.</li>
+<li><b>Tom 1</b> goes up, <b>tom 2</b> goes down. After the last line, it goes back to the first one. A soft hit is enough: eProDrums recognizes the vibration of another pad and ignores it.</li>
 <li><b>Tom 3</b> chooses the selected line. The best next step is already selected: most of the time, one hit is enough.</li>
 <li>The <b>snare</b> closes the report, to see the whole score. Tom 3 opens it again.</li>
 </ul>
@@ -92,7 +93,7 @@
 <ul>
 <li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b>: they are only displayed at the end.</li>
 <li>On the score, o is open. A note without a sign is closed. The sign + is only on the first closed note after an open one, to keep the score easy to read. A closed note accepts only a closed hi-hat. A half-open note also accepts an open one.</li>
-<li>While you play, a number on the cursor counts the bars which are played several times: <b>2/4</b> is the second time of four. With <b>x 3</b>, a second number in a white frame counts the times of the whole passage. The cursor stops at the repeat bar, then goes back to the right place.</li>
+<li>While you play, a number on the cursor counts the bars which are played several times: <b>2/4</b> is the second time of four, also in the endings of the repeat. After a D.S. or a D.C., it begins again at 1. With <b>x 3</b>, a second number in a white frame counts the times of the whole passage. The cursor stops at the repeat bar, then goes back to the right place.</li>
 <li>A <b>slash on the stem</b> of a note is a double stroke: the same hand plays two hits, and both are checked. Only the first one carries the accent. With two slashes or more, it is a free roll: only its first hit is checked, and the next ones are free.</li>
 <li>A bar with a repeat is played several times: at the end, a note is green only if it was right each time.</li>
 <li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
@@ -135,11 +136,11 @@
 <ul>
 <li>The scores are drawn by <a href="#lilypond">LilyPond</a>, a free program. If it is not on your computer, a button to install it takes the place of the first score.</li>
 <li>Follow the order of the pack. You already read the scores? Mark the first folder as done, and go to the level 1. Under the title, each score tells what to do and its <b>goal</b>: for example 90 % at 80 bpm.</li>
-<li>Start at the tempo of the score. When 90 % of the notes are right, add 5 bpm.</li>
+<li>Start at the tempo of the score. When 90 % of the notes are right, add 5 bpm: the buttons <b>-5</b> and <b>+5</b> are beside the tempo.</li>
 <li>In the folder <b>Fills</b>, each exercise has the fill alone, then after three measures of beat, then a variation. Choose them as you like from the level 2.</li>
 <li>R and L under a note are the right and the left <b>hand</b>. If you are left-handed, exchange them.</li>
 <li>With a double pedal, the <b>right foot</b> is in the first space of the staff, and the <b>left foot</b> just under it, on the bottom line.</li>
-<li>eProDrums checks the pad, the time and the hi-hat. It does not know which hand or which foot has played, nor if a hit was strong or soft: listen to yourself.</li>
+<li>eProDrums checks the pad, the time and the hi-hat. For the accents and the ghost notes, it also checks the <a href="#force">force</a>. It does not know which hand or which foot has played.</li>
 <li>When your left foot is on the double pedal, the hi-hat stays open. These exercises are played on the ride and on the crash.</li>
 <li>Fast bass drum notes are missing in the result? They can be removed by the settings against the <a href="triggers.html">double hits</a>.</li>
 </ul>
@@ -147,7 +148,7 @@
 <h2><a name="list"></a>Organize your exercises</h2>
 <p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a pack to improve the hi-hat, or one folder for each band. You can change the packs of eProDrums too: the original ones are always in the menu.</p>
 <ul>
-<li><b>New Folder</b> adds a folder in the selected one. Click on the empty part of the list, or right-click, to choose another place.</li>
+<li>Right-click on a folder, then <b>New Folder</b>, to add a folder in it. To add it at the first level, choose <b>New Root Folder</b> on a folder of the first level, or right-click on the empty part of the list.</li>
 <li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift. The files of your scores can be dropped from the file explorer directly into a folder.</li>
 <li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the pack (<b>Del</b>). Your files are never deleted.</li>
 <li>A mistake? <b>Ctrl+Z</b> cancels the last change in the folders, <b>Ctrl+Y</b> does it again: an exercise which was removed comes back at its place.</li>
@@ -174,7 +175,7 @@
 </ul>
 
 <h2><a name="lilypond"></a>Use your own scores</h2>
-<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop one or several files on the main window. They are added to the <a href="#list">pack</a>. The repeats, the D.S. and the codas are played in the right order.</p>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Add Scores...</b>, or drop one or several files on the main window. They are added to the <a href="#list">pack</a>. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
 <li>eProDrums is tested with LilyPond 2.24 and 2.26. If yours can't draw a score, the button <b>Use Another LilyPond...</b> is under the error: download the right version, or choose another one. Yours stays on your computer.</li>
@@ -201,7 +202,7 @@
 <p>A <b>ghost note</b> is a very soft hit. It is a small slash on the snare, and a note in parentheses on the other pads. The result checks that it is <a href="#force">soft</a>, and not removed by your settings. An <b>accent</b> is written with <code>sn-&gt;</code>. If you have set a limit in the tab <a href="crashes-flams-ghosts.html">Ghost notes</a>, the soft hits are removed on purpose: these notes are then red. <code>\ghost</code> is a command of eProDrums: LilyPond alone does not know it. If your file has its own one, it is kept.</p>
 
 <h2><a name="save"></a>Keep a result</h2>
-<p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Open...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
+<p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Add Scores...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
 
 <h2><a name="assistant"></a>Connect an assistant</h2>
 <p>An assistant like Claude, ChatGPT or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
@@ -224,6 +225,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
 <li>"Show me how a flam is written." It shows a score without changing your pack. <b>Add to the Pack</b>, above the score, keeps it.</li>
 <li>"Prepare a pack of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
+<li>"Be my drum teacher." It looks at your results, chooses the next exercise or writes one for you, waits until you have played it, then tells you what to improve.</li>
 <li>"What did I work on this month, and which pad must I improve?" It reads your <a href="#statistics">statistics</a>.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>

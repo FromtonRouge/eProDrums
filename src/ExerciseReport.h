@@ -133,6 +133,9 @@ public:
 	/// @return Tempo to play now after this result of the whole exercise
 	static int getNextTempo(const ExerciseGoal& goal, const Played& played);
 
+	/// @return Tempo to play now if this one is too easy: some steps are skipped until the goal, then there is no limit. 0 if it is not too easy
+	static int getFasterTempo(const ExerciseGoal& goal, const Played& played);
+
 	/// @return Measure of the drawing, from 0
 	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
 
@@ -157,6 +160,7 @@ public:
 	int						workTempo;
 	int						againTempo;		///< For the whole exercise, 0: the one of the user
 	int						againPassCount;	///< 0: the one of the user
+	int						fasterTempo;	///< For the whole exercise if it is too easy, 0 if it is not
 	Next					next;			///< Best thing to do now
 
 private:

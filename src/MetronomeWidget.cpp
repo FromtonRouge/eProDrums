@@ -114,7 +114,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 		_pComboBoxPause->addItem(tr("%1 s").arg(pause), pause);
 	}
 	_pComboBoxPause->setCurrentIndex(_pComboBoxPause->findData(int(_tapTempo.getPause())));
-	_pComboBoxPause->installEventFilter(this);
 	QPushButton* pButtonReset = new QPushButton(tr("Reset"), _pTapPanel);
 	pButtonReset->setObjectName("pushButtonTapReset");
 	pButtonReset->setToolTip(tr("Forget the taps (Escape)"));
@@ -262,7 +261,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 		pSpinBox->setValue(value);
 		pSpinBox->setKeyboardTracking(false);
 		pSpinBox->setToolTip(toolTip);
-		pSpinBox->installEventFilter(this);
 		connect(pSpinBox, SIGNAL(valueChanged(int)), this, SLOT(onChanged()));
 		return pSpinBox;
 	};
@@ -342,11 +340,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	showPattern();
 	onRunning(pMetronome->isRunning());
 
-	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pSliderBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pComboBoxDivision, _pSliderVolume, _pComboBoxMuting, _pComboBoxClock, _pSpinBoxDelay})
-	{
-		pWidget->installEventFilter(this);
-	}
-
 	connect(_pButtonPlay, SIGNAL(toggled(bool)), pMetronome, SLOT(setRunning(bool)));
 	connect(pMetronome, SIGNAL(signalRunning(bool)), this, SLOT(onRunning(bool)));
 	connect(pMetronome, SIGNAL(signalTempo(double)), this, SLOT(onTempo(double)));
@@ -377,11 +370,6 @@ MetronomeWidget::~MetronomeWidget()
 
 bool MetronomeWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 {
-	if (pEvent->type()==QEvent::Wheel && pObject!=_pPatternArea)
-	{
-		pEvent->ignore();
-		return true;
-	}
 	if (pObject==_pButtonTap && (pEvent->type()==QEvent::KeyPress || pEvent->type()==QEvent::ShortcutOverride))
 	{
 		const QKeyEvent* pKeyEvent = static_cast<QKeyEvent*>(pEvent);

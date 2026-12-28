@@ -360,6 +360,7 @@ private:
 	void openStatistics();
 	void work();
 	void playAgain();
+	void playFaster();	///< The exercise is too easy at this tempo
 	ExerciseReportView::Neighbor describeNeighbor(int id) const;
 	QString getNumber(const ExerciseList::Node* pNode) const;
 	void closeReport(bool state);
@@ -479,4 +480,7 @@ private:
 	int					_commandsWait;		///< The hits before this time are not commands
 	QElapsedTimer		_lastHit;
 	int					_lastPad;
+	int					_lastVelocity;
+	DrumCommand			_softCommand;
+	QTimer				_timerSoftCommand;	///< A soft hit is a command if no stronger one follows
 };

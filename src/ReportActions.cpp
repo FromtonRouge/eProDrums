@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ReportActions.h"
+#include "CenteredText.h"
 #include "Icons.h"
 
 #include <QtGui/QPainter>
@@ -65,9 +66,14 @@ namespace
 		rPainter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius-1, radius-1);
 		rPainter.setPen(Qt::NoPen);
 		rPainter.setBrush(pad.color);
-		rPainter.drawEllipse(QPointF(rect.left()+radius*0.9, rect.center().y()), radius*0.33, radius*0.33);
+		// The same margin on the left of the disc and on the right of the name
+		const double disc = radius*0.33;
+		const double space = radius*0.45;
+		const QRectF& bounds = QFontMetricsF(rPainter.font(), rPainter.device()).tightBoundingRect(pad.name);
+		const double left = rect.center().x()-(2*disc+space+bounds.width())/2;
+		rPainter.drawEllipse(QPointF(left+disc, rect.center().y()), disc, disc);
 		rPainter.setPen(text);
-		rPainter.drawText(rect.adjusted(radius*1.45, 0, -radius*0.6, 0), Qt::AlignCenter, pad.name);
+		CenteredText::draw(rPainter, left+2*disc+space-bounds.left(), rect.center().y(), pad.name);
 		rPainter.restore();
 	}
 }
@@ -106,17 +112,26 @@ protected:
 		const int size = getIconSize();
 		icon().paint(&painter, QRect(PADDING+2, (height()-size)/2, size, size));
 		const int textWidth = width()-getTextLeft()-getBadgeWidth()-PADDING;
-		const QRect textRect(getTextLeft(), PADDING, textWidth, height()-2*PADDING);
 		QFont titleFont = font();
 		titleFont.setBold(bSelected);
 		painter.setFont(titleFont);
 		painter.setPen(textColor);
-		painter.drawText(textRect, (hasDetail() ? Qt::AlignTop : Qt::AlignVCenter) | Qt::AlignLeft, painter.fontMetrics().elidedText(text(), Qt::ElideRight, textWidth));
+		const QString& title = painter.fontMetrics().elidedText(text(), Qt::ElideRight, textWidth);
 		if (hasDetail())
 		{
+			// As much place above the capitals of the title as under the baseline of the detail
+			const QFontMetricsF titleMetrics(titleFont, this);
+			const QFontMetricsF detailMetrics(getSmallFont(font()), this);
+			const double step = titleMetrics.descent()+detailMetrics.ascent();
+			const double baseline = (height()-titleMetrics.capHeight()-step)/2+titleMetrics.capHeight();
+			painter.drawText(QPointF(getTextLeft(), baseline), title);
 			painter.setFont(getSmallFont(font()));
 			painter.setPen(mix(window, textColor, 0.65));
-			painter.drawText(textRect, Qt::AlignBottom | Qt::AlignLeft, painter.fontMetrics().elidedText(detail, Qt::ElideRight, textWidth));
+			painter.drawText(QPointF(getTextLeft(), baseline+step), painter.fontMetrics().elidedText(detail, Qt::ElideRight, textWidth));
+		}
+		else
+		{
+			CenteredText::draw(painter, getTextLeft(), height()/2., title);
 		}
 		if (!bSelected)
 		{
@@ -131,7 +146,7 @@ protected:
 			painter.setBrush(Qt::NoBrush);
 			painter.drawEllipse(circle.adjusted(1, 1, -1, -1));
 			painter.setFont(titleFont);
-			painter.drawText(circle, Qt::AlignCenter, QString::number(commands.seconds));
+			CenteredText::draw(painter, circle, QString::number(commands.seconds));
 		}
 		else if (commands.state==Commands::READY && !commands.choose.name.isEmpty())
 		{
@@ -212,7 +227,7 @@ private:
 			pPainter->setBrush(color);
 			pPainter->drawEllipse(QPointF(metrics.height()*0.4, line/2.), metrics.height()*0.18, metrics.height()*0.18);
 			pPainter->setPen(color);
-			pPainter->drawText(QRect(x, y, width-x, line), Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(status, Qt::ElideRight, width-x));
+			CenteredText::draw(*pPainter, x, y+line/2., metrics.elidedText(status, Qt::ElideRight, width-x));
 		}
 		x += metrics.horizontalAdvance(status)+space;
 		const std::pair<const Commands::Pad*, QString> pads[] = {{&commands.up, tr("up")}, {&commands.down, tr("down")}, {&commands.choose, tr("choose")}, {&commands.cancel, tr("close")}};
@@ -241,9 +256,9 @@ private:
 			if (pPainter)
 			{
 				pPainter->setPen(palette().color(QPalette::WindowText));
-				drawChip(*pPainter, QRectF(x, y+1, chipWidth, line-3), *pad.first);
+				drawChip(*pPainter, QRectF(x, y+1.5, chipWidth, line-3), *pad.first);
 				pPainter->setPen(mix(palette().color(QPalette::Window), palette().color(QPalette::WindowText), 0.65));
-				pPainter->drawText(QRect(x+chipWidth+5, y, textWidth+2, line), Qt::AlignLeft | Qt::AlignVCenter, pad.second);
+				CenteredText::draw(*pPainter, x+chipWidth+5, y+line/2., pad.second);
 			}
 			x += chipWidth+5+textWidth+space;
 		}
@@ -263,7 +278,7 @@ ReportActions::ReportActions(QWidget* pParent): QWidget(pParent),
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->setContentsMargins(0, 0, 0, 0);
 	pLayout->setSpacing(SPACE);
-	const std::pair<const char*, Icons::Type> NAMES[ACTION_COUNT] = {{"buttonReportAgain", Icons::PLAY}, {"buttonReportWork", Icons::SESSION_REPLAY},
+	const std::pair<const char*, Icons::Type> NAMES[ACTION_COUNT] = {{"buttonReportAgain", Icons::PLAY}, {"buttonReportFaster", Icons::METRONOME}, {"buttonReportWork", Icons::SESSION_REPLAY},
 			{"buttonReportNext", Icons::NEXT}, {"buttonReportPrevious", Icons::PREVIOUS}};
 	for (int i=0; i<ACTION_COUNT; ++i)
 	{

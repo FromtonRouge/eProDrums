@@ -68,6 +68,7 @@ namespace Icons
 		PREVIOUS,
 		NEXT,
 		WAIT,
+		PACK,
 		TYPE_COUNT
 	};
 

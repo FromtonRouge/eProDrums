@@ -53,7 +53,6 @@ CommandPadsDlg::CommandPadsDlg(Exercises& rExercises, QWidget* pParent): QDialog
 			pixmap.fill(QColor(Pad::getDefaultColor(Pad::Type(padType))));
 			pComboBox->addItem(QIcon(pixmap), Exercises::getCommandPadName(padType), padType);
 		}
-		pComboBox->installEventFilter(this);
 		connect(pComboBox, &QComboBox::activated, this, [this, i, pComboBox]()
 		{
 			_rExercises.setPad(Exercises::DrumCommand(i), pComboBox->currentData().toInt());
@@ -92,14 +91,4 @@ void CommandPadsDlg::updateControls()
 		const QSignalBlocker blocker(_comboBoxes[i]);
 		_comboBoxes[i]->setCurrentIndex(_comboBoxes[i]->findData(_rExercises.getPad(Exercises::DrumCommand(i))));
 	}
-}
-
-bool CommandPadsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
-{
-	if (pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore();
-		return true;
-	}
-	return QDialog::eventFilter(pObject, pEvent);
 }

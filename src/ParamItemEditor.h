@@ -39,28 +39,6 @@ class QPushButton;
 class QHBoxLayout;
 
 /**
- * Slider that forward wheel events to the parent.
- * (we don't want to modify the value of the slider
- * when the user want to scroll with the wheel)
- */
-class Slider : public QSlider
-{
-	Q_OBJECT
-
-public:
-	Slider(Qt::Orientation orientation, QWidget* pParent=NULL):QSlider(orientation, pParent) {}
-
-protected:
-	virtual void wheelEvent(QWheelEvent* event)
-	{
-		if (QWidget* p = parentWidget())
-		{
-			QCoreApplication::sendEvent(p, event);
-		}
-	}
-};
-
-/**
  * Parameter Editor used in ParamItemDelegate.
  */
 class ParamItemEditor : public QWidget
@@ -82,7 +60,6 @@ protected:
 	/**
 	 * Same rule as the Slider: the wheel scrolls the view, it never changes a value.
 	 */
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
 
 private slots:
 	void onCheckBoxValueChanged(int);
@@ -103,8 +80,8 @@ private:
 	QCheckBox*			_pCheckBox;
 	QSpinBox*			_pSpinBox;
 	QDoubleSpinBox*		_pDoubleSpinBox;
-	Slider*				_pSlider;
-	Slider*				_pDoubleSlider;
+	QSlider*				_pSlider;
+	QSlider*				_pDoubleSlider;
 	QLineEdit*			_pLineEdit;
 	QComboBox*			_pComboBox;
 	QPushButton*		_pPushButton;

@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ScoreView.h"
+#include "CenteredText.h"
 #include "ExerciseReportView.h"
 #include "Icons.h"
 
@@ -597,11 +598,10 @@ std::pair<QString, QString> ScoreView::getCounters(const ExercisePlayer::Positio
 		counters.first = passCount>0 ? QString("%1/%2").arg(position.pass+1).arg(passCount) : QString::number(position.pass+1);
 	}
 	const std::pair<int, int>& measures = getPlayedMeasures();
-	const Score& score = _pPlayer->getScore();
-	const Score::Visit& visit = score.getVisit(score.findMeasure(position.moment), measures.first, measures.second);
-	if (visit.count>1)
+	const Score::Round& round = _pPlayer->getScore().getRound(position.moment, measures.first, measures.second);
+	if (round.count>1)
 	{
-		counters.second = QString("%1/%2").arg(visit.number).arg(visit.count);
+		counters.second = QString("%1/%2").arg(round.number).arg(round.count);
 	}
 	return counters;
 }
@@ -1091,7 +1091,7 @@ void ScoreView::drawCounters(QPainter& rPainter, const QRectF& cursor, const Exe
 			rPainter.setBrush(bPlain ? QColor(Qt::white) : COLOR_CURSOR);
 			rPainter.drawRoundedRect(rect, 5, 5);
 			rPainter.setPen(bPlain ? COLOR_CURSOR : QColor(Qt::white));
-			rPainter.drawText(rect, Qt::AlignCenter, text);
+			CenteredText::draw(rPainter, rect, text);
 			rect.moveLeft(rect.right());
 		}
 	}

@@ -47,7 +47,9 @@ set(EPRODRUMS_HEADERS
     DoubleHitLearnDlg.h
     ExerciseList.h
     ExercisePlayer.h
+    CenteredText.h
     ExerciseReport.h
+    FieldFilter.h
     ExerciseReportView.h
     ReportActions.h
     CommandPadsDlg.h
@@ -186,6 +188,7 @@ set(EPRODRUMS_SOURCES
     ExerciseList.cpp
     ExercisePlayer.cpp
     ExerciseReport.cpp
+    FieldFilter.cpp
     ExerciseReportView.cpp
     ReportActions.cpp
     CommandPadsDlg.cpp

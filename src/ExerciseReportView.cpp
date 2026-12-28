@@ -283,6 +283,7 @@ private:
 ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_bReady(false),
 	_bAttempts(false),
+	_bReached(false),
 	_bTab(false),
 	_tabTempo(0)
 {
@@ -373,6 +374,9 @@ ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 		{
 		case ReportActions::AGAIN:
 			emit signalAgain();
+			break;
+		case ReportActions::FASTER:
+			emit signalFaster();
 			break;
 		case ReportActions::WORK:
 			emit signalWork();
@@ -497,6 +501,7 @@ void ExerciseReportView::showReport(const ExerciseReport& report, const std::vec
 	_pLabelErrors->setVisible(!report.errors.isEmpty());
 	_pAttemptChart->setAttempts(attempts, report.goal);
 	_bAttempts = !attempts.empty();
+	_bReached = std::any_of(attempts.begin(), attempts.end(), [&report](const Statistics::Attempt& attempt) {return ExerciseReport::getGrade(report.goal, attempt.played)==ExerciseReport::DONE;});
 	_pAttempts->setVisible(_bAttempts);
 	_pLabelAdvice->setText(tr("<b>Advice:</b> %1").arg(report.advice.join(" ").toHtmlEscaped()));
 	updateButtons();
@@ -576,13 +581,16 @@ void ExerciseReportView::updateButtons()
 		again += tr(", x %1").arg(_report.againPassCount);
 	}
 	_pActions->setAction(ReportActions::AGAIN, isAgainVisible(), again, detail);
+	const bool bFaster = !_bReady && _report.fasterTempo>0;
+	_pActions->setAction(ReportActions::FASTER, bFaster, bFaster ? tr("Play Faster at %1 bpm").arg(_report.fasterTempo) : QString(),
+			bFaster ? (_report.goal.tempo>0 && _report.fasterTempo>_report.goal.tempo+0.5 ? tr("faster than the goal") : getTempoText(_report.fasterTempo, _report.goal)) : QString());
 
 	const bool bPads = getCommands().state!=ReportActions::Commands::OFF;
 	const auto getDetail = [](const Neighbor& neighbor, const QString& state)
 	{
 		return neighbor.number.isEmpty() || state.isEmpty() ? neighbor.number+state : neighbor.number+QString::fromUtf8(" \xC2\xB7 ")+state;
 	};
-	const bool bLeft = !_bReady && !_report.bPractice && _report.bHits && _report.grade!=ExerciseReport::DONE;
+	const bool bLeft = !_bReady && !_report.bPractice && _report.bHits && _report.grade!=ExerciseReport::DONE && !_bReached;
 	_pActions->setAction(ReportActions::NEXT, (!_bTab || bPads) && !_next.title.isEmpty(), tr("Next Exercise"), getDetail(_next, bLeft ? tr("the goal is not reached yet") : _next.title), _next.title);
 	_pActions->setAction(ReportActions::PREVIOUS, (!_bTab || bPads) && !_previous.title.isEmpty(), tr("Previous Exercise"), getDetail(_previous, _previous.state), _previous.title);
 	_pActions->setBest(_report.next==ExerciseReport::NEXT_WORK ? ReportActions::WORK : _report.next==ExerciseReport::NEXT_EXERCISE ? ReportActions::NEXT : ReportActions::AGAIN);

@@ -95,6 +95,11 @@ signals:
 	void signalCommandPads();
 
 public:
+	static const int TEMPO_STEP = 5;
+
+	/// @return Button beside the tempo, to change it by this step
+	static QPushButton* createTempoButton(QSpinBox* pTempo, int step);
+
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
 	virtual ~ExercisesWidget();
 
@@ -204,7 +209,6 @@ private:
 	ExercisePlayer*	_pPlayer;
 	ExerciseTree*	_pTree;
 	QLabel*			_pLabelList;
-	QPushButton*	_pButtonFolder;
 	QPushButton*	_pButtonList;
 	QToolButton*	_pButtonFold;
 	QWidget*		_pDescription;
@@ -240,6 +244,8 @@ private:
 	QTimer			_timerDrawing;		///< Hides the result
 	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
+	QPushButton*	_pButtonSlower;
+	QPushButton*	_pButtonFaster;
 	QSpinBox*		_pSpinBoxRepeat;
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
