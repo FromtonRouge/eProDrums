@@ -26,6 +26,7 @@
 #include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QSysInfo>
+#include <QtCore/QVersionNumber>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtWidgets/QFileDialog>
@@ -62,15 +63,23 @@ QString LilypondDlg::getArchiveName()
 #endif
 }
 
-LilypondDlg::LilypondDlg(QWidget* pParent): QDialog(pParent),
+bool LilypondDlg::isOld(const QString& program)
+{
+	return QVersionNumber::fromString(Lilypond::getVersion(program))<QVersionNumber::fromString(QString(VERSION));
+}
+
+LilypondDlg::LilypondDlg(QWidget* pParent, const QString& used): QDialog(pParent),
 	_pNetwork(new QNetworkAccessManager(this)),
 	_pReply(nullptr),
 	_pProcess(nullptr)
 {
 	setWindowTitle(tr("LilyPond"));
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
-	_pLabel = new QLabel(tr("LilyPond is needed to draw this score. It is a free program, and it is not on this computer.\n\n"
-			"eProDrums can download LilyPond %1 (about %2 MB) from gitlab.com, the site of its authors. It is only used by eProDrums and nothing is installed.").arg(VERSION).arg(SIZE), this);
+	const QString reason = used.isEmpty() ? tr("LilyPond is needed to draw this score. It is a free program, and it is not on this computer.")
+			: tr("eProDrums draws the scores with this LilyPond %1:\n%2\n\nAnother version can be used instead. The current one stays on your computer.").arg(Lilypond::getVersion(used), QDir::toNativeSeparators(used));
+	_pLabel = new QLabel(reason+"\n\n"+tr("eProDrums can download LilyPond %1 (about %2 MB) from gitlab.com, the site of its authors. "
+			"It is only used by eProDrums and nothing is installed.").arg(VERSION).arg(SIZE), this);
+	_pLabel->setObjectName("labelLilypond");
 	_pLabel->setWordWrap(true);
 	_pLabel->setMinimumWidth(440);
 	pLayout->addWidget(_pLabel);
@@ -83,7 +92,7 @@ LilypondDlg::LilypondDlg(QWidget* pParent): QDialog(pParent),
 	_pButtonDownload->setObjectName("buttonDownload");
 	_pButtonDownload->setIcon(Icons::get(Icons::MOVE_DOWN));
 	_pButtonDownload->setEnabled(!getArchiveName().isEmpty());
-	_pButtonChoose = new QPushButton(tr("I Already Have It..."), this);
+	_pButtonChoose = new QPushButton(used.isEmpty() ? tr("I Already Have It...") : tr("Choose Another One..."), this);
 	_pButtonChoose->setObjectName("buttonChoose");
 	_pButtonChoose->setIcon(Icons::get(Icons::OPEN));
 	QPushButton* pButtonCancel = new QPushButton(tr("Cancel"), this);

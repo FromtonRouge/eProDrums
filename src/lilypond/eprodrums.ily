@@ -28,6 +28,8 @@
    (newline epd-port)
    (force-output epd-port))
 #(define (epd-main moment) (exact->inexact (ly:moment-main moment)))
+%% Another name before LilyPond 2.26
+#(define epd-duration-moment (if (defined? 'ly:duration->moment) ly:duration->moment ly:duration-length))
 #(define (epd-now context) (epd-main (ly:context-current-moment context)))
 #(define (epd-set-id! grob id)
    (ly:grob-set-property! grob 'output-attributes (list (cons 'id id))))
@@ -154,6 +156,7 @@ ghost = #(define-music-function (music) (ly:music?)
 
 #(define (epd-engraver context)
    (let ((first #t)
+         (signature #f)        ; Before LilyPond 2.26 only
          (hihat-state 'closed) ; Before this moment
          (states '())          ; Of the notes of this moment
          (closed-signs '())
@@ -182,8 +185,13 @@ ghost = #(define-music-function (music) (ly:music?)
               (unit (ly:event-property event 'tempo-unit)))
           (if (and (ly:duration? unit) (or (number? count) (pair? count)))
               (epd-print "tempo" (epd-now context)
-                         (exact->inexact (* 4 (if (pair? count) (car count) count) (ly:moment-main (ly:duration->moment unit)))))))))
+                         (exact->inexact (* 4 (if (pair? count) (car count) count) (ly:moment-main (epd-duration-moment unit)))))))))
       ((process-music engraver)
+       ;; There is no event for \time before LilyPond 2.26
+       (let ((fraction (if (ly:version? >= '(2 26 0)) #f (ly:context-property context 'timeSignatureFraction))))
+         (if (and (pair? fraction) (not (equal? fraction signature)))
+             (epd-print "signature" (epd-now context) (car fraction) (cdr fraction)))
+         (set! signature fraction))
        (if first
            (let ((position (ly:context-property context 'measurePosition ZERO-MOMENT)))
              (set! first #f)
@@ -221,6 +229,13 @@ ghost = #(define-music-function (music) (ly:music?)
        (set! closed-signs '())
        (set! text? #f)))))
 
+%% The notation of Norman Weinberg is not complete before LilyPond 2.26: same scores with all the versions
+#(define epd-old-weinberg
+   '((halfopenhihat cross halfopen 5)
+     (himidtom () #f 3)
+     (lowtom () #f 0)
+     (splashhihat cross open -5)))
+
 %% The left foot of a double pedal (bda) is under the right one (bd). The crash cymbals are above the hi-hat: the usual one (cymc), then the two other ones. The other notations are kept for the instruments that this one
 %% does not have
 #(define epd-style-table
@@ -231,6 +246,7 @@ ghost = #(define-music-function (music) (ly:music?)
                 (cond ((hash-table? weinberg) (hash-table->alist weinberg))
                       ((pair? weinberg) weinberg)
                       (else '()))
+                (if (ly:version? >= '(2 26 0)) '() epd-old-weinberg)
                 '((acousticbassdrum default #f -4)
                   (crashcymbala cross #f 7)
                   (crashcymbalb cross #f 8))))
@@ -352,9 +368,21 @@ ghost = #(define-music-function (music) (ly:music?)
 
 %% What the player must do, under the title. The value is written by eProDrums at the end of this file
 #(define epd-instructions "")
+%% \wordwrap-string loses letters after the accents before LilyPond 2.26
+%% @return The words of each paragraph
+#(define (epd-split text)
+   (let loop ((lines (string-split text #\newline)) (words '()) (paragraphs '()))
+     (let ((add (lambda () (if (null? words) paragraphs (cons words paragraphs)))))
+       (if (null? lines)
+           (reverse (add))
+           (let ((next (string-tokenize (car lines))))
+             (if (null? next)
+                 (loop (cdr lines) '() (add))
+                 (loop (cdr lines) (append words next) paragraphs)))))))
+
 #(define (epd-add-instructions)
    (if (not (string-null? epd-instructions))
-       (let ((text (make-override-markup '(line-width . 100) (make-small-markup (make-wordwrap-string-markup epd-instructions)))))
+       (let ((text (make-override-markup '(line-width . 100) (make-small-markup (make-column-markup (append-map make-wordwrap-lines-markup-list (epd-split epd-instructions)))))))
          (ly:parser-define! 'toplevel-scores
                             (append (ly:parser-lookup 'toplevel-scores)
                                     (list (list (make-fill-line-markup (list (make-italic-markup text))))
@@ -389,4 +417,13 @@ ghost = #(define-music-function (music) (ly:music?)
   property-defaults.fonts.sans = \"LilyPond Sans Serif\"
   property-defaults.fonts.typewriter = \"LilyPond Monospace\"
 }
-"))
+")
+     (begin
+       ;; For the scores which change the size of the staff
+       (module-set! (resolve-module '(lily)) 'make-default-fonts-tree
+                    (lambda (factor) (make-pango-font-tree "LilyPond Serif" "LilyPond Sans Serif" "LilyPond Monospace" factor)))
+       (ly:parser-include-string "
+\\paper {
+  #(define fonts (make-default-fonts-tree (/ staff-height pt 20)))
+}
+")))

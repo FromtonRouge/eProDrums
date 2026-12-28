@@ -161,6 +161,10 @@ public:
 
 	/// @return false if it is not on this computer and if the user does not want to install it
 	bool findLilypond();
+
+	/// The user can replace the LilyPond which is used, for example if it is too old
+	/// @return false if they keep it
+	bool changeLilypond();
 	bool hasLilypond() const {return !_lilypond.getProgram().isEmpty();}
 
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
@@ -338,7 +342,8 @@ private:
 	void setDrumCommands(bool state);
 	void onDrumHit(const MidiMessage& message);
 	void showProgress(const QString& name);
-	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
+	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>(),
+			const QString& otherButton=QString(), const std::function<void()>& otherAction=std::function<void()>());
 	void finishSelection(const QString& error);
 	void cancelSelection(const QString& reason, bool bContinue=false);
 	void drawCurrent();
@@ -418,6 +423,7 @@ private:
 	Callback			_selectionCallback;
 	QString				_message;		///< In the place of the score
 	std::function<void()> _messageAction;
+	std::function<void()> _otherAction;
 	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;

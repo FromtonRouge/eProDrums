@@ -89,7 +89,7 @@ struct FakeLilypond
 		const QByteArray text = source.readAll();
 		if (text.contains("sn4 error"))
 		{
-			std::cout << "score.ly:1:1: error: this is not music" << std::endl;
+			std::cout << "score.ly:1:1: error: this is not music\nsn4 } }\nUnbound variable: ly:unknown" << std::endl;
 			return EXIT_FAILURE;
 		}
 		if (text.contains("sn4 crash") && !QFile::exists("crash.txt"))

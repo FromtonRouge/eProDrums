@@ -25,8 +25,10 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QVersionNumber>
 
 namespace
 {
@@ -92,10 +94,11 @@ namespace
 	/// @param dir Temporary folder, not interesting for the user
 	QString getErrors(const QString& output, const QString& dir)
 	{
+		static const QRegularExpression REASON("^(Unbound variable|Wrong type|Wrong number)"); // After "Guile signaled an error"
 		QStringList errors;
 		for (const QString& line : output.split('\n'))
 		{
-			if (line.contains("error:", Qt::CaseInsensitive) && errors.size()<MAX_ERRORS)
+			if ((line.contains("error:", Qt::CaseInsensitive) || line.contains(REASON)) && errors.size()<MAX_ERRORS)
 			{
 				errors << line.trimmed().remove(dir+'/', Qt::CaseInsensitive);
 			}
@@ -150,6 +153,12 @@ QString Lilypond::getProgram() const
 		}
 	}
 	return path;
+}
+
+QString Lilypond::getVersion(const QString& program)
+{
+	const QString& version = SvgText::findFontDir(program).section('/', -3, -3); // share/lilypond/<version>/fonts/otf
+	return QVersionNumber::fromString(version).segmentCount()>1 ? version : QString();
 }
 
 QString Lilypond::getCancelText()

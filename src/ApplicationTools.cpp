@@ -3136,11 +3136,12 @@ void ApplicationTools::addViewTools()
 		[this](const QJsonObject& arguments, const Reply& reply) {takeScreenshot(arguments, reply);});
 
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), and the double hits with the button Learn of settings_triggers. "
+		"change_lilypond: if the LilyPond of the user is too old to draw a score. "
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"window", choice({"learn_hihat", "learn_flams", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "help", "about"})},
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "help", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
 
@@ -3304,6 +3305,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"save_exercise_pack_as", [pExercises]() {emit pExercises->signalSaveListAs();}},
 		{"save_exercise_result", [pExercises]() {emit pExercises->signalSave();}},
 		{"print_score", [pExercises]() {emit pExercises->signalPrint();}},
+		{"change_lilypond", [this]() {_pExercises->changeLilypond();}},
 		{"help", [pWindow]() {pWindow->on_actionAssistant_triggered();}},
 		{"about", [pWindow]() {pWindow->on_actionAbout_triggered();}}
 	};

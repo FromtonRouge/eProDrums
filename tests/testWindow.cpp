@@ -3918,6 +3918,34 @@ TEST(exercisewindow, "an exercise is drawn when it is opened")
 	CHECK(calls.value(0).contains("system") && calls.value(0).contains("someone you trust") && pButton->text()=="Draw This Score");
 	pButton->click();
 	CHECK(wait(ExercisePlayer::READY) && pButton->isHidden());
+
+	// LilyPond can be too old: the user is not blocked
+	rExercises.select(getId("error"), onShown);
+	CHECK(wait(ExercisePlayer::EMPTY));
+	QPushButton* pOther = bench.pWindow->findChild<QPushButton*>("buttonScoreMessageOther");
+	CHECK(!pOther->isHidden() && pOther->text()=="Use Another LilyPond..." && !pOther->geometry().intersects(pButton->geometry()));
+	const auto answer = [pOther](bool bChanged)
+	{
+		QString text;
+		Test::isDialogExpected() = true;
+		onNextWindow([&text, bChanged](QWidget* pDialog)
+		{
+			text = pDialog->findChild<QLabel*>("labelLilypond")->text();
+			static_cast<QDialog*>(pDialog)->done(bChanged ? QDialog::Accepted : QDialog::Rejected);
+		});
+		pOther->click();
+		Test::isDialogExpected() = false;
+		return text;
+	};
+	const QVariant program = QSettings().value("LilypondProgram");
+	CHECK(answer(false).contains("Another version can be used"));
+	CHECK_EQUAL(rExercises.getState()["exercise_state"].toString().toStdString(), "not drawn");
+	CHECK(QSettings().value("LilypondProgram")==program && !pOther->isHidden());
+	answer(true); // The score is drawn again at once
+	const QString state = rExercises.getState()["exercise_state"].toString();
+	QSettings().setValue("LilypondProgram", program);
+	CHECK(state=="being drawn" || (Lilypond().getProgram().isEmpty() && state=="not drawn"));
+	CHECK(wait(ExercisePlayer::EMPTY));
 }
 
 TEST(exercisewindow, "without LilyPond, only the exercises already drawn are shown")

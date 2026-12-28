@@ -47,6 +47,7 @@ class ScoreView : public QAbstractScrollArea
 signals:
 	/// See setMessage()
 	void signalButton();
+	void signalOtherButton();
 
 	/// The score must be added to the list, see setAddVisible()
 	void signalAdd();
@@ -79,7 +80,7 @@ public:
 	/// Displayed only if there is no score
 	/// @param text Empty for the default one
 	/// @param button Under the text, empty if there is none
-	void setMessage(const QString& text, const QString& button);
+	void setMessage(const QString& text, const QString& button, const QString& otherButton);
 
 	/// A score is being drawn: in the center, with the time and a button to cancel, even if there is a score
 	/// @param text Empty when it is finished
@@ -174,6 +175,7 @@ private:
 	ExercisePlayer*					_pPlayer;
 	QString							_message;
 	QPushButton*					_pButton;
+	QPushButton*					_pOtherButton;
 	QFrame*							_pProgress;
 	QLabel*							_pLabelProgress;
 	QLabel*							_pLabelElapsed;

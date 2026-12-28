@@ -383,6 +383,13 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		{
 			action();
 		}
+	});	connect(_pView, &ScoreView::signalOtherButton, this, [this]()
+	{
+		const std::function<void()> action = _otherAction;
+		if (action)
+		{
+			action();
+		}
 	});
 	connect(_pView, &ScoreView::signalCancel, this, &Exercises::cancelScore);
 	connect(_pView, &ScoreView::signalSelectionChanged, this, &Exercises::updateSelection);
@@ -760,12 +767,13 @@ void Exercises::removeCurrent(const QString& reason)
 }
 
 /// In the place of the score
-void Exercises::setMessage(const QString& text, const QString& button, const std::function<void()>& action)
+void Exercises::setMessage(const QString& text, const QString& button, const std::function<void()>& action, const QString& otherButton, const std::function<void()>& otherAction)
 {
 	_message = text;
 	_messageAction = action;
+	_otherAction = otherAction;
 	_pView->showProgress(QString());
-	_pView->setMessage(text, button);
+	_pView->setMessage(text, button, otherButton);
 }
 
 void Exercises::showProgress(const QString& name)
@@ -888,7 +896,7 @@ void Exercises::onDrawn(const Score& score, const QString& error)
 {
 	if (!error.isEmpty())
 	{
-		setMessage(tr("LilyPond can't draw this score:\n\n%1").arg(error), tr("Try Again"), [this]()
+		const auto tryAgain = [this]()
 		{
 			if (isSourceChanged()) // The user has corrected the file
 			{
@@ -897,6 +905,16 @@ void Exercises::onDrawn(const Score& score, const QString& error)
 			else
 			{
 				drawCurrent();
+			}
+		};
+		const QString& program = _lilypond.getProgram();
+		const bool bOld = !program.isEmpty() && LilypondDlg::isOld(program);
+		const QString name = "LilyPond "+(bOld ? Lilypond::getVersion(program) : QString());
+		setMessage(tr("%1 can't draw this score:\n\n%2").arg(name.trimmed(), error), tr("Try Again"), tryAgain, bOld ? tr("Use Another LilyPond...") : QString(), [this, tryAgain]()
+		{
+			if (changeLilypond())
+			{
+				tryAgain();
 			}
 		});
 		finishSelection(_message);
@@ -1544,24 +1562,26 @@ void Exercises::drawNext()
 
 bool Exercises::findLilypond()
 {
-	if (!_lilypond.getProgram().isEmpty())
-	{
-		return true;
-	}
+	return !_lilypond.getProgram().isEmpty() || changeLilypond();
+}
+
+bool Exercises::changeLilypond()
+{
 	if (_bDialog)
 	{
 		return false;
 	}
 	_bDialog = true;
-	LilypondDlg dialog(_pParent);
-	if (dialog.exec()==QDialog::Accepted)
+	LilypondDlg dialog(_pParent, _lilypond.getProgram());
+	const bool bChanged = dialog.exec()==QDialog::Accepted;
+	if (bChanged)
 	{
 		_environment.pSettings->setValue(KEY_PROGRAM, dialog.getProgram());
 		_lilypond.setProgram(dialog.getProgram());
 		_folderLilypond.setProgram(dialog.getProgram());
 	}
 	_bDialog = false;
-	return !_lilypond.getProgram().isEmpty();
+	return bChanged && !_lilypond.getProgram().isEmpty();
 }
 
 void Exercises::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Target& target, const Callback& callback)

@@ -27,6 +27,7 @@
 #include "FakeLilypond.h"
 #include "HiHatPedalElement.h"
 #include "Lilypond.h"
+#include "LilypondDlg.h"
 #include "PortMidiLibrary.h"
 #include "Score.h"
 #include "ScoreCache.h"
@@ -308,7 +309,29 @@ TEST(exercise, "LilyPond draws a score")
 	CHECK_EQUAL(error.toStdString(), "");
 	CHECK(!score.isEmpty());
 	score = draw("sn4 error", error);
-	CHECK(score.isEmpty() && error.contains("this is not music"));
+	CHECK(score.isEmpty());
+	CHECK_EQUAL(error.toStdString(), "score.ly:1:1: error: this is not music\nUnbound variable: ly:unknown");
+}
+
+TEST(exercise, "the version of LilyPond is known, and an old one can be replaced")
+{
+	QTemporaryDir dir;
+	const auto create = [&dir](const QString& version)
+	{
+		const QDir folder(dir.filePath("lilypond-"+version));
+		CHECK(folder.mkpath("bin") && folder.mkpath("share/lilypond/"+version+"/fonts/otf"));
+		QFile program(folder.filePath("bin/lilypond"));
+		CHECK(program.open(QIODevice::WriteOnly));
+		return program.fileName();
+	};
+	const QString old = create("2.24.0");
+	CHECK_EQUAL(Lilypond::getVersion(old).toStdString(), "2.24.0");
+	CHECK(LilypondDlg::isOld(old));
+	CHECK(LilypondDlg::isOld(create("2.9.1")));
+	CHECK(!LilypondDlg::isOld(create("2.26.0")));
+	CHECK(!LilypondDlg::isOld(create("2.27.3")));
+	CHECK(Lilypond::getVersion(create("current")).isEmpty());
+	CHECK(Lilypond::getVersion(dir.filePath("nothing")).isEmpty());
 }
 
 TEST(exercise, "a flam is two hits")

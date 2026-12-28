@@ -69,6 +69,7 @@ namespace
 ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScrollArea(pParent),
 	_pPlayer(pPlayer),
 	_pButton(new QPushButton(viewport())),
+	_pOtherButton(new QPushButton(viewport())),
 	_pAdd(new QFrame(this)),
 	_bAdd(false),
 	_pReport(new ExerciseReportView(this)),
@@ -89,6 +90,9 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_pButton->setObjectName("buttonScoreMessage");
 	_pButton->hide();
 	connect(_pButton, &QPushButton::clicked, this, &ScoreView::signalButton);
+	_pOtherButton->setObjectName("buttonScoreMessageOther");
+	_pOtherButton->hide();
+	connect(_pOtherButton, &QPushButton::clicked, this, &ScoreView::signalOtherButton);
 	setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	viewport()->setMouseTracking(true);
 	createProgress();
@@ -264,10 +268,11 @@ void ScoreView::showBar(int bar)
 	}
 }
 
-void ScoreView::setMessage(const QString& text, const QString& button)
+void ScoreView::setMessage(const QString& text, const QString& button, const QString& otherButton)
 {
 	_message = text;
 	_pButton->setText(button);
+	_pOtherButton->setText(otherButton);
 	updateButton();
 	viewport()->update();
 }
@@ -313,6 +318,9 @@ void ScoreView::updateButton()
 	_pButton->setVisible(!_pRenderer && !_pButton->text().isEmpty());
 	_pButton->adjustSize();
 	_pButton->move((viewport()->width()-_pButton->width())/2, viewport()->height()*2/3);
+	_pOtherButton->setVisible(!_pRenderer && !_pOtherButton->text().isEmpty());
+	_pOtherButton->adjustSize();
+	_pOtherButton->move((viewport()->width()-_pOtherButton->width())/2, _pButton->geometry().bottom()+MARGIN/2);
 	_pProgress->setFixedWidth(std::min(PROGRESS_WIDTH, std::max(100, viewport()->width()-2*MARGIN)));
 	_pProgress->resize(_pProgress->width(), _pProgress->layout()->totalHeightForWidth(_pProgress->width()));
 	_pProgress->move((viewport()->width()-_pProgress->width())/2, std::max(0, (viewport()->height()-_pProgress->height())/2));
