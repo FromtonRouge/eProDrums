@@ -74,6 +74,9 @@ public:
 	/// @return true if the file is a score or a saved result
 	static bool isExerciseFile(const QString& path);
 
+	/// Starts the server for an assistant if the user has checked the box. All the tools must be added before
+	void startSavedServer();
+
 	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
 	void startServer(int port);
 
@@ -90,6 +93,10 @@ public:
 
 	/// For the assistant
 	QJsonObject getState() const;
+
+	/// Notes, instructions and duration of the current exercise
+	QJsonObject getScoreSummary() const;
+
 	static QJsonObject createSchema(const QJsonObject& properties, const QStringList& required=QStringList());
 
 	/// The assistant can change the settings without asking
@@ -160,7 +167,6 @@ private:
 	void enableServer(bool bEnabled, bool bShowError);
 
 	void addTools();
-	QJsonObject getScoreSummary() const;
 	QJsonObject getResult(const ExerciseTake& take, const Slot& slot, int buffer, bool bDetails) const;
 	void showExercise(const QJsonObject& arguments, const McpServer::Reply& reply);
 	void trySettings(const QJsonObject& arguments, const McpServer::Reply& reply);

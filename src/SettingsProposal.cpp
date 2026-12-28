@@ -87,7 +87,7 @@ QStringList SettingsProposal::getLines() const
 QString SettingsProposal::getText() const
 {
 	QString text = "<p>"+getLines().join("<br>")+"</p>";
-	if (count>0)
+	if (rightBefore>0 || rightAfter>0) // Nothing to say if nobody has played
 	{
 		text += "<p>"+QObject::tr("With the hits of the exercise: %1 right notes instead of %2, of %3.").arg(rightAfter).arg(rightBefore).arg(count)+"</p>";
 	}

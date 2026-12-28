@@ -146,7 +146,6 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(&_player, &ExercisePlayer::signalStateChanged, this, &Exercises::onStateChanged);
 
 	addTools();
-	enableServer(_environment.pSettings->value(KEY_ASSISTANT, false).toBool(), false);
 }
 
 Exercises::~Exercises()
@@ -677,6 +676,11 @@ void Exercises::apply(const SettingsProposal& proposal)
 	_environment.applySettings(proposal.pSlot, changes);
 }
 
+void Exercises::startSavedServer()
+{
+	enableServer(_environment.pSettings->value(KEY_ASSISTANT, false).toBool(), false);
+}
+
 void Exercises::startServer(int port)
 {
 	_port = port;
@@ -743,7 +747,7 @@ QJsonObject Exercises::getScoreSummary() const
 		notes[count.first] = count.second;
 	}
 	const double seconds = score.getMeasureCount()*score.getMeasureLength()*4*60/_pWidget->getTempo();
-	return QJsonObject{{"title", score.title}, {"tempo", _pWidget->getTempo()}, {"times", _pWidget->getRepeatCount()}, {"measures", score.getMeasureCount()},
+	return QJsonObject{{"title", score.title}, {"instructions", score.instructions}, {"tempo", _pWidget->getTempo()}, {"times", _pWidget->getRepeatCount()}, {"measures", score.getMeasureCount()},
 			{"seconds_each_time", round1(seconds)}, {"notes_each_time", notes}};
 }
 
@@ -756,6 +760,12 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	for (int status=ScoreMatcher::WRONG_HIHAT; status<ScoreMatcher::STATUS_COUNT; ++status)
 	{
 		object[ScoreMatcher::getStatusKey(ScoreMatcher::Status(status)).replace(' ', '_')] = report.counts[status];
+	}
+
+	if (hits.empty())
+	{
+		object["note"] = "The drum kit has sent nothing during the exercise: nobody has played, or the midi device is not the right one (see get_state).";
+		return object;
 	}
 
 	QJsonObject pads;
@@ -817,9 +827,16 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 			QJsonArray positionsAround;
 			for (int offset : PEDAL_TIMES)
 			{
-				positionsAround.append(QJsonObject{{"ms", offset}, {"position", getPedalPosition(pedal, (pHit ? pHit->time : int(expected.time))+offset)}});
+				const int pedalPosition = getPedalPosition(pedal, (pHit ? pHit->time : int(expected.time))+offset);
+				if (pedalPosition>=0) // Known only after the first movement
+				{
+					positionsAround.append(QJsonObject{{"ms", offset}, {"position", pedalPosition}});
+				}
 			}
-			error["pedal_around_hit"] = positionsAround;
+			if (!positionsAround.isEmpty())
+			{
+				error["pedal_around_hit"] = positionsAround;
+			}
 		}
 		errors.append(error);
 	}
@@ -864,7 +881,7 @@ void Exercises::addTools()
 	const QString CHANGES = "Values by key, see list_settings. For example {\"hihat.position.threshold\": 40}";
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
-		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\\\\\ { bd4 sn } >>\". "
+		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
 		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymca (left crash), cymcb (right crash), cymr (ride). "
 		"Flam: \\acciaccatura sn8 sn4. Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",

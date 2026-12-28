@@ -82,13 +82,15 @@ private:
 	typedef McpServer::Reply Reply;
 
 	Parameter::List getParameters() const;
-	void add(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const std::function<void(const QJsonObject&, const Reply&)>& handler);
+	/// @param bDestructive Can lose something without an undo
+	void add(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const std::function<void(const QJsonObject&, const Reply&)>& handler, bool bDestructive=false);
 	void addSettingTools();
 	void addDrumKitTools();
 	void addSessionTools();
 	void addPlayTools();
 	void addViewTools();
 	void addEvents();
+	void addPrompts();
 
 	QJsonObject getState() const;
 	QString getRefusal(const QString& name, bool bReadOnly) const;
@@ -152,6 +154,7 @@ private:
 	Exercises*					_pExercises;
 	std::vector<Waiter>			_waiters;
 	int							_lastWaiterId;
+	int							_undoRevision;	///< Changes with each command, undo or redo
 	QTimer						_updateTimer;
 	std::map<QString, QByteArray>	_snapshots;	///< By uri, for the assistants which follow it
 };

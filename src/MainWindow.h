@@ -116,9 +116,18 @@ protected:
 private:
 	void toLog(const std::string&);
 
-	/// @param bCopy The current configuration stays the same
-	void saveUserSettings(const std::string& szFilePath, bool bCopy=false);
+	/// The errors are shown to the user
+	void saveUserSettings(const std::string& szFilePath);
 	void loadUserSettings(const std::string& szFilePath);
+
+	/**
+	 * @param bCopy The current configuration stays the same
+	 * @return Error message, empty if the file is written
+	 */
+	QString writeUserSettings(const std::string& szFilePath, bool bCopy=false);
+
+	/// @return Error message, the current configuration does not change if the file can't be read
+	QString readUserSettings(const std::string& szFilePath);
 	void saveGraphCurves();
 
 	Slot::Ptr	createDefaultSlot(const QString& szSlotName = QString("default"));

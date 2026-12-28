@@ -75,7 +75,20 @@ public:
 	void setInstructions(const QString& instructions) {_instructions = instructions;}
 
 	/// @param schema JSON schema of the arguments
-	void addTool(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const Handler& handler);
+	/// @param bDestructive Can lose something without an undo: some assistants warn their user before
+	void addTool(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const Handler& handler, bool bDestructive=false);
+
+	struct PromptArgument
+	{
+		QString	name;
+		QString	description;
+	};
+	typedef std::vector<PromptArgument> PromptArguments;
+
+	/// Request ready to use: the user chooses it in the menu of the assistant
+	/// @param arguments Optional, the user can write them
+	/// @param createText From the arguments
+	void addPrompt(const QString& name, const QString& title, const QString& description, const PromptArguments& arguments, const std::function<QString(const QJsonObject&)>& createText);
 
 	/// Data which can be read, and followed with a subscription
 	/// @param tool Its result, with these arguments, is the content
@@ -125,6 +138,16 @@ private:
 		QJsonObject	schema;
 		bool		bReadOnly;
 		Handler		handler;
+		bool		bDestructive;
+	};
+
+	struct Prompt
+	{
+		QString										name;
+		QString										title;
+		QString										description;
+		PromptArguments								arguments;
+		std::function<QString(const QJsonObject&)>	createText;
 	};
 
 	struct Resource
@@ -175,6 +198,7 @@ private:
 	bool checkVersion(QTcpSocket* pSocket, const Headers& headers, const QJsonObject& request);
 
 	void callTool(QTcpSocket* pSocket, const QJsonValue& id, const QJsonObject& params);
+	void getPrompt(QTcpSocket* pSocket, const QJsonValue& id, const QJsonObject& params);
 	void readResource(QTcpSocket* pSocket, const QJsonValue& id, const QString& uri);
 	void listen(QTcpSocket* pSocket, const QJsonValue& id, const QJsonObject& params);
 	void processEvents(QTcpSocket* pSocket, const QJsonValue& id, const QString& method, const QJsonObject& params);
@@ -195,6 +219,7 @@ private:
 	QTcpServer*							_pServer;
 	QString								_instructions;
 	std::vector<Tool>					_tools;
+	std::vector<Prompt>					_prompts;
 	std::vector<Resource>				_resources;
 	std::vector<EventType>				_eventTypes;
 	Events								_events;

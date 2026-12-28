@@ -122,9 +122,9 @@ McpServer::~McpServer()
 	stop();
 }
 
-void McpServer::addTool(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const Handler& handler)
+void McpServer::addTool(const QString& name, const QString& description, const QJsonObject& schema, bool bReadOnly, const Handler& handler, bool bDestructive)
 {
-	_tools.push_back(Tool{name, description, schema, bReadOnly, handler});
+	_tools.push_back(Tool{name, description, schema, bReadOnly, handler, bDestructive});
 }
 
 QString McpServer::start(int port)
@@ -367,9 +367,27 @@ void McpServer::process(QTcpSocket* pSocket, const Headers& headers, const QByte
 		for (const Tool& tool : _tools)
 		{
 			tools.append(QJsonObject{{"name", tool.name}, {"description", tool.description}, {"inputSchema", tool.schema},
-					{"annotations", QJsonObject{{"readOnlyHint", tool.bReadOnly}, {"destructiveHint", false}, {"openWorldHint", false}}}});
+					{"annotations", QJsonObject{{"readOnlyHint", tool.bReadOnly}, {"destructiveHint", tool.bDestructive}, {"openWorldHint", false}}}});
 		}
 		sendList(QJsonObject{{"tools", tools}}, LIST_LIFETIME);
+	}
+	else if (method=="prompts/list")
+	{
+		QJsonArray prompts;
+		for (const Prompt& prompt : _prompts)
+		{
+			QJsonArray promptArguments;
+			for (const PromptArgument& argument : prompt.arguments)
+			{
+				promptArguments.append(QJsonObject{{"name", argument.name}, {"description", argument.description}, {"required", false}});
+			}
+			prompts.append(QJsonObject{{"name", prompt.name}, {"title", prompt.title}, {"description", prompt.description}, {"arguments", promptArguments}});
+		}
+		sendList(QJsonObject{{"prompts", prompts}}, LIST_LIFETIME);
+	}
+	else if (method=="prompts/get")
+	{
+		getPrompt(pSocket, id, params);
 	}
 	else if (method=="resources/list")
 	{
@@ -440,7 +458,7 @@ bool McpServer::checkVersion(QTcpSocket* pSocket, const Headers& headers, const 
 	{
 		return false;
 	}
-	static const QStringList WITH_NAME({"tools/call", "events/poll", "events/stream", "events/subscribe", "events/unsubscribe"});
+	static const QStringList WITH_NAME({"tools/call", "prompts/get", "events/poll", "events/stream", "events/subscribe", "events/unsubscribe"});
 	const bool bUri = method=="resources/read";
 	return (!bUri && !WITH_NAME.contains(method)) || !refuse("Mcp-Name", getHeader("mcp-name"), params[bUri ? "uri" : "name"].toString());
 }
@@ -508,6 +526,24 @@ void McpServer::callTool(QTcpSocket* pSocket, const QJsonValue& id, const QJsonO
 	_pCaller = pSocket;
 	it->handler(arguments, reply);
 	_pCaller.clear();
+}
+
+void McpServer::addPrompt(const QString& name, const QString& title, const QString& description, const PromptArguments& arguments, const std::function<QString(const QJsonObject&)>& createText)
+{
+	_prompts.push_back(Prompt{name, title, description, arguments, createText});
+}
+
+void McpServer::getPrompt(QTcpSocket* pSocket, const QJsonValue& id, const QJsonObject& params)
+{
+	const QString name = params["name"].toString();
+	const auto it = std::find_if(_prompts.begin(), _prompts.end(), [&name](const Prompt& prompt) {return prompt.name==name;});
+	if (it==_prompts.end())
+	{
+		sendError(pSocket, id, INVALID_PARAMS, "Unknown prompt: "+name);
+		return;
+	}
+	const QJsonObject message{{"role", "user"}, {"content", QJsonObject{{"type", "text"}, {"text", it->createText(params["arguments"].toObject())}}}};
+	sendResult(pSocket, id, QJsonObject{{"description", it->description}, {"messages", QJsonArray({message})}});
 }
 
 void McpServer::addResource(const QString& uri, const QString& name, const QString& description, const QString& tool, const QJsonObject& arguments)
@@ -794,7 +830,7 @@ QJsonObject McpServer::getInfo() const
 
 QJsonObject McpServer::getCapabilities(bool bModern) const
 {
-	QJsonObject capabilities{{"tools", QJsonObject()}, {"resources", QJsonObject()}};
+	QJsonObject capabilities{{"tools", QJsonObject()}, {"prompts", QJsonObject()}, {"resources", QJsonObject()}};
 	if (bModern)
 	{
 		capabilities["resources"] = QJsonObject{{"subscribe", true}};

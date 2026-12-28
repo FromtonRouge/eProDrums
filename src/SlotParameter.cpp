@@ -105,7 +105,7 @@ SlotParameter::List SlotParameter::getAll(const Slot& slot)
 		{
 			addSwitch(key+"flam.enabled", name+tr("flams"), tr("The second hit of a flam is sent as another pad"), pPad->isFlamActivated);
 			list.push_back(SlotParameter{key+"flam.second_hit_becomes", name+tr("second hit becomes"), tr("Pad sent for the second hit of a flam"), pPad->typeFlam, PAD, 0, Pad::TYPE_COUNT-1});
-			list.push_back(SlotParameter{key+"flam.curve", name+tr("flam detection"), tr("x: time between the two hits in ms, y: the second hit must be at least y times as strong as the first one"), pPad->funcFlams, CURVE, 0, 150});
+			list.push_back(SlotParameter{key+"flam.curve", name+tr("flam detection"), tr("x: time between the two hits in ms, y: the second hit must be at least y times as strong as the first one. A second hit at 127, the maximum, is always strong enough"), pPad->funcFlams, CURVE, 0, 150});
 			addNumber(key+"flam.cancel_in_roll", name+tr("cancel in a roll (ms)"), tr("No flam if the previous hit is nearer than this time"), pPad->flamCancelDuringRoll, 0, 250);
 		}
 		if (Pad::isCrash(type))

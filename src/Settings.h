@@ -198,7 +198,10 @@ public:
 	bool isContinuousScrolling() const;
 	void setContinuousScrolling(bool state);
 
+	/// The errors are shown to the user
 	void saveDrumKitMidiMap(const boost::filesystem::path& pathConfig);
+	/// @return Error message, empty if the file is written
+	QString writeDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void loadDrumKitMidiMap(const boost::filesystem::path& pathConfig);
 	void reloadDrumKitMidiMap();
 

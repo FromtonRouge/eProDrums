@@ -567,6 +567,7 @@ MainWindow::MainWindow():
 	updateMetronomeClock();
 
 	_pTools = new ApplicationTools(this);
+	_pExercises->startSavedServer(); // Not before: an assistant must find all the tools
 
 	// Create redo/undo actions and add them to the main menu
 	QAction* pUndoAction = _pUndoStack->createUndoAction(this);
@@ -711,47 +712,70 @@ void MainWindow::saveGraphCurves()
 
 void MainWindow::loadUserSettings(const std::string& szFilePath)
 {
-	if (!fs::exists(szFilePath))
+	if (!fs::is_regular_file(szFilePath))
 	{
 		return;
 	}
 
+	const QString& error = readUserSettings(szFilePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, "Error while loading configuration", QString("Error while loading configuration. Reason : %1").arg(error));
+		_userSettings.configSlots.clear();
+		_pSettings->setUserSettingsFile("./");
+	}
+}
+
+QString MainWindow::readUserSettings(const std::string& szFilePath)
+{
 	Mutex::scoped_lock lock(_mutex);
 
 	try
 	{
 		fs::path pathConfig(szFilePath);
 		std::ifstream ifs(pathConfig.generic_string().c_str());
-		if (ifs.good())
+		if (!ifs.good())
+		{
+			return tr("This file can't be read");
+		}
+
+		UserSettings userSettings(_userSettings);
 		{
 			boost::archive::xml_iarchive ia(ifs);
-			ia >> BOOST_SERIALIZATION_NVP(_userSettings);
-			_userSettings.filePath = pathConfig.generic_string();
-
-			_pSlotItemModel->setSlots(&_userSettings.configSlots);
-
-			// Global settings and all slots are connected, we can reload/load the drum kit map
-			_pSettings->reloadDrumKitMidiMap();
-			_pSettings->setUserSettingsFile(pathConfig.generic_string());
-
-			setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
-			_pSpinBoxInputBuffer->setValue(_userSettings.bufferLength);
-
-			// Set curve visibility
-			_pGrapSubWindow->loadCurveVisibility();
+			ia >> boost::serialization::make_nvp("_userSettings", userSettings);
 		}
+		_userSettings = userSettings;
+		_userSettings.filePath = pathConfig.generic_string();
+
+		_pSlotItemModel->setSlots(&_userSettings.configSlots);
+
+		// Global settings and all slots are connected, we can reload/load the drum kit map
+		_pSettings->reloadDrumKitMidiMap();
+		_pSettings->setUserSettingsFile(pathConfig.generic_string());
+
+		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
+		_pSpinBoxInputBuffer->setValue(_userSettings.bufferLength);
+
+		// Set curve visibility
+		_pGrapSubWindow->loadCurveVisibility();
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while loading configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(this,"Error while loading configuration", fmtMsg.str().c_str());
-		_userSettings.configSlots.clear();
-		_pSettings->setUserSettingsFile("./");
+		return e.what();
+	}
+	return QString();
+}
+
+void MainWindow::saveUserSettings(const std::string& szFilePath)
+{
+	const QString& error = writeUserSettings(szFilePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, "Error while saving configuration", QString("Error while saving configuration. Reason : %1").arg(error));
 	}
 }
 
-void MainWindow::saveUserSettings(const std::string& szFilePath, bool bCopy)
+QString MainWindow::writeUserSettings(const std::string& szFilePath, bool bCopy)
 {
 	try
 	{
@@ -759,11 +783,22 @@ void MainWindow::saveUserSettings(const std::string& szFilePath, bool bCopy)
 
 		fs::path pathConfig(szFilePath);
 		std::ofstream ofs(pathConfig.generic_string().c_str());
-		boost::archive::xml_oarchive oa(ofs);
-		oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		if (!ofs.good())
+		{
+			return tr("This file can't be written");
+		}
+		{
+			boost::archive::xml_oarchive oa(ofs);
+			oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		} // The end of the archive is written by the destructor
+		ofs.close();
+		if (ofs.fail())
+		{
+			return tr("The file is not complete, the disk may be full");
+		}
 		if (bCopy)
 		{
-			return;
+			return QString();
 		}
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
@@ -771,10 +806,9 @@ void MainWindow::saveUserSettings(const std::string& szFilePath, bool bCopy)
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while saving configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(this,"Error while loading configuration", fmtMsg.str().c_str());
+		return e.what();
 	}
+	return QString();
 }
 
 void MainWindow::on_actionSave_triggered()

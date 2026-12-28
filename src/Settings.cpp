@@ -360,22 +360,41 @@ void Settings::saveDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 		return;
 	}
 
+	const QString& error = writeDrumKitMidiMap(pathConfig);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(QApplication::activeWindow(), "Error while saving configuration", QString("Error while saving drumkit configuration. Reason : %1").arg(error));
+
+		setDrumKitConfigFile("");
+	}
+}
+
+QString Settings::writeDrumKitMidiMap(const boost::filesystem::path& pathConfig)
+{
 	try
 	{
 		std::ofstream ofs(pathConfig.generic_string().c_str());
-		boost::archive::xml_oarchive oa(ofs);
-		oa << BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
+		if (!ofs.good())
+		{
+			return QObject::tr("This file can't be written");
+		}
+		{
+			boost::archive::xml_oarchive oa(ofs);
+			oa << BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
+		} // The end of the archive is written by the destructor
+		ofs.close();
+		if (ofs.fail())
+		{
+			return QObject::tr("The file is not complete, the disk may be full");
+		}
 		setDrumKitConfigFile(pathConfig.generic_string());
 		signalKitDefined(&_drumKitMidiMap, pathConfig);
 	}
 	catch (const std::exception& e)
 	{
-		boost::format fmtMsg("Error while saving drumkit configuration. Reason : %s");
-		fmtMsg%e.what();
-		QMessageBox::critical(QApplication::activeWindow(),"Error while saving configuration", fmtMsg.str().c_str());
-
-		setDrumKitConfigFile("");
+		return e.what();
 	}
+	return QString();
 }
 
 void Settings::reloadDrumKitMidiMap()

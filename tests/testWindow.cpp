@@ -3668,7 +3668,37 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 		const QJsonObject schema = tool["inputSchema"].toObject();
 		CHECK(schema["type"]=="object" && schema["properties"].isObject());
 		CHECK(!schema.contains("required") || schema["required"].isArray());
+
+		// Only what can lose something without an undo
+		const QString name = tool["name"].toString();
+		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), name=="configuration" || name=="change_kit");
+		CHECK(!tool["annotations"]["destructiveHint"].toBool() || !tool["annotations"]["readOnlyHint"].toBool(true));
 	}
+
+	// Requests ready to use
+	CHECK(info["capabilities"].toObject().contains("prompts"));
+	const QJsonArray prompts = client.call("prompts/list")["result"]["prompts"].toArray();
+	CHECK_EQUAL(prompts.size(), 3);
+	const QJsonArray tools = client.call("tools/list")["result"]["tools"].toArray();
+	for (const QJsonValue& prompt : prompts)
+	{
+		CHECK(!prompt["title"].toString().isEmpty() && !prompt["description"].toString().isEmpty());
+		const QJsonValue message = client.call("prompts/get", QJsonObject{{"name", prompt["name"]}, {"arguments", QJsonObject{{"details", "Too many\nhits"}}}})["result"]["messages"][0];
+		CHECK_EQUAL(message["role"].toString().toStdString(), "user");
+		const QString text = message["content"]["text"].toString();
+		CHECK(text.contains("Too many hits") && !client.call("prompts/get", QJsonObject{{"name", prompt["name"]}})["result"]["messages"][0]["content"]["text"].toString().contains("noticed"));
+
+		// The tools that it names exist
+		QRegularExpressionMatchIterator it = QRegularExpression("\\b[a-z]+(_[a-z]+)+\\b").globalMatch(text);
+		while (it.hasNext())
+		{
+			const QString word = it.next().captured();
+			CHECK(word=="learn_flams" || word=="scan_values" || word=="max_interval_ms" || std::any_of(tools.begin(), tools.end(), [&word](const QJsonValue& tool) {return tool["name"]==word;}));
+		}
+	}
+	CHECK(client.call("prompts/get", QJsonObject{{"name", "analyze_session"}, {"arguments", QJsonObject{{"session", "evening.csv"}}}})["result"]["messages"][0]["content"]["text"].toString().contains("evening.csv"));
+	CHECK(client.call("prompts/get", QJsonObject{{"name", "unknown"}}).contains("error"));
+	CHECK(pExercises->getNames().contains("Hi-hat: closed and open")); // Used by tune_hihat
 
 	// Not from a web page
 	CHECK_EQUAL(client.post("{}", reply, "https://example.com"), 403);
@@ -4064,6 +4094,53 @@ TEST(mcp, "a session is read and tried with other settings")
 	CHECK_EQUAL(trial["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
 	CHECK(bench.getKit()->getTriggers().front().maskTime!=60);
 	bench.refuse("try_on_session", QJsonObject{{"file", "evening.csv"}});
+
+	// Another slot is compared with the selected one
+	const QJsonObject other = bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"slot", "YARG Elite"}});
+	CHECK(other["compared_with"].toString().endsWith("Rock Band") && other["slot"]=="YARG Elite");
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", "evening.csv"}, {"slot", "YARG Elite"}})["slot"].toString().toStdString(), "YARG Elite");
+
+	// The double hits, each one with the hit before
+	const QJsonArray doubles = bench.use("read_session", QJsonObject{{"file", "evening.csv"}, {"content", "hits"}, {"max_interval_ms", 41}})["hits"].toArray();
+	CHECK_EQUAL(doubles.size(), 20);
+	CHECK_EQUAL(doubles[1]["ms_after_previous"].toInt(), 40);
+	CHECK_EQUAL(doubles[1]["velocity"].toInt(), 20);
+	CHECK_EQUAL(summary["pads"]["Snare"]["short_intervals"]["30 to 49 ms"].toInt(), 10);
+	CHECK(!summary["pads"]["Hi-hat"].toObject().contains("short_intervals"));
+
+	// Several values at once: the pedal is at 60
+	const auto scan = [](const QString& key, const QJsonArray& values, QJsonObject more=QJsonObject())
+	{
+		more["file"] = "evening.csv";
+		more["scan_key"] = key;
+		more["scan_values"] = values;
+		return more;
+	};
+	const QJsonObject thresholds = bench.use("try_on_session", scan("hihat.position.threshold", QJsonArray({20, 50, 70, 100})));
+	CHECK_EQUAL(thresholds["scan"].toArray().size(), 4);
+	CHECK_EQUAL(thresholds["scan"][0]["changed_count"].toInt(), 10);
+	CHECK_EQUAL(thresholds["scan"][1]["changed_count"].toInt(), 10);
+	CHECK_EQUAL(thresholds["scan"][2]["changed_count"].toInt(), 0);
+	CHECK_EQUAL(thresholds["scan"][3]["changed_count"].toInt(), 0); // Current value
+	CHECK_EQUAL(thresholds["hits"].toInt(), 40);
+	CHECK_EQUAL(thresholds["sent_now"].toInt(), 30);
+	CHECK(!thresholds.contains("changed") && !thresholds.contains("note"));
+	const QJsonObject masks = bench.use("try_on_session", scan("mask_time_ms", QJsonArray({0, 30, 60}), QJsonObject{{"scan_trigger", snare}, {"changes", QJsonObject{{"hihat.position.threshold", 30}}}}));
+	CHECK_EQUAL(masks["changed_count"].toInt(), 10); // Only the changes, without the scan
+	CHECK_EQUAL(masks["scan"][1]["sent"].toInt(), 30);
+	CHECK_EQUAL(masks["scan"][2]["sent"].toInt(), 20);
+	CHECK_EQUAL(masks["scan"][2]["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
+	CHECK_EQUAL(bench.use("try_on_session", scan("buffer_ms", QJsonArray({0, 30})))["scan"].toArray().size(), 2);
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}))).contains("scan_trigger"));
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", snare}})).contains("mask_time_ms"));
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", "Unknown"}})).contains("Unknown"));
+	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({900}), QJsonObject{{"scan_trigger", snare}})).contains("200"));
+	CHECK(bench.refuse("try_on_session", scan("hihat.position.threshold", QJsonArray({20, 300}))).contains("127"));
+	CHECK(bench.refuse("try_on_session", scan("unknown", QJsonArray({20}))).contains("unknown"));
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", QJsonArray())).contains("together"));
+	QJsonArray tooMany;
+	for (int i=0; i<51; ++i) {tooMany.append(i);}
+	CHECK(bench.refuse("try_on_session", scan("buffer_ms", tooMany)).contains("50"));
 	bench.refuse("read_session", QJsonObject{{"file", "other.csv"}});
 	bench.refuse("list_settings", QJsonObject{{"filter", "nothing"}});
 	bench.refuse("read_session", QJsonObject{{"file", "../test.epd"}});
@@ -4107,6 +4184,216 @@ TEST(mcp, "a session is read and tried with other settings")
 	CHECK_EQUAL(bench.use("get_state")["session_in_graph"].toString().toStdString(), "live");
 	bench.refuse("start_drum_kit", QJsonObject{{"midi_in", "nothing"}});
 	CHECK(!bench.use("stop_drum_kit")["started"].toBool());
+}
+
+TEST(mcpfiles, "a waiting change is not done if something else has changed")
+{
+	ToolBench bench;
+	const auto read = [](const QString& path) {QFile file(path); CHECK(file.open(QIODevice::ReadOnly)); return file.readAll();};
+	const auto change = [&bench](int velocity)
+	{
+		QSettings().setValue("ExerciseAssistantDirect", true);
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", velocity}}}, {"reason", "Test"}});
+		QSettings().setValue("ExerciseAssistantDirect", false);
+	};
+	const auto acceptButRefused = [&bench](const QString& text)
+	{
+		int count = 0;
+		onNextWindow([&](QWidget* pDialog) {++count; CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains(text));});
+		Test::isDialogExpected() = true;
+		bench.answer(true);
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(count, 1);
+		const QJsonArray changes = bench.use("get_state")["changes"].toArray();
+		CHECK(std::any_of(changes.begin(), changes.end(), [&text](const QJsonValue& state) {return state["state"].toString().startsWith("accepted, but not done") && state["state"].toString().contains(text);}));
+		bench.wait(700);
+	};
+	const auto pVelocity = bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit;
+	QUndoStack* pStack = bench.pWindow->findChild<QUndoStack*>();
+
+	// Same index and same text, but another command
+	change(9);
+	const int index = pStack->index();
+	bench.use("configuration", QJsonObject{{"action", "undo"}});
+	pStack->undo();
+	change(14);
+	CHECK_EQUAL(pStack->index(), index);
+	acceptButRefused("changed meanwhile");
+	CHECK_EQUAL(pVelocity->get(), 14);
+
+	pStack->undo();
+	bench.use("configuration", QJsonObject{{"action", "redo"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(pVelocity->get(), 14);
+	bench.wait(700);
+
+	// The slots of another configuration must not replace the ones of this file
+	QTemporaryDir dir;
+	const QString first = bench.use("get_state")["configuration_file"].toString();
+	CHECK(QFileInfo(first).isFile());
+	const QByteArray before = read(first);
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	bench.use("configuration", QJsonObject{{"action", "save_as"}, {"path", dir.filePath("second.epd")}});
+	acceptButRefused("Another configuration");
+	CHECK(read(first)==before);
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	bench.wait(700);
+
+	// The files which can't be written or read
+	const QString tooLong = dir.filePath(QString(300, 'a')+".epd");
+	for (const char* pAction : {"save_as", "save_copy"})
+	{
+		CHECK(bench.refuse("configuration", QJsonObject{{"action", pAction}, {"path", tooLong}}).contains("is not saved"));
+	}
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+	const QString second = dir.filePath("second.epd");
+	CHECK(QFile::setPermissions(second, QFileDevice::ReadOwner|QFileDevice::ReadUser));
+	bench.use("configuration", QJsonObject{{"action", "save"}});
+	acceptButRefused("is not saved");
+	CHECK(QFile::setPermissions(second, QFileDevice::ReadOwner|QFileDevice::ReadUser|QFileDevice::WriteOwner|QFileDevice::WriteUser));
+	const QString damaged = dir.filePath("damaged.epd");
+	{
+		QFile file(damaged);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(read(second).left(2000))==2000);
+	}
+	bench.use("configuration", QJsonObject{{"action", "open"}, {"path", damaged}});
+	acceptButRefused("is not opened");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 2); // Nothing is lost
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 14);
+	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
+}
+
+TEST(mcpfiles, "the changes of the drum kit are in the files")
+{
+	ToolBench bench;
+	const QString kitFile = bench.use("get_kit")["kit_file"].toString();
+	const QString triggersFile = bench.use("get_kit")["triggers_file"].toString();
+	const auto getSnareNote = [](const DrumKitMidiMap& kit)
+	{
+		const DrumKitMidiMap::Description::Pads& pads = kit.getDescription().pads;
+		return std::find_if(pads.begin(), pads.end(), [](const Pad::MidiDescription& pad) {return pad.type==Pad::SNARE;})->outputNote;
+	};
+	const auto readTriggers = [&triggersFile]() {TriggerConfig config; CHECK(config.load(triggersFile).isEmpty()); return config;};
+
+	// The empty arguments are like missing ones
+	const QJsonObject change{{"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 40}}})}, {"save_kit_as", ""}, {"save_triggers_as", ""}, {"open_kit", ""}, {"open_triggers", ""}, {"reason", "Test"}};
+	CHECK(getSnareNote(*Settings().getDrumKitMidiMap())!=40);
+	bench.use("change_kit", change);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(getSnareNote(*Settings().getDrumKitMidiMap()), 40); // Read again, as at the next start
+	CHECK_EQUAL(bench.use("get_kit")["kit_file"].toString().toStdString(), kitFile.toStdString());
+	CHECK_EQUAL(bench.use("get_kit")["triggers_file"].toString().toStdString(), triggersFile.toStdString());
+	bench.wait(700);
+
+	// A note is for one trigger only
+	const auto getTrigger = [](const QString& name, int note, const QString& pad="Left Crash") {return QJsonObject{{"trigger", name}, {"pad", pad}, {"notes", QJsonArray({QJsonObject{{"note", note}}})}};};
+	QString snare;
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		snare = trigger["pad"].toString()=="Snare" ? trigger["trigger"].toString() : snare;
+	}
+	const QString& conflict = bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", inputNote(Pad::SNARE))})}, {"reason", "Test"}});
+	CHECK(conflict.contains(QString::number(inputNote(Pad::SNARE))) && conflict.contains("Splash") && conflict.contains(snare));
+	bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", 56), getTrigger("Bell", 56)})}, {"reason", "Test"}});
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", inputNote(Pad::SNARE)), getTrigger(snare, 57, "Snare")})}, {"reason", "The note moves"}});
+	bench.answer(false);
+	bench.wait(700);
+
+	// The file can't be written: nothing changes
+	const TriggerConfig before = readTriggers();
+	CHECK(QFile::setPermissions(kitFile, QFileDevice::ReadOwner|QFileDevice::ReadUser));
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({getTrigger("Splash", 56)})}, {"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 41}}})}, {"reason", "Test"}});
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains("is not saved"));});
+	Test::isDialogExpected() = true;
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(QFile::setPermissions(kitFile, QFileDevice::ReadOwner|QFileDevice::ReadUser|QFileDevice::WriteOwner|QFileDevice::WriteUser));
+	CHECK(bench.getLastChange().startsWith("accepted, but not done"));
+	CHECK(readTriggers().toXml()==before.toXml());
+	for (const QJsonValue& pad : bench.use("get_kit")["pads"].toArray())
+	{
+		CHECK(pad["pad"].toString()!="Snare" || pad["output_note"].toInt()==40);
+	}
+	CHECK_EQUAL(bench.use("get_kit")["kit_file"].toString().toStdString(), kitFile.toStdString());
+	CHECK_EQUAL(bench.use("get_kit")["triggers_file"].toString().toStdString(), triggersFile.toStdString());
+	bench.wait(700);
+
+	// Another kit keeps the triggers
+	QTemporaryDir dir;
+	const QString other = dir.filePath("other.kit");
+	CHECK(QFile::copy(kitFile, other));
+	bench.use("change_kit", QJsonObject{{"pads", QJsonArray({QJsonObject{{"pad", "Snare"}, {"output_note", 42}}})}, {"triggers", QJsonArray({getTrigger("Splash", 56)})}, {"reason", "Test"}});
+	bench.answer(true);
+	bench.wait(700);
+	bench.use("change_kit", QJsonObject{{"open_kit", other}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	const QJsonObject opened = bench.use("get_kit");
+	CHECK_EQUAL(opened["kit_file"].toString().toStdString(), other.toStdString());
+	CHECK_EQUAL(opened["triggers"].toArray().last()["trigger"].toString().toStdString(), "Splash");
+	CHECK_EQUAL(getSnareNote(*Settings().getDrumKitMidiMap()), 40);
+}
+
+TEST(mcpfiles, "the notes which are not in the drum kit are not double hits")
+{
+	QTemporaryDir recordings;
+	{
+		QFile file(QDir(recordings.path()).filePath("other kit.csv"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n1000,153,56,90\n1000,153,57,90\n2000,153,56,90\n2020,153,57,90\n3000,153,56,90\n3030,153,56,20\n");
+	}
+	ToolBench bench;
+	QSettings().setValue("RecordingDir", recordings.path());
+	const QJsonArray hits = bench.use("read_session", QJsonObject{{"file", "other kit.csv"}, {"content", "hits"}, {"max_interval_ms", 40}})["hits"].toArray();
+	CHECK_EQUAL(hits.size(), 2);
+	CHECK_EQUAL(hits[0]["ms"].toInt(), 3000);
+	CHECK_EQUAL(hits[1]["ms_after_previous"].toInt(), 30);
+}
+
+TEST(mcpfiles, "the server starts when all the tools are ready")
+{
+	WindowBench bench;
+	bench.pWindow.reset();
+	QTemporaryDir dir;
+	const QString damaged = dir.filePath("damaged.epd");
+	{
+		QFile file(damaged);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("damaged")>0);
+	}
+	{
+		Settings settings;
+		settings.setUserSettingsFile(damaged.toStdString());
+		settings.getQSettings()->sync();
+	}
+	bool bFree = false; // Maybe eProDrums is running on this computer
+	{
+		QTcpServer server;
+		bFree = server.listen(QHostAddress::LocalHost, McpServer::DEFAULT_PORT);
+	}
+	QSettings().setValue("ExerciseAssistant", true);
+	int count = 0;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++count;
+		Exercises* pExercises = pDialog->parent()->findChild<Exercises*>();
+		CHECK(pExercises && !pExercises->getServer().isRunning());
+	});
+	Test::isDialogExpected() = true;
+	bench.pWindow.reset(new MainWindow());
+	Test::isDialogExpected() = false;
+	QSettings().remove("ExerciseAssistant");
+	CHECK_EQUAL(count, 1);
+	McpServer& rServer = bench.pWindow->findChild<Exercises*>()->getServer();
+	CHECK_EQUAL(rServer.isRunning(), bFree);
+	if (bFree)
+	{
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 32);
+	}
 }
 
 TEST(mcp, "the exercises, the windows, the images and the help")
@@ -4305,6 +4592,8 @@ TEST(mcpevents, "the assistant waits until something happens")
 	const QJsonObject finished = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"exercise_finished"})}, {"after", played["last_event"]}});
 	CHECK_EQUAL(finished["events"][0]["hits_compared"].toBool(true), false); // Stopped during the count
 	CHECK(!finished["events"][0]["exercise"].toString().isEmpty());
+	const QJsonObject opened = bench.use("open_exercise", QJsonObject{{"name", "Hi-hat: closed and open"}});
+	CHECK(!opened["instructions"].toString().isEmpty() && !opened["notes_each_time"].toObject().isEmpty());
 
 	// The session is written when the drum kit is stopped
 	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
@@ -4338,7 +4627,10 @@ TEST(mcpevents, "the version 2026-07-28 of the protocol has no session")
 	CHECK(info["capabilities"]["extensions"].toObject().contains("io.modelcontextprotocol/events"));
 	CHECK_EQUAL(info["_meta"]["io.modelcontextprotocol/serverInfo"]["name"].toString().toStdString(), "eProDrums");
 	CHECK(!info["instructions"].toString().isEmpty() && info.contains("ttlMs") && info.contains("cacheScope"));
-	for (const char* pMethod : {"tools/list", "resources/list", "resources/templates/list"})
+	const QJsonObject prompt = client.call("prompts/get", QJsonObject{{"name", "tune_hihat"}})["result"].toObject();
+	CHECK(prompt["resultType"]=="complete" && prompt["messages"].toArray().size()==1);
+	CHECK_EQUAL(client.call("prompts/get", QJsonObject{{"name", "tune_hihat"}}, {{"Mcp-Name", "check_flams"}})["status"].toInt(), 400);
+	for (const char* pMethod : {"tools/list", "prompts/list", "resources/list", "resources/templates/list"})
 	{
 		const QJsonObject list = client.call(pMethod)["result"].toObject();
 		CHECK(list["resultType"]=="complete" && list["ttlMs"].isDouble() && list["cacheScope"].isString());
