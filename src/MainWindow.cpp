@@ -47,7 +47,9 @@
 #include "Metronome.h"
 #include "MetronomeWidget.h"
 #include "TimingWidget.h"
+#include "TriggerConfig.h"
 #include "Exercises.h"
+#include "ExportDlg.h"
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
 #include "MidiClockInput.h"
@@ -74,6 +76,9 @@
 #include <QtGui/QDropEvent>
 #include <QtGui/QDesktopServices>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QSettings>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtGui/QActionGroup>
 #include <QtGui/QScreen>
@@ -88,6 +93,7 @@
 namespace fs = boost::filesystem;
 
 #include <fstream>
+#include <sstream>
 #include <exception>
 #include <algorithm>
 #include <limits>
@@ -144,6 +150,7 @@ MainWindow::MainWindow():
 	actionSave_Session->setIcon(Icons::get(Icons::SESSION_SAVE));
 	actionReplay_Session->setIcon(Icons::get(Icons::SESSION_REPLAY));
 	actionShow_Recordings->setIcon(Icons::get(Icons::OPEN));
+	actionExport->setIcon(Icons::get(Icons::EXPORT));
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));
@@ -896,6 +903,89 @@ void MainWindow::saveRecording()
 	{
 		statusbar->showMessage(tr("The session is not recorded: %1").arg(error));
 	}
+}
+
+QString MainWindow::findExportItems(Export::List& rItems)
+{
+	saveRecording();
+	if (_pSession->isModified() && _pSession->getHitCount()>0)
+	{
+		return tr("The last session can't be recorded. Save it first with File, Save Session.");
+	}
+	const QStringList dirs = {_pSettings->getRecordingDir(), _pSettings->getSessionDir(), _pSettings->getOpenedSessionDir()};
+	rItems = Export::find(dirs, _pExercises->getDirectory(), _pExercises->getResults(), QDateTime::currentDateTime());
+	return QString();
+}
+
+QString MainWindow::writeExport(const QString& filePath, const Export::List& items)
+{
+	const auto getName = [](const fs::path& path, const QString& defaultName, const QString& suffix)
+	{
+		const QString& name = QFileInfo(QString::fromStdString(path.generic_string())).completeBaseName();
+		return (name.isEmpty() ? defaultName : name)+suffix;
+	};
+
+	// What is displayed, even if it is not saved
+	Export::Files files;
+	try
+	{
+		_pGrapSubWindow->saveCurveVisibility();
+		std::ostringstream configuration;
+		{
+			boost::archive::xml_oarchive oa(configuration);
+			oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		} // The end of the archive is written by the destructor
+		files.push_back(std::make_pair(getName(_userSettings.filePath, "Configuration", ".epd"), QByteArray::fromStdString(configuration.str())));
+
+		const DrumKitMidiMap& drumKit = *_pSettings->getDrumKitMidiMap();
+		std::ostringstream kit;
+		{
+			boost::archive::xml_oarchive oa(kit);
+			oa << boost::serialization::make_nvp("_drumKitMidiMap", drumKit);
+		}
+		files.push_back(std::make_pair(getName(_pSettings->getDrumKitConfigPath(), "Drum kit", ".kit"), QByteArray::fromStdString(kit.str())));
+		files.push_back(std::make_pair(getName(_pSettings->getTriggersConfigFile().toStdString(), "Triggers", QString(".")+TriggerConfig::FILE_SUFFIX), TriggerConfig(drumKit).toXml()));
+	}
+	catch (const std::exception& e)
+	{
+		return e.what();
+	}
+	files.push_back(std::make_pair(QString("settings.json"), QJsonDocument(_pTools->getReport()).toJson()));
+	return Export::write(filePath, files, items);
+}
+
+void MainWindow::on_actionExport_triggered()
+{
+	Export::List items;
+	const QString& findError = findExportItems(items);
+	if (!findError.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Export Everything"), findError);
+		return;
+	}
+
+	ExportDlg dialog(items, tr("the configuration with all the slots, the drum kit, its triggers and the other settings"), this);
+	if (dialog.exec()!=QDialog::Accepted)
+	{
+		return;
+	}
+
+	QSettings* pSettings = _pSettings->getQSettings();
+	const QString& directory = pSettings->value("ExportDir", QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
+	const QString& defaultName = QDateTime::currentDateTime().toString("'eprodrums-'yyyyMMdd-HHmm'.zip'");
+	const QString& filePath = QFileDialog::getSaveFileName(this, tr("Export everything"), QDir(directory).filePath(defaultName), tr("Archive (*.zip)"));
+	if (filePath.isEmpty())
+	{
+		return;
+	}
+	const QString& error = writeExport(filePath, dialog.getItems());
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Export Everything"), error);
+		return;
+	}
+	pSettings->setValue("ExportDir", QFileInfo(filePath).absolutePath());
+	statusbar->showMessage(tr("Exported: %1").arg(QDir::toNativeSeparators(filePath)));
 }
 
 void MainWindow::on_actionReplay_Session_triggered()

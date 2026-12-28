@@ -47,6 +47,8 @@ set(EPRODRUMS_HEADERS
     ExercisePlayer.h
     Exercises.h
     ExercisesWidget.h
+    Export.h
+    ExportDlg.h
     FlamLearner.h
     HiHatLearnDlg.h
     HiHatLearner.h
@@ -146,6 +148,7 @@ set(EPRODRUMS_HEADERS
     UniqueName.h
     UserSettings.h
     YargListener.h
+    ZipWriter.h
 )
 
 set(EPRODRUMS_SOURCES
@@ -167,6 +170,8 @@ set(EPRODRUMS_SOURCES
     ExercisePlayer.cpp
     Exercises.cpp
     ExercisesWidget.cpp
+    Export.cpp
+    ExportDlg.cpp
     FlamLearner.cpp
     HiHatLearnDlg.cpp
     HiHatLearner.cpp
@@ -253,6 +258,7 @@ set(EPRODRUMS_SOURCES
     UniqueName.cpp
     UserSettings.cpp
     YargListener.cpp
+    ZipWriter.cpp
 )
 
 set(EPRODRUMS_FORMS

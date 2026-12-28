@@ -26,6 +26,8 @@
 #include "DoubleHitLearnDlg.h"
 #include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
+#include "Export.h"
+#include "ExportDlg.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
 #include "FakeAudioOutput.h"
@@ -65,6 +67,7 @@
 #include "TriggerTableView.h"
 #include "UserSettings.h"
 #include "YargListener.h"
+#include "ZipWriter.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -118,6 +121,11 @@
 #include <qwt_plot_curve.h>
 #include <qwt_scale_map.h>
 #include <qwt_text.h>
+
+#include <boost/iostreams/copy.hpp>
+#include <boost/iostreams/device/back_inserter.hpp>
+#include <boost/iostreams/filter/zlib.hpp>
+#include <boost/iostreams/filtering_stream.hpp>
 
 #include <chrono>
 #include <cstring>
@@ -3658,7 +3666,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 32);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 33);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4392,7 +4400,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 32);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 33);
 	}
 }
 
@@ -4812,4 +4820,262 @@ TEST(mcp, "the server started by the command line is not kept in the settings")
 	CHECK(QSettings().value("ExerciseAssistant", false).toBool());
 	pCheckBox->click();
 	CHECK(!QSettings().value("ExerciseAssistant", false).toBool());
+}
+
+namespace
+{
+	/// Independent of ZipWriter: reads the directory at the end of the archive, then the files
+	std::map<QString, QByteArray> readZip(const QByteArray& zip)
+	{
+		std::map<QString, QByteArray> files;
+		const auto get = [&zip](qsizetype position, int size)
+		{
+			quint32 value = 0;
+			for (int i=size-1; i>=0; --i)
+			{
+				value = value<<8 | quint8(zip.at(position+i));
+			}
+			return value;
+		};
+		const qsizetype end = zip.size()-22;
+		if (end<0 || zip.mid(end, 4)!=QByteArray("PK\x05\x06", 4))
+		{
+			return files;
+		}
+		qsizetype position = get(end+16, 4);
+		CHECK_EQUAL(position+qsizetype(get(end+12, 4)), end);
+		for (int i=int(get(end+10, 2)); i>0; --i)
+		{
+			CHECK(zip.mid(position, 4)==QByteArray("PK\x01\x02", 4));
+			const int nameSize = int(get(position+28, 2));
+			const QByteArray name = zip.mid(position+46, nameSize);
+			const qsizetype local = get(position+42, 4);
+			CHECK(zip.mid(local, 4)==QByteArray("PK\x03\x04", 4));
+			CHECK(zip.mid(local+4, 26)==zip.mid(position+6, 26));
+			CHECK(zip.mid(local+30, nameSize)==name);
+			std::string data = zip.mid(local+30+nameSize, get(position+20, 4)).toStdString();
+			if (get(position+10, 2)==8)
+			{
+				boost::iostreams::zlib_params params;
+				params.noheader = true;
+				std::string content;
+				boost::iostreams::filtering_istream stream;
+				stream.push(boost::iostreams::zlib_decompressor(params));
+				stream.push(boost::iostreams::array_source(data.data(), data.size()));
+				boost::iostreams::copy(stream, boost::iostreams::back_inserter(content));
+				data = content;
+			}
+			CHECK_EQUAL(quint32(data.size()), get(position+24, 4));
+			files[QString::fromUtf8(name)] = QByteArray::fromStdString(data);
+			position += 46+nameSize;
+		}
+		CHECK_EQUAL(position, end);
+		return files;
+	}
+
+	QByteArray readFile(const QString& path)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	}
+
+	void writeFile(const QString& path, const QByteArray& data, const QDateTime& date)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(data)==data.size());
+		file.flush();
+		CHECK(file.setFileTime(date, QFileDevice::FileModificationTime));
+	}
+
+	QByteArray createSession(int hitCount, const QByteArray& song=QByteArray())
+	{
+		QByteArray data("time_ms,status,data1,data2\n");
+		if (!song.isEmpty())
+		{
+			data += "900,249,0,0,"+song+"\n";
+		}
+		for (int i=0; i<hitCount; ++i)
+		{
+			data += QString("%1,153,%2,100\n").arg(1000+i*500).arg(inputNote(Pad::SNARE)).toLatin1();
+		}
+		return data;
+	}
+
+	QByteArray createResult()
+	{
+		QFile file(Exercises::getProvidedFiles().front());
+		CHECK(file.open(QIODevice::ReadOnly));
+		ExerciseTake take;
+		CHECK(take.score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).isEmpty());
+		take.score.title = "My result";
+		take.tempo = 100;
+		take.begin = 1000;
+		take.end = 9000;
+		for (size_t i=0; i<take.score.getNotes().size(); ++i)
+		{
+			take.expected.push_back(ScoreMatcher::Expected{1000.+i*100, Pad::SNARE, Score::HIHAT_ANY, false});
+		}
+		return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);
+	}
+}
+
+TEST(export, "the archive can be read")
+{
+	QByteArray noise; // Can't be compressed
+	quint32 value = 1;
+	for (int i=0; i<5000; ++i)
+	{
+		value = value*1664525u+1013904223u;
+		noise.append(char(value>>24));
+	}
+	const QByteArray text = QByteArray("Snare, snare, snare. ").repeated(5000);
+	ZipWriter zip;
+	const QDateTime date(QDate(2026, 12, 28), QTime(21, 30, 6));
+	zip.add("empty.txt", QByteArray(), date);
+	zip.add(QString::fromUtf8("Sessions/caf\xc3\xa9.csv"), text, date);
+	zip.add("noise", noise, date);
+	zip.add("check", "123456789", date);
+	const QByteArray data = zip.finish();
+	CHECK(data.size()<noise.size()+text.size()/10);
+	const std::map<QString, QByteArray> files = readZip(data);
+	CHECK_EQUAL(int(files.size()), 4);
+	CHECK(files.at("empty.txt").isEmpty());
+	CHECK(files.at(QString::fromUtf8("Sessions/caf\xc3\xa9.csv"))==text);
+	CHECK(files.at("noise")==noise);
+	CHECK(data.contains(QByteArray("\x26\x39\xf4\xcb", 4))); // Known checksum of 123456789
+	CHECK(data.contains(QByteArray("\xc3\xab\x9c\x5d", 4))); // 21:30:06, 2026-12-28
+	CHECK(readZip(ZipWriter().finish()).empty());
+}
+
+TEST(export, "the last sessions and results are selected")
+{
+	QTemporaryDir recordings, saved, exercises;
+	const QDateTime now = QDateTime::currentDateTime();
+	const auto getPath = [](const QTemporaryDir& dir, const QString& name) {return dir.filePath(name);};
+	writeFile(getPath(recordings, "auto-20261228-200000.csv"), createSession(3, "Still Into You"), now.addSecs(-3600));
+	writeFile(getPath(recordings, "auto-20261228-210000.csv"), createSession(130), now.addSecs(-1800));
+	writeFile(getPath(recordings, "auto-20261201-210000.csv"), createSession(5), now.addDays(-20));
+	writeFile(getPath(recordings, "auto-20261201-210000-ligneD.csv"), createSession(6), now.addDays(-20));
+	writeFile(getPath(saved, "ouverture.csv"), createSession(3, "Still Into You"), now.addSecs(-60)); // Same as the first one
+	writeFile(getPath(saved, "auto-20261228-210000.csv"), createSession(7), now.addSecs(-7200)); // Same name
+	writeFile(getPath(saved, "accounts.csv"), "date,amount\n1,2\n", now);
+	const QByteArray result = createResult();
+	writeFile(getPath(exercises, "old.exercise"), result, now.addDays(-3));
+	writeFile(getPath(exercises, "damaged.exercise"), "{", now);
+
+	const auto getText = [](const Export::List& items)
+	{
+		QStringList texts;
+		for (const Export::Item& item : items)
+		{
+			texts << QString("%1%2: %3").arg(item.bSelected ? "+" : "-", item.name, item.text);
+		}
+		return texts.join("\n").toStdString();
+	};
+	const QStringList dirs{recordings.path(), saved.path(), recordings.path(), QString()};
+	const Export::List items = Export::find(dirs, exercises.path(), {{"My: result?", result+" "}, {"Same as the file", result}}, now);
+	CHECK_EQUAL(getText(items), std::string("+Exercises/My- result-.exercise: result of an exercise\n"
+			"+Sessions/ouverture.csv: 0:01, 3 hits, Still Into You\n"
+			"+Sessions/auto-20261228-210000.csv: 1:04, 130 hits\n"
+			"+Sessions/auto-20261228-210000 (2).csv: 0:03, 7 hits\n"
+			"-Exercises/old.exercise: result of an exercise\n"
+			"-Sessions/auto-20261201-210000-ligneD.csv: 0:02, 6 hits\n"
+			"-Sessions/auto-20261201-210000.csv: 0:02, 5 hits"));
+
+	// Days later, only the last session
+	const Export::List later = Export::find(dirs, QString(), {}, now.addDays(3));
+	CHECK_EQUAL(int(std::count_if(later.begin(), later.end(), [](const Export::Item& item) {return item.bSelected;})), 1);
+	CHECK(later.front().bSelected);
+	CHECK(Export::find({QString()}, QString(), {}, now).empty());
+	CHECK(!Export::write(saved.filePath("nothing/export.zip"), {}, items).isEmpty());
+}
+
+TEST(export, "everything is in one file")
+{
+	QTemporaryDir dir;
+	const QString resultPath = dir.filePath("evening.exercise");
+	const QByteArray result = createResult();
+	writeFile(resultPath, result, QDateTime::currentDateTime());
+	ToolBench bench;
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	const int threshold = bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get()+7;
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", threshold}, {"metronome.sounds.b.file", ""}}}, {"reason", "Not saved in the file"}});
+	bench.use("open_exercise", QJsonObject{{"path", resultPath}});
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(50);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(50);
+
+	const QString path = dir.filePath("export.zip");
+	bench.refuse("export_everything", QJsonObject{{"path", dir.filePath("export.csv")}});
+	CHECK(bench.refuse("export_everything", QJsonObject{{"path", path}, {"files", QJsonArray({"Sessions/x.csv"})}}).contains("x.csv"));
+	CHECK(!QFile::exists(path));
+	const QJsonObject reply = bench.use("export_everything", QJsonObject{{"path", path}});
+	CHECK_EQUAL(reply["files"].toArray().size(), 2);
+	CHECK(reply["not_exported"].toArray().isEmpty());
+	bench.refuse("export_everything", QJsonObject{{"path", path}}); // Nothing is replaced
+
+	const std::map<QString, QByteArray> files = readZip(readFile(path));
+	CHECK_EQUAL(int(files.size()), 6);
+	CHECK(files.at("Exercises/evening.exercise")==result);
+	QString session;
+	for (const auto& file : files)
+	{
+		session = file.first.startsWith("Sessions/auto-") ? file.first : session;
+		writeFile(dir.filePath(QFileInfo(file.first).fileName()), file.second, QDateTime::currentDateTime());
+	}
+	MidiSession played;
+	CHECK_EQUAL(played.load(dir.filePath(QFileInfo(session).fileName())).toStdString(), "");
+	CHECK_EQUAL(int(played.getHitCount()), 2);
+
+	// The settings of the window, even if they are not saved
+	UserSettings _userSettings;
+	{
+		std::istringstream stream(files.at("test.epd").toStdString());
+		boost::archive::xml_iarchive ia(stream);
+		ia >> BOOST_SERIALIZATION_NVP(_userSettings);
+	}
+	CHECK_EQUAL(int(_userSettings.configSlots.size()), 2);
+	CHECK_EQUAL(_userSettings.configSlots[0]->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), threshold);
+	TriggerConfig triggers;
+	CHECK_EQUAL(triggers.load(dir.filePath("test.triggers")).toStdString(), "");
+	CHECK(triggers.hasInputNotes());
+	CHECK_EQUAL(bench.use("change_kit", QJsonObject{{"open_kit", dir.filePath("test.kit")}, {"reason", "Test"}})["state"].toString().toStdString(), "waiting for the user");
+
+	const QJsonObject settings = QJsonDocument::fromJson(files.at("settings.json")).object();
+	CHECK_EQUAL(settings["state"]["configuration_file"].toString().toStdString(), "test.epd");
+	CHECK_EQUAL(settings["drum_kit"]["kit_file"].toString().toStdString(), "test.kit");
+	CHECK(settings["settings"]["metronome.tempo"].isDouble() && settings["settings"]["yarg.beat_offset_ms"].isDouble());
+	CHECK(!files.at("settings.json").contains(QFileInfo(QSettings().value("RecordingDir").toString()).path().toUtf8()));
+
+	const QString only = dir.filePath("settings-only.zip");
+	CHECK_EQUAL(bench.use("export_everything", QJsonObject{{"path", only}, {"files", QJsonArray()}})["not_exported"].toArray().size(), 2);
+	CHECK_EQUAL(int(readZip(readFile(only)).size()), 4);
+	QSettings().remove("ExerciseDir");
+}
+
+TEST(export, "the user chooses what is exported")
+{
+	WindowBench bench;
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(50);
+	int count = -1;
+	onNextWindow([&count](QWidget* pDialog)
+	{
+		const QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeExport");
+		count = pTree && pTree->topLevelItem(0)->checkState(0)==Qt::Checked ? pTree->topLevelItemCount() : 0;
+	});
+	Test::isDialogExpected() = true;
+	bench.pWindow->findChild<QAction*>("actionExport")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(count, 1);
+
+	ExportDlg dialog({Export::Item{"Sessions/a.csv", "a", QDateTime::currentDateTime(), "1", true}, Export::Item{"Sessions/b.csv", "b", QDateTime::currentDateTime(), "2", false}}, "settings");
+	QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeExport");
+	CHECK_EQUAL(pTree->topLevelItem(1)->text(0).toStdString(), "b.csv");
+	pTree->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
+	pTree->topLevelItem(1)->setCheckState(0, Qt::Checked);
+	CHECK(!dialog.getItems()[0].bSelected && dialog.getItems()[1].bSelected);
+	CHECK_EQUAL(ExportDlg({}, "settings").getItems().size(), size_t(0));
 }

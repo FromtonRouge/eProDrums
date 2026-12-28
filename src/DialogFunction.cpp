@@ -177,42 +177,36 @@ bool DialogFunction::eventFilter(QObject* pWatched, QEvent* pEvent)
 					if (pSeries && _indexSelectedPoint >= 0)
 					{
 						const QPolygonF& samples = pSeries->samples();
-						double x = widgetPlot->transform(_pCurve->xAxis(), samples[_indexSelectedPoint].x());
-						double y = widgetPlot->transform(_pCurve->yAxis(), samples[_indexSelectedPoint].y());
-						QVector2D vClosest(x, y);
-						QVector2D vClosestToCursor(QVector2D(point)-vClosest);
-						if (vClosestToCursor.x()>=0)
+						const auto toCanvas = [&](int index)
 						{
-							if (_indexSelectedPoint<samples.size()-1)
-							{
-								_relativeIndex = 1;
-							}
-						}
-						else
+							return QVector2D(widgetPlot->transform(_pCurve->xAxis(), samples[index].x()), widgetPlot->transform(_pCurve->yAxis(), samples[index].y()));
+						};
+
+						// Nearest of the two segments of this point, the cursor can be on both sides of a vertical one
+						const QVector2D& vClosest = toCanvas(_indexSelectedPoint);
+						const QVector2D& vClosestToCursor = QVector2D(point)-vClosest;
+						float minDistance = 5;
+						for (int relativeIndex : {1, -1})
 						{
-							if (_indexSelectedPoint>0)
+							const int index = _indexSelectedPoint+relativeIndex;
+							if (index>=0 && index<samples.size())
 							{
-								_relativeIndex = -1;
+								const QVector2D& segment = toCanvas(index)-vClosest;
+								const float length = segment.lengthSquared();
+								const float ratio = length>0 ? qBound(0.f, QVector2D::dotProduct(vClosestToCursor, segment)/length, 1.f) : 0.f;
+								const float distance = (vClosestToCursor-segment*ratio).length();
+								if (distance<minDistance)
+								{
+									minDistance = distance;
+									_relativeIndex = relativeIndex;
+								}
 							}
 						}
 
 						if (_relativeIndex!=0)
 						{
-							x = widgetPlot->transform(_pCurve->xAxis(), samples[_indexSelectedPoint+_relativeIndex].x());
-							y = widgetPlot->transform(_pCurve->yAxis(), samples[_indexSelectedPoint+_relativeIndex].y());
-
-							QVector2D vOrtho(QVector2D(x, y)-vClosest);
-							vOrtho.normalize();
-							QVector2D vTmp(vOrtho);
-							vOrtho.setX(-vTmp.y());
-							vOrtho.setY(vTmp.x());
-
-							double dot = std::abs(QVector2D::dotProduct(vClosestToCursor, vOrtho));
-							if (dot < 5)
-							{
-								pPlotCanvas->setCursor(Qt::OpenHandCursor);
-								return false;
-							}
+							pPlotCanvas->setCursor(Qt::OpenHandCursor);
+							return false;
 						}
 					}
 

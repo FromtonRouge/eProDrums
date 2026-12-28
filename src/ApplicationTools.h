@@ -50,6 +50,9 @@ public:
 	explicit ApplicationTools(MainWindow* pWindow);
 	virtual ~ApplicationTools();
 
+	/// State and settings which are not in the other exported files, without the folders of the user
+	QJsonObject getReport() const;
+
 private:
 	/// A setting which is not in a slot
 	struct Parameter
@@ -133,6 +136,7 @@ private:
 	void readSession(const QJsonObject& arguments, const Reply& reply);
 	void tryOnSession(const QJsonObject& arguments, const Reply& reply);
 	void openSession(const QJsonObject& arguments, const Reply& reply);
+	void exportEverything(const QJsonObject& arguments, const Reply& reply);
 
 	void openExercise(const QJsonObject& arguments, const Reply& reply);
 	void showView(const QJsonObject& arguments, const Reply& reply);

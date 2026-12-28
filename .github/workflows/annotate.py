@@ -18,7 +18,10 @@ def read(path):
         return file.read().splitlines()
 
 
-lines = read(sys.argv[1]) if os.path.exists(sys.argv[1]) else []
+# Always there on a computer without sound card and without screen
+NOISE = re.compile(r"^ALSA lib|propagateSizeHints")
+
+lines = [line for line in read(sys.argv[1]) if not NOISE.search(line)] if os.path.exists(sys.argv[1]) else []
 errors = [line for line in lines if re.search(r"error[: ]|undefined reference|Undefined symbols|FAILED|\.cpp\(\d+\)|\*\*\*", line, re.I)]
 if errors:
     annotate("Errors", "\n".join(errors[:60]))

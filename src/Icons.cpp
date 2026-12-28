@@ -79,6 +79,7 @@ namespace
 		case Icons::SESSION_OPEN: return {FOLDER, ORANGE, "", NONE, "M9.5 9.5v7l6-3.5z", GREEN};
 		case Icons::SESSION_SAVE: return {CIRCLE, GRAY, "", NONE, "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", RED};
 		case Icons::SESSION_REPLAY: return {"", NONE, "M4.5 9.5a8 8 0 1 1-.5 2.5 M4 4.5v5h5 M12 8v4.5l3 2", PURPLE, "", NONE};
+		case Icons::EXPORT: return {"M4 9.5h16v10a1 1 0 0 1-1 1h-14a1 1 0 0 1-1-1z", ORANGE, "M12 15.5v-12 M8 7.5l4-4 4 4", GREEN, "", NONE};
 		case Icons::CLOSE: return {"", NONE, "M6 6l12 12 M18 6l-12 12", RED, "", NONE};
 		case Icons::ABOUT: return {CIRCLE, BLUE, "M12 11v5.5", BLUE, "M12 6.6a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z", BLUE};
 		case Icons::HELP: return {CIRCLE, TEAL, "M9.4 9.6a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 2", TEAL, "M12 15.7a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z", TEAL};
@@ -124,14 +125,19 @@ namespace
 			const bool bDisabled = mode==QIcon::Disabled;
 			const auto getName = [&](Color color) {return getColor(bDisabled?GRAY:color, bDark).name();};
 			const Drawing& drawing = getDrawing(_type);
-			QSvgRenderer renderer(QString(
-				"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
-				"<path d='%1' fill='%2' fill-opacity='0.3' stroke='%2' stroke-width='1.7' stroke-linejoin='round'/>"
-				"<path d='%3' fill='none' stroke='%4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/>"
-				"<path d='%5' fill='%6'/></svg>").arg(
-					drawing.outline, getName(drawing.outlineColor),
-					drawing.lines, getName(drawing.linesColor),
-					drawing.shapes, getName(drawing.shapesColor)).toUtf8());
+			// Qt writes a warning for an empty path
+			QString svg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>");
+			const auto addPath = [&svg](const char* pPath, const QString& attributes)
+			{
+				if (*pPath)
+				{
+					svg += QString("<path d='%1' %2/>").arg(pPath, attributes);
+				}
+			};
+			addPath(drawing.outline, QString("fill='%1' fill-opacity='0.3' stroke='%1' stroke-width='1.7' stroke-linejoin='round'").arg(getName(drawing.outlineColor)));
+			addPath(drawing.lines, QString("fill='none' stroke='%1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'").arg(getName(drawing.linesColor)));
+			addPath(drawing.shapes, QString("fill='%1'").arg(getName(drawing.shapesColor)));
+			QSvgRenderer renderer((svg+"</svg>").toUtf8());
 
 			// A square in the middle of the rectangle
 			const int size = qMin(rect.width(), rect.height());

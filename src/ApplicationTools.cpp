@@ -50,6 +50,7 @@
 #include <QtCore/QLocale>
 #include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSysInfo>
 #include <QtCore/QTimer>
 #include <QtGui/QColor>
 #include <QtGui/QTextDocument>
@@ -1989,6 +1990,14 @@ void ApplicationTools::addSessionTools()
 			reply(error.isEmpty() ? QJsonObject{{"saved", path}} : QJsonObject(), error);
 		});
 
+	add("export_everything", "Writes a new zip file with what is needed to study the drumming on another computer: sessions, results of the exercises, configuration, drum kit, triggers and other settings. As File, Export Everything. "
+		"The sessions and the results of the last hours are written if files is missing: the answer also gives the other ones.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"path", text("Complete path of a new file .zip")},
+			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}}
+		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
+
 	add("get_timing", "Are the hits early or late, compared with the metronome or with the song? Same thing as the tab Timing: hits since the last start of the metronome, or in the session of the graph. "
 		"Positive: late. The deviation is the regularity.",
 		Exercises::createSchema(QJsonObject{{"clear", boolean("Forget these hits after the answer, to begin a new measure")}}), true,
@@ -2506,6 +2515,67 @@ void ApplicationTools::openSession(const QJsonObject& arguments, const Reply& re
 	reply(getAnswer(), QString());
 }
 
+void ApplicationTools::exportEverything(const QJsonObject& arguments, const Reply& reply)
+{
+	const QString path = arguments["path"].toString();
+	Export::List items;
+	QString error = checkNewFile(path, "zip");
+	error = error.isEmpty() ? _pWindow->findExportItems(items) : error;
+	if (error.isEmpty() && arguments.contains("files"))
+	{
+		QStringList names;
+		for (const QJsonValue& name : arguments["files"].toArray())
+		{
+			names << name.toString();
+		}
+		for (Export::Item& rItem : items)
+		{
+			rItem.bSelected = names.removeAll(rItem.name)>0;
+		}
+		if (!names.isEmpty())
+		{
+			error = QString("Unknown file: %1. Without \"files\", the answer gives all the names.").arg(names.first());
+		}
+	}
+	error = error.isEmpty() ? _pWindow->writeExport(path, items) : error;
+	if (!error.isEmpty())
+	{
+		reply(QJsonObject(), error);
+		return;
+	}
+	QJsonArray files, others;
+	for (const Export::Item& item : items)
+	{
+		(item.bSelected ? files : others).append(QJsonObject{{"file", item.name}, {"content", item.text}, {"date", item.date.toString(Qt::ISODate)}});
+	}
+	reply(QJsonObject{{"saved", path}, {"files", files}, {"not_exported", others}}, QString());
+}
+
+QJsonObject ApplicationTools::getReport() const
+{
+	// The export can be given to someone else: only the names of the files
+	const auto removeFolders = [](QJsonObject object)
+	{
+		for (const QString& key : object.keys())
+		{
+			const QString& value = object[key].toString();
+			if (QDir::isAbsolutePath(value))
+			{
+				object[key] = QFileInfo(value).fileName();
+			}
+		}
+		return object;
+	};
+	QJsonObject settings;
+	for (const Parameter& parameter : getParameters())
+	{
+		settings[parameter.key] = parameter.get();
+	}
+	const QDateTime& built = QFileInfo(QCoreApplication::applicationFilePath()).lastModified();
+	return QJsonObject{{"date", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"eprodrums_built", built.toString(Qt::ISODate)}, {"system", QSysInfo::prettyProductName()},
+			{"state", removeFolders(getState())}, {"settings", removeFolders(settings)}, {"drum_kit", removeFolders(getKit())}};
+}
+
 void ApplicationTools::addPlayTools()
 {
 	add("metronome", "start or stop: the metronome of the application (its settings are in change_settings: tempo, time signature, pattern, silent measures, sounds). use_song: takes the tempo and the time signature of the song of YARG. "
@@ -2676,7 +2746,7 @@ void ApplicationTools::addViewTools()
 		Exercises::createSchema(QJsonObject
 		{
 			{"window", choice({"learn_hihat", "learn_flams", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "open_exercise", "save_exercise_result", "print_score", "help", "about"})},
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "save_exercise_result", "print_score", "help", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
 
@@ -2802,6 +2872,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"open_session", [pWindow]() {pWindow->on_actionOpen_Session_triggered();}},
 		{"save_session", [pWindow]() {pWindow->on_actionSave_Session_triggered();}},
 		{"recordings_folder", [pWindow]() {pWindow->on_actionShow_Recordings_triggered();}},
+		{"export_everything", [pWindow]() {pWindow->on_actionExport_triggered();}},
 		{"open_exercise", [pExercises]() {emit pExercises->signalOpen();}},
 		{"save_exercise_result", [pExercises]() {emit pExercises->signalSave();}},
 		{"print_score", [pExercises]() {emit pExercises->signalPrint();}},
