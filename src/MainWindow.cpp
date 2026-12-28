@@ -1690,22 +1690,28 @@ void MainWindow::restoreLayout()
 	pSelected->raise();
 }
 
-/// @return First session of the dragged files, empty if there is none
-static QString getDroppedFile(const QMimeData* pData)
+/// @return First session or all the exercises of the dragged files, empty if there is none
+static QStringList getDroppedFiles(const QMimeData* pData)
 {
+	QStringList paths;
 	for (const QUrl& url : pData->urls())
 	{
-		if (url.isLocalFile() && (url.toLocalFile().endsWith(".csv", Qt::CaseInsensitive) || Exercises::isExerciseFile(url.toLocalFile())))
+		const QString path = url.toLocalFile();
+		if (url.isLocalFile() && path.endsWith(".csv", Qt::CaseInsensitive))
 		{
-			return url.toLocalFile();
+			return {path};
+		}
+		if (url.isLocalFile() && Exercises::isExerciseFile(path))
+		{
+			paths << path;
 		}
 	}
-	return QString();
+	return paths;
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
 {
-	if (!getDroppedFile(pEvent->mimeData()).isEmpty())
+	if (!getDroppedFiles(pEvent->mimeData()).isEmpty())
 	{
 		pEvent->setDropAction(Qt::CopyAction); // The file is not moved
 		pEvent->accept();
@@ -1714,20 +1720,20 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
 
 void MainWindow::dropEvent(QDropEvent* pEvent)
 {
-	const QString filePath = getDroppedFile(pEvent->mimeData());
-	if (!filePath.isEmpty())
+	const QStringList filePaths = getDroppedFiles(pEvent->mimeData());
+	if (!filePaths.isEmpty())
 	{
 		pEvent->setDropAction(Qt::CopyAction);
 		pEvent->accept();
-		QTimer::singleShot(0, this, [this, filePath]() // The file explorer waits for the end of this function
+		QTimer::singleShot(0, this, [this, filePaths]() // The file explorer waits for the end of this function
 		{
-			if (Exercises::isExerciseFile(filePath))
+			if (Exercises::isExerciseFile(filePaths.front()))
 			{
-				_pExercises->open(filePath);
+				_pExercises->open(filePaths);
 			}
 			else
 			{
-				openSession(filePath);
+				openSession(filePaths.front());
 			}
 		});
 	}

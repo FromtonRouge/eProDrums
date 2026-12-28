@@ -51,6 +51,7 @@ int main(int argc, char** argv)
 	QApplication::setApplicationName("eProDrumsTests");
 
 	QSettings().setValue("DrumKitConfigFile", ""); // Default drum kit
+	QSettings().setValue("ExerciseList/Copy", settingsDir.filePath("last.exerciselist")); // The tests run at the same time
 
 	// Nobody can answer to a dialog
 	QTimer dialogTimer;

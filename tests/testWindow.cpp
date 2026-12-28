@@ -30,6 +30,7 @@
 #include "ExportDlg.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
+#include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
 #include "DrumKitItemModel.h"
@@ -102,7 +103,7 @@
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
-#include <QtWidgets/QListWidget>
+#include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
@@ -156,9 +157,14 @@ public:
 	 * @param nextSlotShortcut Taken from the whole computer while the window exists
 	 * @param bKeepMetronome Settings of the previous window
 	 * @param bKeepCurves Curves displayed in the previous window
+	 * @param bKeepExercises List of the previous window
 	 */
-	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false, bool bKeepCurves=false)
+	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false, bool bKeepCurves=false, bool bKeepExercises=false)
 	{
+		if (!bKeepExercises)
+		{
+			QSettings().remove("ExerciseList/Modified");
+		}
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
 		Trigger next("Rim", Pad::NEXT_SLOT);
@@ -1014,6 +1020,10 @@ TEST(window, "the timing dock is added to the previous layout")
 			QDockWidget* pTiming = window.findChild<QDockWidget*>("dockWidgetTiming");
 			CHECK_EQUAL(int(window.dockWidgetArea(pTiming)), int(Qt::LeftDockWidgetArea));
 			CHECK(window.tabifiedDockWidgets(window.findChild<QDockWidget*>("dockWidgetSlots")).contains(pTiming));
+			for (int i=0; i<50 && window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty(); ++i)
+			{
+				bench.wait(20); // The layout can be later on a Mac
+			}
 			CHECK(!window.findChild<QDockWidget*>(szCurrent)->visibleRegion().isEmpty()); // The same tab is still selected
 			pTiming->close();
 			window.close();
@@ -3519,17 +3529,221 @@ TEST(hihatwindow, "learn the hi-hat with the metronome")
 	}));
 }
 
+namespace
+{
+	/// Called while the next window is open, then this window is closed
+	void onNextWindow(const std::function<void(QWidget*)>& check)
+	{
+		QTimer::singleShot(200, qApp, [check]()
+		{
+			QWidget* pDialog = QApplication::activeModalWidget();
+			CHECK(pDialog!=nullptr);
+			if (pDialog)
+			{
+				check(pDialog);
+				pDialog->close();
+			}
+		});
+	}
+
+	/// One of the exercises of eProDrums, as a click on it
+	void selectExercise(WindowBench& bench, int index)
+	{
+		ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+		pTree->setCurrentItem(pTree->topLevelItem(0)->child(index));
+	}
+
+	/// @return "Folder[Exercise, Other[]], Exercise"
+	std::string toText(const ExerciseList::Node& folder)
+	{
+		std::string text;
+		for (const ExerciseList::Node::Ptr& pNode : folder.children)
+		{
+			text += (text.empty() ? "" : ", ")+pNode->name.toStdString()+(pNode->bFolder ? "["+toText(*pNode)+"]" : "");
+		}
+		return text;
+	}
+
+	int findId(const ExerciseList& list, const QString& name)
+	{
+		std::vector<const ExerciseList::Node*> nodes = {&list.getRoot()};
+		while (!nodes.empty())
+		{
+			const ExerciseList::Node* pNode = nodes.back();
+			nodes.pop_back();
+			if (pNode->name==name)
+			{
+				return pNode->id;
+			}
+			for (const ExerciseList::Node::Ptr& pChild : pNode->children)
+			{
+				nodes.push_back(pChild.get());
+			}
+		}
+		return -1;
+	}
+
+	/// @param row Exercise of eProDrums
+	QByteArray createResult(int row=0)
+	{
+		QFile file(Exercises::getProvidedFiles()[row]);
+		CHECK(file.open(QIODevice::ReadOnly));
+		ExerciseTake take;
+		CHECK(take.score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).isEmpty());
+		take.score.title = "My result";
+		take.tempo = 100;
+		take.begin = 1000;
+		take.end = 9000;
+		for (size_t i=0; i<take.score.getNotes().size(); ++i)
+		{
+			take.expected.push_back(ScoreMatcher::Expected{1000.+i*100, Pad::SNARE, Score::HIHAT_ANY, false});
+		}
+		return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);
+	}
+}
+
+TEST(window, "the exercises are in folders, and the list is kept")
+{
+	QTemporaryDir dir;
+	QStringList paths;
+	for (int i=0; i<2; ++i)
+	{
+		paths << dir.filePath(QString("Song %1.exercise").arg(i+1));
+		QFile file(paths.back());
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(createResult(i));
+	}
+	const QString listPath = dir.filePath("Practice.exerciselist");
+	{
+		WindowBench bench;
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		const ExerciseList& list = rExercises.getList();
+		ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+		QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelList");
+		QPlainTextEdit* pDescription = bench.pWindow->findChild<QPlainTextEdit*>("editDescription");
+		CHECK_EQUAL(pLabel->text().toStdString(), "New list");
+		CHECK(!bench.pWindow->findChild<QAction*>("actionAddProvided")->isEnabled());
+
+		// Folder and sub-folder, with their names
+		pTree->setCurrentItem(nullptr);
+		QPushButton* pFolder = bench.pWindow->findChild<QPushButton*>("buttonNewFolder");
+		pFolder->click();
+		CHECK_EQUAL(pLabel->text().toStdString(), "New list *");
+		CHECK_EQUAL(pTree->topLevelItemCount(), 2);
+		pTree->topLevelItem(1)->setText(0, "Songs");
+		bench.wait(20);
+		pTree->setCurrentItem(pTree->topLevelItem(1));
+		pFolder->click();
+		CHECK_EQUAL(pTree->topLevelItem(1)->childCount(), 1);
+		pTree->topLevelItem(1)->child(0)->setText(0, "Hard <b>");
+		bench.wait(20);
+		pTree->topLevelItem(1)->setText(0, "  "); // Refused
+		bench.wait(20);
+		CHECK_EQUAL(pTree->topLevelItem(1)->text(0).toStdString(), "Songs");
+		const int songs = findId(list, "Songs");
+		const int hard = findId(list, "Hard <b>");
+
+		// Files dropped on a folder, then moved
+		emit pTree->signalFilesDropped(paths, songs, 0);
+		CHECK_EQUAL(toText(*list.find(songs)), "Song 1, Song 2, Hard <b>[]");
+		CHECK_EQUAL(rExercises.getCurrent(), findId(list, "Song 2"));
+		CHECK(pTree->findItem(rExercises.getCurrent())->font(0).bold());
+		emit pTree->signalMoved({findId(list, "Song 1")}, hard, ExerciseList::END);
+		CHECK_EQUAL(toText(*list.find(songs)), "Song 2, Hard <b>[Song 1]");
+		emit pTree->signalMoved({hard}, songs, 0);
+		CHECK_EQUAL(toText(*list.find(songs)), "Hard <b>[Song 1], Song 2");
+		CHECK_EQUAL(rExercises.move({songs}, hard).toStdString(), "A folder can't be moved into itself.");
+
+		// A real drop: the mouse is on the folder
+		QMimeData mime;
+		mime.setUrls({QUrl::fromLocalFile(paths[0]), QUrl::fromLocalFile(dir.filePath("other.txt"))});
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		bench.wait(20);
+		const QPointF position = pTree->visualItemRect(pTree->topLevelItem(0)).center();
+		QDropEvent drop(position, Qt::CopyAction | Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		QDragEnterEvent enter(position.toPoint(), Qt::CopyAction | Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(pTree->viewport(), &enter);
+		CHECK(enter.isAccepted());
+		QApplication::sendEvent(pTree->viewport(), &drop);
+		CHECK(drop.isAccepted() && drop.dropAction()==Qt::CopyAction);
+		bench.wait(30);
+		CHECK_EQUAL(int(list.getRoot().children[0]->children.size()), int(Exercises::getProvidedFiles().size())+1);
+		CHECK(rExercises.remove({rExercises.getCurrent()}).isEmpty());
+		CHECK_EQUAL(rExercises.getCurrent(), int(ExerciseList::ROOT));
+		CHECK_EQUAL(int(rExercises.getResults().size()), 3); // Export Everything still needs it
+
+		pTree->findItem(hard)->setExpanded(false);
+		pDescription->setPlainText("Exercises to improve my hi-hat\nSlowly");
+		CHECK_EQUAL(list.description.toStdString(), "Exercises to improve my hi-hat\nSlowly");
+		CHECK(rExercises.isListModified());
+	}
+
+	// Closed without saving: nothing is lost
+	{
+		WindowBench bench(QKeySequence(), false, false, true);
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		const ExerciseList& list = rExercises.getList();
+		CHECK_EQUAL(toText(*list.find(findId(list, "Songs"))), "Hard <b>[Song 1], Song 2");
+		CHECK(!list.find(findId(list, "Hard <b>"))->bExpanded);
+		CHECK_EQUAL(bench.pWindow->findChild<QPlainTextEdit*>("editDescription")->toPlainText().toStdString(), "Exercises to improve my hi-hat\nSlowly");
+		CHECK(rExercises.isListModified());
+		CHECK(rExercises.select(findId(list, "Song 1")).isEmpty()); // Its score is in the list
+		CHECK_EQUAL(rExercises.getPlayer().getScore().title.toStdString(), "My result");
+
+		CHECK_EQUAL(rExercises.saveList(listPath).toStdString(), "");
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelList")->text().toStdString(), "Practice");
+		CHECK(!rExercises.saveList(dir.filePath("nothing/x.exerciselist")).isEmpty());
+		CHECK_EQUAL(rExercises.getListPath().toStdString(), listPath.toStdString());
+	}
+
+	// The file is read again: it can be changed on another computer
+	{
+		ExerciseList list;
+		CHECK_EQUAL(list.read(listPath).toStdString(), "");
+		list.description = "Changed";
+		CHECK(list.write(listPath).isEmpty());
+	}
+	{
+		WindowBench bench(QKeySequence(), false, false, true);
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		CHECK(!rExercises.isListModified());
+		CHECK_EQUAL(rExercises.getList().description.toStdString(), "Changed");
+		rExercises.newList();
+		CHECK_EQUAL(bench.pWindow->findChild<ExerciseTree*>("treeExercises")->topLevelItemCount(), 0);
+		QMenu* pRecent = bench.pWindow->findChild<QMenu*>("menuRecentLists");
+		CHECK_EQUAL(int(pRecent->actions().size()), 1);
+		bench.pWindow->findChild<QAction*>("actionAddProvided")->trigger();
+		CHECK_EQUAL(bench.pWindow->findChild<ExerciseTree*>("treeExercises")->topLevelItemCount(), 1);
+
+		// Not saved: a question first
+		Test::isDialogExpected() = true;
+		onNextWindow([](QWidget* pDialog) {static_cast<QMessageBox*>(pDialog)->button(QMessageBox::Cancel)->click();});
+		pRecent->actions().front()->trigger();
+		CHECK_EQUAL(rExercises.getList().description.toStdString(), "");
+		onNextWindow([](QWidget* pDialog) {static_cast<QMessageBox*>(pDialog)->button(QMessageBox::Discard)->click();});
+		pRecent->actions().front()->trigger();
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(rExercises.getList().description.toStdString(), "Changed");
+		CHECK(!rExercises.isListModified());
+	}
+
+	// The file is not there anymore, for example on a USB key: the copy is used
+	CHECK(QFile::remove(listPath));
+	WindowBench bench(QKeySequence(), false, false, true);
+	CHECK_EQUAL(bench.pWindow->findChild<Exercises*>()->getList().description.toStdString(), "Changed");
+}
+
 TEST(window, "an exercise takes the place of the graph, its hits follow the settings")
 {
 	FakeAudioOutput::Installer installer;
 	WindowBench bench;
 	QWidget* pView = bench.pWindow->findChild<ScoreView*>();
-	QListWidget* pList = bench.pWindow->findChild<QListWidget*>("listExercises");
+	ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
 	QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
-	CHECK_EQUAL(pList->count(), int(Exercises::getProvidedFiles().size()));
+	CHECK_EQUAL(pTree->topLevelItem(0)->childCount(), int(Exercises::getProvidedFiles().size()));
 	CHECK(pView->isHidden() && !pPlay->isEnabled());
 
-	pList->setCurrentRow(0);
+	selectExercise(bench, 0);
 	CHECK(!pView->isHidden() && bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
 	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
 	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->value(), 90);
@@ -3584,8 +3798,8 @@ TEST(window, "an exercise takes the place of the graph, its hits follow the sett
 	// Back to the graph
 	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
 	CHECK(pView->isHidden() && !bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
-	pList->setCurrentRow(1);
-	pList->setCurrentRow(0); // The result is not lost
+	selectExercise(bench, 1);
+	selectExercise(bench, 0); // The result is not lost
 	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
 }
 
@@ -3652,6 +3866,7 @@ TEST(window, "LilyPond can't be downloaded, or only a part of it")
 	}
 
 	// Cancelled while it waits for the site
+	error.clear();
 	QTcpServer server;
 	CHECK(server.listen(QHostAddress::LocalHost));
 	QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", server.serverPort()));
@@ -3660,6 +3875,7 @@ TEST(window, "LilyPond can't be downloaded, or only a part of it")
 		dialog.show();
 		dialog.findChild<QPushButton*>("buttonDownload")->click();
 		wait(100);
+		CHECK_EQUAL(error.toStdString(), ""); // For example Qt without https
 		CHECK_EQUAL(int(countArchives()), 1);
 		dialog.reject();
 	}
@@ -3677,7 +3893,7 @@ TEST(window, "a score on the full screen")
 	CHECK(pFullScreen->isHidden() && !pAction->isEnabled() && !pButton->isEnabled()); // No score
 	QWidget* pParent = pView->parentWidget();
 
-	bench.pWindow->findChild<QListWidget*>("listExercises")->setCurrentRow(0);
+	selectExercise(bench, 0);
 	CHECK(pAction->isEnabled() && pButton->isEnabled());
 	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
 	pAction->trigger(); // Also from the graph
@@ -3803,7 +4019,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 33);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 35);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -3816,7 +4032,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 
 		// Only what can lose something without an undo
 		const QString name = tool["name"].toString();
-		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), name=="configuration" || name=="change_kit");
+		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), QStringList({"configuration", "change_kit", "edit_exercise_list", "exercise_list_file"}).contains(name));
 		CHECK(!tool["annotations"]["destructiveHint"].toBool() || !tool["annotations"]["readOnlyHint"].toBool(true));
 	}
 
@@ -3980,21 +4196,6 @@ namespace
 		QString		error;
 		McpClient	client;
 	};
-
-	/// Called while the next window is open, then this window is closed
-	void onNextWindow(const std::function<void(QWidget*)>& check)
-	{
-		QTimer::singleShot(200, qApp, [check]()
-		{
-			QWidget* pDialog = QApplication::activeModalWidget();
-			CHECK(pDialog!=nullptr);
-			if (pDialog)
-			{
-				check(pDialog);
-				pDialog->close();
-			}
-		});
-	}
 }
 
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
@@ -4537,8 +4738,87 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 33);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 35);
 	}
+}
+
+TEST(mcpfiles, "an assistant organizes the exercises")
+{
+	QTemporaryDir dir;
+	ToolBench bench;
+	const ExerciseList& list = bench.rExercises.getList();
+	const auto edit = [&bench](const QString& action, QJsonObject arguments) {arguments["action"] = action; return bench.use("edit_exercise_list", arguments);};
+	CHECK_EQUAL(edit("describe", {{"description", "Goal: ghost notes"}})["state"].toString().toStdString(), "done");
+	const int folder = edit("add_folder", {{"name", "Warm-up"}, {"position", 1}})["id"].toInt();
+	const int inside = edit("add_folder", {{"name", "Slow"}, {"folder", folder}})["id"].toInt();
+	const int ghosts = findId(list, "Ghost notes");
+	const int rolls = findId(list, "Rolls");
+	edit("move", {{"id", ghosts}, {"folder", folder}});
+	edit("move", {{"id", rolls}, {"folder", folder}});
+	CHECK_EQUAL(toText(*list.find(folder)), "Slow[], Ghost notes, Rolls");
+	edit("move", {{"id", inside}, {"folder", folder}, {"position", 2}});
+	CHECK_EQUAL(toText(*list.find(folder)), "Ghost notes, Slow[], Rolls");
+	edit("move", {{"id", rolls}, {"folder", folder}, {"position", 1}});
+	CHECK_EQUAL(toText(*list.find(folder)), "Rolls, Ghost notes, Slow[]");
+	edit("rename", {{"id", rolls}, {"name", "Rolls at 80"}});
+	CHECK_EQUAL(bench.use("open_exercise", {{"id", rolls}})["title"].toString().toStdString(), "Rolls");
+
+	const QJsonObject content = bench.use("list_exercises");
+	CHECK_EQUAL(content["tree"][0]["folder"].toString().toStdString(), "Warm-up");
+	CHECK_EQUAL(content["tree"][0]["items"][0]["exercise"].toString().toStdString(), "Rolls at 80");
+	CHECK_EQUAL(content["selected_id"].toInt(), rolls);
+	CHECK_EQUAL(content["description"].toString().toStdString(), "Goal: ghost notes");
+	CHECK(bench.use("get_state")["exercise_list"]["not_saved_in_file"].toBool());
+
+	for (const QJsonObject& wrong : {QJsonObject{{"action", "move"}, {"id", folder}, {"folder", inside}}, QJsonObject{{"action", "move"}, {"id", 0}, {"folder", folder}},
+			QJsonObject{{"action", "rename"}, {"id", rolls}}, QJsonObject{{"action", "add_folder"}, {"name", "x"}, {"folder", rolls}}, QJsonObject{{"action", "remove"}, {"id", 999999}},
+			QJsonObject{{"action", "add_provided"}}, QJsonObject{{"action", "draw_again"}, {"id", rolls}}, QJsonObject{{"action", "other"}}})
+	{
+		CHECK(!bench.refuse("edit_exercise_list", wrong).isEmpty());
+	}
+
+	// What can be lost needs a click, even if all the changes are accepted
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	edit("describe", {{"description", "Other"}});
+	CHECK_EQUAL(list.description.toStdString(), "Goal: ghost notes");
+	bench.answer(true);
+	CHECK_EQUAL(list.description.toStdString(), "Other");
+	edit("remove", {{"id", folder}});
+	CHECK(list.find(folder)!=nullptr);
+	bench.answer(true);
+	CHECK(list.find(folder)==nullptr && list.find(rolls)==nullptr);
+	edit("add_provided", {});
+	CHECK_EQUAL(int(list.getExercises().size()), int(Exercises::getProvidedFiles().size()));
+
+	const auto useFile = [&bench](const QString& action, const QString& path) {return bench.use("exercise_list_file", {{"action", action}, {"path", path}});};
+	const QString path = dir.filePath("Assistant.exerciselist");
+	bench.refuse("exercise_list_file", {{"action", "save"}});
+	bench.refuse("exercise_list_file", {{"action", "save_as"}, {"path", dir.filePath("Assistant.txt")}});
+	CHECK_EQUAL(useFile("save_as", path)["state"].toString().toStdString(), "done");
+	bench.refuse("exercise_list_file", {{"action", "save_as"}, {"path", path}}); // Nothing is replaced
+	useFile("new", QString()); // Everything is in the file
+	CHECK_EQUAL(int(list.getExercises().size()), 0);
+	useFile("open", path);
+	CHECK_EQUAL(list.description.toStdString(), "Other");
+	edit("add_folder", {{"name", "New"}});
+	useFile("new", QString());
+	CHECK(!list.getRoot().children.empty());
+	bench.answer(false);
+	CHECK(!list.getRoot().children.empty());
+	useFile("save", QString());
+	CHECK(bench.rExercises.isListModified());
+	bench.answer(true);
+	CHECK(!bench.rExercises.isListModified());
+	bench.refuse("exercise_list_file", {{"action", "open"}, {"path", "//server/share/x.exerciselist"}});
+
+	// The result of an exercise which is being played is not lost
+	FakeAudioOutput::Installer installer;
+	useFile("open", path);
+	bench.use("open_exercise", {{"name", "Rolls"}});
+	bench.use("play_exercise");
+	bench.refuse("exercise_list_file", {{"action", "new"}});
+	CHECK(!list.getRoot().children.empty());
+	bench.rExercises.getPlayer().stop();
 }
 
 TEST(mcp, "the exercises, the windows, the images and the help")
@@ -4739,7 +5019,7 @@ TEST(mcpevents, "the assistant waits until something happens")
 
 	// An exercise, played or only opened
 	FakeAudioOutput::Installer installer;
-	bench.pWindow->findChild<QListWidget*>("listExercises")->setCurrentRow(0);
+	selectExercise(bench, 0);
 	CHECK_EQUAL(bench.use("get_state")["last_event"].toInt(), 1);
 	const QJsonObject played = bench.use("play_exercise", QJsonObject{{"tempo", 240}, {"times", 1}});
 	QTimer::singleShot(200, qApp, [&bench]() {bench.rExercises.getPlayer().stop();});
@@ -5046,23 +5326,6 @@ namespace
 			data += QString("%1,153,%2,100\n").arg(1000+i*500).arg(inputNote(Pad::SNARE)).toLatin1();
 		}
 		return data;
-	}
-
-	QByteArray createResult()
-	{
-		QFile file(Exercises::getProvidedFiles().front());
-		CHECK(file.open(QIODevice::ReadOnly));
-		ExerciseTake take;
-		CHECK(take.score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).isEmpty());
-		take.score.title = "My result";
-		take.tempo = 100;
-		take.begin = 1000;
-		take.end = 9000;
-		for (size_t i=0; i<take.score.getNotes().size(); ++i)
-		{
-			take.expected.push_back(ScoreMatcher::Expected{1000.+i*100, Pad::SNARE, Score::HIHAT_ANY, false});
-		}
-		return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);
 	}
 }
 

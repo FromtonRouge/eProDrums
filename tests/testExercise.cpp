@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "Bench.h"
 #include "ExercisePlayer.h"
+#include "ExerciseList.h"
 #include "Exercises.h"
 #include "FakeAudioOutput.h"
 #include "HiHatPedalElement.h"
@@ -33,6 +34,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>
+#include <QtCore/QTemporaryDir>
 
 #include <cmath>
 
@@ -313,4 +315,95 @@ TEST(exercise, "played with the metronome, then again with other settings")
 	CHECK(player.getState()==ExercisePlayer::FINISHED);
 	CHECK_EQUAL(int(player.getLastResults().size()), 5);
 	CHECK_EQUAL(player.getReport().all.right, 8);
+}
+
+TEST(exercise, "the list of exercises keeps its folders and its scores")
+{
+	QTemporaryDir dir;
+	const auto createFolder = [](const char* pName) {ExerciseList::Node::Ptr p(new ExerciseList::Node); p->bFolder = true; p->name = pName; return p;};
+	ExerciseList list;
+	CHECK(list.addProvided() && !list.addProvided());
+	CHECK(list.hasAllProvided());
+	const int songs = [&]() {ExerciseList::Node::Ptr p = createFolder("Songs"); const int id = p->id; CHECK(list.add(std::move(p)).isEmpty()); return id;}();
+
+	// A score of the user and its file, near the list
+	const QString source = dir.filePath("scores/song.ly");
+	QDir(dir.path()).mkpath("scores");
+	const auto write = [&source](const QByteArray& data) {QFile file(source); CHECK(file.open(QIODevice::WriteOnly)); file.write(data);};
+	write("first");
+	ExerciseList::Node* pProvided = list.getExercises().front();
+	CHECK(pProvided->load().isEmpty());
+	ExerciseList::Node::Ptr pNew(new ExerciseList::Node);
+	pNew->name = " My  song ";
+	pNew->setScore(pProvided->score);
+	pNew->path = source;
+	pNew->digest = ExerciseList::getDigest("first");
+	pNew->repeatCount = 3;
+	CHECK(list.add(std::move(pNew), songs).isEmpty());
+	list.description = "Goal\n\"quoted\" <b>";
+	const QString path = dir.filePath("list.exerciselist");
+	CHECK(list.write(path).isEmpty());
+
+	QFile file(path);
+	CHECK(file.open(QIODevice::ReadOnly));
+	const QJsonObject content = QJsonDocument::fromJson(file.readAll()).object();
+	file.close();
+	CHECK_EQUAL(content["items"][1]["items"][0]["file"].toString().toStdString(), "scores/song.ly"); // The folder can be moved to another computer
+	CHECK(!content["items"][0]["items"][0].toObject().contains("score")); // Drawn again with each version
+
+	ExerciseList copy;
+	CHECK_EQUAL(copy.read(path).toStdString(), "");
+	CHECK_EQUAL(copy.description.toStdString(), list.description.toStdString());
+	const ExerciseList::Node* pFolder = copy.getRoot().children[1].get();
+	ExerciseList::Node* pSong = pFolder->children[0].get();
+	CHECK_EQUAL(pSong->name.toStdString(), "My song");
+	CHECK_EQUAL(pSong->repeatCount, 3);
+	CHECK_EQUAL(pSong->path.toStdString(), source.toStdString());
+	CHECK(pSong->id!=songs && copy.find(songs)==nullptr); // The numbers are never used again
+	CHECK(pSong->load().isEmpty() && pSong->score.getNotes().size()==pProvided->score.getNotes().size());
+	CHECK(!pSong->isSourceChanged());
+	write("second");
+	CHECK(pSong->isSourceChanged());
+	pSong->path = "//server/share/song.ly";
+	CHECK(!pSong->isSourceChanged()); // Never read
+	CHECK(QFile::remove(source));
+
+	// Several ones at once, in their order
+	const std::vector<ExerciseList::Node*> nodes = list.getExercises();
+	CHECK(list.move({nodes[1]->id, nodes[3]->id, nodes[4]->id}, songs, 0).isEmpty());
+	CHECK_EQUAL(list.getRoot().children[1]->children[2]->id, nodes[4]->id);
+	CHECK(list.move({nodes[1]->id}, songs, 2).isEmpty());
+	CHECK_EQUAL(list.getRoot().children[1]->children[1]->id, nodes[1]->id);
+	CHECK(!list.move({songs}, songs).isEmpty() && !list.move({ExerciseList::ROOT}, songs).isEmpty() && !list.move({songs}, nodes[0]->id).isEmpty());
+
+	// Wrong files: the list does not change
+	const QJsonObject item{{"name", "x"}, {"provided", "../8-groove"}};
+	CHECK(!copy.fromJson(QJsonObject{{"format", "other"}}, QDir()).isEmpty());
+	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 2}}, QDir()).contains("newer"));
+	CHECK(!copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{QJsonObject{{"name", "x"}}}}}, QDir()).isEmpty());
+	QJsonObject deep = item;
+	for (int i=0; i<40; ++i)
+	{
+		deep = QJsonObject{{"folder", "f"}, {"items", QJsonArray{deep}}};
+	}
+	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{deep}}}, QDir()).contains("too big"));
+	CHECK_EQUAL(int(copy.getRoot().children.size()), 2);
+	CHECK(copy.fromJson(QJsonObject{{"format", "eProDrums exercise list"}, {"version", 1}, {"items", QJsonArray{item}}}, QDir()).isEmpty());
+	CHECK(copy.getExercises().front()->load().contains("not in this version"));
+
+	// Limits
+	int folder = ExerciseList::ROOT;
+	int count = 0;
+	for (; count<40; ++count)
+	{
+		ExerciseList::Node::Ptr p = createFolder("Deep");
+		const int id = p->id;
+		if (!copy.add(std::move(p), folder).isEmpty())
+		{
+			break;
+		}
+		folder = id;
+	}
+	CHECK_EQUAL(count, 20);
+	CHECK(copy.write(path).isEmpty() && copy.read(path).isEmpty()); // What is accepted can be read again
 }

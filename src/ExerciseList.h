@@ -1,0 +1,140 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "ExercisePlayer.h"
+#include "Score.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QJsonObject>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+
+#include <memory>
+#include <vector>
+
+/**
+ * Exercises in folders and sub-folders, with a description. The file contains the scores: it can be used on another computer
+ * without LilyPond and without the files of the scores. The results are not in the file.
+ */
+class ExerciseList
+{
+public:
+	/// Exercise or folder
+	struct Node
+	{
+		typedef std::unique_ptr<Node> Ptr;
+
+		Node();
+
+		int					id;			///< Never used again, even in another list
+		bool				bFolder;
+		QString				name;		///< In the list
+		Node*				pParent;	///< Null for the root
+
+		// Folder
+		std::vector<Ptr>	children;
+		bool				bExpanded;
+
+		// Exercise
+		QString				provided;	///< Name of the file of eProDrums, empty for the scores of the user
+		QJsonObject			data;		///< See Score::toJson(), only the score of the user
+		Score				score;		///< Empty until load()
+		ExerciseTake		take;		///< Last result, not in the file
+		QString				path;		///< LilyPond file which was drawn, empty if there is none
+		QString				digest;		///< Of the content of this file
+		int					repeatCount;
+
+		/// @return Error message, empty if the score can be shown
+		QString load();
+
+		/// The score of the user is replaced
+		void setScore(const Score& newScore);
+
+		/// @return true if the LilyPond file is not the one which was drawn anymore
+		bool isSourceChanged() const;
+
+		/// @return true if it is this node or if it is in this folder
+		bool contains(const Node* pNode) const;
+	};
+
+	static const int ROOT = 0;		///< Id of the first level
+	static const int END = -1;		///< Position after the last one
+
+	static const char* const SUFFIX;	///< Of the files, without the dot
+
+public:
+	ExerciseList();
+
+	const Node& getRoot() const {return *_pRoot;}
+
+	/// @return Null if it does not exist
+	Node* find(int id) const;
+
+	/// Without the folders, in the order of the list
+	std::vector<Node*> getExercises() const;
+
+	/// @param folder The first level is used if it does not exist
+	/// @return Error message, empty if it is added
+	QString add(Node::Ptr pNode, int folder=ROOT, int position=END);
+
+	/// @param position In the folder before the move
+	/// @return Error message, empty if they are moved
+	QString move(const std::vector<int>& ids, int folder, int position=END);
+
+	/// @return What was removed, null if it does not exist
+	Node::Ptr remove(int id);
+
+	/// Adds a folder with the exercises of eProDrums which are not in the list
+	/// @return false if they are all there
+	bool addProvided();
+	bool hasAllProvided() const;
+
+	/// Files of the exercises of eProDrums
+	static QStringList getProvidedFiles();
+
+	/// A path of another computer would send the login of the user to it
+	static bool isLocalPath(const QString& path);
+
+	static QString getDigest(const QByteArray& data);
+
+	/// @return Error message, empty if the file is written
+	QString write(const QString& path) const;
+
+	/// @return Error message, empty if the file is read. The list is not changed if there is an error
+	QString read(const QString& path);
+
+	/// @param pDir The files of the scores in this folder have a relative path, null: always the complete path
+	QJsonObject toJson(const QDir* pDir) const;
+	QString fromJson(const QJsonObject& object, const QDir& dir);
+
+	QString description;
+
+private:
+	static int count(const Node& node);
+	static int getDepth(const Node& node);			///< 0 for the first level
+	static int getHeight(const Node& node);			///< Folders inside this one, itself included
+	static QString addChildren(Node& rFolder, const QJsonArray& items, const QDir& dir, int depth, int& rCount);
+	static QJsonArray toArray(const Node& folder, const QDir* pDir);
+
+private:
+	std::unique_ptr<Node> _pRoot;
+};
