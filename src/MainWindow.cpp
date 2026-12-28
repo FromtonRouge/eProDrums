@@ -463,6 +463,8 @@ MainWindow::MainWindow():
 	environment.getKit = [this]() -> DrumKitMidiMap& {return *_pSettings->getDrumKitMidiMap();};
 	environment.getBuffer = [this]() {return _pSpinBoxInputBuffer->value();};
 	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
+	environment.getKitName = [this]() {return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();};
+	environment.isActive = []() {return QGuiApplication::applicationState()==Qt::ApplicationActive;};
 	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
 	_pExercises = new Exercises(environment, _pMetronome, &_midiEngine, this);
 	delete dockWidgetExercises->widget();
@@ -967,6 +969,11 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 		return e.what();
 	}
 	files.push_back(std::make_pair(QString("settings.json"), QJsonDocument(_pTools->getReport()).toJson()));
+	const QByteArray& statistics = _pExercises->getStatistics().getContent();
+	if (!statistics.isEmpty())
+	{
+		files.push_back(std::make_pair(QString("statistics.db"), statistics));
+	}
 	return Export::write(filePath, files, items);
 }
 

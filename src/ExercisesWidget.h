@@ -27,6 +27,7 @@
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
+#include <map>
 #include <vector>
 
 class QAction;
@@ -75,6 +76,7 @@ signals:
 	void signalFindSettings();
 	void signalProposal(bool bAccepted);
 	void signalLiveColors(bool);
+	void signalDrumCommands(bool);
 	void signalAssistant(bool);
 	void signalAssistantDirect(bool);
 
@@ -101,6 +103,13 @@ public:
 	/// The file of the current exercise has changed since it was drawn
 	/// @param fileName Empty to hide the message
 	void showSourceChanged(const QString& fileName);
+
+	/// Best attempts, by id
+	void setResults(const std::map<int, ExerciseTree::Result>& results);
+
+	/// Some pads are used as buttons at the end of an exercise
+	void setDrumCommands(bool state);
+	bool isDrumCommands() const;
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
@@ -172,6 +181,7 @@ private:
 	QSpinBox*		_pSpinBoxTempo;
 	QSpinBox*		_pSpinBoxRepeat;
 	QCheckBox*		_pCheckBoxColors;
+	QCheckBox*		_pCheckBoxCommands;
 	QPushButton*	_pButtonPlay;
 	QLabel*			_pLabelResult;
 	QTableWidget*	_pTable;

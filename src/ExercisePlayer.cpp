@@ -44,6 +44,28 @@ namespace
 	}
 }
 
+bool ExerciseTake::contains(const Score::Note& note) const
+{
+	const int measure = int(std::floor((score.getOffset()+note.moment)/score.getMeasureLength()+1e-6));
+	return !isPractice() || (measure>=firstMeasure && measure<=lastMeasure);
+}
+
+int ExerciseTake::getPassCount() const
+{
+	const std::vector<Score::Note>& notes = score.getNotes();
+	int count = 0;
+	for (size_t begin=0; !notes.empty() && begin+notes.size()<=expected.size(); begin+=notes.size())
+	{
+		bool bComplete = true;
+		for (size_t i=0; i<notes.size() && bComplete; ++i)
+		{
+			bComplete = expected[begin+i].padType!=Pad::UNKNOWN || notes[i].padType==Pad::UNKNOWN || !contains(notes[i]);
+		}
+		count += bComplete ? 1 : 0;
+	}
+	return count;
+}
+
 std::vector<ScoreMatcher::Hit> ExerciseTake::play(DrumKitMidiMap& rKit, const Slot& slot, int buffer, std::vector<QPoint>* pPedal) const
 {
 	std::vector<ScoreMatcher::Hit> hits;
@@ -81,8 +103,14 @@ QJsonObject ExerciseTake::toJson() const
 	QJsonArray notes, list;
 	for (const ScoreMatcher::Expected& note : expected) {notes.append(noteToJson(note));}
 	for (const MidiSession::Message& message : messages) {list.append(QJsonArray({message.time, message.status, message.data1, message.data2}));}
-	return QJsonObject{{"format", "eProDrums exercise"}, {"version", FORMAT_VERSION}, {"score", score.toJson()}, {"tempo", tempo},
+	QJsonObject object{{"format", "eProDrums exercise"}, {"version", FORMAT_VERSION}, {"score", score.toJson()}, {"tempo", tempo},
 		{"begin", begin}, {"end", end}, {"notes", notes}, {"messages", list}};
+	if (isPractice())
+	{
+		object["first_measure"] = firstMeasure;
+		object["last_measure"] = lastMeasure;
+	}
+	return object;
 }
 
 QString ExerciseTake::fromJson(const QJsonObject& object)
@@ -99,6 +127,8 @@ QString ExerciseTake::fromJson(const QJsonObject& object)
 	tempo = object["tempo"].toDouble();
 	begin = object["begin"].toInt();
 	end = object["end"].toInt();
+	lastMeasure = std::clamp(object["last_measure"].toInt(-1), -1, score.getMeasureCount()-1);
+	firstMeasure = std::clamp(object["first_measure"].toInt(), 0, std::max(0, lastMeasure));
 	expected.clear();
 	for (const QJsonValue& note : object["notes"].toArray())
 	{
@@ -222,13 +252,23 @@ double ExercisePlayer::getMeasureTime(int measure) const
 
 double ExercisePlayer::getTime(int pass, double moment) const
 {
-	const double position = 1+pass*_score.getMeasureCount()+(_score.getOffset()+moment)/_score.getMeasureLength();
+	const double position = 1+pass*getPassLength()+(_score.getOffset()+moment)/_score.getMeasureLength()-_take.firstMeasure;
 	const int measure = int(std::floor(position+1e-9));
 	const double time = getMeasureTime(measure);
 	return time+(position-measure)*(getMeasureTime(measure+1)-time);
 }
 
-void ExercisePlayer::start(double tempo, int passCount)
+int ExercisePlayer::getPassLength() const
+{
+	return _take.isPractice() ? _take.lastMeasure-_take.firstMeasure+1 : _score.getMeasureCount();
+}
+
+double ExercisePlayer::getFirstMoment() const
+{
+	return _take.firstMeasure*_score.getMeasureLength()-_score.getOffset();
+}
+
+void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int lastMeasure)
 {
 	stop();
 	if (_score.isEmpty())
@@ -246,6 +286,11 @@ void ExercisePlayer::start(double tempo, int passCount)
 	_take = ExerciseTake();
 	_take.score = _score;
 	_take.tempo = _tempo;
+	if (lastMeasure>=0)
+	{
+		_take.lastMeasure = std::min(lastMeasure, _score.getMeasureCount()-1);
+		_take.firstMeasure = std::clamp(firstMeasure, 0, _take.lastMeasure);
+	}
 	_bEngine = _pEngine->isRunning();
 	_clock.start();
 	for (const auto& control : _controls) // The first position of the pedal
@@ -288,11 +333,11 @@ void ExercisePlayer::finish()
 	_metronome.restore();
 	if (_state==FINISHED)
 	{
-		_take.begin = int(getTime(0, -_score.getOffset()));
+		_take.begin = int(getTime(0, getFirstMoment()));
 		_take.end = now;
 		if (_passCount>0)
 		{
-			_take.end = std::min(now, int(getMeasureTime(1+_passCount*_score.getMeasureCount())));
+			_take.end = std::min(now, int(getMeasureTime(1+_passCount*getPassLength())));
 		}
 
 		// Stopped before the end: the last notes were not played
@@ -308,7 +353,8 @@ void ExercisePlayer::finish()
 			_take.expected[i].padType = Pad::UNKNOWN; // Not compared
 		}
 		_startedPasses = int(_take.expected.size()/noteCount);
-		if (played==0)
+		const bool bNote = std::any_of(_take.expected.begin(), _take.expected.end(), [](const ScoreMatcher::Expected& note) {return note.padType!=Pad::UNKNOWN;});
+		if (played==0 || (_take.isPractice() && !bNote))
 		{
 			_take = ExerciseTake();
 			_startedPasses = 0;
@@ -329,14 +375,16 @@ void ExercisePlayer::finish()
 void ExercisePlayer::addPass()
 {
 	const std::vector<Score::Note>& notes = _score.getNotes();
+	const double begin = getFirstMoment();
 	for (size_t i=0; i<notes.size(); ++i)
 	{
-		double time = getTime(_startedPasses, notes[i].moment);
-		if (notes[i].bGrace)
+		const bool bPlayed = _take.contains(notes[i]);
+		double time = getTime(_startedPasses, bPlayed ? notes[i].moment : std::clamp(notes[i].moment, begin, begin+getPassLength()*_score.getMeasureLength()));
+		if (notes[i].bGrace && bPlayed)
 		{
 			time -= ScoreMatcher::GRACE_TIME;
 		}
-		_take.expected.push_back(ScoreMatcher::Expected{time, notes[i].padType, notes[i].hiHat, notes[i].bGrace});
+		_take.expected.push_back(ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace});
 	}
 	++_startedPasses;
 }
@@ -399,7 +447,7 @@ void ExercisePlayer::onTimeout()
 
 	// The notes of the next repetition are known before their first hit
 	const int now = getNow();
-	while ((_passCount==0 || _startedPasses<_passCount) && now>=getMeasureTime(1+_startedPasses*_score.getMeasureCount())-3*ScoreMatcher::WINDOW)
+	while ((_passCount==0 || _startedPasses<_passCount) && now>=getMeasureTime(1+_startedPasses*getPassLength())-3*ScoreMatcher::WINDOW)
 	{
 		addPass();
 		_bReportDirty = true;
@@ -411,7 +459,7 @@ void ExercisePlayer::onTimeout()
 
 	if (_passCount>0)
 	{
-		const double end = getMeasureTime(1+_passCount*_score.getMeasureCount());
+		const double end = getMeasureTime(1+_passCount*getPassLength());
 		if (now>=end-CLICK_MARGIN && _metronome.isUsed() && _pMetronome->isRunning())
 		{
 			const State state = _state;
@@ -442,10 +490,11 @@ ExercisePlayer::Position ExercisePlayer::getPosition() const
 	const double now = getNow();
 	const int beatCount = _score.getBeatCount();
 	const double start = getMeasureTime(1);
+	const double begin = std::max(0., getFirstMoment());
 	if (_measures.empty() || now<start)
 	{
 		const double beat = getMeasureDuration()/beatCount;
-		return Position{_measures.empty() ? beatCount : std::clamp(int(std::ceil((start-now)/beat)), 1, beatCount), 0, 0};
+		return Position{_measures.empty() ? beatCount : std::clamp(int(std::ceil((start-now)/beat)), 1, beatCount), 0, begin};
 	}
 
 	int measure = int(std::upper_bound(_measures.begin(), _measures.end(), now)-_measures.begin())-1;
@@ -455,12 +504,12 @@ ExercisePlayer::Position ExercisePlayer::getPosition() const
 	{
 		position = (now-start)/getMeasureDuration();
 	}
-	int pass = int(position/_score.getMeasureCount());
+	const int pass = int(position/getPassLength());
 	if (_passCount>0 && pass>=_passCount)
 	{
-		return Position{0, _passCount-1, _score.getLength()};
+		return Position{0, _passCount-1, std::min(_score.getLength(), getFirstMoment()+getPassLength()*_score.getMeasureLength())};
 	}
-	return Position{0, pass, std::max(0., (position-pass*_score.getMeasureCount())*_score.getMeasureLength()-_score.getOffset())};
+	return Position{0, pass, std::max(0., (position-pass*getPassLength())*_score.getMeasureLength()+getFirstMoment())};
 }
 
 std::vector<ScoreMatcher::Result> ExercisePlayer::getLastResults() const

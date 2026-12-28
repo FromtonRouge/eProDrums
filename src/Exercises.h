@@ -25,11 +25,14 @@
 #include "ExerciseList.h"
 #include "McpServer.h"
 #include "SettingsProposal.h"
+#include "Statistics.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
 
 #include <functional>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -61,6 +64,8 @@ public:
 		std::function<DrumKitMidiMap&()>						getKit;
 		std::function<int()>									getBuffer;
 		std::function<int()>									getMetronomeDelay;
+		std::function<QString()>								getKitName;		///< For the statistics
+		std::function<bool()>									isActive;		///< The user looks at eProDrums, not at the game
 		std::function<void(const Slot::Ptr&, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>&)> applySettings; ///< With an undo
 	};
 
@@ -130,6 +135,37 @@ public:
 	bool isSourceChanged() const;
 
 	void play(int tempo, int repeatCount);
+
+	/// Only some measures of the performance, several times
+	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
+
+	static const int PRACTICE_COUNT = 4;
+
+	/// Next exercise of the list
+	/// @return ExerciseList::ROOT if there is none
+	int getNext() const;
+
+	/// Report of the last result of the current exercise
+	ExerciseReport getReport() const;
+
+	/// For the assistant
+	static QJsonObject toJson(const ExerciseReport& report);
+
+	/// For the tests: their windows are never active
+	void setActiveFunction(const std::function<bool()>& isActive) {_environment.isActive = isActive;}
+
+	/// All the attempts of the user
+	const Statistics& getStatistics() const {return _statistics;}
+
+	/// Best attempt of an exercise
+	struct Progress
+	{
+		ExerciseReport::Grade		grade;
+		const Statistics::Attempt*	pBest;		///< Null if it is not played yet
+		int							attemptCount;
+	};
+	Progress getProgress(const ExerciseList::Node& node) const;
+	ExerciseGoal getGoal(const ExerciseList::Node& node) const;
 
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
@@ -213,7 +249,21 @@ private:
 		QString	state;		///< For the assistant
 	};
 
+	/// Attempts of each exercise until the end, by key
+	typedef std::map<QString, std::vector<const Statistics::Attempt*>> Attempts;
+	Attempts getAttempts() const;
+	Progress getProgress(const ExerciseList::Node& node, const Attempts& attempts) const;
+
 	void updateList();
+	void updateResults();
+	void updateReport();
+	void recordAttempt(const ExerciseReport& report, qint64 id);
+	void openStatistics();
+	void work();
+	void playAgain();
+	void goToNext();
+	void setDrumCommands(bool state);
+	void onDrumHit(const MidiMessage& message);
 	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
 	void finishSelection(const QString& error);
 	void cancelSelection(const QString& reason);
@@ -282,4 +332,11 @@ private:
 	int					_lastChangeId;
 	bool				_bDialog;
 	bool				_bPlaying;
+	MidiEngine*			_pEngine;
+	Statistics			_statistics;
+	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
+	bool				_bReportClosed;		///< By the user
+	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
+	QTimer				_timerCommands;		///< The pads can be used as buttons until the end
+	QElapsedTimer		_lastHit;			///< Or end of the exercise
 };

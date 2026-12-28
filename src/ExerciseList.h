@@ -61,6 +61,10 @@ public:
 		QString				path;		///< LilyPond file which was drawn, empty if there is none
 		QString				digest;		///< Of the content of this file
 		int					repeatCount;
+		qint64				attemptId;	///< Of the last result in the Statistics, 0 if it is not there
+
+		/// @return Same key for the same music, even with another name or in another list
+		QString getKey() const;
 
 		/// Reads the texts, and the drawing if LilyPond has already drawn it: the score is empty if it has not
 		/// @return Error message, empty if the score can be drawn

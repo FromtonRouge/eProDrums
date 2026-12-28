@@ -191,6 +191,12 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pCheckBoxColors->setToolTip(tr("Color of each note just after the hit: green right, red wrong, orange no hit.\nThe colors are always visible at the end of the exercise"));
 	connect(_pCheckBoxColors, &QCheckBox::toggled, this, &ExercisesWidget::signalLiveColors);
 	pLayout->addWidget(_pCheckBoxColors);
+	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
+	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
+	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, hit a pad instead of a button: play again, next exercise...\n"
+			"Wait two seconds after your last hit. The buttons show the pads as long as they can be used"));
+	connect(_pCheckBoxCommands, &QCheckBox::toggled, this, &ExercisesWidget::signalDrumCommands);
+	pLayout->addWidget(_pCheckBoxCommands);
 
 	_pTable = new QTableWidget(0, COLUMN_COUNT, this);
 	_pTable->setObjectName("tableResult");
@@ -336,8 +342,12 @@ void ExercisesWidget::createList()
 			emit signalExerciseChosen(ExerciseTree::getId(pItem));
 		}
 	});
-	connect(_pTree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* pItem) // Queued: the editor is still open
+	connect(_pTree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* pItem, int column) // Queued: the editor is still open
 	{
+		if (column!=0)
+		{
+			return;
+		}
 		const int id = ExerciseTree::getId(pItem);
 		const QString name = pItem->text(0);
 		QTimer::singleShot(0, this, [this, id, name]() {emit signalRenamed(id, name);});
@@ -415,6 +425,21 @@ void ExercisesWidget::setDescription(const QString& text)
 		const QSignalBlocker blocker(_pEditDescription);
 		_pEditDescription->setPlainText(text);
 	}
+}
+
+void ExercisesWidget::setResults(const std::map<int, ExerciseTree::Result>& results)
+{
+	_pTree->setResults(results);
+}
+
+void ExercisesWidget::setDrumCommands(bool state)
+{
+	_pCheckBoxCommands->setChecked(state);
+}
+
+bool ExercisesWidget::isDrumCommands() const
+{
+	return _pCheckBoxCommands->isChecked();
 }
 
 void ExercisesWidget::setCurrentExercise(int id)

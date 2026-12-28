@@ -26,6 +26,8 @@
 #include "AddMidiNote.h"
 #include "BeatCurve.h"
 #include "EProPlot.h"
+#include "ExerciseList.h"
+#include "ExerciseReportView.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
@@ -334,6 +336,46 @@ namespace
 		painter.drawText(QRect(center-QPoint(RADIUS, RADIUS), QSize(2*RADIUS, 2*RADIUS)), Qt::AlignCenter, QString::number(number));
 	}
 
+	/// Some days of practice, for the colors of the list
+	void createAttempts(const QString& path)
+	{
+		QFile::remove(path);
+		Statistics statistics;
+		statistics.open(path);
+		ExerciseList list;
+		list.addProvided(ExerciseList::getProvidedLists().value(0));
+		QDateTime date = QDateTime::currentDateTime().addDays(-6);
+		const auto add = [&](const ExerciseList::Node& node, int percent, double tempo)
+		{
+			Statistics::Attempt attempt;
+			attempt.exercise = node.getKey();
+			attempt.name = node.name;
+			attempt.date = date = date.addSecs(300);
+			attempt.goal = ExerciseGoal::read(node.getTexts().instructions, 90);
+			attempt.played.count = 100;
+			attempt.played.right = percent;
+			attempt.played.tempo = tempo>0 ? tempo : attempt.goal.tempo;
+			attempt.played.passCount = attempt.goal.passCount;
+			statistics.write(attempt, {});
+		};
+		const std::vector<int> RESULTS = {96, 92, 100, 94, 91, 97, 82, 95, 64, 78}; // Of the lessons, in %
+		size_t lesson = 0;
+		for (const ExerciseList::Node* pNode : list.getExercises())
+		{
+			if (pNode->provided=="1-hihat-closed-open")
+			{
+				add(*pNode, 58, 70);
+				add(*pNode, 71, 70);
+				add(*pNode, 86, 80);
+				add(*pNode, 96, 90);
+			}
+			else if (!pNode->provided.isEmpty() && !pNode->provided[0].isDigit() && lesson<RESULTS.size())
+			{
+				add(*pNode, RESULTS[lesson++], 0);
+			}
+		}
+	}
+
 	/**
 	 * The real window with a temporary configuration.
 	 */
@@ -401,6 +443,8 @@ namespace
 			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exerciselist"));
 			QSettings().remove("ExerciseList/Modified");
 			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
+			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
+			createAttempts(QSettings().value("StatisticsFile").toString());
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
 			QSettings().remove("SongSections");

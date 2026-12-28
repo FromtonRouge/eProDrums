@@ -29,7 +29,39 @@
 <li>The small staff above the score is its <b>legend</b>: where each pad of this score is written.</li>
 </ul>
 
-<h2>Read the result</h2>
+<h2><a name="report"></a>The report</h2>
+<p>At the end of an exercise, a report takes the place under the score. It says if the goal is reached, where the errors are, and what to do next.</p>
+<ul>
+<li><b>Bar by bar</b>: right notes of each bar. If one or two bars are much worse than the others, they are red in the score, and a button plays only these bars: more slowly, four times.</li>
+<li><b>Pads</b>: right notes, and time of your hits. <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
+<li><b>Your last attempts</b>: right notes in %, with the tempo under each bar.</li>
+<li>The button in bold is the best next step.</li>
+</ul>
+<h3><a name="colors"></a>The colors in the list</h3>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Color</th><th>Meaning</th></tr>
+<tr><td>Green</td><td>Done: the goal is reached, at its tempo or faster</td></tr>
+<tr><td>Orange</td><td>Almost: 70 % of the notes or more. Or the goal is reached, but more slowly, not enough times in a row, or with too many extra hits</td></tr>
+<tr><td>Red</td><td>To work on: less than 70 % of the notes</td></tr>
+<tr><td>None</td><td>Not played until the end</td></tr>
+</table>
+<ul>
+<li>Your <b>best attempt</b> gives the color: an exercise which is done stays green. An exercise stopped before the end, or only some of its bars, does not change it.</li>
+<li>Each folder shows how many of its exercises are done.</li>
+<li>The goal is in the instructions of the exercise. For your own scores, add a line to the file <code>.ly</code>, for example <code>% instructions: Goal: 90 % at 80 bpm</code>. For four times in a row: <code>90 % at 80 bpm with x 4</code>. Without a goal, it is 90 % at the tempo of the score.</li>
+</ul>
+<h3><a name="drum-commands"></a>Commands from the drum kit</h3>
+<p>You do not need the mouse between two exercises. Wait two seconds after your last hit, then hit:</p>
+<ul>
+<li>the <b>snare</b> to play again;</li>
+<li>the <b>ride</b> for the next exercise, then the snare to start it;</li>
+<li><b>tom 1</b> to work on the bars with the errors.</li>
+</ul>
+<p>The buttons show these pads as long as they can be used: one minute, and only while eProDrums is the active window. To never use them, uncheck <b>Commands from the drum kit</b>.</p>
+<h3><a name="statistics"></a>Your statistics</h3>
+<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the lists that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one.</p>
+
+<h2>Read the score</h2>
 <p>Each note has a color. Keep the <b>mouse</b> on a note to know what happened.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Color</th><th>Meaning</th></tr>
@@ -41,7 +73,6 @@
 <li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b>: they are only displayed at the end.</li>
 <li>On the score, o is open. A note without a sign is closed. The sign + is only on the first closed note after an open one, to keep the score easy to read. A closed note accepts only a closed hi-hat. A half-open note also accepts an open one.</li>
 <li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
-<li>The table gives the result of each pad: <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
 <li>If you change a setting, a slot or the buffer, the <b>same hits are used again</b> and the colors change at once. Nothing to play again.</li>
 </ul>
 
@@ -132,6 +163,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <li>"Copy my slot, and set the copy for brushes."</li>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
 <li>"Prepare a list of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
+<li>"What did I work on this month, and which pad must I improve?" It reads your <a href="#statistics">statistics</a>.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>
 <p>Three requests are ready to use, if your assistant can display them (<i>prompts</i>). In Claude Code for example, type <code>/</code> then <code>eprodrums</code>:</p>

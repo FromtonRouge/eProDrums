@@ -30,6 +30,7 @@
 #include <memory>
 #include <vector>
 
+class ExerciseReportView;
 class QPrinter;
 class QPushButton;
 class QSvgRenderer;
@@ -60,6 +61,11 @@ public:
 	/// @param button Under the text, empty if there is none
 	void setMessage(const QString& text, const QString& button);
 
+	/// Under the score
+	ExerciseReportView* getReportView() const {return _pReport;}
+	void setReportVisible(bool state);
+	bool isReportVisible() const {return _bReport;}
+
 	void print(QPrinter& rPrinter) const;
 
 	/// @return Line of the cursor in the drawing, null if this moment is not found
@@ -89,6 +95,8 @@ private:
 	void readDrawing();
 	void updateLayout();
 	void updateButton();
+	void updateReport();
+	void drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const;
 	int getSystem(double drawnMoment) const;
 	QRectF toView(const QRectF& rect) const;	///< From the drawing
 	const QPixmap& getColoredNote(int index, ScoreMatcher::Status status);
@@ -99,6 +107,8 @@ private:
 	ExercisePlayer*					_pPlayer;
 	QString							_message;
 	QPushButton*					_pButton;
+	ExerciseReportView*				_pReport;
+	bool							_bReport;
 	std::unique_ptr<QSvgRenderer>	_pRenderer;
 	std::map<int, QRectF>			_notes;		///< Position of the note heads, by index
 	std::vector<System>				_systems;

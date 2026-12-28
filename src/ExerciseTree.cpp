@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ExerciseTree.h"
+#include "ExerciseReportView.h"
 #include "Exercises.h"
 #include "Icons.h"
 
@@ -29,13 +30,50 @@
 #include <QtGui/QDragEnterEvent>
 #include <QtGui/QDragMoveEvent>
 #include <QtGui/QDropEvent>
+#include <QtGui/QPainter>
 #include <QtWidgets/QHeaderView>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScrollBar>
+#include <QtWidgets/QStyledItemDelegate>
 #include <QtWidgets/QTreeWidgetItemIterator>
 
 namespace
 {
-	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER};
+	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE};
+	enum Column {COLUMN_NAME, COLUMN_RESULT, COLUMN_COUNT};
+	const int ICON_SIZE(16);
+	const int BAR_HEIGHT(3);
+
+	/**
+	 * Color of the result behind an exercise, and progress bar under the result of a folder.
+	 */
+	class ResultDelegate : public QStyledItemDelegate
+	{
+	public:
+		explicit ResultDelegate(QObject* pParent): QStyledItemDelegate(pParent) {}
+
+		virtual void paint(QPainter* pPainter, const QStyleOptionViewItem& option, const QModelIndex& index) const
+		{
+			const QModelIndex first = index.siblingAtColumn(COLUMN_NAME);
+			const int grade = first.data(ROLE_GRADE).toInt();
+			if (grade!=ExerciseReport::NOT_PLAYED && (option.state & QStyle::State_Selected)==0)
+			{
+				QColor color = ExerciseReportView::getColor(ExerciseReport::Grade(grade));
+				color.setAlpha(60);
+				pPainter->fillRect(option.rect.adjusted(0, 1, 0, 0), color);
+			}
+			QStyledItemDelegate::paint(pPainter, option, index);
+			if (index.column()==COLUMN_RESULT && first.data(ROLE_FOLDER).toBool() && !index.data().toString().isEmpty())
+			{
+				QRectF bar = QRectF(option.rect).adjusted(4, option.rect.height()-BAR_HEIGHT, -4, -1);
+				QColor color = ExerciseReportView::getColor(ExerciseReport::NOT_PLAYED);
+				color.setAlpha(90);
+				pPainter->fillRect(bar, color);
+				bar.setWidth(bar.width()*first.data(ROLE_DONE).toDouble());
+				pPainter->fillRect(bar, ExerciseReportView::getColor(ExerciseReport::DONE));
+			}
+		}
+	};
 
 	/// @return Exercises of another program, for example the file explorer
 	QStringList getFiles(const QMimeData* pData)
@@ -55,7 +93,15 @@ namespace
 ExerciseTree::ExerciseTree(QWidget* pParent): QTreeWidget(pParent),
 	_current(ExerciseList::ROOT)
 {
+	setColumnCount(COLUMN_COUNT);
 	header()->hide();
+	header()->setStretchLastSection(false);
+	header()->setMinimumSectionSize(0);
+	header()->setSectionResizeMode(COLUMN_NAME, QHeaderView::Stretch);
+	header()->setSectionResizeMode(COLUMN_RESULT, QHeaderView::ResizeToContents);
+	setIconSize(QSize(ICON_SIZE, ICON_SIZE));
+	setAllColumnsShowFocus(true);
+	setItemDelegate(new ResultDelegate(this));
 	setSelectionMode(QAbstractItemView::ExtendedSelection);
 	setEditTriggers(QAbstractItemView::NoEditTriggers);
 	setDragDropMode(QAbstractItemView::InternalMove);
@@ -127,6 +173,7 @@ void ExerciseTree::setList(const ExerciseList& list)
 		}
 	}
 	updateFonts();
+	updateResults();
 	doItemsLayout();
 	verticalScrollBar()->setValue(scroll);
 }
@@ -146,6 +193,66 @@ void ExerciseTree::addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& 
 	}
 }
 
+void ExerciseTree::setResults(const std::map<int, Result>& results)
+{
+	_results = results;
+	updateResults();
+	if (QTreeWidgetItem* pItem = findItem(_current))
+	{
+		showItem(pItem); // Its color has changed
+	}
+}
+
+void ExerciseTree::updateResults()
+{
+	const QSignalBlocker blocker(this);
+	updateFolder(invisibleRootItem());
+	viewport()->update();
+}
+
+std::pair<int, int> ExerciseTree::updateFolder(QTreeWidgetItem* pFolder)
+{
+	int count = 0, doneCount = 0;
+	for (int i=0; i<pFolder->childCount(); ++i)
+	{
+		QTreeWidgetItem* pItem = pFolder->child(i);
+		pItem->setTextAlignment(COLUMN_RESULT, Qt::AlignRight | Qt::AlignVCenter);
+		if (isFolder(pItem))
+		{
+			const std::pair<int, int> counts = updateFolder(pItem);
+			count += counts.first;
+			doneCount += counts.second;
+			pItem->setData(COLUMN_NAME, ROLE_DONE, counts.first>0 ? double(counts.second)/counts.first : 0);
+			pItem->setText(COLUMN_RESULT, counts.first>0 ? QString("%1 / %2").arg(counts.second).arg(counts.first) : QString());
+			continue;
+		}
+		const auto it = _results.find(getId(pItem));
+		const ExerciseReport::Grade grade = it==_results.end() ? ExerciseReport::NOT_PLAYED : it->second.grade;
+		pItem->setData(COLUMN_NAME, ROLE_GRADE, int(grade));
+		pItem->setText(COLUMN_RESULT, it==_results.end() ? QString() : it->second.text);
+		pItem->setIcon(COLUMN_RESULT, grade==ExerciseReport::NOT_PLAYED ? QIcon() : QIcon(ExerciseReportView::createIcon(grade, ICON_SIZE, devicePixelRatioF())));
+		++count;
+		doneCount += grade==ExerciseReport::DONE ? 1 : 0;
+	}
+	return std::make_pair(count, doneCount);
+}
+
+void ExerciseTree::showItem(QTreeWidgetItem* pItem)
+{
+	scrollToItem(pItem);
+	for (QWidget* pParent=parentWidget(); pParent; pParent=pParent->parentWidget())
+	{
+		QScrollArea* pArea = qobject_cast<QScrollArea*>(pParent);
+		if (pArea && pArea->widget() && isVisible())
+		{
+			const QRect rect = visualItemRect(pItem);
+			const QPoint center = viewport()->mapTo(pArea->widget(), rect.center());
+			pArea->ensureVisible(pArea->horizontalScrollBar()->value(), center.y(), 0, rect.height());
+			return;
+		}
+	}
+}
+
 void ExerciseTree::setCurrentExercise(int id)
 {
 	const QSignalBlocker blocker(this);
@@ -154,7 +261,7 @@ void ExerciseTree::setCurrentExercise(int id)
 	if (pItem && pItem!=currentItem())
 	{
 		setCurrentItem(pItem);
-		scrollToItem(pItem);
+		showItem(pItem);
 	}
 	updateFonts();
 }

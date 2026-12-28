@@ -21,9 +21,12 @@
 #pragma once
 
 #include "ExerciseList.h"
+#include "ExerciseReport.h"
 
 #include <QtWidgets/QTreeWidget>
 
+#include <map>
+#include <utility>
 #include <vector>
 
 /**
@@ -43,6 +46,16 @@ public:
 
 	/// The selection does not change if it is still in the list
 	void setList(const ExerciseList& list);
+
+	/// Best attempt of an exercise
+	struct Result
+	{
+		ExerciseReport::Grade	grade;
+		QString					text;
+	};
+
+	/// Color of each exercise, and number of the ones which are done in each folder
+	void setResults(const std::map<int, Result>& results);
 
 	/// Exercise which is displayed: its name is bold
 	void setCurrentExercise(int id);
@@ -66,6 +79,14 @@ private:
 	void addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& folder);
 	void updateFonts();
 
+	/// Also in the tab, if it is too small for the whole list
+	void showItem(QTreeWidgetItem* pItem);
+	void updateResults();
+
+	/// @return Number of exercises in this folder and in its sub-folders, and of the ones which are done
+	std::pair<int, int> updateFolder(QTreeWidgetItem* pFolder);
+
 private:
-	int _current;
+	int						_current;
+	std::map<int, Result>	_results;
 };

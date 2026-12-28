@@ -112,7 +112,8 @@ ExerciseList::Node::Node():
 	bFolder(false),
 	pParent(nullptr),
 	bExpanded(true),
-	repeatCount(1)
+	repeatCount(1),
+	attemptId(0)
 {
 	static int lastId = ROOT;
 	id = ++lastId;
@@ -134,6 +135,11 @@ QString ExerciseList::Node::load()
 	}
 	ScoreCache::read(score);
 	return QString();
+}
+
+QString ExerciseList::Node::getKey() const
+{
+	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : score.source).toUtf8()) : "eprodrums:"+provided;
 }
 
 Score ExerciseList::Node::getTexts() const

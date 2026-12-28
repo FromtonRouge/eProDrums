@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ScoreView.h"
+#include "ExerciseReportView.h"
 
 #include <QtCore/QXmlStreamReader>
 #include <QtGui/QHelpEvent>
@@ -42,14 +43,21 @@ namespace
 	const int REFRESH_PERIOD(16);		// ms
 	const double CLEF_WIDTH(9);			// In the unit of the drawing: a space of the staff
 	const double CURSOR_MARGIN(3.5);	// Above and under the staff
+	const double BAR_MARGIN(1.6);		// Before the first note of a bar
 	const double EPSILON(1e-6);
+	const double MAX_REPORT(0.62);		// Of the height
+	const double LARGE_FONT(1.35);		// Read from the drum kit, on the full screen
 
 	const QColor COLOR_CURSOR(30, 110, 230);
+	const QColor COLOR_WORK(220, 30, 30, 45);		// Bars with the most errors
+	const QColor COLOR_PRACTICE(30, 110, 230, 40);	// Bars being played
 }
 
 ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScrollArea(pParent),
 	_pPlayer(pPlayer),
 	_pButton(new QPushButton(viewport())),
+	_pReport(new ExerciseReportView(this)),
+	_bReport(false),
 	_scale(1),
 	_left(0),
 	_top(0),
@@ -105,6 +113,10 @@ void ScoreView::setFullScreen(bool state)
 {
 	_bFullScreen = state;
 	_lastSystem = -1;
+	QFont reportFont = font();
+	reportFont.setPointSizeF(font().pointSizeF()*(state ? LARGE_FONT : 1));
+	_pReport->setFont(reportFont);
+	updateReport();
 	updateLayout();
 }
 
@@ -114,6 +126,34 @@ void ScoreView::setMessage(const QString& text, const QString& button)
 	_pButton->setText(button);
 	updateButton();
 	viewport()->update();
+}
+
+void ScoreView::setReportVisible(bool state)
+{
+	_bReport = state;
+	updateReport();
+	const int bar = _pReport->getReport().firstWorkBar;
+	if (state && bar>=0)
+	{
+		const Score& score = _pPlayer->getScore();
+		_lastSystem = -1;
+		showSystem(getSystem(std::max(0., bar*score.getMeasureLength()-score.getOffset())));
+	}
+	viewport()->update();
+}
+
+void ScoreView::updateReport()
+{
+	const bool bVisible = _bReport && _pRenderer;
+	const int reportWidth = width()-verticalScrollBar()->sizeHint().width();
+	const int maxHeight = int(height()*MAX_REPORT);
+	const int reportHeight = bVisible ? std::min(maxHeight, _pReport->updateHeight(reportWidth, maxHeight)) : 0;
+	if (viewportMargins().bottom()!=reportHeight)
+	{
+		setViewportMargins(0, 0, 0, reportHeight);
+	}
+	_pReport->setGeometry(0, height()-reportHeight, reportWidth, reportHeight);
+	_pReport->setVisible(bVisible);
 }
 
 void ScoreView::updateButton()
@@ -299,7 +339,7 @@ void ScoreView::updateLayout()
 		{
 			lineHeight = std::max(lineHeight, _systems[i].staff.center().y()-_systems[i-1].staff.center().y());
 		}
-		maxWidth = lineHeight>0 ? int(viewBox.width()*viewport()->height()/(MIN_LINES*lineHeight)) : viewWidth;
+		maxWidth = lineHeight>0 ? int(viewBox.width()*height()/(MIN_LINES*lineHeight)) : viewWidth;
 	}
 	const int width = std::max(1, std::min(viewWidth-4*MARGIN, maxWidth));
 	const int height = qCeil(viewBox.height()*width/viewBox.width());
@@ -348,6 +388,7 @@ void ScoreView::updateLayout()
 void ScoreView::resizeEvent(QResizeEvent* pEvent)
 {
 	QAbstractScrollArea::resizeEvent(pEvent);
+	updateReport();
 	updateLayout();
 }
 
@@ -376,6 +417,31 @@ const QPixmap& ScoreView::getColoredNote(int index, ScoreMatcher::Status status)
 	return rPixmap;
 }
 
+void ScoreView::drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const
+{
+	const Score& score = _pPlayer->getScore();
+	for (int bar=firstBar; bar<=lastBar; ++bar)
+	{
+		const double begin = std::max(0., bar*score.getMeasureLength()-score.getOffset());
+		const double end = (bar+1)*score.getMeasureLength()-score.getOffset();
+		const int system = getSystem(begin+10*EPSILON);
+		if (system<0)
+		{
+			continue;
+		}
+		const QLineF left = getCursor(begin);
+		double right = _systems[system].staff.right();
+		if (end<_systems[system].end-EPSILON) // The cursor is on the first note of the next bar
+		{
+			right = getCursor(end).x1()-BAR_MARGIN;
+		}
+		if (!left.isNull())
+		{
+			rPainter.fillRect(toView(QRectF(QPointF(left.x1()-BAR_MARGIN, left.y1()), QPointF(right, left.y2()))), color);
+		}
+	}
+}
+
 void ScoreView::paintEvent(QPaintEvent*)
 {
 	QPainter painter(viewport());
@@ -400,6 +466,20 @@ void ScoreView::paintEvent(QPaintEvent*)
 	const std::vector<Score::Note>& notes = score.getNotes();
 	const std::vector<ScoreMatcher::Result>& results = _pPlayer->getLastResults();
 	const bool bPlaying = _pPlayer->isPlaying();
+	if (bPlaying && _pPlayer->isPractice())
+	{
+		const ExerciseTake& take = _pPlayer->getTake();
+		for (int measure=take.firstMeasure; measure<=take.lastMeasure; ++measure)
+		{
+			const double begin = std::max(0., measure*score.getMeasureLength()-score.getOffset());
+			const int bar = ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON));
+			drawBars(painter, bar, bar, COLOR_PRACTICE);
+		}
+	}
+	else if (!bPlaying && _bReport && _pReport->getReport().firstWorkBar>=0 && !_pReport->getReport().bPractice)
+	{
+		drawBars(painter, _pReport->getReport().firstWorkBar, _pReport->getReport().lastWorkBar, COLOR_WORK);
+	}
 	if (results.size()==notes.size() && (_bLiveColors || !bPlaying))
 	{
 		// A note can be played several times in the same score: the last one wins while playing, then the errors must be visible

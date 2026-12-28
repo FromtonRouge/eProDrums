@@ -28,7 +28,7 @@ Features
 
   ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
-- **Exercises**: play a score with the metronome, and see each note that was not right. eProDrums can then look for better hi-hat settings with your own hits. 73 exercises are included in three lists: drum lessons for beginners, rock and metal, double pedal. You can also open your own LilyPond drum scores. LilyPond is a free program that draws all these scores: eProDrums can download it for you. Sort them in folders, and save the list with its description and its scores in one file. The score can take the full screen, with a legend of its pads.
+- **Exercises**: play a score with the metronome, and see each note that was not right. A report shows the bars and the pads to work on, and the color of each exercise in the list shows your progress. Between two exercises, hit a pad instead of a button. eProDrums can then look for better hi-hat settings with your own hits. 73 exercises are included in three lists: drum lessons for beginners, rock and metal, double pedal. You can also open your own LilyPond drum scores. LilyPond is a free program that draws all these scores: eProDrums can download it for you. Sort them in folders, and save the list with its description and its scores in one file. The score can take the full screen, with a legend of its pads.
 
   ![Score of an exercise after it was played: the right notes are green, the wrong ones are red](src/doc/images/readme-exercises.png)
 
