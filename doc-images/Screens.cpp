@@ -26,6 +26,8 @@
 #include "AddMidiNote.h"
 #include "BeatCurve.h"
 #include "EProPlot.h"
+#include "Exercises.h"
+#include "ExercisesWidget.h"
 #include "FakeAudioOutput.h"
 #include "DoubleHitLearnDlg.h"
 #include "FlamLearnDlg.h"
@@ -39,6 +41,7 @@
 #include "MidiSession.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
+#include "SlotItemModel.h"
 #include "SlotListView.h"
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
@@ -55,6 +58,7 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTextStream>
@@ -71,6 +75,7 @@
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QToolButton>
@@ -1148,6 +1153,93 @@ namespace
 		wait(200);
 	}
 
+	/// Hits of a player with some errors, or their beginning
+	ExerciseTake createTake(const Score& score, int passCount)
+	{
+		ExerciseTake take;
+		take.score = score;
+		take.tempo = score.getTempo();
+		take.begin = 5000;
+		const double whole = 4*60000/take.tempo;
+		const double pass = score.getMeasureCount()*score.getMeasureLength()*whole;
+		take.end = take.begin+int(passCount*pass);
+		unsigned int random = 1;
+		int position = 0; // Of the pedal
+		take.messages.push_back(MidiSession::Message{0, 0xB9, 4, 127, QString()});
+		for (int i=0; i<passCount; ++i)
+		{
+			int count = 0;
+			for (const Score::Note& note : score.getNotes())
+			{
+				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
+				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace});
+				random = random*1103515245+12345;
+				const int hitTime = int(time)+int((random>>16)%25)-8;
+				if (note.hiHat!=Score::HIHAT_ANY)
+				{
+					const int target = note.hiHat==Score::HIHAT_CLOSED ? 0 : ++count%9==4 ? 22 : 75;
+					for (int step=1; step<=5 && target!=position; ++step)
+					{
+						take.messages.push_back(MidiSession::Message{hitTime-90+step*12, 0xB9, 4, 127-(position+(target-position)*step/5), QString()});
+					}
+					position = target;
+				}
+				if (count%23!=15)
+				{
+					take.messages.push_back(MidiSession::Message{hitTime, 0x99, note.padType==Pad::SNARE ? SNARE : note.padType==Pad::HIHAT ? HIHAT_EDGE : KICK, 80+int((random>>18)%30), QString()});
+				}
+			}
+		}
+		std::stable_sort(take.messages.begin(), take.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+		return take;
+	}
+
+	void createExerciseImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		bench.selectSlot(1);
+		window.findChild<QDockWidget*>("dockWidgetPadSettings")->hide();
+		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		QListWidget* pList = window.findChild<QListWidget*>("listExercises");
+		pList->setCurrentRow(0);
+		wait(200);
+		writer.check(pList->count()==Exercises::getProvidedFiles().size(), "exercises");
+
+		// The result
+		ExercisePlayer& rPlayer = window.findChild<Exercises*>()->getPlayer();
+		const ExerciseTake take = createTake(rPlayer.getScore(), 1);
+		const Slot::Ptr pSlot = window.findChild<SlotListView*>("listViewSlots")->model()->index(1, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+		Settings settings; // Same drum kit
+		settings.reloadDrumKitMidiMap();
+		rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
+		wait(200);
+		writer.check(rPlayer.getReport().all.right>80, "hits of the exercise");
+		writer.save("screen-exercises.png", window.grab().toImage());
+		writer.saveDark("readme-exercises.png", [&window]()
+		{
+			wait(200);
+			return window.grab().toImage();
+		});
+
+		// Settings proposed from the hits
+		QString error;
+		SettingsProposal proposal = SettingsProposal::create(pSlot, QJsonObject{{"hihat.secured_position", 12}, {"hihat.position.threshold", 18}}, error);
+		proposal.reason = "Two open notes were sent as closed ones: your foot was at 22, under the control position.";
+		proposal.compare(take, *settings.getDrumKitMidiMap(), 0);
+		ExercisesWidget* pWidget = window.findChild<ExercisesWidget*>();
+		pWidget->showProposal(proposal, "The assistant proposes these settings");
+		wait(200);
+		QWidget* pGroup = window.findChild<QWidget*>("groupProposal");
+		writer.save("screen-exercises-proposal.png", pWidget->grab().toImage().copy(pGroup->geometry().adjusted(-8, -8, 8, 8)));
+		pWidget->hideProposal();
+
+		rPlayer.setScore(Score());
+		window.findChild<QPushButton*>("buttonLanes")->click();
+		window.findChild<QDockWidget*>("dockWidgetPadSettings")->show();
+		window.findChild<QDockWidget*>("dockWidgetSlots")->raise();
+		bench.selectSlot(0);
+	}
+
 	void createSessionImage(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1167,6 +1259,7 @@ bool Screens::create(const QString& directory)
 	createMainImages(bench, writer);
 	createSettingsImages(bench, writer);
 	createSlotImages(bench, writer);
+	createExerciseImages(bench, writer);
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
 	return writer.isOk();

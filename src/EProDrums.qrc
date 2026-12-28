@@ -2,5 +2,14 @@
   <qresource prefix="/">
     <file>EProDrums.svg</file>
     <file>EProDrums-small.svg</file>
+    <file>lilypond/eprodrums.ily</file>
+    <file>lilypond/exercises/1-hihat-closed-open.exercise</file>
+    <file>lilypond/exercises/2-hihat-foot.exercise</file>
+    <file>lilypond/exercises/3-hihat-half-open.exercise</file>
+    <file>lilypond/exercises/4-all-pads.exercise</file>
+    <file>lilypond/exercises/5-rolls.exercise</file>
+    <file>lilypond/exercises/6-flams.exercise</file>
+    <file>lilypond/exercises/7-crashes.exercise</file>
+    <file>lilypond/exercises/8-groove.exercise</file>
   </qresource>
 </RCC>

@@ -23,7 +23,7 @@
 #include "Metronome.h"
 
 /**
- * Metronome borrowed by a window that learns some settings: its tempo and its state are restored at the end.
+ * Metronome borrowed by a window that learns some settings or by an exercise: its tempo and its state are restored at the end.
  */
 class LearnMetronome
 {
@@ -36,12 +36,16 @@ public:
 	/// Starts a new measure: a loud click on each beat, and a soft one between two beats (MidiSession::BEAT_WEAK)
 	void start(double bpm);
 
+	/// Starts a new measure of this rhythm, with the volume of the user
+	void start(const Rhythm& rhythm);
+
 	/// Used at once if it is playing
 	void setTempo(double bpm);
 
 	/// Time in ms between the last click of a count and the moment when the hits are used: the first one can be a bit early
 	int getHalfBeat() const;
 	void restore();
+	bool isUsed() const {return _bUsed;}
 
 private:
 	Metronome*	_pMetronome;

@@ -39,13 +39,17 @@ signals:
 	/// The user has chosen the graph with or without lanes
 	void signalLanesChanged(bool);
 
+	/// The user has chosen the score or a graph
+	void signalScoreChanged(bool);
+
 public:
 	TimeBar(QWidget* pParent);
 	virtual ~TimeBar();
 
 	/// No signal is emitted
 	void setTimes(int value, int maximum);
-	void setLanes(bool state);
+	void setLanes(bool state);	///< Also hides the score
+	void setScore();
 
 public slots:
 	void onTimeSliderChanged(int);
@@ -62,5 +66,6 @@ private:
 	QLabel*			_pLabelEnd;		///< Last time that can be displayed
 	QPushButton*	_pButtonLanes;
 	QPushButton*	_pButtonClassic;
+	QPushButton*	_pButtonScore;
 };
 

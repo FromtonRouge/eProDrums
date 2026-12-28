@@ -75,6 +75,9 @@ public:
 
 	bool isRunning() const {return _running;}
 
+	/// @return Now, in ms: same clock as the messages
+	int getTime() const {return int(getCurrentTime());}
+
 	/// The drum kit is also the master clock of the metronome
 	void setClockEnabled(bool state);
 

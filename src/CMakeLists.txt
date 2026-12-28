@@ -42,10 +42,16 @@ set(EPRODRUMS_HEADERS
     DialogFunction.h
     DoubleHitLearner.h
     DoubleHitLearnDlg.h
+    ExercisePlayer.h
+    Exercises.h
+    ExercisesWidget.h
     FlamLearner.h
     HiHatLearnDlg.h
     HiHatLearner.h
     LearnMetronome.h
+    Lilypond.h
+    LilypondDlg.h
+    McpServer.h
     PadLabel.h
     FlamLearnDlg.h
     GlobalShortcuts.h
@@ -61,6 +67,11 @@ set(EPRODRUMS_HEADERS
     EProPlotData.h
     EProPlotIntervalData.h
     IntervalLayer.h
+    Score.h
+    ScoreMatcher.h
+    ScoreView.h
+    SettingsProposal.h
+    SlotParameter.h
     TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
@@ -147,6 +158,9 @@ set(EPRODRUMS_SOURCES
     DialogFunction.cpp
     DoubleHitLearner.cpp
     DoubleHitLearnDlg.cpp
+    ExercisePlayer.cpp
+    Exercises.cpp
+    ExercisesWidget.cpp
     FlamLearner.cpp
     HiHatLearnDlg.cpp
     HiHatLearner.cpp
@@ -159,6 +173,14 @@ set(EPRODRUMS_SOURCES
     EProPlotData.cpp
     EProPlotIntervalData.cpp
     IntervalLayer.cpp
+    Lilypond.cpp
+    LilypondDlg.cpp
+    McpServer.cpp
+    Score.cpp
+    ScoreMatcher.cpp
+    ScoreView.cpp
+    SettingsProposal.cpp
+    SlotParameter.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp

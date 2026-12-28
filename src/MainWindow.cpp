@@ -46,6 +46,9 @@
 #include "Metronome.h"
 #include "MetronomeWidget.h"
 #include "TimingWidget.h"
+#include "Exercises.h"
+#include "ExercisesWidget.h"
+#include "ScoreView.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
 #include "HiHatLearnDlg.h"
@@ -56,6 +59,7 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollArea>
+#include <QtWidgets/QScrollBar>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QSpinBox>
@@ -103,7 +107,8 @@ void MainWindow::toLog(const std::string& szText)
 
 MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
-	_pSettings(new Settings())
+	_pSettings(new Settings()),
+	_pExercises(nullptr)
 {
 	qRegisterMetaType<Slot::Ptr>();
 	qRegisterMetaType<MidiMessage>();
@@ -441,7 +446,38 @@ MainWindow::MainWindow():
 	connect(listViewSlots, SIGNAL(signalSlotChanged(const Slot::Ptr&)), &_midiEngine, SLOT(onSlotChanged(const Slot::Ptr&)));
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), &_midiEngine, SLOT(onInputBufferChanged(int)));
 
+	// Exercises: the score takes the place of the graph
+	Exercises::Environment environment;
+	environment.pSettings = _pSettings->getQSettings();
+	environment.getSlot = [this]() {return getSelectedSlot();};
+	environment.getKit = [this]() -> DrumKitMidiMap& {return *_pSettings->getDrumKitMidiMap();};
+	environment.getBuffer = [this]() {return _pSpinBoxInputBuffer->value();};
+	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
+	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
+	_pExercises = new Exercises(environment, _pMetronome, &_midiEngine, this);
+	delete dockWidgetExercises->widget();
+	QScrollArea* pScrollExercises = new QScrollArea(dockWidgetExercises);
+	pScrollExercises->setFrameShape(QFrame::NoFrame);
+	pScrollExercises->setWidgetResizable(true);
+	pScrollExercises->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	pScrollExercises->setWidget(_pExercises->getWidget());
+	pScrollExercises->setMinimumWidth(_pExercises->getWidget()->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+	dockWidgetExercises->setWidget(pScrollExercises);
+	connect(&_midiEngine, &MidiEngine::signalMidiIn, &_pExercises->getPlayer(), &ExercisePlayer::onMidiIn);
+	connect(&_midiEngine, &MidiEngine::signalMidiOut, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
+	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
+	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
+	connect(_pExercises, &Exercises::signalProposed, this, [this, pScrollExercises]()
+	{
+		dockWidgetExercises->show();
+		dockWidgetExercises->raise();
+		pScrollExercises->verticalScrollBar()->setValue(0); // It is at the top
+	});
+	connect(_pTimeBar, &TimeBar::signalScoreChanged, this, &MainWindow::showScore);
+
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
+	layoutGraph->addWidget(_pExercises->getView(), 1);
+	_pExercises->getView()->hide();
 	layoutGraph->addWidget(_pTimeBar);
 
 	// Create the slot model
@@ -580,6 +616,10 @@ MainWindow::~MainWindow()
 
 	// File > Quit does not close the window
 	saveRecording();
+
+	// Before the metronome and the engine
+	delete _pExercises;
+	_pExercises = nullptr;
 
 	// Restoring the std::cout streambuf
 	std::cout.rdbuf(_pOldStreambuf);
@@ -840,6 +880,7 @@ void MainWindow::showSession(const QString& szName)
 	_pLabelSession->setText(tr("Session: %1 (%2:%3, %4 hits). Click on Start to go back to the drum kit").arg(szName)
 			.arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(_pSession->getHitCount()));
 	_pLabelSession->show();
+	showScore(false);
 
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
@@ -869,7 +910,7 @@ void MainWindow::onSlotRequested(int offset)
 
 void MainWindow::scheduleReplay()
 {
-	if (!_szSessionName.isEmpty())
+	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
 	{
 		_pTimerReplay->start();
 	}
@@ -880,6 +921,11 @@ void MainWindow::scheduleReplay()
  */
 void MainWindow::onReplayTimeout()
 {
+	_pExercises->refresh();
+	if (_szSessionName.isEmpty())
+	{
+		return;
+	}
 	_pGrapSubWindow->beginReplay();
 	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
@@ -1166,6 +1212,34 @@ void MainWindow::learnFlams(const AnyProperty::Ptr& pProperty)
 /**
  * Find the settings of the hi-hat pedal from what the user plays.
  */
+void MainWindow::applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes)
+{
+	createSlotModel(pSlot);
+	if (pSlot->model)
+	{
+		_pUndoStack->beginMacro(tr("Proposed settings"));
+		for (const std::pair<AnyProperty::Ptr, AnyProperty::Value>& change : changes)
+		{
+			setParameter(*pSlot->model, change.first, change.second);
+		}
+		_pUndoStack->endMacro();
+	}
+}
+
+void MainWindow::showScore(bool state)
+{
+	if (state)
+	{
+		_pTimeBar->setScore();
+	}
+	else
+	{
+		_pTimeBar->setLanes(_pSettings->isGraphLanes());
+	}
+	_pGrapSubWindow->setVisible(!state);
+	_pExercises->getView()->setVisible(state);
+}
+
 void MainWindow::learnHiHat()
 {
 	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
@@ -1327,7 +1401,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetExercises, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -1336,7 +1410,8 @@ void MainWindow::resetLayout()
 	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
 	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
 	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
-	tabifyDockWidget(dockWidgetTiming, dockWidgetUndo);
+	tabifyDockWidget(dockWidgetTiming, dockWidgetExercises);
+	tabifyDockWidget(dockWidgetExercises, dockWidgetUndo);
 	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
 	addToolBar(Qt::TopToolBarArea, toolBar);
 
@@ -1344,6 +1419,7 @@ void MainWindow::resetLayout()
 	dockWidgetSlots->show();
 	dockWidgetMetronome->show();
 	dockWidgetTiming->show();
+	dockWidgetExercises->show();
 	dockWidgetPadSettings->show();
 	dockWidgetUndo->hide();
 	dockWidgetLogs->hide();
@@ -1359,14 +1435,26 @@ void MainWindow::restoreLayout()
 {
 	QSettings* pSettings = _pSettings->getQSettings();
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
-	if (pSettings->value("windowDocks").toStringList().contains(dockWidgetTiming->objectName()))
+	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
+	QList<QDockWidget*> newDocks;
+	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetExercises})
+	{
+		if (!savedDocks.contains(pDock->objectName()))
+		{
+			newDocks << pDock;
+		}
+	}
+	if (newDocks.isEmpty())
 	{
 		restoreState(state, LAYOUT_VERSION); // Does nothing with the layout of an older version
 		return;
 	}
 
 	// Removed before: Qt keeps a deleted item for a dock which is not in the state
-	removeDockWidget(dockWidgetTiming);
+	for (QDockWidget* pDock : newDocks)
+	{
+		removeDockWidget(pDock);
+	}
 	if (!restoreState(state, LAYOUT_VERSION))
 	{
 		resetLayout();
@@ -1383,8 +1471,11 @@ void MainWindow::restoreLayout()
 	}
 	if (!pNeighbor)
 	{
-		addDockWidget(Qt::RightDockWidgetArea, dockWidgetTiming);
-		dockWidgetTiming->show();
+		for (QDockWidget* pDock : newDocks)
+		{
+			addDockWidget(Qt::RightDockWidgetArea, pDock);
+			pDock->show();
+		}
 		return;
 	}
 
@@ -1402,17 +1493,20 @@ void MainWindow::restoreLayout()
 			}
 		}
 	}
-	tabifyDockWidget(pNeighbor, dockWidgetTiming);
-	dockWidgetTiming->show();
+	for (QDockWidget* pDock : newDocks)
+	{
+		tabifyDockWidget(pNeighbor, pDock);
+		pDock->show();
+	}
 	pSelected->raise();
 }
 
 /// @return First session of the dragged files, empty if there is none
-static QString getDroppedSession(const QMimeData* pData)
+static QString getDroppedFile(const QMimeData* pData)
 {
 	for (const QUrl& url : pData->urls())
 	{
-		if (url.isLocalFile() && url.toLocalFile().endsWith(".csv", Qt::CaseInsensitive))
+		if (url.isLocalFile() && (url.toLocalFile().endsWith(".csv", Qt::CaseInsensitive) || Exercises::isExerciseFile(url.toLocalFile())))
 		{
 			return url.toLocalFile();
 		}
@@ -1422,7 +1516,7 @@ static QString getDroppedSession(const QMimeData* pData)
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
 {
-	if (!getDroppedSession(pEvent->mimeData()).isEmpty())
+	if (!getDroppedFile(pEvent->mimeData()).isEmpty())
 	{
 		pEvent->setDropAction(Qt::CopyAction); // The file is not moved
 		pEvent->accept();
@@ -1431,12 +1525,22 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* pEvent)
 
 void MainWindow::dropEvent(QDropEvent* pEvent)
 {
-	const QString filePath = getDroppedSession(pEvent->mimeData());
+	const QString filePath = getDroppedFile(pEvent->mimeData());
 	if (!filePath.isEmpty())
 	{
 		pEvent->setDropAction(Qt::CopyAction);
 		pEvent->accept();
-		QTimer::singleShot(0, this, [this, filePath]() {openSession(filePath);}); // The file explorer waits for the end of this function
+		QTimer::singleShot(0, this, [this, filePath]() // The file explorer waits for the end of this function
+		{
+			if (Exercises::isExerciseFile(filePath))
+			{
+				_pExercises->open(filePath);
+			}
+			else
+			{
+				openSession(filePath);
+			}
+		});
 	}
 }
 

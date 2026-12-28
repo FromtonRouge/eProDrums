@@ -55,17 +55,31 @@ TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 	_pButtonClassic = new QPushButton(tr("Classic"), this);
 	_pButtonClassic->setObjectName("buttonClassic");
 	_pButtonClassic->setToolTip(tr("Graph with all the pads on the same scale, to compare the velocities"));
+	_pButtonScore = new QPushButton(tr("Score"), this);
+	_pButtonScore->setObjectName("buttonScore");
+	_pButtonScore->setToolTip(tr("Score of the exercise"));
 	QButtonGroup* pGroup = new QButtonGroup(this);
 	QHBoxLayout* pButtonLayout = new QHBoxLayout;
 	pButtonLayout->setSpacing(0);
-	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic})
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore})
 	{
 		pButton->setCheckable(true);
 		pGroup->addButton(pButton);
 		pButtonLayout->addWidget(pButton);
 	}
 	pLayout->addLayout(pButtonLayout);
-	connect(_pButtonLanes, &QPushButton::toggled, this, &TimeBar::signalLanesChanged);
+	const auto onChosen = [this]()
+	{
+		if (!_pButtonScore->isChecked())
+		{
+			emit signalLanesChanged(_pButtonLanes->isChecked());
+		}
+		emit signalScoreChanged(_pButtonScore->isChecked());
+	};
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore})
+	{
+		connect(pButton, &QPushButton::clicked, this, onChosen);
+	}
 
 	setLayout(pLayout);
 }
@@ -83,8 +97,12 @@ void TimeBar::setMaximum(int maximum)
 
 void TimeBar::setLanes(bool state)
 {
-	const QSignalBlocker blocker(_pButtonLanes);
 	(state ? _pButtonLanes : _pButtonClassic)->setChecked(true);
+}
+
+void TimeBar::setScore()
+{
+	_pButtonScore->setChecked(true);
 }
 
 void TimeBar::setTimes(int value, int maximum)

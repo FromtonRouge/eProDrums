@@ -25,6 +25,8 @@
 #include "DoubleHitLearnDlg.h"
 #include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
+#include "Exercises.h"
+#include "ExercisesWidget.h"
 #include "FakeAudioOutput.h"
 #include "GlobalShortcuts.h"
 #include "DrumKitItemModel.h"
@@ -50,6 +52,7 @@
 #include "MidiDevicesWidget.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
+#include "ScoreView.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -68,6 +71,9 @@
 #include <QtCore/QUrl>
 #include <QtGui/QDropEvent>
 #include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -78,6 +84,8 @@
 #include <QtGui/QPainter>
 #include <QtGui/QUndoStack>
 #include <QtGui/QWheelEvent>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -86,6 +94,7 @@
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
@@ -329,11 +338,14 @@ public:
 		return pWindow->findChild<TreeViewParameters*>("treeViewPadSettings")->currentIndex().data().toString();
 	}
 
+	DrumKitMidiMap* getKit() {return &_kit;}
+
 	std::unique_ptr<MainWindow>	pWindow;
 	SlotListView*				pSlots;
 
 private:
 	QTemporaryDir _dir;
+	DrumKitMidiMap _kit = createKit();
 };
 
 TEST(window, "a hit on a trigger changes the slot")
@@ -3491,4 +3503,235 @@ TEST(hihatwindow, "learn the hi-hat with the metronome")
 		CHECK(dialog.getResult().rightCount>=15);
 		CHECK_EQUAL(dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled(), !dialog.getResult().bUnchanged);
 	}));
+}
+
+TEST(window, "an exercise takes the place of the graph, its hits follow the settings")
+{
+	FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	QWidget* pView = bench.pWindow->findChild<ScoreView*>();
+	QListWidget* pList = bench.pWindow->findChild<QListWidget*>("listExercises");
+	QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+	CHECK_EQUAL(pList->count(), int(Exercises::getProvidedFiles().size()));
+	CHECK(pView->isHidden() && !pPlay->isEnabled());
+
+	pList->setCurrentRow(0);
+	CHECK(!pView->isHidden() && bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->value(), 90);
+	bench.wait(30);
+
+	// The first notes are closed: the pedal is open
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	const HiHatPedalElement::Ptr pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	pPedal->isBlueDetectionByPosition->set(true);
+	pPedal->controlPosThreshold->set(40);
+	pPedal->controlPosDelayTime->set(0);
+	ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	bench.send(0xB9, 4, 127-80);
+	bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->setValue(240);
+	pPlay->click();
+	CHECK_EQUAL(pPlay->text().toStdString(), "Stop");
+	CHECK_EQUAL(rPlayer.getPosition().count, 4);
+	FakeAudioOutput::pInstance.load()->play(48000*2, PortMidiLibrary::now()); // The count, and one measure: 2 s
+	QElapsedTimer count;
+	count.start();
+	while (rPlayer.getPosition().count>0 && count.elapsed()<3000)
+	{
+		bench.wait(1);
+	}
+	for (int i=0; i<4; ++i)
+	{
+		bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+		bench.wait(110);
+	}
+	bench.wait(50);
+	CHECK(rPlayer.getState()==ExercisePlayer::PLAYING);
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 4);
+	pPlay->click();
+	CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
+	CHECK(!bench.pWindow->findChild<Metronome*>()->isRunning());
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 4);
+	bench.wait(30);
+
+	// The same hits with another setting
+	pPedal->controlPosThreshold->set(100);
+	for (QSpinBox* pSpinBox : bench.pWindow->findChildren<QSpinBox*>())
+	{
+		if (pSpinBox->toolTip().startsWith("Midi input buffer"))
+		{
+			pSpinBox->setValue(5);
+		}
+	}
+	bench.wait(250);
+	CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 0);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
+
+	// Back to the graph
+	bench.pWindow->findChild<QPushButton*>("buttonLanes")->click();
+	CHECK(pView->isHidden() && !bench.pWindow->findChild<GraphSubWindow*>()->isHidden());
+	pList->setCurrentRow(1);
+	pList->setCurrentRow(0); // The result is not lost
+	CHECK_EQUAL(rPlayer.getReport().all.right, 4);
+}
+
+namespace
+{
+	/// Assistant connected to the window
+	class McpClient
+	{
+	public:
+		explicit McpClient(const QString& address): _url(address) {}
+
+		/// @return Status of the reply, 0 if there is none
+		int post(const QByteArray& body, QByteArray& rReply, const QByteArray& origin=QByteArray(), const QByteArray& type="application/json")
+		{
+			QNetworkRequest request(_url);
+			request.setHeader(QNetworkRequest::ContentTypeHeader, type);
+			request.setRawHeader("Accept", "application/json, text/event-stream");
+			if (!origin.isEmpty())
+			{
+				request.setRawHeader("Origin", origin);
+			}
+			QNetworkReply* pReply = _manager.post(request, body);
+			QElapsedTimer timer;
+			timer.start();
+			while (!pReply->isFinished() && timer.elapsed()<5000) {WindowBench::wait(5);}
+			rReply = pReply->readAll();
+			pReply->deleteLater();
+			return pReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		}
+
+		QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject())
+		{
+			QByteArray reply;
+			CHECK_EQUAL(post(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", ++_id}, {"method", method}, {"params", params}}).toJson(), reply), 200);
+			const QJsonObject object = QJsonDocument::fromJson(reply).object();
+			CHECK_EQUAL(object["id"].toInt(), _id);
+			return object;
+		}
+
+		QJsonObject useTool(const QString& name, const QJsonObject& arguments, bool bError=false)
+		{
+			const QJsonObject result = call("tools/call", QJsonObject{{"name", name}, {"arguments", arguments}})["result"].toObject();
+			const QString text = result["content"][0]["text"].toString();
+			CHECK_EQUAL(result["isError"].toBool(), bError);
+			CHECK(!text.isEmpty());
+			return bError ? QJsonObject{{"error", text}} : QJsonDocument::fromJson(text.toUtf8()).object();
+		}
+
+	private:
+		QUrl					_url;
+		QNetworkAccessManager	_manager;
+		int						_id = 0;
+	};
+}
+
+TEST(mcp, "an assistant reads a result and proposes some settings")
+{
+	WindowBench bench;
+	Exercises* pExercises = bench.pWindow->findChild<Exercises*>();
+	CHECK(!pExercises->getServer().isRunning()); // Never without the agreement of the user
+	CHECK_EQUAL(pExercises->getServer().start(0).toStdString(), ""); // Any free port
+	McpClient client(pExercises->getServer().getAddress());
+
+	const QJsonObject info = client.call("initialize", QJsonObject{{"protocolVersion", "2025-03-26"}, {"capabilities", QJsonObject()}})["result"].toObject();
+	CHECK_EQUAL(info["protocolVersion"].toString().toStdString(), "2025-03-26");
+	CHECK(info["capabilities"].toObject().contains("tools") && !info["instructions"].toString().isEmpty());
+	QByteArray reply;
+	CHECK_EQUAL(client.post("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", reply), 202);
+	CHECK_EQUAL(client.post("{", reply), 200);
+	CHECK(reply.contains("-32700"));
+	CHECK(client.call("resources/list").contains("error"));
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 6);
+
+	// Not from a web page
+	CHECK_EQUAL(client.post("{}", reply, "https://example.com"), 403);
+	CHECK_EQUAL(client.post("{}", reply, QByteArray(), "text/plain"), 415);
+	McpClient other(pExercises->getServer().getAddress().replace("/mcp", "/other"));
+	CHECK_EQUAL(other.post("{}", reply), 404);
+
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK(client.useTool("get_result", QJsonObject(), true)["error"].toString().contains("not played yet"));
+	CHECK(client.useTool("list_settings", QJsonObject{{"filter", "hihat"}})["settings"].toArray().size()>20);
+	CHECK(client.useTool("list_settings", QJsonObject{{"filtre", "hihat"}}, true)["error"].toString().contains("filter"));
+	QJsonObject exercise{{"title", "Test"}, {"instructions", "Play"}, {"lilypond", "hhc4 #(system \"dir\")"}, {"tempo", 90}};
+	CHECK(client.useTool("show_exercise", exercise, true)["error"].toString().contains("system"));
+
+	// Eight open hits, the threshold is too high
+	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	const HiHatPedalElement::Ptr pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	pPedal->isBlueDetectionByPosition->set(true);
+	pPedal->isBlueDetectionBySpeed->set(false);
+	pPedal->isBlueDetectionByAcceleration->set(false);
+	pPedal->isBlueDetectionByAccent->set(false);
+	pPedal->isHalfOpenModeEnabled->set(false);
+	pPedal->securityPosition->set(5);
+	pPedal->controlPosThreshold->set(100);
+	ExerciseTake take;
+	CHECK_EQUAL(take.score.load("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'/>", "music\nwritten 0.0 1 0.0 0 openhihat\nwritten 0.5 2 0.0 0 closedhihat\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.5\n").toStdString(), "");
+	take.tempo = 120;
+	take.begin = 2000;
+	take.end = 10000;
+	for (int time=2000; time<10000; time+=1000)
+	{
+		const bool bOpen = time%2000==0;
+		take.expected.push_back(ScoreMatcher::Expected{double(time), Pad::HIHAT, bOpen ? Score::HIHAT_OPEN : Score::HIHAT_CLOSED, false});
+		take.messages.push_back(MidiSession::Message{time-300, 0xB9, 4, bOpen ? 127-60 : 127, QString()});
+		take.messages.push_back(MidiSession::Message{time+10, 0x99, NOTE_HIHAT_EDGE, 100, QString()});
+	}
+	ExercisePlayer& rPlayer = pExercises->getPlayer();
+	rPlayer.setTake(take, take.play(*bench.getKit(), *pSlot, 0));
+	const QJsonObject result = client.useTool("get_result", QJsonObject());
+	CHECK_EQUAL(result["right"].toInt(), 4);
+	CHECK_EQUAL(result["wrong_hi-hat_state"].toInt(), 4);
+	CHECK_EQUAL(result["errors"].toArray().size(), 4);
+	CHECK_EQUAL(result["errors"][0]["pedal_around_hit"][3]["position"].toInt(), 60);
+	CHECK_EQUAL(result["pedal_at_hits"]["open"]["median"].toInt(), 60);
+	CHECK_EQUAL(result["pedal_at_hits"]["closed"]["max"].toInt(), 0);
+
+	const QJsonObject changes{{"hihat.position.threshold", 30}};
+	CHECK_EQUAL(client.useTool("try_settings", QJsonObject{{"changes", changes}})["right_after"].toInt(), 8);
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	CHECK(client.useTool("try_settings", QJsonObject{{"changes", QJsonObject{{"hihat.position.threshold", 300}}}}, true)["error"].toString().contains("127"));
+	CHECK(client.useTool("try_settings", QJsonObject{{"changes", QJsonObject{{"unknown", 3}}}}, true)["error"].toString().contains("unknown"));
+
+	const QJsonValue scan = client.useTool("try_settings", QJsonObject{{"scan_key", "hihat.position.threshold"}, {"scan_values", QJsonArray({20, 50, 70})}})["scan"];
+	CHECK_EQUAL(scan[0]["right"].toInt(), 8);
+	CHECK_EQUAL(scan[1]["right"].toInt(), 8);
+	CHECK_EQUAL(scan[2]["right"].toInt(), 4);
+	client.useTool("try_settings", QJsonObject{{"scan_key", "unknown"}, {"scan_values", QJsonArray({20})}}, true);
+	client.useTool("try_settings", QJsonObject(), true);
+
+	// The user decides
+	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
+	client.useTool("propose_settings", QJsonObject{{"changes", changes}, {"reason", "<b>Open</b> at 60"}});
+	CHECK(!pGroup->isHidden());
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("&lt;b&gt;Open")); // Only text
+	bench.pWindow->findChild<QPushButton*>("buttonRejectProposal")->click();
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["last_proposal"].toString().toStdString(), "rejected");
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	client.useTool("propose_settings", QJsonObject{{"changes", changes}, {"reason", "Open at 60"}});
+	bench.pWindow->findChild<QPushButton*>("buttonApplyProposal")->click();
+	CHECK(pGroup->isHidden());
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["last_proposal"].toString().toStdString(), "accepted");
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 30);
+	bench.wait(200);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 8);
+	QUndoStack* pUndo = bench.pWindow->findChild<QUndoStack*>();
+	pUndo->undo();
+	CHECK(pPedal->controlPosThreshold->get()!=30);
+	pPedal->controlPosThreshold->set(100);
+
+	// Without an assistant
+	bench.wait(200);
+	bench.pWindow->findChild<QPushButton*>("buttonFindSettings")->click();
+	CHECK(!pGroup->isHidden());
+	bench.pWindow->findChild<QPushButton*>("buttonApplyProposal")->click();
+	bench.wait(200);
+	CHECK_EQUAL(rPlayer.getReport().all.right, 8);
+	const int threshold = pPedal->controlPosThreshold->get();
+	CHECK(threshold>10 && threshold<50); // Far from the two positions
+	pExercises->getServer().stop();
+	CHECK_EQUAL(client.post("{}", reply), 0);
 }

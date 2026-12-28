@@ -21,8 +21,13 @@
 
 #include "Diagrams.h"
 #include "Screens.h"
+#include "Exercises.h"
+#include "Lilypond.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QEventLoop>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QLocale>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
@@ -31,15 +36,52 @@
 
 #include <iostream>
 
+namespace
+{
+	/// Draws the provided exercises: they are in the application, which does not need LilyPond to show them
+	bool drawExercises(const QDir& dir)
+	{
+		bool bRight = true;
+		Lilypond lilypond;
+		for (const QString& name : dir.entryList({"*.ly"}, QDir::Files, QDir::Name))
+		{
+			QFile file(dir.filePath(name));
+			QString error = file.open(QIODevice::ReadOnly) ? QString() : file.errorString();
+			if (error.isEmpty())
+			{
+				QEventLoop loop;
+				lilypond.draw(QString::fromUtf8(file.readAll()), dir.path(), [&](const Score& drawnScore, const QString& drawError)
+				{
+					error = drawError;
+					Score score = drawnScore;
+					Exercises::readTexts(score);
+					QFile result(dir.filePath(QFileInfo(name).completeBaseName()+".exercise"));
+					if (error.isEmpty() && (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(score.toJson()).toJson())<0))
+					{
+						error = result.errorString();
+					}
+					QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
+				});
+				loop.exec();
+			}
+			std::cerr << name.toStdString() << ": " << (error.isEmpty() ? "drawn" : error.toStdString()) << std::endl;
+			bRight = bRight && error.isEmpty();
+		}
+		return bRight;
+	}
+}
+
 /**
  * eProDrumsDocImages <directory>: write all the images of the help in this directory.
+ * eProDrumsDocImages --exercises <src/lilypond/exercises>: draw the provided exercises again, LilyPond is needed.
  * The windows of the application are displayed for a few seconds, the mouse must not be moved over them.
  */
 int main(int argc, char** argv)
 {
-	if (argc!=2)
+	const bool bExercises = argc==3 && QString(argv[1])=="--exercises";
+	if (argc!=2 && !bExercises)
 	{
-		std::cerr << "Usage: eProDrumsDocImages <directory>" << std::endl;
+		std::cerr << "Usage: eProDrumsDocImages [--exercises] <directory>" << std::endl;
 		return EXIT_FAILURE;
 	}
 
@@ -61,11 +103,16 @@ int main(int argc, char** argv)
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
 
-	const QString directory = QString::fromLocal8Bit(argv[1]);
+	const QString directory = QString::fromLocal8Bit(argv[argc-1]);
 	if (!QDir(directory).exists())
 	{
-		std::cerr << "This directory does not exist: " << argv[1] << std::endl;
+		std::cerr << "This directory does not exist: " << argv[argc-1] << std::endl;
 		return EXIT_FAILURE;
+	}
+
+	if (bExercises)
+	{
+		return drawExercises(QDir(directory)) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
 
 	const bool bDiagrams = Diagrams::create(directory);

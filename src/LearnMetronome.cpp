@@ -30,6 +30,15 @@ LearnMetronome::LearnMetronome(Metronome* pMetronome):
 
 void LearnMetronome::start(double bpm)
 {
+	Rhythm rhythm; // 4/4, without silent measures
+	rhythm.bpm = bpm;
+	rhythm.beatCount = BEAT_COUNT;
+	rhythm.pattern = "(AC)(BC)(BC)(BC)"; // A soft click between two beats
+	start(rhythm);
+}
+
+void LearnMetronome::start(const Rhythm& newRhythm)
+{
 	if (!_bUsed)
 	{
 		_bUsed = true;
@@ -40,10 +49,7 @@ void LearnMetronome::start(double bpm)
 
 	_pMetronome->setClockMode(false);
 	_pMetronome->setRunning(false);
-	Rhythm rhythm; // 4/4, without silent measures
-	rhythm.bpm = bpm;
-	rhythm.beatCount = BEAT_COUNT;
-	rhythm.pattern = "(AC)(BC)(BC)(BC)"; // A soft click between two beats
+	Rhythm rhythm = newRhythm;
 	rhythm.volume = _previousRhythm.volume;
 	_pMetronome->setRhythm(rhythm);
 	_pMetronome->setRunning(true);

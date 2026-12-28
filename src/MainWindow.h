@@ -41,6 +41,7 @@ class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
 class TimingWidget;
+class Exercises;
 class MidiClockInput;
 class Settings;
 class HitHistory;
@@ -102,7 +103,7 @@ private slots:
 protected:
 	void closeEvent(QCloseEvent*);
 
-	/// A session can be dropped on the window
+	/// A session or a score can be dropped on the window
 	virtual void dragEnterEvent(QDragEnterEvent* pEvent);
 	virtual void dropEvent(QDropEvent* pEvent);
 
@@ -129,6 +130,8 @@ private:
 	void		openSettings(const MidiMessage* pHit = nullptr);
 	void		learnFlams(const AnyProperty::Ptr& pProperty);
 	void		learnHiHat();
+	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
+	void		showScore(bool state);	///< Or the graph
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
@@ -151,6 +154,7 @@ private:
 	Metronome*				_pMetronome;
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
+	Exercises*				_pExercises;
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;

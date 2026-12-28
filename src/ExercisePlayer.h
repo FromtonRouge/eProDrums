@@ -1,0 +1,177 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "LearnMetronome.h"
+#include "MidiSession.h"
+#include "Score.h"
+#include "ScoreMatcher.h"
+#include "Slot.h"
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QJsonObject>
+#include <QtCore/QObject>
+#include <QtCore/QPoint>
+#include <QtCore/QTimer>
+
+#include <map>
+#include <vector>
+
+class DrumKitMidiMap;
+class MidiEngine;
+class MidiMessage;
+
+/**
+ * An exercise played by the user: the messages of the drum kit can be played again with other settings.
+ */
+struct ExerciseTake
+{
+	ExerciseTake(): tempo(0), begin(0), end(0) {}
+
+	Score								score;
+	double								tempo;		///< Quarter notes per minute
+	int									begin;		///< In ms, end of the count
+	int									end;
+	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions, sorted by time
+	MidiSession::List					messages;	///< Received from the drum kit
+
+	bool isEmpty() const {return expected.empty();}
+
+	/**
+	 * Real engine with a copy of the slot, nothing is sent to the game.
+	 * @param[out] pPedal Positions of the hi-hat pedal, x: time in ms, y: 0 closed, 127 open
+	 * @return Hits played after the count, also the removed ones
+	 */
+	std::vector<ScoreMatcher::Hit> play(DrumKitMidiMap& rKit, const Slot& slot, int buffer, std::vector<QPoint>* pPedal=nullptr) const;
+
+	ScoreMatcher::Report compare(const std::vector<ScoreMatcher::Hit>& hits) const;
+
+	QJsonObject toJson() const;
+
+	/// @return Error message, empty if there is no error
+	QString fromJson(const QJsonObject& object);
+};
+
+/**
+ * Plays an exercise with the metronome and follows the user. It also works without the drum kit: there is only the cursor.
+ */
+class ExercisePlayer : public QObject
+{
+	Q_OBJECT
+
+signals:
+	void signalScoreChanged();
+	void signalStateChanged();
+	void signalReportChanged();
+
+public:
+	enum State
+	{
+		EMPTY,		///< No score
+		READY,
+		COUNTING,	///< Measure of count
+		PLAYING,
+		FINISHED
+	};
+
+	/// Where the user is in the score
+	struct Position
+	{
+		int		count;		///< Beats before the first note, 0 if the exercise is started
+		int		pass;		///< Repetition of the exercise, from 0
+		double	moment;		///< See Score
+	};
+
+	static const int MIN_TEMPO = 30;
+	static const int MAX_TEMPO = 300;
+
+	ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObject* pParent=nullptr);
+	virtual ~ExercisePlayer();
+
+	void setScore(const Score& score);
+	const Score& getScore() const {return _score;}
+
+	/// The result of another day, with its score
+	void setTake(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits);
+
+	/// @param passCount Repetitions of the whole exercise, 0 to play until stop()
+	void start(double tempo, int passCount);
+	void stop();
+
+	/// Time added to the clicks, see Settings::getMetronomeDelay()
+	void setMetronomeDelay(int delay) {_metronomeDelay = delay;}
+
+	State getState() const {return _state;}
+	bool isPlaying() const {return _state==COUNTING || _state==PLAYING;}
+	Position getPosition() const;
+
+	/// The hits of the drum kit are received
+	bool isCompared() const {return _bEngine;}
+	bool isEngineRunning() const;
+
+	/// What was played, complete when the state is FINISHED
+	const ExerciseTake& getTake() const {return _take;}
+	const std::vector<ScoreMatcher::Hit>& getHits() const {return _hits;}
+
+	/// All the repetitions
+	const ScoreMatcher::Report& getReport() const {return _report;}
+
+	/// Status of each note of the score for the last repetition while playing, the notes not played again keep their previous status
+	std::vector<ScoreMatcher::Result> getLastResults() const;
+
+public slots:
+	void onMidiIn(const MidiMessage& message);
+	void onMessage(const MidiMessage& message);	///< Hit sent or removed by the engine
+
+private slots:
+	void onBeat(qint64 time, int type);
+	void onTimeout();
+
+private:
+	int getNow() const;
+	double getMeasureDuration() const;
+	double getMeasureTime(int measure) const;	///< The measure 0 is the count
+	double getTime(int pass, double moment) const;
+	void addPass();
+	void finish();
+	void updateReport();
+	void setState(State state);
+
+private:
+	LearnMetronome		_metronome;
+	Metronome*			_pMetronome;
+	MidiEngine*			_pEngine;
+	Score				_score;
+	State				_state;
+	bool				_bEngine;
+	QElapsedTimer		_clock;			///< Without the engine
+	QTimer				_timer;
+	int					_metronomeDelay;
+	double				_tempo;
+	int					_passCount;
+	int					_startedPasses;	///< Their notes are expected
+	std::vector<double>	_measures;		///< Times of the first beats, the count included
+	std::vector<ScoreMatcher::Hit> _hits;
+	ScoreMatcher::Report _report;
+	bool				_bReportDirty;
+	ExerciseTake		_take;
+	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
+};

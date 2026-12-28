@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Exercises</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Exercises</h1>
+<p>You play a short score with the metronome. eProDrums knows what you wanted to play: it shows each note that was not right, and it can look for better settings with your own hits.</p>
+<p align="center"><img src="images/screen-exercises.png" alt="Result of an exercise: the notes of the score are green or red" /></p>
+
+<h2>Play an exercise</h2>
+<ol>
+<li>Click on <b>Start</b>, as for a game. Without the drum kit, the score only moves with the metronome.</li>
+<li>Open the tab <b>Exercises</b>, behind the slots, and choose an exercise in the list. Its score takes the place of the graph.</li>
+<li>Choose the tempo, and how many times the score is played. With 0 it is played until you click on Stop.</li>
+<li>Click on <b>Play the Exercise</b>. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
+</ol>
+<p>The metronome uses the tempo of the exercise, then it goes back to your own one. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+
+<h2>Read the result</h2>
+<p>Each note has a color. Keep the <b>mouse</b> on a note to know what happened.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Color</th><th>Meaning</th></tr>
+<tr><td>Green</td><td>The right pad, less than 100 ms from the note, and the right state of the hi-hat</td></tr>
+<tr><td>Red</td><td>The hi-hat was closed instead of open, or open instead of closed; or another pad was hit; or your hit was removed by the settings</td></tr>
+<tr><td>Orange</td><td>No hit</td></tr>
+</table>
+<ul>
+<li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b>: they are only displayed at the end.</li>
+<li>On the score, + is closed and o is open. A closed note accepts only a closed hi-hat. A half-open note also accepts an open one.</li>
+<li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
+<li>The table gives the result of each pad: <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
+<li>If you change a setting, a slot or the buffer, the <b>same hits are used again</b> and the colors change at once. Nothing to play again.</li>
+</ul>
+
+<h2><a name="settings"></a>Find better settings</h2>
+<p>The hi-hat is open on the score and in your foot, but red in the result? Click on <b>Find Hi-hat Settings</b>. eProDrums tries many positions and speeds of the pedal with the hits that you have just played, and shows the ones that give the most right notes:</p>
+<p align="center"><img src="images/screen-exercises-proposal.png" alt="Settings proposed after an exercise" /></p>
+<p><b>Apply</b> changes the selected slot. <b>Do Not Change</b> keeps your settings. You can also apply, then use <b>Edit</b>, <b>Undo</b>. The detections of the hi-hat are not enabled or disabled: if nothing is better, eProDrums says it, and the errors that are left come from your foot.</p>
+<p>To set the hi-hat for the first time, use <a href="hi-hat.html#learn">Learn Hi-Hat</a>. Then an exercise is the best way to check the result.</p>
+
+<h2><a name="lilypond"></a>Use your own scores</h2>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Open...</b>, or drop the file on the main window. The repeats, the D.S. and the codas are played in the right order.</p>
+<ul>
+<li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums do not need it.</li>
+<li>The time signature and the tempo must not change in the score. If there are several scores in the file, only the longest one is used.</li>
+<li>A LilyPond file can contain a program. eProDrums warns you before it opens such a file: accept only your own scores, or the ones that come from someone you trust.</li>
+<li><b>Print...</b> prints the score, or saves it as a PDF file.</li>
+</ul>
+<p>A small exercise is easy to write. The notes alone are enough, eProDrums adds the rest:</p>
+<pre>hhc8 hhc hhc hhc hhc hhc hhc hho</pre>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Pad</th><th>In the score</th><th>Pad</th><th>In the score</th></tr>
+<tr><td>Snare</td><td><code>sn</code></td><td>Hi-hat closed, half-open, open</td><td><code>hhc</code>, <code>hhho</code>, <code>hho</code></td></tr>
+<tr><td>Bass drum</td><td><code>bd</code></td><td>Hi-hat with the foot</td><td><code>hhp</code></td></tr>
+<tr><td>Toms 1, 2 and 3</td><td><code>tomh</code>, <code>tomml</code>, <code>tomfl</code></td><td>Left crash, right crash</td><td><code>cymca</code>, <code>cymcb</code></td></tr>
+<tr><td>Ride</td><td><code>cymr</code></td><td>Flam on the snare</td><td><code>\acciaccatura sn8 sn4</code></td></tr>
+</table>
+
+<h2><a name="save"></a>Keep a result</h2>
+<p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Open...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
+
+<h2><a name="assistant"></a>Connect an assistant</h2>
+<p>An assistant like Claude or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
+<ol>
+<li>Check <b>Connect an assistant</b> at the bottom of the tab <b>Exercises</b>. Its address is displayed under it: <code>http://127.0.0.1:47800/mcp</code></li>
+<li>Give this address to your assistant, only once. It must run on the same computer and know the protocol <b>MCP</b> (streamable HTTP). For example, in a terminal:
+<pre>claude mcp add --transport http eprodrums http://127.0.0.1:47800/mcp
+gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
+<li>Tell your assistant what is wrong. LilyPond is needed: see <a href="#lilypond">above</a>.</li>
+</ol>
+<ul>
+<li>The assistant <b>can't change a setting</b>: you see each change that it proposes, with its reason, and you click on <b>Apply</b> or <b>Do Not Change</b>.</li>
+<li>It can't start an exercise, and it can't open a score that contains a program.</li>
+<li>Only the programs of this computer can connect, not a web page and not another computer. What the assistant reads (your settings, the result of the exercise) is sent to the company of this assistant.</li>
+<li>The connection is closed by default. Uncheck the box when you do not need it.</li>
+</ul>
+<hr />
+<p>Previous: <a href="graph-sessions.html">Graph and sessions</a> | <a href="index.html">Contents</a></p>
+</body>
+</html>
