@@ -347,6 +347,10 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 			emit signalRhythm(SongRhythm());
 			emit signalMeasure(SongRhythm());
 		}
+		else
+		{
+			emit signalSongFinished();
+		}
 		repeatSong();
 	}
 

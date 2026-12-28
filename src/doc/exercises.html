@@ -72,11 +72,48 @@
 gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre></li>
 <li>Tell your assistant what is wrong. LilyPond is needed: see <a href="#lilypond">above</a>.</li>
 </ol>
+<h3><a name="assistant-tools"></a>What it can do</h3>
+<p>The assistant can use all the features of eProDrums. For example, ask it:</p>
 <ul>
-<li>The assistant <b>can't change a setting</b>: you see each change that it proposes, with its reason, and you click on <b>Apply</b> or <b>Do Not Change</b>.</li>
-<li>It can't start an exercise, and it can't open a score that contains a program.</li>
-<li>Only the programs of this computer can connect, not a web page and not another computer. What the assistant reads (your settings, the result of the exercise) is sent to the company of this assistant.</li>
+<li>"Look at the session of yesterday evening: why were some of my snare hits removed?" It reads the recorded sessions, and tries other settings with the same hits.</li>
+<li>"Make a metronome exercise at 95, with one silent measure out of four."</li>
+<li>"Copy my slot, and set the copy for brushes."</li>
+<li>"My new cymbal sends the note 57: add it to my drum kit."</li>
+<li>"How does the buffer work?" It reads this help.</li>
+</ul>
+<h3><a name="assistant-events"></a>It knows when you have finished</h3>
+<p>You do not have to go back to the keyboard after each exercise. The assistant can wait for:</p>
+<ul>
+<li>the end of an exercise, or its stop;</li>
+<li>your answer to a change: <b>Apply</b> or <b>Do Not Change</b>;</li>
+<li>the end of a song in YARG;</li>
+<li>the end of a session: the drum kit is stopped, and what you played is recorded.</li>
+</ul>
+<p>For example, ask it: "Show me the exercise, wait until I have played it, then tell me what is wrong". While it waits, it usually does not read what you write to it: it waits 50 seconds at most, then it decides to wait again or not.</p>
+<p>For the programs which know the version 2026-07-28 of the protocol, eProDrums also tells what has changed by itself: the assistant can follow the state, the settings, the drum kit, the recorded sessions and the last result (<i>subscriptions</i>), and receive the same events as above (extension <i>Events</i>). It depends on your assistant, there is nothing to set in eProDrums. The older versions work as before.</p>
+<h3><a name="assistant-agreement"></a>What needs your agreement</h3>
+<table border="1" cellspacing="0" cellpadding="4">
+<tr><th>What</th><th>When</th></tr>
+<tr><td>Read the settings, the sessions, the results and this help. Take a picture of the window of eProDrums</td><td>At once</td></tr>
+<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, write a <b>new</b> file</td><td>At once</td></tr>
+<tr><td>Change the settings of a slot, the buffer, the shortcuts or the connection with YARG. Rename, move or remove a slot, undo or redo</td><td>When you click on <b>Apply</b></td></tr>
+<tr><td>Change the drum kit or its triggers, open another configuration, save the current one</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, or changes are lost</td></tr>
+</table>
+<ul>
+<li>You see each change in the tab <b>Exercises</b>, with its reason. Click on <b>Apply</b> or <b>Do Not Change</b>. If there are several changes, they wait one after the other.</li>
+<li>If you check <b>It can change the settings without asking</b>, the third line of the table is done at once too. The last line still needs your click. This box is displayed when the connection is open, and it is not checked by default.</li>
+<li>The assistant never answers a question of eProDrums for you: while a window waits for you, it can only read. It never replaces an existing file without your click, and it can't open a file of another computer.</li>
+<li>Only the programs of this computer can connect, not a web page and not another computer. What the assistant reads (your settings, your sessions, the pictures of the window) is sent to the company of this assistant.</li>
 <li>The connection is closed by default. Uncheck the box when you do not need it.</li>
+</ul>
+<h3><a name="command-line"></a>From the command line</h3>
+<p>The option <b>--mcp</b> starts eProDrums with the connection already open, on the port of your choice. It is useful for a shortcut or a script, or if another program uses the port 47800:</p>
+<pre>eProDrums.exe --mcp 47900</pre>
+<ul>
+<li>The address is then <code>http://127.0.0.1:47900/mcp</code>: give this one to your assistant.</li>
+<li>Without a number, <code>--mcp</code> uses the port 47800.</li>
+<li>The option is only for this time: without it, eProDrums starts again with the choice that you made in the tab <b>Exercises</b>.</li>
+<li>If the port is already used, eProDrums says it and works without the connection.</li>
 </ul>
 <hr />
 <p>Previous: <a href="graph-sessions.html">Graph and sessions</a> | <a href="index.html">Contents</a></p>

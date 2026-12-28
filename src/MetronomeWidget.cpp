@@ -667,9 +667,22 @@ void MetronomeWidget::showSong()
 
 void MetronomeWidget::onUseSong()
 {
-	const Rhythm rhythm = _songRhythm.toRhythm();
+	const Rhythm song = _songRhythm.toRhythm();
+	Rhythm rhythm = readRhythm();
+	rhythm.bpm = song.bpm;
+	rhythm.basis = song.basis;
+	rhythm.beatCount = song.beatCount;
+	rhythm.beatUnit = song.beatUnit;
+	rhythm.pattern.clear();
+	setRhythm(rhythm);
+}
+
+void MetronomeWidget::setRhythm(const Rhythm& rhythm)
+{
 	onTapReset();
-	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit})
+	const std::vector<QWidget*> widgets = {_pSpinBoxBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pSliderVolume, _pCheckBoxSound,
+			_pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent};
+	for (QWidget* pWidget : widgets)
 	{
 		pWidget->blockSignals(true);
 	}
@@ -677,12 +690,33 @@ void MetronomeWidget::onUseSong()
 	_pComboBoxBasis->setCurrentIndex(_pComboBoxBasis->findData(rhythm.basis));
 	_pSpinBoxBeatCount->setValue(rhythm.beatCount);
 	_pComboBoxBeatUnit->setCurrentIndex(_pComboBoxBeatUnit->findData(rhythm.beatUnit));
-	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit})
+	_pSliderVolume->setValue(rhythm.volume);
+	_pCheckBoxSound->setChecked(rhythm.bSound);
+	_pComboBoxMuting->setCurrentIndex(rhythm.muting.mode);
+	_pSpinBoxPlayed->setValue(rhythm.muting.playedCount);
+	_pSpinBoxMuted->setValue(rhythm.muting.mutedCount);
+	_pSpinBoxPercent->setValue(rhythm.muting.percent);
+	for (QWidget* pWidget : widgets)
 	{
 		pWidget->blockSignals(false);
 	}
 	_bCompound = rhythm.isCompound();
+	if (!rhythm.pattern.empty() && rhythm.pattern!=readRhythm().pattern)
+	{
+		_patterns[getPatternKey(rhythm)] = QString::fromStdString(rhythm.pattern);
+		emit signalPatternsChanged(_patterns);
+	}
 	onChanged(); // Only once
+}
+
+void MetronomeWidget::setSounds(const MetronomeSounds& sounds)
+{
+	if (_pSoundsDlg)
+	{
+		_pSoundsDlg->close(); // It shows the previous ones
+	}
+	_pMetronome->setSounds(sounds);
+	emit signalSoundsChanged(sounds);
 }
 
 void MetronomeWidget::onSounds()

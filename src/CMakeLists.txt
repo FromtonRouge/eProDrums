@@ -30,6 +30,7 @@ find_package(unofficial-qwt CONFIG REQUIRED)
 set(EPRODRUMS_HEADERS
     AbstractItemModel.h
     AddMidiNote.h
+    ApplicationTools.h
     AnyProperty.h
     AudioOutput.h
     BeatCurve.h
@@ -38,6 +39,7 @@ set(EPRODRUMS_HEADERS
     CmdMoveSlot.h
     CmdRemoveSlots.h
     CmdSetData.h
+    CommandLine.h
     DialogAbout.h
     DialogFunction.h
     DoubleHitLearner.h
@@ -71,6 +73,7 @@ set(EPRODRUMS_HEADERS
     ScoreMatcher.h
     ScoreView.h
     SettingsProposal.h
+    SessionReplay.h
     SlotParameter.h
     TimeIndex.h
     EProPlotMarker.h
@@ -82,6 +85,7 @@ set(EPRODRUMS_HEADERS
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
+    HitText.h
     HitHistoryItemModel.h
     Icons.h
     HiHatPedalElement.h
@@ -147,6 +151,7 @@ set(EPRODRUMS_HEADERS
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    ApplicationTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
     CmdInsertRows.cpp
@@ -154,6 +159,7 @@ set(EPRODRUMS_SOURCES
     CmdMoveSlot.cpp
     CmdRemoveSlots.cpp
     CmdSetData.cpp
+    CommandLine.cpp
     DialogAbout.cpp
     DialogFunction.cpp
     DoubleHitLearner.cpp
@@ -180,6 +186,7 @@ set(EPRODRUMS_SOURCES
     ScoreMatcher.cpp
     ScoreView.cpp
     SettingsProposal.cpp
+    SessionReplay.cpp
     SlotParameter.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
@@ -190,6 +197,7 @@ set(EPRODRUMS_SOURCES
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp
+    HitText.cpp
     HitHistoryItemModel.cpp
     Icons.cpp
     HiHatPedalElement.cpp

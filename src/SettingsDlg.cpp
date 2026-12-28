@@ -173,6 +173,11 @@ void SettingsDlg::forwardMidiIn(const MidiMessage& msg)
 	emit onMidiIn(msg);
 }
 
+void SettingsDlg::showPage(SettingIndex page)
+{
+	treeWidget->setCurrentItem(treeWidget->topLevelItem(page));
+}
+
 void SettingsDlg::on_treeWidget_itemSelectionChanged()
 {
 	// Select the correct stacked widget index

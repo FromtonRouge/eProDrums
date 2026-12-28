@@ -100,7 +100,7 @@ SlotParameter::List SlotParameter::getAll(const Slot& slot)
 		const int type = pPad->type->get();
 		const QString key = getPadKey(type)+'.';
 		const QString name = pPad->getName()+": ";
-		addNumber(key+"ghost_velocity", name+tr("ghost notes"), tr("The hits under this velocity are removed, 0 to keep them all"), pPad->ghostVelocityLimit, 0, 127);
+		addNumber(key+"ghost_velocity", name+tr("ghost notes"), tr("The hits up to this velocity are removed, 0 to keep them all"), pPad->ghostVelocityLimit, 0, 127);
 		if (type!=Pad::HIHAT_PEDAL)
 		{
 			addSwitch(key+"flam.enabled", name+tr("flams"), tr("The second hit of a flam is sent as another pad"), pPad->isFlamActivated);

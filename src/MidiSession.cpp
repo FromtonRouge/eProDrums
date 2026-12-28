@@ -225,6 +225,7 @@ QString MidiSession::saveRecording(const QString& directory)
 			dir.remove(files[i]);
 		}
 	}
+	emit signalRecorded(_recordingPath);
 	return QString();
 }
 

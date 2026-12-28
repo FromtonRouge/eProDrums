@@ -24,6 +24,7 @@
 #include "ScoreView.h"
 
 #include <QtCore/QEvent>
+#include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtWidgets/QCheckBox>
@@ -42,6 +43,7 @@ namespace
 {
 	const int DEFAULT_TEMPO(90);
 	const int MAX_REPEATS(99);
+	const int WAIT_PROPOSAL(600);	///< In ms
 	enum Column {COLUMN_PAD, COLUMN_RIGHT, COLUMN_AVERAGE, COLUMN_DEVIATION, COLUMN_COUNT};
 }
 
@@ -64,7 +66,7 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	QHBoxLayout* pChoice = new QHBoxLayout;
 	QPushButton* pButtonApply = new QPushButton(tr("Apply"), this);
 	pButtonApply->setObjectName("buttonApplyProposal");
-	pButtonApply->setToolTip(tr("Change these settings in the selected slot. Edit > Undo cancels it"));
+	pButtonApply->setToolTip(tr("Edit > Undo cancels the changes of a slot"));
 	QPushButton* pButtonReject = new QPushButton(tr("Do Not Change"), this);
 	pButtonReject->setObjectName("buttonRejectProposal");
 	connect(pButtonApply, &QPushButton::clicked, this, [this]() {emit signalProposal(true);});
@@ -187,8 +189,8 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	QHBoxLayout* pAssistant = new QHBoxLayout;
 	_pCheckBoxAssistant = new QCheckBox(tr("Connect an assistant"), this);
 	_pCheckBoxAssistant->setObjectName("checkBoxAssistant");
-	_pCheckBoxAssistant->setToolTip(tr("An assistant on this computer (Claude, Gemini...) can show an exercise, read its result and propose settings, with the MCP protocol.\n"
-			"It can't change a setting without your agreement"));
+	_pCheckBoxAssistant->setToolTip(tr("An assistant on this computer (Claude, Gemini...) can use eProDrums with the MCP protocol: exercises, sessions, metronome, settings...\n"
+			"It can't change your settings or your files without your agreement"));
 	connect(_pCheckBoxAssistant, &QCheckBox::clicked, this, &ExercisesWidget::signalAssistant);
 	pAssistant->addWidget(_pCheckBoxAssistant);
 	pAssistant->addStretch(1);
@@ -201,6 +203,12 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pLabelAddress->setObjectName("labelAddress");
 	_pLabelAddress->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	pLayout->addWidget(_pLabelAddress);
+	_pCheckBoxDirect = new QCheckBox(tr("It can change the settings without asking"), this);
+	_pCheckBoxDirect->setObjectName("checkBoxAssistantDirect");
+	_pCheckBoxDirect->setToolTip(tr("Unchecked: you accept or reject each change.\n"
+			"Checked: the settings are changed at once. eProDrums still asks before it replaces a file or the drum kit"));
+	connect(_pCheckBoxDirect, &QCheckBox::clicked, this, &ExercisesWidget::signalAssistantDirect);
+	pLayout->addWidget(_pCheckBoxDirect);
 	setAssistant(false, QString());
 
 	connect(pPlayer, &ExercisePlayer::signalScoreChanged, this, &ExercisesWidget::onScoreChanged);
@@ -238,6 +246,11 @@ void ExercisesWidget::setLiveColors(bool state)
 	_pCheckBoxColors->setChecked(state);
 }
 
+bool ExercisesWidget::isLiveColors() const
+{
+	return _pCheckBoxColors->isChecked();
+}
+
 void ExercisesWidget::setRepeatCount(int count)
 {
 	_pSpinBoxRepeat->setValue(count);
@@ -272,6 +285,12 @@ void ExercisesWidget::setAssistant(bool bEnabled, const QString& address)
 	_pLabelAddress->setText(address);
 	_pLabelAddress->setVisible(!address.isEmpty());
 	_pButtonCopy->setVisible(!address.isEmpty());
+	_pCheckBoxDirect->setVisible(!address.isEmpty());
+}
+
+void ExercisesWidget::setAssistantDirect(bool state)
+{
+	_pCheckBoxDirect->setChecked(state);
 }
 
 bool ExercisesWidget::eventFilter(QObject* pObject, QEvent* pEvent)
@@ -359,29 +378,14 @@ void ExercisesWidget::updateReport()
 	}
 }
 
-void ExercisesWidget::showProposal(const SettingsProposal& proposal, const QString& title)
+void ExercisesWidget::showProposal(const QString& title, const QString& text, bool bWait)
 {
+	if (bWait)
+	{
+		_pGroupProposal->setEnabled(false);
+		QTimer::singleShot(WAIT_PROPOSAL, _pGroupProposal, [this]() {_pGroupProposal->setEnabled(true);});
+	}
 	_pGroupProposal->setTitle(title);
-	const SlotParameter::List& parameters = SlotParameter::getAll(*proposal.pSlot);
-	QString text;
-	if (!proposal.reason.isEmpty())
-	{
-		text += "<p>"+proposal.reason.toHtmlEscaped().replace('\n', "<br>")+"</p>";
-	}
-	QStringList lines;
-	for (const SettingsProposal::Change& change : proposal.changes)
-	{
-		if (const SlotParameter* pParameter = SlotParameter::find(parameters, change.key))
-		{
-			lines << QString("%1: %2 &rarr; <b>%3</b>").arg(change.label.toHtmlEscaped(), pParameter->getText(change.before).toHtmlEscaped(), pParameter->getText(change.after).toHtmlEscaped());
-		}
-	}
-	text += "<p>"+lines.join("<br>")+"</p>";
-	if (proposal.count>0)
-	{
-		text += "<p>"+tr("With the hits of this exercise: %1 right notes instead of %2, of %3.").arg(proposal.rightAfter).arg(proposal.rightBefore).arg(proposal.count)+"</p>";
-	}
-	text += "<p>"+tr("Slot: %1").arg(proposal.pSlot->getName().toHtmlEscaped())+"</p>";
 	_pLabelProposal->setText(text);
 	_pGroupProposal->show();
 }

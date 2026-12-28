@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 
+#include "CommandLine.h"
 #include "Test.h"
 #include "Bench.h"
 #include "BeatCurve.h"
@@ -84,6 +85,7 @@
 #include <QtGui/QPainter>
 #include <QtGui/QUndoStack>
 #include <QtGui/QWheelEvent>
+#include <QtNetwork/QTcpServer>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QUdpSocket>
@@ -3602,12 +3604,13 @@ namespace
 			return pReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		}
 
-		QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject())
+		const QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject())
 		{
 			QByteArray reply;
-			CHECK_EQUAL(post(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", ++_id}, {"method", method}, {"params", params}}).toJson(), reply), 200);
+			const int id = ++_id; // Another call can be done while this one waits
+			CHECK_EQUAL(post(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).toJson(), reply), 200);
 			const QJsonObject object = QJsonDocument::fromJson(reply).object();
-			CHECK_EQUAL(object["id"].toInt(), _id);
+			CHECK_EQUAL(object["id"].toInt(), id);
 			return object;
 		}
 
@@ -3615,6 +3618,10 @@ namespace
 		{
 			const QJsonObject result = call("tools/call", QJsonObject{{"name", name}, {"arguments", arguments}})["result"].toObject();
 			const QString text = result["content"][0]["text"].toString();
+			if (result["isError"].toBool()!=bError)
+			{
+				std::cerr << name.toStdString() << ": " << text.left(300).toStdString() << std::endl;
+			}
 			CHECK_EQUAL(result["isError"].toBool(), bError);
 			CHECK(!text.isEmpty());
 			return bError ? QJsonObject{{"error", text}} : QJsonDocument::fromJson(text.toUtf8()).object();
@@ -3642,8 +3649,26 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(client.post("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", reply), 202);
 	CHECK_EQUAL(client.post("{", reply), 200);
 	CHECK(reply.contains("-32700"));
-	CHECK(client.call("resources/list").contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 6);
+	CHECK(info["capabilities"].toObject().contains("resources") && !info["capabilities"]["resources"].toObject().contains("subscribe"));
+	CHECK(client.call("server/discover").contains("error")); // Only in the new version
+	CHECK(client.call("subscriptions/listen").contains("error"));
+	CHECK(!client.call("ping")["result"].toObject().contains("resultType"));
+	CHECK_EQUAL(client.call("resources/list")["result"]["resources"].toArray().size(), 5);
+	const QJsonValue content = client.call("resources/read", QJsonObject{{"uri", "eprodrums://state"}})["result"]["contents"][0];
+	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
+	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 32);
+
+	// The programs check the schemas, a tool which has been used must not change them
+	client.useTool("list_exercises", QJsonObject());
+	client.useTool("get_state", QJsonObject());
+	for (const QJsonValue& tool : client.call("tools/list")["result"]["tools"].toArray())
+	{
+		const QJsonObject schema = tool["inputSchema"].toObject();
+		CHECK(schema["type"]=="object" && schema["properties"].isObject());
+		CHECK(!schema.contains("required") || schema["required"].isArray());
+	}
 
 	// Not from a web page
 	CHECK_EQUAL(client.post("{}", reply, "https://example.com"), 403);
@@ -3705,16 +3730,16 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 
 	// The user decides
 	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
-	client.useTool("propose_settings", QJsonObject{{"changes", changes}, {"reason", "<b>Open</b> at 60"}});
+	client.useTool("change_settings", QJsonObject{{"changes", changes}, {"reason", "<b>Open</b> at 60"}});
 	CHECK(!pGroup->isHidden());
 	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("&lt;b&gt;Open")); // Only text
 	bench.pWindow->findChild<QPushButton*>("buttonRejectProposal")->click();
-	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["last_proposal"].toString().toStdString(), "rejected");
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["changes"].toArray().last()["state"].toString().toStdString(), "rejected");
 	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
-	client.useTool("propose_settings", QJsonObject{{"changes", changes}, {"reason", "Open at 60"}});
+	client.useTool("change_settings", QJsonObject{{"changes", changes}, {"reason", "Open at 60"}});
 	bench.pWindow->findChild<QPushButton*>("buttonApplyProposal")->click();
 	CHECK(pGroup->isHidden());
-	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["last_proposal"].toString().toStdString(), "accepted");
+	CHECK_EQUAL(client.useTool("get_state", QJsonObject())["changes"].toArray().last()["state"].toString().toStdString(), "accepted");
 	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 30);
 	bench.wait(200);
 	CHECK_EQUAL(rPlayer.getReport().all.right, 8);
@@ -3734,4 +3759,765 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK(threshold>10 && threshold<50); // Far from the two positions
 	pExercises->getServer().stop();
 	CHECK_EQUAL(client.post("{}", reply), 0);
+}
+
+TEST(mcp, "the command line gives the port")
+{
+	CHECK_EQUAL(CommandLine::parse({}).mcpPort, 0);
+	CHECK_EQUAL(CommandLine::parse({}).error, "");
+	CHECK_EQUAL(CommandLine::parse({"--mcp"}).mcpPort, int(McpServer::DEFAULT_PORT));
+	CHECK_EQUAL(CommandLine::parse({"--mcp", "47900"}).mcpPort, 47900);
+	CHECK_EQUAL(CommandLine::parse({"--mcp=47900"}).mcpPort, 47900);
+	const CommandLine& help = CommandLine::parse({"--mcp", "--help"});
+	CHECK(help.bHelp && help.mcpPort==McpServer::DEFAULT_PORT && help.error.empty());
+	CHECK(CommandLine::getHelp().find("--mcp")!=std::string::npos);
+	const std::vector<std::vector<std::string>> wrongs = {{"--mcp", "0"}, {"--mcp", "65536"}, {"--mcp=-1"}, {"--mcp", "abc"}, {"--unknown"}};
+	for (const std::vector<std::string>& wrong : wrongs)
+	{
+		const CommandLine& commandLine = CommandLine::parse(wrong);
+		CHECK(!commandLine.error.empty() && commandLine.mcpPort==0);
+	}
+}
+
+namespace
+{
+	/// A window with a connected assistant
+	struct ToolBench : public WindowBench
+	{
+		ToolBench():
+			rExercises(*pWindow->findChild<Exercises*>()),
+			error(rExercises.getServer().start(0)),
+			client(rExercises.getServer().getAddress())
+		{
+			CHECK_EQUAL(error.toStdString(), "");
+		}
+
+		~ToolBench() {QSettings().remove("ExerciseAssistantDirect");}
+
+		const QJsonObject use(const QString& name, const QJsonObject& arguments=QJsonObject()) {return client.useTool(name, arguments);}
+		QString refuse(const QString& name, const QJsonObject& arguments=QJsonObject()) {return client.useTool(name, arguments, true)["error"].toString();}
+		QString getLastChange() {return use("get_state")["changes"].toArray().last()["state"].toString();}
+		void answer(bool bAccepted) {pWindow->findChild<QPushButton*>(bAccepted ? "buttonApplyProposal" : "buttonRejectProposal")->click();}
+		QJsonValue getValue(const QString& key) {return use("list_settings")["application_values"][key];}
+		Slot::Ptr getSlot(int row) const {return pSlots->model()->index(row, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();}
+
+		Exercises&	rExercises;
+		QString		error;
+		McpClient	client;
+	};
+
+	/// Called while the next window is open, then this window is closed
+	void onNextWindow(const std::function<void(QWidget*)>& check)
+	{
+		QTimer::singleShot(200, qApp, [check]()
+		{
+			QWidget* pDialog = QApplication::activeModalWidget();
+			CHECK(pDialog!=nullptr);
+			if (pDialog)
+			{
+				check(pDialog);
+				pDialog->close();
+			}
+		});
+	}
+}
+
+TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
+{
+	ToolBench bench;
+	const QJsonObject state = bench.use("get_state");
+	CHECK(state["drum_kit_started"].toBool());
+	CHECK_EQUAL(state["slots"].toArray().size(), 2);
+	CHECK_EQUAL(state["midi_in"].toString().toStdString(), "in");
+	CHECK(state["changes_need_agreement"].toBool());
+
+	// The pattern is checked with the new time signature
+	const QJsonObject changes{{"metronome.tempo", 93.5}, {"metronome.time_signature", "3/4"}, {"metronome.pattern", "A(BC)B"}, {"metronome.silent_measures", "regularly"}, {"graph.lanes", false},
+			{"graph.curves.grid", true}, {"window.theme", "Dark"}, {"metronome.sounds.b.frequency_hz", 700}, {"buffer_ms", 30}, {"snare.ghost_velocity", 12}};
+	const QJsonObject result = bench.use("change_settings", QJsonObject{{"changes", changes}, {"reason", "Test"}});
+	CHECK_EQUAL(result["display_and_metronome"].toString().toStdString(), "done");
+	CHECK_EQUAL(result["state"].toString().toStdString(), "waiting for the user");
+	const Rhythm& rhythm = bench.pWindow->findChild<Metronome*>()->getRhythm();
+	CHECK_EQUAL(rhythm.bpm, 93.5);
+	CHECK_EQUAL(rhythm.beatCount, 3);
+	CHECK_EQUAL(rhythm.pattern, "A(BC)B");
+	CHECK_EQUAL(result["changed_values"]["metronome.pattern"].toString().toStdString(), "A(BC)B");
+	CHECK_EQUAL(rhythm.muting.mode, int(MeasureMuting::REGULAR));
+	CHECK_EQUAL(bench.pWindow->findChild<QDoubleSpinBox*>("spinBoxBpm")->value(), 93.5);
+	CHECK(!bench.pWindow->findChild<EProPlot*>()->isLanesVisible());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonClassic")->isChecked());
+	CHECK(bench.pWindow->findChild<EProPlot*>()->isGridVisible());
+	CHECK(Theme::getSelected()==Theme::DARK);
+	const Pad::Ptr pSnare = bench.getSlot(0)->getPads()[Pad::SNARE];
+	CHECK(bench.getValue("buffer_ms").toInt()!=30);
+	CHECK(pSnare->ghostVelocityLimit->get()!=12);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 30);
+	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+
+	// All the changes or none
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 1000}, {"metronome.volume_db", -20}}}, {"reason", "Test"}}).contains("400"));
+	CHECK(bench.getValue("metronome.volume_db").toInt()!=-20);
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"window.theme", "Pink"}}}, {"reason", "Test"}}).contains("Light"));
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 30}}}, {"reason", "Test"}}).contains("already"));
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 0}}}}).contains("reason"));
+	CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.pattern", "AB"}}}, {"reason", "Test"}})["display_and_metronome"].toString().contains("3 beats"));
+
+	// Another slot, without asking
+	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxAssistantDirect");
+	CHECK(!pCheckBox->isChecked());
+	pCheckBox->click();
+	CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.folder", "//computer/share"}}}, {"reason", "Test"}})["state"].toString().startsWith("not done"));
+	CHECK(bench.getValue("yarg.folder").toString().isEmpty());
+	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 9}, {"buffer_ms", 0}}}, {"slot", "YARG Elite"}, {"reason", "Test"}})["state"].toString().toStdString(), "done at once");
+	CHECK_EQUAL(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 9);
+	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 0);
+	bench.use("configuration", QJsonObject{{"action", "undo"}});
+	CHECK(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get()!=9);
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"window.theme", "Same as the System"}, {"graph.lanes", true}}}, {"reason", "Test"}});
+}
+
+TEST(mcp, "all the application settings can be written again")
+{
+	// Each value is accepted by its own setting, and the limits are the ones of the controls
+	ToolBench bench;
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	const QJsonObject values = bench.use("list_settings")["application_values"].toObject();
+	CHECK(values.size()>45);
+	const QJsonArray settings = bench.use("list_settings", QJsonObject{{"filter", "."}})["settings"].toArray();
+	for (const QJsonValue& setting : settings)
+	{
+		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock")
+		{
+			continue;
+		}
+		const QString key = setting["key"].toString();
+		QJsonValue other;
+		if (setting["type"].toString()=="switch")
+		{
+			other = !setting["value"].toBool();
+		}
+		else if (setting.toObject().contains("maximum"))
+		{
+			other = setting["value"]==setting["maximum"] ? setting["minimum"] : setting["maximum"];
+		}
+		else if (setting.toObject().contains("choices"))
+		{
+			other = setting["choices"][setting["value"]==setting["choices"][0] ? 1 : 0];
+		}
+		else
+		{
+			continue;
+		}
+		for (const QJsonValue& value : {other, setting["value"]})
+		{
+			bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{key, value}}}, {"reason", "Test"}});
+			if (bench.getValue(key)!=value)
+			{
+				std::cerr << key.toStdString() << std::endl;
+			}
+			CHECK(bench.getValue(key)==value);
+		}
+	}
+}
+
+TEST(mcp, "the slots and the configuration")
+{
+	ToolBench bench;
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "select"}, {"slot", "YARG Elite"}})["selected"].toString().toStdString(), "YARG Elite");
+	CHECK_EQUAL(bench.getSelectedSlot(), 1);
+	CHECK(bench.refuse("edit_slots", QJsonObject{{"action", "select"}, {"slot", "Unknown"}}).contains("Rock Band, YARG Elite"));
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "add"}, {"template", "Rock Band"}, {"name", "Trial"}})["added"].toString().toStdString(), "Trial");
+	CHECK_EQUAL(bench.use("edit_slots", QJsonObject{{"action", "copy"}, {"slot", "Rock Band"}, {"name", "Copy"}})["added"].toString().toStdString(), "Copy");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	CHECK_EQUAL(bench.getSlot(1)->getName().toStdString(), "Copy");
+	CHECK_EQUAL(bench.getSelectedSlot(), 2); // Still the same one
+	bench.refuse("edit_slots", QJsonObject{{"action", "add"}, {"name", "Copy"}});
+
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Copy"}});
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.answer(false);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Copy"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	bench.use("edit_slots", QJsonObject{{"action", "rename"}, {"slot", "3"}, {"name", "Renamed"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(2)->getName().toStdString(), "Renamed");
+	bench.use("edit_slots", QJsonObject{{"action", "move"}, {"slot", "Renamed"}, {"position", 1}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(0)->getName().toStdString(), "Renamed");
+
+	// Several changes wait, the user answers to each one
+	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
+	const int first = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 21}}}, {"slot", "Renamed"}, {"reason", "First"}})["change_id"].toInt();
+	const int second = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt();
+	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Renamed"}, {"reason", "Third"}});
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 22}}}, {"slot", "Renamed"}, {"reason", "Fourth"}});
+	const int count = bench.use("get_state")["changes"].toArray().size();
+	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt(), second); // Same one
+	CHECK_EQUAL(bench.use("get_state")["changes"].toArray().size(), count);
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("First"));
+	bench.use("open_exercise", QJsonObject{{"name", bench.use("list_exercises")["exercises"][0]}}); // Not lost
+	CHECK(!pGroup->isHidden());
+	CHECK_EQUAL(bench.use("cancel_change", QJsonObject{{"change_id", second}})["state"].toString().toStdString(), "cancelled");
+	bench.refuse("cancel_change", QJsonObject{{"change_id", second}});
+	bench.wait(700);
+	bench.answer(true);
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 21);
+	CHECK_EQUAL(bench.use("get_state")["changes"][count-4]["change_id"].toInt(), first);
+	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("Third"));
+	bench.answer(true); // Double click: too early
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	bench.wait(700);
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 2);
+	bench.wait(700);
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains("does not exist anymore"));});
+	Test::isDialogExpected() = true;
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(bench.getLastChange().startsWith("accepted, but not done"));
+	CHECK(pGroup->isHidden());
+	bench.pWindow->findChild<QUndoStack*>()->undo();
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+
+	// The files
+	QTemporaryDir dir;
+	const QString path = dir.filePath("new.epd");
+	bench.use("configuration", QJsonObject{{"action", "save_as"}, {"path", path}});
+	CHECK(QFile::exists(path));
+	CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", path}}).contains("already exists"));
+	const QString copy = dir.filePath("copy.epd");
+	CHECK_EQUAL(bench.use("configuration", QJsonObject{{"action", "save_copy"}, {"path", copy}})["current_configuration"].toString().toStdString(), path.toStdString());
+	CHECK(QFile::exists(copy));
+	for (const char* pWrong : {"new.epd", "//computer/share/new.epd", "\\\\computer\\share\\new.epd"})
+	{
+		CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", pWrong}}).contains("on this computer"));
+		CHECK(bench.refuse("open_exercise", QJsonObject{{"path", QString(pWrong).replace(".epd", ".ly")}}).contains("on this computer"));
+	}
+	CHECK(bench.refuse("configuration", QJsonObject{{"action", "save_as"}, {"path", dir.filePath("new.exe")}}).contains("epd"));
+	bench.use("edit_slots", QJsonObject{{"action", "add"}, {"name", "Lost"}});
+
+	// It always asks: there is no undo
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	CHECK_EQUAL(bench.use("configuration", QJsonObject{{"action", "open"}, {"path", path}})["state"].toString().toStdString(), "waiting for the user");
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 4);
+	bench.answer(true);
+	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 3);
+	CHECK(bench.getSelectedSlot()>=0);
+}
+
+TEST(mcp, "a session is read and tried with other settings")
+{
+	QTemporaryDir recordings;
+	const QString path = QDir(recordings.path()).filePath("evening.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n");
+		const auto write = [&file](int time, int status, int data1, int data2) {file.write(QString("%1,%2,%3,%4\n").arg(time).arg(status).arg(data1).arg(data2).toLatin1());};
+		write(500, 0xB9, 4, 127-60);
+		for (int i=0; i<10; ++i)
+		{
+			write(1000+i*500, 0x99, NOTE_HIHAT_EDGE, 100);
+			write(1000+i*500, 0x99, inputNote(Pad::SNARE), 90);
+			write(1040+i*500, 0x99, inputNote(Pad::SNARE), 20); // Double hit
+			write(1100+i*500, 0x99, 56, 80); // Not in the drum kit
+		}
+	}
+	ToolBench bench;
+	QSettings().setValue("RecordingDir", recordings.path());
+	const QJsonObject list = bench.use("list_sessions");
+	CHECK_EQUAL(list["sessions"][0]["file"].toString().toStdString(), "evening.csv");
+
+	const QJsonObject changes{{"hihat.position.enabled", true}, {"hihat.position.threshold", 100}, {"hihat.speed.enabled", false}, {"hihat.acceleration.enabled", false}, {"hihat.half_open.enabled", false}, {"hihat.accent.enabled", false}};
+	QSettings().setValue("ExerciseAssistantDirect", true);
+	bench.use("change_settings", QJsonObject{{"changes", changes}, {"reason", "Test"}});
+	const QJsonObject summary = bench.use("read_session", QJsonObject{{"file", "evening.csv"}});
+	CHECK_EQUAL(summary["pads"]["Snare"]["sent"].toInt(), 20);
+	CHECK_EQUAL(summary["pads"]["Snare"]["shortest_interval_ms"].toInt(), 40);
+	CHECK_EQUAL(summary["pads"]["Hi-hat"]["sent"].toInt(), 10);
+	CHECK_EQUAL(summary["unknown_notes"]["56"].toInt(), 10);
+	CHECK_EQUAL(summary["hits_for_each_10_s"][0].toInt(), 40);
+	const QJsonArray cowbell({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}, {"notes", QJsonArray({QJsonObject{{"note", 56}}})}}});
+	CHECK_EQUAL(bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"triggers", cowbell}})["changed_count"].toInt(), 10);
+	const QJsonArray hits = bench.use("read_session", QJsonObject{{"file", path}, {"content", "hits"}, {"pad", "Hi-hat"}, {"from_ms", 2000}, {"to_ms", 3000}})["hits"].toArray();
+	CHECK_EQUAL(hits.size(), 3);
+	CHECK_EQUAL(hits[0]["pedal"].toInt(), 60);
+	CHECK(hits[0]["state"].toString().startsWith("closed"));
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", path}, {"content", "pedal"}})["ms_and_position"][0][1].toInt(), 60);
+
+	// The snare is played by the first trigger
+	const QJsonArray triggers = bench.use("get_kit")["triggers"].toArray();
+	QString snare;
+	for (const QJsonValue& trigger : triggers)
+	{
+		snare = trigger["pad"].toString()=="Snare" ? trigger["trigger"].toString() : snare;
+	}
+	const QJsonArray newTriggers({QJsonObject{{"trigger", snare}, {"mask_time_ms", 60}}});
+	const QJsonObject trial = bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"changes", QJsonObject{{"hihat.position.threshold", 30}}}, {"triggers", newTriggers}});
+	CHECK_EQUAL(trial["hits"].toInt(), 40);
+	CHECK_EQUAL(trial["changed_count"].toInt(), 20); // 10 open hits and 10 double hits
+	CHECK_EQUAL(trial["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
+	CHECK(bench.getKit()->getTriggers().front().maskTime!=60);
+	bench.refuse("try_on_session", QJsonObject{{"file", "evening.csv"}});
+	bench.refuse("read_session", QJsonObject{{"file", "other.csv"}});
+	bench.refuse("list_settings", QJsonObject{{"filter", "nothing"}});
+	bench.refuse("read_session", QJsonObject{{"file", "../test.epd"}});
+
+	// In the graph
+	const QJsonObject opened = bench.use("open_session", QJsonObject{{"file", "evening.csv"}});
+	CHECK_EQUAL(opened["hits"].toInt(), 40);
+	CHECK_EQUAL(bench.use("get_state")["session_in_graph"].toString().toStdString(), "evening.csv");
+	CHECK(!bench.use("get_state")["drum_kit_started"].toBool());
+	CHECK_EQUAL(bench.use("read_session")["pads"]["Snare"]["sent"].toInt(), 20);
+	bench.use("show_view", QJsonObject{{"from_ms", 1000}, {"to_ms", 3000}, {"tab", "timing"}});
+	CHECK_EQUAL(bench.use("show_view")["graph_from_ms"].toInt(), 1000);
+	const QwtScaleDiv& scale = bench.pWindow->findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom);
+	CHECK_EQUAL(scale.interval().minValue(), 1000.);
+	CHECK_EQUAL(scale.interval().maxValue(), 3000.);
+	const QString copy = QDir(recordings.path()).filePath("copy.csv");
+	bench.use("save_session", QJsonObject{{"path", copy}});
+	CHECK(QFile::exists(copy));
+	bench.refuse("save_session", QJsonObject{{"path", copy}});
+
+	// The kit: always with the agreement
+	const QJsonObject change{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"mask_time_ms", 60}}, QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}, {"notes", QJsonArray({QJsonObject{{"note", 56}, {"zone", "bell"}}})}}})},
+			{"pads", QJsonArray({QJsonObject{{"pad", "Ride"}, {"output_note", 59}, {"color", "#123456"}}})}, {"reason", "Test"}};
+	CHECK_EQUAL(bench.use("change_kit", change)["state"].toString().toStdString(), "waiting for the user");
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	const QJsonObject kit = bench.use("get_kit");
+	CHECK_EQUAL(kit["triggers"].toArray().size(), triggers.size()+1);
+	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["notes"][0]["note"].toInt(), 56);
+	TriggerConfig saved;
+	CHECK(saved.load(kit["triggers_file"].toString()).isEmpty());
+	CHECK_EQUAL(int(saved.triggers.size()), int(triggers.size())+1);
+	bench.wait(200); // The session in the graph uses it
+	CHECK_EQUAL(bench.use("read_session")["pads"]["Snare"]["removed"]["mask time"].toInt(), 10);
+	CHECK(bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"mask_time_ms", 900}}})}, {"reason", "Test"}}).contains("200"));
+	CHECK(bench.refuse("change_kit", QJsonObject{{"pads", QJsonArray({QJsonObject{{"pad", "Ride"}, {"color", "red"}}})}, {"reason", "Test"}}).contains("color"));
+	bench.use("change_kit", QJsonObject{{"remove_triggers", QJsonArray({"Cowbell"})}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.use("get_kit")["triggers"].toArray().size(), triggers.size());
+	CHECK(bench.use("start_drum_kit")["started"].toBool());
+	CHECK_EQUAL(bench.use("get_state")["session_in_graph"].toString().toStdString(), "live");
+	bench.refuse("start_drum_kit", QJsonObject{{"midi_in", "nothing"}});
+	CHECK(!bench.use("stop_drum_kit")["started"].toBool());
+}
+
+TEST(mcp, "the exercises, the windows, the images and the help")
+{
+	ToolBench bench;
+	const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+	CHECK_EQUAL(names.size(), 8);
+	CHECK(bench.refuse("play_exercise").contains("show_exercise"));
+	bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), "score");
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 2}})["playing"].toBool());
+	CHECK_EQUAL(bench.use("get_state")["exercise_state"].toString().toStdString(), "playing");
+	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 90}}}, {"reason", "Test"}}).contains("playing"));
+	CHECK(bench.use("stop_exercise")["exercise_state"].toString()!="playing");
+	CHECK(bench.use("metronome", QJsonObject{{"action", "start"}})["playing"].toBool());
+	CHECK(!bench.use("metronome", QJsonObject{{"action", "stop"}})["playing"].toBool());
+	bench.refuse("metronome", QJsonObject{{"action", "use_song"}});
+	bench.refuse("metronome", QJsonObject{{"action", "use_my_average"}});
+	CHECK_EQUAL(bench.use("get_timing", QJsonObject{{"clear", true}})["all"]["hits"].toInt(), 0);
+
+	// The user must answer in the window: only what changes nothing can be used
+	Test::isDialogExpected() = true;
+	int count = 0;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++count;
+		CHECK_EQUAL(pDialog->findChild<QStackedWidget*>("stackedWidget")->currentIndex(), int(SettingsDlg::SETTING_YARG));
+		CHECK(!bench.use("get_state")["open_window"].toString().isEmpty());
+		CHECK(bench.refuse("metronome", QJsonObject{{"action", "start"}}).contains("is open"));
+	});
+	bench.use("open_window", QJsonObject{{"window", "settings_yarg"}});
+	bench.wait(400);
+	onNextWindow([&](QWidget* pDialog) {count += qobject_cast<QMessageBox*>(pDialog) ? 0 : 1;});
+	bench.use("open_window", QJsonObject{{"window", "learn_flams"}, {"pad", "Snare"}});
+	bench.wait(400);
+	CHECK_EQUAL(count, 2);
+	CHECK(!QApplication::activeModalWidget());
+	Test::isDialogExpected() = false;
+	bench.refuse("open_window", QJsonObject{{"window", "learn_flams"}});
+	bench.refuse("open_window", QJsonObject{{"window", "unknown"}});
+
+	// The image is not in the text
+	const QJsonObject image = bench.client.call("tools/call", QJsonObject{{"name", "take_screenshot"}, {"arguments", QJsonObject()}})["result"].toObject();
+	CHECK_EQUAL(image["content"].toArray().size(), 2);
+	CHECK_EQUAL(image["content"][1]["type"].toString().toStdString(), "image");
+	const QImage picture = QImage::fromData(QByteArray::fromBase64(image["content"][1]["data"].toString().toLatin1()));
+	CHECK(picture.width()>1000 && !image["content"][0]["text"].toString().contains("image_png"));
+	bench.refuse("take_screenshot", QJsonObject{{"part", "open_window"}});
+	bench.use("show_view", QJsonObject{{"tab", "logs"}});
+	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "logs"}})["width"].toInt()>0);
+	CHECK(bench.use("read_log").contains("lines"));
+	bench.use("show_view", QJsonObject{{"default_layout", true}, {"center", "graph"}});
+
+	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 10);
+	CHECK(bench.use("read_help", QJsonObject{{"page", "hi-hat"}})["text"].toString().size()>1000);
+	CHECK(bench.use("read_help", QJsonObject{{"search", "sound delay"}})["results"].toArray().size()>0);
+	bench.refuse("read_help", QJsonObject{{"page", "../../secret"}});
+}
+
+namespace
+{
+	/// Assistant with the version 2026-07-28 of the protocol
+	class ModernClient
+	{
+	public:
+		explicit ModernClient(const QString& address): _url(address) {}
+
+		/// @param changes Headers to replace, or to remove if they are null
+		QNetworkReply* send(const QString& method, QJsonObject params, const QJsonValue& id, const std::map<QByteArray, QByteArray>& changes=std::map<QByteArray, QByteArray>())
+		{
+			const QByteArray VERSION("2026-07-28");
+			std::map<QByteArray, QByteArray> headers{{"MCP-Protocol-Version", VERSION}, {"Mcp-Method", method.toUtf8()}};
+			const QString name = params[method=="resources/read" ? "uri" : "name"].toString();
+			if (!name.isEmpty())
+			{
+				headers["Mcp-Name"] = name.toUtf8();
+			}
+			for (const auto& change : changes)
+			{
+				headers[change.first] = change.second;
+			}
+			if (!params.contains("_meta"))
+			{
+				params["_meta"] = QJsonObject{{"io.modelcontextprotocol/protocolVersion", QString(VERSION)}, {"io.modelcontextprotocol/clientCapabilities", QJsonObject()}};
+			}
+			QNetworkRequest request(_url);
+			request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+			request.setRawHeader("Accept", "application/json, text/event-stream");
+			for (const auto& header : headers)
+			{
+				if (!header.second.isNull())
+				{
+					request.setRawHeader(header.first, header.second);
+				}
+			}
+			return _manager.post(request, QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).toJson());
+		}
+
+		/// @return Complete reply, with the status of http in "status"
+		const QJsonObject call(const QString& method, const QJsonObject& params=QJsonObject(), const std::map<QByteArray, QByteArray>& changes=std::map<QByteArray, QByteArray>())
+		{
+			const std::unique_ptr<QNetworkReply> pReply(send(method, params, ++_id, changes));
+			QElapsedTimer timer;
+			timer.start();
+			while (!pReply->isFinished() && timer.elapsed()<5000) {WindowBench::wait(5);}
+			QJsonObject object = QJsonDocument::fromJson(pReply->readAll()).object();
+			CHECK_EQUAL(object["id"].toInt(), _id);
+			object["status"] = pReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			return object;
+		}
+
+	private:
+		QUrl					_url;
+		QNetworkAccessManager	_manager;
+		int						_id = 0;
+	};
+
+	/// Reply which is not finished
+	class EventStream
+	{
+	public:
+		explicit EventStream(QNetworkReply* pReply): _pReply(pReply) {}
+
+		/// @return Next message, empty if there is none
+		const QJsonObject next(int timeout=3000)
+		{
+			QElapsedTimer timer;
+			timer.start();
+			do
+			{
+				_buffer += _pReply->readAll();
+				const qsizetype end = _buffer.indexOf("\n\n");
+				if (end>=0)
+				{
+					const QByteArray message = _buffer.left(end);
+					_buffer.remove(0, end+2);
+					if (message.startsWith("data: "))
+					{
+						return QJsonDocument::fromJson(message.mid(6)).object();
+					}
+					continue;
+				}
+				WindowBench::wait(5);
+			}
+			while (timer.elapsed()<timeout);
+			return QJsonObject();
+		}
+
+		QNetworkReply* get() const {return _pReply.get();}
+		void close() {_pReply->abort();}
+
+	private:
+		std::unique_ptr<QNetworkReply>	_pReply;
+		QByteArray						_buffer;
+	};
+}
+
+TEST(mcpevents, "the assistant waits until something happens")
+{
+	ToolBench bench;
+	CHECK(bench.refuse("wait_for", QJsonObject{{"events", QJsonArray({"unknown"})}}).contains("exercise_finished"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"events", "exercise_finished"}}).contains("list"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"timeout_s", 3600}}).contains("50"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"after", 12}}).contains("started again"));
+	CHECK(bench.refuse("wait_for", QJsonObject{{"after", "0"}}).contains("number"));
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"timeout_s", 0}})["events"].toArray().size(), 0);
+
+	// The answer comes with the click
+	const QJsonObject changes{{"changes", QJsonObject{{"buffer_ms", 7}}}, {"reason", "Test"}};
+	const QJsonObject asked = bench.use("change_settings", changes);
+	CHECK(asked.contains("last_event"));
+	QTimer::singleShot(300, qApp, [&bench]() {bench.answer(true);});
+	QElapsedTimer timer;
+	timer.start();
+	const QJsonObject answer = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"change_answered"})}, {"after", asked["last_event"]}});
+	CHECK(timer.elapsed()>=250 && timer.elapsed()<2000);
+	CHECK_EQUAL(answer["events"][0]["change_id"].toInt(), asked["change_id"].toInt());
+	CHECK_EQUAL(answer["events"][0]["state"].toString().toStdString(), "accepted");
+
+	// It has happened before the call
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"after", asked["last_event"]}})["events"].toArray().size(), 1);
+	CHECK_EQUAL(bench.use("wait_for", QJsonObject{{"after", asked["last_event"]}, {"events", QJsonArray({"song_finished"})}, {"timeout_s", 0}})["events"].toArray().size(), 0);
+
+	// Nothing: the state is given
+	const QJsonObject nothing = bench.use("wait_for", QJsonObject{{"timeout_s", 1}});
+	CHECK_EQUAL(nothing["events"].toArray().size(), 0);
+	CHECK_EQUAL(nothing["exercise_state"].toString().toStdString(), "no exercise");
+	CHECK_EQUAL(nothing["changes"].toArray().size(), 1);
+
+	// An exercise, played or only opened
+	FakeAudioOutput::Installer installer;
+	bench.pWindow->findChild<QListWidget*>("listExercises")->setCurrentRow(0);
+	CHECK_EQUAL(bench.use("get_state")["last_event"].toInt(), 1);
+	const QJsonObject played = bench.use("play_exercise", QJsonObject{{"tempo", 240}, {"times", 1}});
+	QTimer::singleShot(200, qApp, [&bench]() {bench.rExercises.getPlayer().stop();});
+	const QJsonObject finished = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"exercise_finished"})}, {"after", played["last_event"]}});
+	CHECK_EQUAL(finished["events"][0]["hits_compared"].toBool(true), false); // Stopped during the count
+	CHECK(!finished["events"][0]["exercise"].toString().isEmpty());
+
+	// The session is written when the drum kit is stopped
+	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+	bench.wait(50);
+	QTimer::singleShot(200, qApp, [&bench]() {bench.use("stop_drum_kit");});
+	const QJsonObject recorded = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"session_recorded"})}})["events"][0].toObject();
+	CHECK_EQUAL(recorded["hits"].toInt(), 1);
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", recorded["file"]}})["hits_for_each_10_s"][0].toInt(), 1);
+
+	// The assistant does not wait anymore
+	{
+		ModernClient other(bench.rExercises.getServer().getAddress());
+		const std::unique_ptr<QNetworkReply> pReply(other.send("tools/call", QJsonObject{{"name", "wait_for"}, {"arguments", QJsonObject()}}, 1));
+		bench.wait(200);
+		pReply->abort();
+		bench.wait(100);
+	}
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 9}}}, {"reason", "Test"}});
+	bench.answer(false);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "rejected");
+}
+
+TEST(mcpevents, "the version 2026-07-28 of the protocol has no session")
+{
+	ToolBench bench;
+	ModernClient client(bench.rExercises.getServer().getAddress());
+	const QJsonObject info = client.call("server/discover")["result"].toObject();
+	CHECK_EQUAL(info["resultType"].toString().toStdString(), "complete");
+	CHECK_EQUAL(info["supportedVersions"][0].toString().toStdString(), "2026-07-28");
+	CHECK(info["capabilities"]["resources"]["subscribe"].toBool());
+	CHECK(info["capabilities"]["extensions"].toObject().contains("io.modelcontextprotocol/events"));
+	CHECK_EQUAL(info["_meta"]["io.modelcontextprotocol/serverInfo"]["name"].toString().toStdString(), "eProDrums");
+	CHECK(!info["instructions"].toString().isEmpty() && info.contains("ttlMs") && info.contains("cacheScope"));
+	for (const char* pMethod : {"tools/list", "resources/list", "resources/templates/list"})
+	{
+		const QJsonObject list = client.call(pMethod)["result"].toObject();
+		CHECK(list["resultType"]=="complete" && list["ttlMs"].isDouble() && list["cacheScope"].isString());
+	}
+	const QJsonObject tool{{"name", "get_state"}, {"arguments", QJsonObject()}};
+	CHECK_EQUAL(client.call("tools/call", tool)["result"]["isError"].toBool(true), false);
+	CHECK_EQUAL(client.call("tools/call", tool, {{"Mcp-Name", "=?base64?Z2V0X3N0YXRl?="}})["status"].toInt(), 200);
+	const QJsonObject resource = client.call("resources/read", QJsonObject{{"uri", "eprodrums://settings"}})["result"].toObject();
+	CHECK(resource["contents"][0]["text"].toString().contains("hihat.position.threshold"));
+	CHECK_EQUAL(resource["ttlMs"].toInt(-1), 0);
+	CHECK_EQUAL(client.call("resources/read", QJsonObject{{"uri", "eprodrums://nothing"}})["error"]["data"]["uri"].toString().toStdString(), "eprodrums://nothing");
+
+	// The headers must be the same as the request
+	const std::map<QByteArray, QByteArray> wrongs[] = {{{"Mcp-Name", "stop_drum_kit"}}, {{"Mcp-Name", QByteArray()}}, {{"Mcp-Method", "tools/list"}}, {{"Mcp-Method", QByteArray()}},
+			{{"MCP-Protocol-Version", "2025-06-18"}}, {{"MCP-Protocol-Version", QByteArray()}}};
+	for (const auto& wrong : wrongs)
+	{
+		const QJsonObject reply = client.call("tools/call", tool, wrong);
+		CHECK_EQUAL(reply["status"].toInt(), 400);
+		CHECK_EQUAL(reply["error"]["code"].toInt(), -32020);
+	}
+	QJsonObject future = tool;
+	future["_meta"] = QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2030-01-01"}};
+	const QJsonObject unsupported = client.call("tools/call", future, {{"MCP-Protocol-Version", "2030-01-01"}});
+	CHECK_EQUAL(unsupported["status"].toInt(), 400);
+	CHECK_EQUAL(unsupported["error"]["code"].toInt(), -32022);
+	CHECK_EQUAL(unsupported["error"]["data"]["requested"].toString().toStdString(), "2030-01-01");
+	CHECK(unsupported["error"]["data"]["supported"].toArray().contains("2025-06-18"));
+	for (const char* pMethod : {"initialize", "ping", "events/unknown"})
+	{
+		const QJsonObject reply = client.call(pMethod);
+		CHECK_EQUAL(reply["status"].toInt(), 404);
+		CHECK_EQUAL(reply["error"]["code"].toInt(), -32601);
+	}
+}
+
+TEST(mcpevents, "the assistant follows the resources")
+{
+	const char* const SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId";
+	ToolBench bench;
+	bench.wait(700); // The devices are open
+	McpServer& rServer = bench.rExercises.getServer();
+	ModernClient client(rServer.getAddress());
+	const auto listen = [&client](const QJsonArray& uris, const QJsonValue& id)
+	{
+		return client.send("subscriptions/listen", QJsonObject{{"notifications", QJsonObject{{"toolsListChanged", true}, {"resourceSubscriptions", uris}}}}, id);
+	};
+	EventStream state(listen({"eprodrums://state", "eprodrums://nothing"}, "first"));
+	EventStream settings(listen({"eprodrums://settings", "eprodrums://sessions"}, 2));
+	const QJsonObject accepted = state.next();
+	CHECK(state.get()->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/event-stream"));
+	CHECK_EQUAL(accepted["method"].toString().toStdString(), "notifications/subscriptions/acknowledged");
+	CHECK_EQUAL(accepted["params"]["_meta"][SUBSCRIPTION].toString().toStdString(), "first");
+	CHECK(accepted["params"]["notifications"].toObject()==(QJsonObject{{"resourceSubscriptions", QJsonArray({"eprodrums://state"})}}));
+	CHECK_EQUAL(settings.next()["params"]["_meta"][SUBSCRIPTION].toInt(), 2);
+
+	// Nothing without a change, and only what is followed
+	CHECK(state.next(1300).isEmpty());
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 133}}}, {"reason", "Test"}});
+	const QJsonObject updated = state.next();
+	CHECK_EQUAL(updated["method"].toString().toStdString(), "notifications/resources/updated");
+	CHECK_EQUAL(updated["params"]["uri"].toString().toStdString(), "eprodrums://state");
+	CHECK_EQUAL(updated["params"]["_meta"][SUBSCRIPTION].toString().toStdString(), "first");
+	CHECK_EQUAL(settings.next()["params"]["uri"].toString().toStdString(), "eprodrums://settings");
+	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+	CHECK(state.next(1300).isEmpty()); // Not for a hit
+
+	bench.use("stop_drum_kit");
+	CHECK_EQUAL(settings.next()["params"]["uri"].toString().toStdString(), "eprodrums://sessions");
+	CHECK_EQUAL(state.next()["params"]["uri"].toString().toStdString(), "eprodrums://state");
+
+	// One of them leaves
+	CHECK(rServer.isFollowed("eprodrums://settings"));
+	settings.close();
+	bench.wait(100);
+	CHECK(!rServer.isFollowed("eprodrums://settings") && rServer.isFollowed("eprodrums://state"));
+
+	// Normal end
+	rServer.stop();
+	const QJsonObject end = state.next();
+	CHECK_EQUAL(end["id"].toString().toStdString(), "first");
+	CHECK_EQUAL(end["result"]["resultType"].toString().toStdString(), "complete");
+	bench.wait(100);
+	CHECK(state.get()->isFinished() && state.get()->error()==QNetworkReply::NoError);
+}
+
+TEST(mcpevents, "the assistant receives the events")
+{
+	ToolBench bench;
+	McpServer& rServer = bench.rExercises.getServer();
+	ModernClient client(rServer.getAddress());
+	const QJsonArray types = client.call("events/list")["result"]["events"].toArray();
+	CHECK_EQUAL(types.size(), 4);
+	for (const QJsonValue& type : types)
+	{
+		CHECK(type["delivery"].toArray()==QJsonArray({"push", "poll"}));
+		CHECK(!type["description"].toString().isEmpty() && type["inputSchema"].isObject() && type["payloadSchema"].isObject());
+	}
+	const auto answerOne = [&bench](int buffer)
+	{
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", buffer}}}, {"reason", "Test"}});
+		bench.answer(false);
+		bench.wait(650); // The buttons are disabled after an answer
+	};
+	const auto poll = [&client](const QJsonValue& cursor, const QJsonObject& more=QJsonObject())
+	{
+		QJsonObject params = more;
+		params["name"] = "change_answered";
+		params["cursor"] = cursor;
+		return client.call("events/poll", params)["result"].toObject();
+	};
+	answerOne(11);
+	const QJsonObject begin = poll(QJsonValue());
+	CHECK(begin["events"].toArray().isEmpty() && !begin["truncated"].toBool(true) && !begin["hasMore"].toBool(true));
+	CHECK(begin["nextPollMs"].toInt()>=1000 && begin["cursor"].isString());
+
+	EventStream stream(client.send("events/stream", QJsonObject{{"name", "change_answered"}, {"cursor", QJsonValue()}, {"heartbeatMs", 100}}, 77));
+	const QJsonObject active = stream.next();
+	CHECK_EQUAL(active["method"].toString().toStdString(), "notifications/events/active");
+	CHECK_EQUAL(active["params"]["heartbeatMs"].toInt(), 5000);
+	CHECK_EQUAL(active["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"].toInt(), 77);
+	answerOne(12);
+	answerOne(13);
+	const QJsonObject first = stream.next();
+	const QJsonObject second = stream.next();
+	CHECK_EQUAL(first["method"].toString().toStdString(), "notifications/events/event");
+	CHECK_EQUAL(first["params"]["data"]["state"].toString().toStdString(), "rejected");
+	CHECK(QDateTime::fromString(first["params"]["timestamp"].toString(), Qt::ISODateWithMs).isValid());
+	CHECK(first["params"]["eventId"]!=second["params"]["eventId"]);
+
+	// The same ones with the cursor
+	const QJsonObject both = poll(begin["cursor"]);
+	CHECK_EQUAL(both["events"].toArray().size(), 2);
+	CHECK(both["events"][0]["eventId"]==first["params"]["eventId"]);
+	CHECK(both["cursor"]==second["params"]["cursor"]);
+	const QJsonObject one = poll(begin["cursor"], QJsonObject{{"maxEvents", 1}});
+	CHECK(one["events"].toArray().size()==1 && one["hasMore"].toBool() && one["cursor"]==first["params"]["cursor"]);
+	CHECK(poll(both["cursor"])["events"].toArray().isEmpty());
+	const QJsonObject old = poll(begin["cursor"], QJsonObject{{"maxAgeMs", 1}});
+	CHECK(old["events"].toArray().isEmpty() && old["truncated"].toBool());
+	CHECK(poll("another.3")["truncated"].toBool()); // eProDrums has started again
+	EventStream again(client.send("events/stream", QJsonObject{{"name", "change_answered"}, {"cursor", first["params"]["cursor"]}}, 78));
+	CHECK_EQUAL(again.next()["params"]["cursor"].toString().toStdString(), first["params"]["cursor"].toString().toStdString());
+	CHECK(again.next()["params"]["eventId"]==second["params"]["eventId"]);
+
+	// The connection still works
+	const QJsonObject heartbeat = stream.next(6500);
+	CHECK_EQUAL(heartbeat["method"].toString().toStdString(), "notifications/events/heartbeat");
+	CHECK(heartbeat["params"]["cursor"]==second["params"]["cursor"]);
+
+	CHECK_EQUAL(client.call("events/poll", QJsonObject{{"name", "unknown"}})["error"]["code"].toInt(), -32023);
+	CHECK_EQUAL(client.call("events/stream", QJsonObject{{"name", "song_finished"}, {"arguments", QJsonObject{{"name", "x"}}}})["error"]["code"].toInt(), -32602);
+	CHECK_EQUAL(client.call("events/subscribe", QJsonObject{{"name", "song_finished"}})["error"]["code"].toInt(), -32026);
+}
+
+TEST(mcp, "the server started by the command line is not kept in the settings")
+{
+	WindowBench bench;
+	int port = 0;
+	{
+		QTcpServer free;
+		CHECK(free.listen(QHostAddress::LocalHost));
+		port = free.serverPort();
+	}
+	QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxAssistant");
+	McpServer& rServer = bench.pWindow->findChild<Exercises*>()->getServer();
+	CHECK(!pCheckBox->isChecked());
+	bench.pWindow->startMcpServer(port);
+	CHECK(pCheckBox->isChecked());
+	CHECK_EQUAL(rServer.getAddress().toStdString(), "http://127.0.0.1:"+std::to_string(port)+"/mcp");
+	CHECK(!McpClient(rServer.getAddress()).useTool("get_state", QJsonObject()).isEmpty());
+	CHECK(!QSettings().value("ExerciseAssistant", false).toBool());
+
+	// The check box keeps this port
+	pCheckBox->click();
+	CHECK(!rServer.isRunning());
+	pCheckBox->click();
+	CHECK(rServer.getAddress().contains(QString::number(port)));
+	CHECK(QSettings().value("ExerciseAssistant", false).toBool());
+	pCheckBox->click();
+	CHECK(!QSettings().value("ExerciseAssistant", false).toBool());
 }

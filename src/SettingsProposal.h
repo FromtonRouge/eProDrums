@@ -41,7 +41,6 @@ struct SettingsProposal
 	SettingsProposal(): count(0), rightBefore(0), rightAfter(0) {}
 
 	Slot::Ptr			pSlot;
-	QString				reason;
 	std::vector<Change>	changes;
 	int					count;			///< Notes of the last exercise, 0 if it is not played
 	int					rightBefore;
@@ -53,6 +52,12 @@ struct SettingsProposal
 	 * @return Only the settings which are different in this slot
 	 */
 	static SettingsProposal create(const Slot::Ptr& pSlot, const QJsonObject& values, QString& rError);
+
+	/// @return The changes for the user, one line each, in rich text
+	QStringList getLines() const;
+
+	/// Rich text for the user: changes and result with the exercise
+	QString getText() const;
 
 	/// @return A copy of the slot with the changes
 	Slot::Ptr createSlot() const;

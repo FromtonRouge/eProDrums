@@ -19,15 +19,12 @@
 // 
 // ============================================================ 
 
+#include "CommandLine.h"
 #include "MainWindow.h"
 #include "Theme.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
-
-#include <boost/program_options/options_description.hpp>
-#include <boost/program_options/parsers.hpp>
-#include <boost/program_options/variables_map.hpp>
 
 #include <iostream>
 
@@ -37,28 +34,7 @@
 
 int main(int argc, char** argv)
 {
-	int programResult = EXIT_FAILURE;
-
-	// Program options definition
-	namespace po = boost::program_options;
-	po::options_description desc("Allowed options");
-	desc.add_options()
-		("help", "This help message")
-		;
-
-	// Program options parsing
-	po::variables_map vm;
-	try
-	{
-		po::store(po::parse_command_line(argc, argv, desc), vm);
-		po::notify(vm);
-	}
-	catch (const std::exception& e)
-	{
-		std::cerr << "Option error : " << e.what() << std::endl;
-		std::cerr << desc << std::endl;
-		return programResult;
-	}
+	const CommandLine& commandLine = CommandLine::parse(std::vector<std::string>(argv+1, argv+argc));
 
 	// Qt initialization
 	QApplication theApp(argc, argv);
@@ -66,19 +42,30 @@ int main(int argc, char** argv)
 	QApplication::setApplicationName("eProDrums");		// Same in .nsi file (WIN32)
 	QApplication::setApplicationVersion(EPRODRUMS_VERSION);
 
-	// Program option help
-	if (vm.count("help"))
+	// There is no console on Windows: the messages are also in a window
+	if (!commandLine.error.empty())
 	{
-		std::stringstream str;
-		str << desc << std::endl;
-		QMessageBox::information(NULL, "Allowed options", str.str().c_str());
-		return programResult;
+		const std::string& message = "Option error: "+commandLine.error+"\n\n"+CommandLine::getHelp();
+		std::cerr << message << std::endl;
+		QMessageBox::critical(nullptr, "eProDrums", QString::fromLocal8Bit(message.c_str()));
+		return EXIT_FAILURE;
+	}
+	if (commandLine.bHelp)
+	{
+		const std::string& help = CommandLine::getHelp();
+		std::cout << help << std::endl;
+		QMessageBox::information(nullptr, "Allowed options", QString::fromLocal8Bit(help.c_str()));
+		return EXIT_SUCCESS;
 	}
 
 	Theme::apply(Theme::getSelected());
 
 	MainWindow mainWindow;
 	mainWindow.show();
+	if (commandLine.mcpPort>0)
+	{
+		mainWindow.startMcpServer(commandLine.mcpPort);
+	}
 
 	return theApp.exec();
 }

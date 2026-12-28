@@ -79,6 +79,9 @@ public:
 	void endReplay(int startTime);
 	void setCurveVisibility(EProPlotCurve* pCurve, bool state);
 
+	/// Zone of the time axis, in ms
+	void showZone(int begin, int end);
+
 	void loadCurveVisibility();
 	void saveCurveVisibility();
 

@@ -50,6 +50,7 @@ signals:
 	void signalProposal(bool bAccepted);
 	void signalLiveColors(bool);
 	void signalAssistant(bool);
+	void signalAssistantDirect(bool);
 
 public:
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
@@ -60,6 +61,7 @@ public:
 	void setCurrentExercise(int index);
 
 	void setLiveColors(bool state);
+	bool isLiveColors() const;
 	void setRepeatCount(int count);	///< 0: until Stop
 	void setTempo(int tempo);
 	int getTempo() const;
@@ -69,11 +71,16 @@ public:
 	void setProgress(const QString& message);
 
 	/// Replaces the previous one
-	void showProposal(const SettingsProposal& proposal, const QString& title);
+	/// @param text Rich text
+	/// @param bWait The buttons wait a little: a double click on the previous proposal must not accept this one
+	void showProposal(const QString& title, const QString& text, bool bWait=false);
 	void hideProposal();
 
 	/// @param address Empty if the server is stopped
 	void setAssistant(bool bEnabled, const QString& address);
+
+	/// The assistant can change the settings without asking
+	void setAssistantDirect(bool state);
 
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value
 
@@ -98,6 +105,7 @@ private:
 	QGroupBox*		_pGroupProposal;
 	QLabel*			_pLabelProposal;
 	QCheckBox*		_pCheckBoxAssistant;
+	QCheckBox*		_pCheckBoxDirect;
 	QLabel*			_pLabelAddress;
 	QPushButton*	_pButtonCopy;
 	bool			_bBusy;

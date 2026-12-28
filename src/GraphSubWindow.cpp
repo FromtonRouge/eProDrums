@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "GraphSubWindow.h"
+#include "HitText.h"
 
 #include "DrumKitMidiMap.h"
 #include "EProPlot.h"
@@ -62,47 +63,6 @@ namespace
 		int		state;
 		int		reason;
 	};
-
-	QString getIgnoreReasonText(int reason)
-	{
-		switch (reason)
-		{
-		case MidiMessage::IGNORED_BECAUSE_GHOST: return QObject::tr("ghost note");
-		case MidiMessage::IGNORED_BECAUSE_FOOT_CANCEL: return QObject::tr("foot splash cancel");
-		case MidiMessage::IGNORED_BECAUSE_PEDAL_HIT: return QObject::tr("foot splash cancel after a pedal hit");
-		case MidiMessage::IGNORED_BECAUSE_OPEN: return QObject::tr("cancel while open");
-		case MidiMessage::IGNORED_BECAUSE_MASK_TIME: return QObject::tr("mask time");
-		case MidiMessage::IGNORED_BECAUSE_RETRIG: return QObject::tr("retrig");
-		default: return QObject::tr("unknown reason");
-		}
-	}
-
-	QString getHiHatStateText(const HiHatInfo& info)
-	{
-		QString szState;
-		switch (info.state)
-		{
-		case HiHatPositionCurve::HHS_OPEN: szState = QObject::tr("open"); break;
-		case HiHatPositionCurve::HHS_HALF_OPEN: szState = QObject::tr("half-open"); break;
-		default: szState = QObject::tr("closed"); break;
-		}
-
-		QString szReason;
-		switch (info.reason)
-		{
-		case HiHatPedalElement::REASON_SECURED: szReason = QObject::tr("secured position"); break;
-		case HiHatPedalElement::REASON_POSITION: szReason = info.state==HiHatPositionCurve::HHS_OPEN ? QObject::tr("position") : QObject::tr("under the position threshold"); break;
-		case HiHatPedalElement::REASON_POSITION_DELAY: szReason = QObject::tr("position, waiting for the delay"); break;
-		case HiHatPedalElement::REASON_SPEED: szReason = QObject::tr("speed"); break;
-		case HiHatPedalElement::REASON_ACCELERATION: szReason = QObject::tr("acceleration"); break;
-		case HiHatPedalElement::REASON_HALF_OPEN: szReason = QObject::tr("half-open mode"); break;
-		case HiHatPedalElement::REASON_ABOVE_HALF_OPEN: szReason = QObject::tr("above the half-open maximum position"); break;
-		case HiHatPedalElement::REASON_ACCENT: szReason = QObject::tr("edge accent"); break;
-		case HiHatPedalElement::REASON_BOW: szReason = QObject::tr("bow always closed"); break;
-		default: szReason = QObject::tr("nothing detected"); break;
-		}
-		return QObject::tr("%1 (%2)").arg(szState, szReason);
-	}
 
 	/// First point of a curve whose time is after t, the points are sorted by time
 	int upperPoint(const EProPlotCurve* pCurve, double t)
@@ -390,6 +350,12 @@ void GraphSubWindow::endReplay(int startTime)
 	replot();
 }
 
+void GraphSubWindow::showZone(int begin, int end)
+{
+	_pPlot->setAxisScale(QwtPlot::xBottom, begin, end);
+	replot();
+}
+
 void GraphSubWindow::setCurveVisibility(EProPlotCurve* pCurve, bool state)
 {
 	pCurve->setVisible(state);
@@ -482,7 +448,7 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 		const HiHatInfo* pInfo = boost::any_cast<HiHatInfo>(&_curveHiHatPosition->getUserData(next-1));
 		if (pInfo && pInfo->state>=0)
 		{
-			lines << tr("Pedal: %1").arg(getHiHatStateText(*pInfo));
+			lines << tr("Pedal: %1").arg(HitText::getHiHat(pInfo->state, pInfo->reason));
 		}
 	}
 
@@ -497,7 +463,7 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 		if (pInfo)
 		{
 			minDistance = distance;
-			szHit = tr("Hit: %1, velocity %2").arg(getHiHatStateText(*pInfo)).arg(int(v.second->y(hit)));
+			szHit = tr("Hit: %1, velocity %2").arg(HitText::getHiHat(pInfo->state, pInfo->reason)).arg(int(v.second->y(hit)));
 		}
 	}
 	if (!szHit.isEmpty())
@@ -511,7 +477,7 @@ QString GraphSubWindow::getInfo(const QPointF& point, const QPoint& pointInPixel
 	if (ignored>=0)
 	{
 		const MidiMessage& rMessage = boost::any_cast<const MidiMessage&>(_curveIgnored->getUserData(ignored));
-		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(rMessage.padType)), getIgnoreReasonText(rMessage.getIgnoreReason())).arg(rMessage.getValue());
+		lines << tr("Ignored: %1 (%2), velocity %3").arg(Pad::getName(Pad::Type(rMessage.padType)), HitText::getIgnoreReason(rMessage.getIgnoreReason())).arg(rMessage.getValue());
 		lines << tr("Click on the cross to see its setting");
 	}
 	return lines.join("\n");

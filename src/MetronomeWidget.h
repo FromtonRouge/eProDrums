@@ -69,6 +69,12 @@ public:
 	/// Patterns changed by the user, for each time signature. No signal is emitted
 	void setPatterns(const QVariantMap& patterns);
 
+	/// Same thing as the user in all the controls. An empty pattern keeps the one of this time signature
+	void setRhythm(const Rhythm& rhythm);
+	void setSounds(const MetronomeSounds& sounds);
+	void useSong() {onUseSong();}	///< Its rhythm must be valid
+	void showSounds() {onSounds();}
+
 	/// No signal is emitted
 	void setClockDevices(const QStringList& deviceNames, const QString& current);
 
@@ -80,6 +86,8 @@ public:
 
 	/// Its tempo, only used by the metronome when the user asks it. Not valid when a song starts
 	void setSongRhythm(const SongRhythm& rhythm);
+	const QString& getSongName() const {return _songName;}
+	const SongRhythm& getSongRhythm() const {return _songRhythm;}
 
 	/// @param state false if the hits on the drum kit are not received
 	void setPadsAvailable(bool state);

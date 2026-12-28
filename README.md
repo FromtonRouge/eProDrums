@@ -32,7 +32,7 @@ Features
 
   ![Score of an exercise after it was played: the right notes are green, the wrong ones are red](src/doc/images/readme-exercises.png)
 
-- **Your assistant can help** (Claude, Gemini... with the MCP protocol): it shows you an exercise, reads the result and proposes settings. Nothing is changed without your agreement, and nothing is connected by default.
+- **Your assistant can help** (Claude, Gemini... with the MCP protocol): it can use all the features of eProDrums: show you an exercise, read what you played in a recorded session, try other settings with the same hits, prepare a slot or the metronome... It knows when you have finished to play, without a word from you. Your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open, on the port of your choice.
 - **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.
 - **Light and dark themes**, or the same as your system.
 

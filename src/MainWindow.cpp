@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "ApplicationTools.h"
 #include "Icons.h"
 #include "Theme.h"
 #include "TimeBar.h"
@@ -108,7 +109,8 @@ void MainWindow::toLog(const std::string& szText)
 MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
 	_pSettings(new Settings()),
-	_pExercises(nullptr)
+	_pExercises(nullptr),
+	_pTools(nullptr)
 {
 	qRegisterMetaType<Slot::Ptr>();
 	qRegisterMetaType<MidiMessage>();
@@ -564,6 +566,8 @@ MainWindow::MainWindow():
 	restoreLayout();
 	updateMetronomeClock();
 
+	_pTools = new ApplicationTools(this);
+
 	// Create redo/undo actions and add them to the main menu
 	QAction* pUndoAction = _pUndoStack->createUndoAction(this);
 	pUndoAction->setIcon(Icons::get(Icons::UNDO));
@@ -618,6 +622,7 @@ MainWindow::~MainWindow()
 	saveRecording();
 
 	// Before the metronome and the engine
+	delete _pTools;
 	delete _pExercises;
 	_pExercises = nullptr;
 
@@ -746,7 +751,7 @@ void MainWindow::loadUserSettings(const std::string& szFilePath)
 	}
 }
 
-void MainWindow::saveUserSettings(const std::string& szFilePath)
+void MainWindow::saveUserSettings(const std::string& szFilePath, bool bCopy)
 {
 	try
 	{
@@ -756,6 +761,10 @@ void MainWindow::saveUserSettings(const std::string& szFilePath)
 		std::ofstream ofs(pathConfig.generic_string().c_str());
 		boost::archive::xml_oarchive oa(ofs);
 		oa << BOOST_SERIALIZATION_NVP(_userSettings);
+		if (bCopy)
+		{
+			return;
+		}
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
 		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
@@ -991,6 +1000,11 @@ Slot::Ptr MainWindow::createDefaultSlot(const QString& szSlotName)
 	pDefaultSlot->updatePads();
 
 	return pDefaultSlot;
+}
+
+void MainWindow::startMcpServer(int port)
+{
+	_pExercises->startServer(port);
 }
 
 void MainWindow::on_actionAssistant_triggered()
@@ -1310,13 +1324,17 @@ void MainWindow::learnHiHat()
 /**
  * @param pHit Hit to show, optional
  */
-void MainWindow::openSettings(const MidiMessage* pHit)
+void MainWindow::openSettings(const MidiMessage* pHit, int page)
 {
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
 	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
 	settings.setMetronome(_pMetronome);
 	settings.setHitsReceived(_midiEngine.isRunning());
+	if (page>=0)
+	{
+		settings.showPage(SettingsDlg::SettingIndex(page));
+	}
 	if (pHit)
 	{
 		// When the dialog is visible, otherwise the lists can't scroll

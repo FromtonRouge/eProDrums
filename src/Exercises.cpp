@@ -37,6 +37,7 @@
 #include <QtCore/QTimer>
 #include <QtPrintSupport/QPrintDialog>
 #include <QtPrintSupport/QPrinter>
+#include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QFileDialog>
@@ -50,9 +51,13 @@ namespace
 {
 	const char* const PROVIDED_DIR(":/lilypond/exercises");
 	const char* const EXTENSION("exercise");
+	const char* const STATE_WAITING("waiting for the user");
+	const size_t MAX_CHANGES(20);
+	const int MAX_CHANGE_TEXT(300);
 	const char* const KEY_PROGRAM("LilypondProgram");
 	const char* const KEY_COLORS("ExerciseColors");
 	const char* const KEY_ASSISTANT("ExerciseAssistant");
+	const char* const KEY_DIRECT("ExerciseAssistantDirect");
 	const char* const KEY_TRUST("ExerciseTrustScores");
 	const char* const KEY_DIR("ExerciseDir");
 	const qint64 MAX_FILE_SIZE(100*1024*1024);
@@ -79,37 +84,30 @@ namespace
 		return it==pedal.begin() ? -1 : std::prev(it)->y();
 	}
 
-	QJsonObject createSchema(const QJsonObject& properties, const QStringList& required=QStringList())
-	{
-		QJsonObject schema{{"type", "object"}, {"properties", properties}};
-		if (!required.isEmpty())
-		{
-			schema["required"] = QJsonArray::fromStringList(required);
-		}
-		return schema;
-	}
+}
 
-	const char* const INSTRUCTIONS =
-		"eProDrums converts the hits of an electronic drum kit for Rock Band and YARG. These tools help its user to check and to set the hi-hat, the flams, the crashes...: "
-		"1. get_state and list_settings: what is set now. 2. show_exercise: a short drum score, written with LilyPond, which plays what must be checked. "
-		"3. Ask the user to click on \"Play the Exercise\" and to tell you when it is finished: the tools can't start it. 4. get_result: each note of the score compared with the hit of the user. "
-		"5. try_settings: the same hits converted with other settings, nothing is changed. Try several values, and prefer a value in the middle of the ones that work. "
-		"6. propose_settings: the user sees the changes and accepts them or not; get_state gives the answer. "
-		"Hi-hat: always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration of the pedal "
-		"open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
-		"In the results, \"missing\" means that the drum kit sent nothing, and \"removed by eProDrums\" that a setting removed the hit. "
-		"A note which is not right can come from the settings or from the user: do not change a setting for one isolated error, or if the pedal really was in the wrong position.";
+QJsonObject Exercises::createSchema(const QJsonObject& properties, const QStringList& required)
+{
+	QJsonObject schema{{"type", "object"}, {"properties", properties}};
+	if (!required.isEmpty())
+	{
+		schema["required"] = QJsonArray::fromStringList(required);
+	}
+	return schema;
 }
 
 Exercises::Exercises(const Environment& environment, Metronome* pMetronome, MidiEngine* pEngine, QWidget* pParent): QObject(pParent),
 	_environment(environment),
 	_player(pMetronome, pEngine),
+	_port(McpServer::DEFAULT_PORT),
 	_pWidget(new ExercisesWidget(&_player, pParent)),
 	_pView(new ScoreView(&_player, pParent)),
 	_pParent(pParent),
 	_providedCount(0),
 	_current(-1),
-	_bDialog(false)
+	_lastChangeId(0),
+	_bDialog(false),
+	_bPlaying(false)
 {
 	_lilypond.setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
 	for (const QString& path : getProvidedFiles())
@@ -126,11 +124,17 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalExerciseChosen, this, &Exercises::select);
 	connect(_pWidget, &ExercisesWidget::signalOpen, this, &Exercises::openDialog);
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
-	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::save);
+	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
 	connect(_pWidget, &ExercisesWidget::signalFindSettings, this, &Exercises::findHiHat);
 	connect(_pWidget, &ExercisesWidget::signalProposal, this, &Exercises::answerProposal);
-	connect(_pWidget, &ExercisesWidget::signalAssistant, this, [this](bool state) {startServer(state, true);});
+	connect(_pWidget, &ExercisesWidget::signalAssistant, this, [this](bool state)
+	{
+		enableServer(state, true);
+		_environment.pSettings->setValue(KEY_ASSISTANT, _server.isRunning());
+	});
+	connect(_pWidget, &ExercisesWidget::signalAssistantDirect, this, [this](bool state) {_environment.pSettings->setValue(KEY_DIRECT, state);});
+	_pWidget->setAssistantDirect(isDirect());
 	connect(_pWidget, &ExercisesWidget::signalLiveColors, this, [this](bool state)
 	{
 		_environment.pSettings->setValue(KEY_COLORS, state);
@@ -142,7 +146,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(&_player, &ExercisePlayer::signalStateChanged, this, &Exercises::onStateChanged);
 
 	addTools();
-	startServer(_environment.pSettings->value(KEY_ASSISTANT, false).toBool(), false);
+	enableServer(_environment.pSettings->value(KEY_ASSISTANT, false).toBool(), false);
 }
 
 Exercises::~Exercises()
@@ -171,12 +175,7 @@ bool Exercises::isExerciseFile(const QString& path)
 
 void Exercises::updateList()
 {
-	QStringList names;
-	for (const Item& item : _items)
-	{
-		names << item.name;
-	}
-	_pWidget->setExercises(names, _providedCount);
+	_pWidget->setExercises(getNames(), _providedCount);
 	_pWidget->setCurrentExercise(_current);
 }
 
@@ -203,7 +202,7 @@ void Exercises::select(int index)
 	_current = index;
 	_pWidget->setCurrentExercise(index);
 	_pWidget->setRepeatCount(rItem.repeatCount);
-	_pWidget->hideProposal();
+	removeHiHatProposal();
 	if (rItem.take.isEmpty())
 	{
 		_player.setScore(rItem.score);
@@ -401,7 +400,7 @@ void Exercises::print()
 	}
 }
 
-void Exercises::save()
+void Exercises::saveDialog()
 {
 	if (_player.getTake().isEmpty())
 	{
@@ -415,14 +414,33 @@ void Exercises::save()
 	{
 		return;
 	}
+	const QString& error = save(path);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(_pParent, tr("Save the result"), error);
+	}
+}
+
+QString Exercises::save(const QString& path)
+{
 	QSaveFile file(path);
 	const QByteArray& data = QJsonDocument(_player.getTake().toJson()).toJson(QJsonDocument::Compact);
 	if (!file.open(QIODevice::WriteOnly) || file.write(data)!=data.size() || !file.commit())
 	{
-		QMessageBox::critical(_pParent, tr("Save the result"), file.errorString());
-		return;
+		return file.errorString();
 	}
 	_environment.pSettings->setValue(KEY_DIR, QFileInfo(path).absolutePath());
+	return QString();
+}
+
+QStringList Exercises::getNames() const
+{
+	QStringList names;
+	for (const Item& item : _items)
+	{
+		names << item.name;
+	}
+	return names;
 }
 
 void Exercises::play(int tempo, int repeatCount)
@@ -431,11 +449,7 @@ void Exercises::play(int tempo, int repeatCount)
 	{
 		_items[_current].repeatCount = repeatCount;
 	}
-	_pWidget->hideProposal();
-	if (_proposalState=="waiting for the user")
-	{
-		_proposalState = "not answered";
-	}
+	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
 	_player.start(tempo, repeatCount);
 	emit signalShown();
@@ -443,51 +457,215 @@ void Exercises::play(int tempo, int repeatCount)
 
 void Exercises::onStateChanged()
 {
+	updateProposal();
 	if (_player.getState()==ExercisePlayer::FINISHED && _current>=0)
 	{
 		_items[_current].take = _player.getTake();
 	}
+
+	const bool bFinished = _bPlaying && !_player.isPlaying();
+	_bPlaying = _player.isPlaying();
+	if (bFinished)
+	{
+		const bool bHits = _player.getState()==ExercisePlayer::FINISHED;
+		QJsonObject data{{"exercise", _player.getScore().title}, {"hits_compared", bHits}};
+		if (bHits)
+		{
+			const ScoreMatcher::Report& report = _player.getReport();
+			data["right"] = report.all.right;
+			data["notes"] = report.all.count;
+		}
+		_server.emitEvent("exercise_finished", data);
+	}
+}
+
+void Exercises::emitAnswer(const Change& change)
+{
+	if (change.id>0)
+	{
+		_server.emitEvent("change_answered", QJsonObject{{"change_id", change.id}, {"state", change.state}});
+	}
+}
+
+SettingsProposal Exercises::findHiHatSettings()
+{
+	QApplication::setOverrideCursor(Qt::WaitCursor);
+	const SettingsProposal proposal = SettingsProposal::findHiHat(_player.getTake(), _environment.getKit(), _environment.getSlot(), _environment.getBuffer());
+	QApplication::restoreOverrideCursor();
+	return proposal;
 }
 
 void Exercises::findHiHat()
 {
-	const Slot::Ptr pSlot = _environment.getSlot();
-	if (!pSlot || _player.getState()!=ExercisePlayer::FINISHED)
+	if (!_environment.getSlot() || _player.getState()!=ExercisePlayer::FINISHED)
 	{
 		return;
 	}
-	QApplication::setOverrideCursor(Qt::WaitCursor);
-	SettingsProposal proposal = SettingsProposal::findHiHat(_player.getTake(), _environment.getKit(), pSlot, _environment.getBuffer());
-	QApplication::restoreOverrideCursor();
+	const SettingsProposal proposal = findHiHatSettings();
+	removeHiHatProposal();
 	if (proposal.changes.empty())
 	{
-		_pWidget->hideProposal();
 		QMessageBox::information(_pParent, tr("Find Hi-hat Settings"), proposal.rightBefore==proposal.count
 				? tr("All the notes are right: there is nothing to change.")
 				: tr("No other setting gives more right notes with these hits: the errors that are left come from the playing."));
 		return;
 	}
-	propose(proposal, tr("Better hi-hat settings"));
+	// The user has just asked it: before the changes of the assistant
+	_changes.insert(_changes.begin(), Change{0, tr("Better hi-hat settings"), proposal.getText(), [this, proposal]() {apply(proposal); return QString();}, STATE_WAITING});
+	updateProposal();
+	emit signalProposed();
 }
 
-void Exercises::propose(const SettingsProposal& proposal, const QString& title)
+bool Exercises::isDirect() const
 {
-	_proposal = proposal;
-	_pWidget->showProposal(proposal, title);
-	emit signalProposed();
+	return _environment.pSettings->value(KEY_DIRECT, false).toBool();
+}
+
+QJsonObject Exercises::ask(const QString& title, const QString& text, bool bAlways, const Apply& apply)
+{
+	const auto toObject = [this](const Change& change)
+	{
+		QJsonObject object{{"change_id", change.id}, {"state", change.state}};
+		if (change.state==STATE_WAITING)
+		{
+			object["last_event"] = _server.getLastEvent();
+		}
+		return object;
+	};
+	Change change{0, title, text, apply, STATE_WAITING};
+	if (!bAlways && isDirect())
+	{
+		const QString& error = apply();
+		change.state = error.isEmpty() ? QString("done at once") : "not done: "+error;
+	}
+	else
+	{
+		int count = 0;
+		for (const Change& waiting : _changes)
+		{
+			if (waiting.id>0 && waiting.state==STATE_WAITING)
+			{
+				++count;
+				if (waiting.title==title && waiting.text==text)
+				{
+					return toObject(waiting);
+				}
+			}
+		}
+		if (count>=int(MAX_CHANGES))
+		{
+			change.state = "not done: too many changes already wait for the user";
+			return toObject(change);
+		}
+	}
+	change.id = ++_lastChangeId;
+	_changes.push_back(change);
+
+	// The old answers are forgotten
+	while (_changes.size()>MAX_CHANGES)
+	{
+		const auto it = std::find_if(_changes.begin(), _changes.end(), [](const Change& old) {return old.state!=STATE_WAITING;});
+		if (it==_changes.end())
+		{
+			break;
+		}
+		_changes.erase(it);
+	}
+	updateProposal();
+	if (change.state==STATE_WAITING)
+	{
+		emit signalProposed();
+	}
+	return toObject(change);
+}
+
+/**
+ * Shows the first change which waits for the user, but not while they are playing.
+ * @param bAnswered The user has just answered to the previous one
+ */
+void Exercises::updateProposal(bool bAnswered)
+{
+	const Change* pFirst = nullptr;
+	int count = 0;
+	for (const Change& change : _changes)
+	{
+		if (change.state==STATE_WAITING)
+		{
+			pFirst = pFirst ? pFirst : &change;
+			++count;
+		}
+	}
+	if (!pFirst || _player.isPlaying())
+	{
+		_pWidget->hideProposal();
+		return;
+	}
+	_pWidget->showProposal(count>1 ? tr("%1 (1 of %2)").arg(pFirst->title).arg(count) : pFirst->title, pFirst->text, bAnswered);
+}
+
+/**
+ * It was computed with the hits of the previous result.
+ */
+void Exercises::removeHiHatProposal()
+{
+	_changes.erase(std::remove_if(_changes.begin(), _changes.end(), [](const Change& change) {return change.id==0;}), _changes.end());
+	updateProposal();
 }
 
 void Exercises::answerProposal(bool bAccepted)
 {
-	_pWidget->hideProposal();
-	_proposalState = bAccepted ? "accepted" : "rejected";
-	if (!bAccepted || !_proposal.pSlot)
+	const auto it = std::find_if(_changes.begin(), _changes.end(), [](const Change& change) {return change.state==STATE_WAITING;});
+	if (it==_changes.end())
 	{
 		return;
 	}
+	Change change = *it;
+	it->state = bAccepted ? "accepted" : "rejected";
+	it->apply = Apply();
+	if (change.id==0)
+	{
+		_changes.erase(it);
+	}
+	const QString& error = bAccepted ? change.apply() : QString();
+	if (!error.isEmpty())
+	{
+		for (Change& rChange : _changes)
+		{
+			if (rChange.id==change.id)
+			{
+				rChange.state = "accepted, but not done: "+error;
+			}
+		}
+	}
+	updateProposal(true);
+	change.state = bAccepted ? (error.isEmpty() ? QString("accepted") : "accepted, but not done: "+error) : QString("rejected");
+	emitAnswer(change);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(_pParent, tr("Connect an assistant"), error);
+	}
+}
+
+bool Exercises::cancelChange(int id)
+{
+	for (Change& rChange : _changes)
+	{
+		if (id>0 && rChange.id==id && rChange.state==STATE_WAITING)
+		{
+			rChange.state = "cancelled";
+			rChange.apply = Apply();
+			updateProposal(true);
+			return true;
+		}
+	}
+	return false;
+}
+
+void Exercises::apply(const SettingsProposal& proposal)
+{
 	std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>> changes;
-	const SlotParameter::List& parameters = SlotParameter::getAll(*_proposal.pSlot);
-	for (const SettingsProposal::Change& change : _proposal.changes)
+	const SlotParameter::List& parameters = SlotParameter::getAll(*proposal.pSlot);
+	for (const SettingsProposal::Change& change : proposal.changes)
 	{
 		const SlotParameter* pParameter = SlotParameter::find(parameters, change.key);
 		AnyProperty::Value value;
@@ -496,39 +674,37 @@ void Exercises::answerProposal(bool bAccepted)
 			changes.push_back(std::make_pair(pParameter->pProperty, value));
 		}
 	}
-	_environment.applySettings(_proposal.pSlot, changes);
+	_environment.applySettings(proposal.pSlot, changes);
 }
 
-void Exercises::startServer(bool bEnabled, bool bShowError)
+void Exercises::startServer(int port)
+{
+	_port = port;
+	enableServer(true, true);
+}
+
+void Exercises::enableServer(bool bEnabled, bool bShowError)
 {
 	QString error;
 	if (bEnabled)
 	{
-		error = _server.start();
+		error = _server.start(_port);
 	}
 	else
 	{
 		_server.stop();
 	}
-	if (bShowError)
-	{
-		_environment.pSettings->setValue(KEY_ASSISTANT, bEnabled && error.isEmpty());
-		if (!error.isEmpty())
-		{
-			QMessageBox::critical(_pParent, tr("Connect an assistant"), tr("The port %1 can't be used, maybe by another eProDrums: %2").arg(int(McpServer::DEFAULT_PORT)).arg(error));
-		}
-	}
 	_pWidget->setAssistant(_server.isRunning(), _server.isRunning() ? _server.getAddress() : QString());
+	if (bShowError && !error.isEmpty())
+	{
+		QMessageBox::critical(_pParent, tr("Connect an assistant"), tr("The port %1 can't be used, maybe by another eProDrums: %2").arg(_port).arg(error));
+	}
 }
 
 QJsonObject Exercises::getState() const
 {
 	static const char* const STATES[] = {"no exercise", "ready, not played", "playing", "playing", "finished"};
 	QJsonObject object;
-	object["drum_kit_started"] = _player.isEngineRunning();
-	const Slot::Ptr pSlot = _environment.getSlot();
-	object["slot"] = pSlot ? pSlot->getName() : QString();
-	object["buffer_ms"] = _environment.getBuffer();
 	object["exercise_state"] = STATES[_player.getState()];
 	if (_player.getState()!=ExercisePlayer::EMPTY)
 	{
@@ -536,10 +712,15 @@ QJsonObject Exercises::getState() const
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
 	}
-	if (!_proposalState.isEmpty())
+	QJsonArray changes;
+	for (const Change& change : _changes)
 	{
-		object["last_proposal"] = _proposalState;
+		if (change.id>0)
+		{
+			changes.append(QJsonObject{{"change_id", change.id}, {"what", QTextDocumentFragment::fromHtml(change.text).toPlainText().left(MAX_CHANGE_TEXT)}, {"state", change.state}});
+		}
 	}
+	object["changes"] = changes;
 	return object;
 }
 
@@ -680,39 +861,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 
 void Exercises::addTools()
 {
-	_server.setInstructions(INSTRUCTIONS);
 	const QString CHANGES = "Values by key, see list_settings. For example {\"hihat.position.threshold\": 40}";
-
-	_server.addTool("get_state", "Drum kit started or not, selected slot (its name says the game), buffer, current exercise and its state (no exercise; ready, not played; playing; finished), and answer of the user to the last proposed settings (waiting for the user, accepted, rejected, not answered).", createSchema(QJsonObject()), true,
-		[this](const QJsonObject&, const McpServer::Reply& reply) {reply(getState(), QString());});
-
-	_server.addTool("list_settings", "Settings of the selected slot: key, meaning, value, and limits. Use the filter: the whole list is long. The positions of the hi-hat pedal go from 0 (closed) to 127 (open).",
-		createSchema(QJsonObject{{"filter", QJsonObject{{"type", "string"}, {"description", "Only the keys which contain this text, for example \"hihat\", \"snare\", \"flam\" or \"chameleon\""}}}}), true,
-		[this](const QJsonObject& arguments, const McpServer::Reply& reply)
-		{
-			const Slot::Ptr pSlot = _environment.getSlot();
-			if (!pSlot)
-			{
-				reply(QJsonObject(), "No slot is selected.");
-				return;
-			}
-			static const char* const TYPES[] = {"switch", "whole number", "name of a pad", "lines"};
-			QJsonArray settings;
-			for (const SlotParameter& parameter : SlotParameter::getAll(*pSlot))
-			{
-				if (parameter.key.contains(arguments["filter"].toString(), Qt::CaseInsensitive))
-				{
-					QJsonObject object{{"key", parameter.key}, {"label", parameter.label}, {"help", parameter.help}, {"type", TYPES[parameter.type]}, {"value", parameter.getValue()}};
-					if (parameter.type==SlotParameter::NUMBER)
-					{
-						object["minimum"] = parameter.minimum;
-						object["maximum"] = parameter.maximum;
-					}
-					settings.append(object);
-				}
-			}
-			reply(QJsonObject{{"slot", pSlot->getName()}, {"settings", settings}}, QString());
-		});
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\\\\\ { bd4 sn } >>\". "
@@ -741,8 +890,8 @@ void Exercises::addTools()
 			}
 			else if (_player.getTake().isEmpty() || !pSlot)
 			{
-				reply(QJsonObject(), _player.isEngineRunning() ? "The exercise is not played yet: ask the user to click on \"Play the Exercise\" in the Exercises tab."
-						: "The exercise is not played yet, and the drum kit is not started: ask the user to click on Start, then on \"Play the Exercise\" in the Exercises tab.");
+				reply(QJsonObject(), _player.isEngineRunning() ? "The exercise is not played yet: use play_exercise when the user is ready, or ask them to click on \"Play the Exercise\" in the Exercises tab."
+						: "The exercise is not played yet, and the drum kit is not started: use start_drum_kit, then play_exercise when the user is ready.");
 			}
 			else
 			{
@@ -756,12 +905,7 @@ void Exercises::addTools()
 			{"scan_key", QJsonObject{{"type", "string"}, {"description", "Setting to try with several values, in addition to the changes"}}},
 			{"scan_values", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "50 values at most"}}},
 			{"details", QJsonObject{{"type", "boolean"}, {"description", "List of the errors that are left, false by default"}}}}), true,
-		[this](const QJsonObject& arguments, const McpServer::Reply& reply) {trySettings(arguments, false, reply);});
-
-	_server.addTool("propose_settings", "Shows some changes to the user, who accepts or rejects them for the selected slot. Call get_state later to know the answer. They replace the previous proposal.",
-		createSchema(QJsonObject{{"changes", QJsonObject{{"type", "object"}, {"description", CHANGES}}},
-			{"reason", QJsonObject{{"type", "string"}, {"description", "Why, in the language of the user, in one or two sentences"}}}}, {"changes", "reason"}), false,
-		[this](const QJsonObject& arguments, const McpServer::Reply& reply) {trySettings(arguments, true, reply);});
+		[this](const QJsonObject& arguments, const McpServer::Reply& reply) {trySettings(arguments, reply);});
 }
 
 void Exercises::showExercise(const QJsonObject& arguments, const McpServer::Reply& reply)
@@ -816,8 +960,9 @@ void Exercises::showExercise(const QJsonObject& arguments, const McpServer::Repl
 				return;
 			}
 			QJsonObject result = getScoreSummary();
-			result["next"] = _player.isEngineRunning() ? "Ask the user to click on \"Play the Exercise\", and to tell you when it is finished."
-					: "The drum kit is not started. Ask the user to click on Start, then on \"Play the Exercise\", and to tell you when it is finished.";
+			result["last_event"] = _server.getLastEvent();
+			result["next"] = _player.isEngineRunning() ? "Tell the user what to play. When they are ready, use play_exercise, or they click on \"Play the Exercise\". Then use wait_for with exercise_finished and this last_event."
+					: "The drum kit is not started: use start_drum_kit first. Tell the user what to play, then use play_exercise when they are ready.";
 			const double minutes = result["seconds_each_time"].toDouble()*result["times"].toInt()/60;
 			if (minutes>MAX_DURATION)
 			{
@@ -828,7 +973,7 @@ void Exercises::showExercise(const QJsonObject& arguments, const McpServer::Repl
 	}
 }
 
-void Exercises::trySettings(const QJsonObject& arguments, bool bPropose, const McpServer::Reply& reply)
+void Exercises::trySettings(const QJsonObject& arguments, const McpServer::Reply& reply)
 {
 	const Slot::Ptr pSlot = _environment.getSlot();
 	if (!pSlot || _player.isPlaying())
@@ -837,7 +982,7 @@ void Exercises::trySettings(const QJsonObject& arguments, bool bPropose, const M
 		return;
 	}
 	const ExerciseTake& take = _player.getTake();
-	if (!bPropose && take.isEmpty())
+	if (take.isEmpty())
 	{
 		reply(QJsonObject(), "No exercise is played yet: see show_exercise.");
 		return;
@@ -866,7 +1011,7 @@ void Exercises::trySettings(const QJsonObject& arguments, bool bPropose, const M
 			scan.append(QJsonObject{{"value", value}, {"right", report.all.right}, {"extra_hits", int(report.extraHits.size())}});
 		}
 	}
-	if (error.isEmpty() && proposal.changes.empty() && (bPropose || scan.isEmpty()))
+	if (error.isEmpty() && proposal.changes.empty() && scan.isEmpty())
 	{
 		error = "The settings already have these values.";
 	}
@@ -881,24 +1026,13 @@ void Exercises::trySettings(const QJsonObject& arguments, bool bPropose, const M
 	{
 		result = QJsonObject{{"notes", proposal.count}, {"right_before", proposal.rightBefore}, {"right_after", proposal.rightAfter}};
 	}
-	if (bPropose)
+	if (!scan.isEmpty())
 	{
-		proposal.reason = arguments["reason"].toString().left(MAX_TEXT);
-		_proposalState = "waiting for the user";
-		propose(proposal, tr("The assistant proposes these settings"));
-		result["state"] = _proposalState;
-		result["next"] = "The user must accept or reject the changes in the Exercises tab. Call get_state to know the answer.";
+		result["scan"] = scan;
 	}
-	else
+	if (arguments["details"].toBool(false))
 	{
-		if (!scan.isEmpty())
-		{
-			result["scan"] = scan;
-		}
-		if (arguments["details"].toBool(false))
-		{
-			result["result"] = getResult(take, *proposal.createSlot(), _environment.getBuffer(), true);
-		}
+		result["result"] = getResult(take, *proposal.createSlot(), _environment.getBuffer(), true);
 	}
 	reply(result, QString());
 }

@@ -38,6 +38,10 @@ class MidiSession : public QObject
 {
 	Q_OBJECT
 
+signals:
+	/// Written by saveRecording()
+	void signalRecorded(const QString& path);
+
 public:
 	struct Message
 	{

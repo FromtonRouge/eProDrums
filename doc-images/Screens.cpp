@@ -1224,10 +1224,10 @@ namespace
 		// Settings proposed from the hits
 		QString error;
 		SettingsProposal proposal = SettingsProposal::create(pSlot, QJsonObject{{"hihat.secured_position", 12}, {"hihat.position.threshold", 18}}, error);
-		proposal.reason = "Two open notes were sent as closed ones: your foot was at 22, under the control position.";
+		const QString reason = "<p>Two open notes were sent as closed ones: your foot was at 22, under the control position.</p>";
 		proposal.compare(take, *settings.getDrumKitMidiMap(), 0);
 		ExercisesWidget* pWidget = window.findChild<ExercisesWidget*>();
-		pWidget->showProposal(proposal, "The assistant proposes these settings");
+		pWidget->showProposal("The assistant proposes these settings", reason+proposal.getText());
 		wait(200);
 		QWidget* pGroup = window.findChild<QWidget*>("groupProposal");
 		writer.save("screen-exercises-proposal.png", pWidget->grab().toImage().copy(pGroup->geometry().adjusted(-8, -8, 8, 8)));

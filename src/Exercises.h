@@ -74,8 +74,46 @@ public:
 	/// @return true if the file is a score or a saved result
 	static bool isExerciseFile(const QString& path);
 
+	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
+	void startServer(int port);
+
 	/// The errors are shown to the user
 	void open(const QString& path);
+
+	QStringList getNames() const;
+	int getCurrent() const {return _current;}
+	void select(int index);
+	void play(int tempo, int repeatCount);
+
+	/// @return Error message, empty if the last result is saved
+	QString save(const QString& path);
+
+	/// For the assistant
+	QJsonObject getState() const;
+	static QJsonObject createSchema(const QJsonObject& properties, const QStringList& required=QStringList());
+
+	/// The assistant can change the settings without asking
+	bool isDirect() const;
+
+	/// @return Error message, empty if the changes are done
+	typedef std::function<QString()> Apply;
+
+	/**
+	 * The user must accept a change of the assistant. The changes wait one after the other.
+	 * @param text Rich text
+	 * @param bAlways Asks even if the user has accepted all the changes of the settings: a file is replaced...
+	 * @return Number and state of the change for the assistant, see getState()
+	 */
+	QJsonObject ask(const QString& title, const QString& text, bool bAlways, const Apply& apply);
+
+	/// @return false if this change does not wait for the user anymore
+	bool cancelChange(int id);
+
+	/// Changes of a proposal, with an undo
+	void apply(const SettingsProposal& proposal);
+
+	/// @return Changes for the slot, empty if nothing is better with the hits of the last result
+	SettingsProposal findHiHatSettings();
 
 	/// The settings of the slot have changed: the hits of the last result are converted again
 	void refresh();
@@ -93,43 +131,54 @@ private:
 		int								repeatCount;
 	};
 
+	/// Asked to the user, who has accepted it or not
+	struct Change
+	{
+		int		id;			///< For the assistant, 0 for "Find Hi-hat Settings"
+		QString	title;
+		QString	text;		///< Rich text
+		Apply	apply;
+		QString	state;		///< For the assistant
+	};
+
 	/// @param error Empty if the score is shown
 	typedef std::function<void(const QString& error)> Callback;
 
 	void updateList();
-	void select(int index);
 	void add(const Item& item);
 	bool findLilypond();
 	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Callback& callback);
 	void openDialog();
 	void print();
-	void save();
-	void play(int tempo, int repeatCount);
+	void saveDialog();
 	void onStateChanged();
+	void emitAnswer(const Change& change);
 	void findHiHat();
-	void propose(const SettingsProposal& proposal, const QString& title);
+	void updateProposal(bool bAnswered=false);
+	void removeHiHatProposal();
 	void answerProposal(bool bAccepted);
-	void startServer(bool bEnabled, bool bShowError);
+	void enableServer(bool bEnabled, bool bShowError);
 
 	void addTools();
-	QJsonObject getState() const;
 	QJsonObject getScoreSummary() const;
 	QJsonObject getResult(const ExerciseTake& take, const Slot& slot, int buffer, bool bDetails) const;
 	void showExercise(const QJsonObject& arguments, const McpServer::Reply& reply);
-	void trySettings(const QJsonObject& arguments, bool bPropose, const McpServer::Reply& reply);
+	void trySettings(const QJsonObject& arguments, const McpServer::Reply& reply);
 
 private:
 	Environment			_environment;
 	Lilypond			_lilypond;
 	ExercisePlayer		_player;
 	McpServer			_server;
+	int					_port;
 	ExercisesWidget*	_pWidget;
 	ScoreView*			_pView;
 	QWidget*			_pParent;
 	std::vector<Item>	_items;
 	int					_providedCount;
 	int					_current;
-	SettingsProposal	_proposal;
-	QString				_proposalState;	///< For the assistant, empty if nothing was proposed
+	std::vector<Change>	_changes;		///< The first one which waits is displayed
+	int					_lastChangeId;
 	bool				_bDialog;
+	bool				_bPlaying;
 };

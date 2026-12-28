@@ -70,6 +70,30 @@ SettingsProposal SettingsProposal::create(const Slot::Ptr& pSlot, const QJsonObj
 	return proposal;
 }
 
+QStringList SettingsProposal::getLines() const
+{
+	QStringList lines;
+	const SlotParameter::List& parameters = SlotParameter::getAll(*pSlot);
+	for (const Change& change : changes)
+	{
+		if (const SlotParameter* pParameter = SlotParameter::find(parameters, change.key))
+		{
+			lines << QString("%1: %2 &rarr; <b>%3</b>").arg(change.label.toHtmlEscaped(), pParameter->getText(change.before).toHtmlEscaped(), pParameter->getText(change.after).toHtmlEscaped());
+		}
+	}
+	return lines;
+}
+
+QString SettingsProposal::getText() const
+{
+	QString text = "<p>"+getLines().join("<br>")+"</p>";
+	if (count>0)
+	{
+		text += "<p>"+QObject::tr("With the hits of the exercise: %1 right notes instead of %2, of %3.").arg(rightAfter).arg(rightBefore).arg(count)+"</p>";
+	}
+	return text+"<p>"+QObject::tr("Slot: %1").arg(pSlot->getName().toHtmlEscaped())+"</p>";
+}
+
 Slot::Ptr SettingsProposal::createSlot() const
 {
 	const Slot::Ptr pCopy(new Slot(*pSlot));

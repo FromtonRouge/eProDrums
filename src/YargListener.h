@@ -46,6 +46,9 @@ signals:
 	/// @param name Empty if it is not known
 	void signalSong(const QString& name);
 
+	/// The song is finished, stopped, or starts again
+	void signalSongFinished();
+
 	/// Tempo and time signature of the current part of the song. Not valid when a song starts, unchanged after its end
 	void signalRhythm(const SongRhythm&);
 

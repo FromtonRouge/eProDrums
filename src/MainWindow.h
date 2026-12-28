@@ -41,6 +41,7 @@ class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
 class TimingWidget;
+class ApplicationTools;
 class Exercises;
 class MidiClockInput;
 class Settings;
@@ -61,6 +62,8 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
 {
     Q_OBJECT
 
+	friend class ApplicationTools; ///< It does what the user can do
+
 public:
 	typedef boost::recursive_mutex Mutex;
 
@@ -73,6 +76,9 @@ public:
 
     MainWindow();
     ~MainWindow();
+
+	/// Until eProDrums is closed: the choice of the user in the tab Exercises is not changed
+	void startMcpServer(int port);
 
 signals:
 	void signalLog(const QString&);
@@ -110,7 +116,8 @@ protected:
 private:
 	void toLog(const std::string&);
 
-	void saveUserSettings(const std::string& szFilePath);
+	/// @param bCopy The current configuration stays the same
+	void saveUserSettings(const std::string& szFilePath, bool bCopy=false);
 	void loadUserSettings(const std::string& szFilePath);
 	void saveGraphCurves();
 
@@ -127,7 +134,8 @@ private:
 	void		updateMetronomeButtons();
 	void		resetLayout();
 	void		restoreLayout();
-	void		openSettings(const MidiMessage* pHit = nullptr);
+	/// @param page See SettingsDlg::SettingIndex, -1 for the default one
+	void		openSettings(const MidiMessage* pHit = nullptr, int page = -1);
 	void		learnFlams(const AnyProperty::Ptr& pProperty);
 	void		learnHiHat();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
@@ -155,6 +163,7 @@ private:
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
 	Exercises*				_pExercises;
+	ApplicationTools*		_pTools;			///< For an assistant
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;

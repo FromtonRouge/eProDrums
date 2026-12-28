@@ -82,6 +82,8 @@ public:
 	 */
 	bool getMetronomeAverage(double& rAverage) const;
 
+	TimingStats::Report getReport() const {return _stats.compute();}
+
 	/// @return for example "12 ms late"
 	static QString getText(double average);
 

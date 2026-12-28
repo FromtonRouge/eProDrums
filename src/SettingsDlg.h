@@ -76,6 +76,8 @@ public:
 	 */
 	void showHit(const HitHistory::Hit& hit);
 
+	void showPage(SettingIndex page);
+
 	/// Used to learn the double hits
 	void setMetronome(Metronome* pMetronome) {_pMetronome = pMetronome;}
 

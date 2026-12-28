@@ -2,6 +2,16 @@
   <qresource prefix="/">
     <file>EProDrums.svg</file>
     <file>EProDrums-small.svg</file>
+    <file>doc/crashes-flams-ghosts.html</file>
+    <file>doc/exercises.html</file>
+    <file>doc/graph-sessions.html</file>
+    <file>doc/hardware-requirements.html</file>
+    <file>doc/hi-hat.html</file>
+    <file>doc/introduction.html</file>
+    <file>doc/quickstart.html</file>
+    <file>doc/slots.html</file>
+    <file>doc/software-installation.html</file>
+    <file>doc/triggers.html</file>
     <file>lilypond/eprodrums.ily</file>
     <file>lilypond/exercises/1-hihat-closed-open.exercise</file>
     <file>lilypond/exercises/2-hihat-foot.exercise</file>
