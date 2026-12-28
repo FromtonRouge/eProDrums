@@ -323,7 +323,7 @@
   <customwidget>
    <class>TreeViewParameters</class>
    <extends>QTreeView</extends>
-   <header>treeviewparameters.h</header>
+   <header>TreeViewParameters.h</header>
   </customwidget>
   <customwidget>
    <class>QUndoView</class>
@@ -333,7 +333,7 @@
   <customwidget>
    <class>SlotListView</class>
    <extends>QListView</extends>
-   <header>slotlistview.h</header>
+   <header>SlotListView.h</header>
   </customwidget>
  </customwidgets>
  <resources>

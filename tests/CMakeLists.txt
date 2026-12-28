@@ -47,6 +47,12 @@ function(eprodrums_add_program NAME)
         unofficial::qwt::qwt
         eProDrumsAudio
     )
+
+    # With the static Qt of vcpkg (Linux, macOS), only the usual platform plugin is in the program
+    get_target_property(QT_TYPE Qt6::Core TYPE)
+    if(QT_TYPE STREQUAL "STATIC_LIBRARY")
+        qt_import_plugins(${NAME} INCLUDE Qt6::QMinimalIntegrationPlugin)
+    endif()
 endfunction()
 
 eprodrums_add_program(eProDrumsTests

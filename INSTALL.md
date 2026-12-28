@@ -101,25 +101,50 @@ Qt Creator
 2. Select kit **Desktop MSVC 2022** and preset **vcpkg MSVC Release**
 3. Build and run
 
-Linux (debian/ubuntu/raspbian)
-==============================
+Linux (Ubuntu)
+==============
 
-Install system packages:
-
-```bash
-sudo apt-get install cmake g++ libportmidi-dev libboost-all-dev \
-    qt6-base-dev qt6-svg-dev libqwt-qt6-dev libminiaudio-dev
-```
-
-If your distribution has no `libminiaudio-dev`, copy `miniaudio.h` from https://github.com/mackron/miniaudio to `/usr/local/include`: it is the only file needed. It uses PulseAudio, PipeWire (through PulseAudio), ALSA or JACK, nothing else has to be installed.
-
-Configure and build (without vcpkg; adjust `VCPKG_TARGET_TRIPLET` or use a Linux preset if added):
+Install the system packages. Qt, Qwt, Boost, PortMidi and miniaudio are built by vcpkg:
 
 ```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-sudo cmake --install build
-eProDrums
+sudo apt-get install git cmake g++ curl zip unzip tar python3 ninja-build autoconf autoconf-archive automake libtool \
+    pkg-config bison gperf nasm '^libxcb.*-dev' libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev \
+    libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev
+git clone https://github.com/microsoft/vcpkg ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh
+export VCPKG_ROOT=~/vcpkg
 ```
 
-Note: Linux build via vcpkg is possible with an `x64-linux` triplet preset; the manifest above is primarily validated on Windows MSVC.
+Build, run the tests and start eProDrums. The first configure can take an hour:
+
+```bash
+cmake --preset linux
+cmake --build --preset linux
+ctest --preset linux
+./build/release/src/eProDrums
+```
+
+The presets are for a PC (x64). The sound of the metronome uses PulseAudio, PipeWire (through PulseAudio), ALSA or JACK, nothing else has to be installed.
+
+macOS (Apple Silicon)
+=====================
+
+Install the Xcode command line tools (`xcode-select --install`) and [Homebrew](https://brew.sh), then:
+
+```bash
+brew install cmake ninja autoconf autoconf-archive automake libtool pkgconf nasm
+git clone https://github.com/microsoft/vcpkg ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh
+export VCPKG_ROOT=~/vcpkg
+cmake --preset macos
+cmake --build --preset macos
+ctest --preset macos
+./build/release/src/eProDrums
+```
+
+Automatic builds
+================
+
+After each push, GitHub Actions builds eProDrums on Linux and macOS, runs the tests and starts it for a few seconds: see [`build.yml`](.github/workflows/build.yml). There is no sound card and no midi port on these computers: the real sound and the real midi devices are not tested there.
+
+Not available on Linux and macOS: the shortcuts that change the slot while the game has the focus, and the help in the menu.

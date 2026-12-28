@@ -22,6 +22,36 @@
       "displayName": "vcpkg MSVC Debug",
       "inherits": "vcpkg-msvc-release",
       "binaryDir": "${sourceDir}/build/debug"
+    },
+    {
+      "name": "vcpkg-ninja-release",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+      }
+    },
+    {
+      "name": "linux",
+      "displayName": "vcpkg Linux Release",
+      "inherits": "vcpkg-ninja-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"},
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux-release",
+        "VCPKG_HOST_TRIPLET": "x64-linux-release"
+      }
+    },
+    {
+      "name": "macos",
+      "displayName": "vcpkg macOS Release (Apple Silicon)",
+      "inherits": "vcpkg-ninja-release",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"},
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-osx-release",
+        "VCPKG_HOST_TRIPLET": "arm64-osx-release"
+      }
     }
   ],
   "buildPresets": [
@@ -46,6 +76,16 @@
       "configurePreset": "vcpkg-msvc-release",
       "configuration": "Release",
       "targets": ["eProDrumsDocImages"]
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "targets": ["eProDrums", "eProDrumsTests"]
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos",
+      "targets": ["eProDrums", "eProDrumsTests"]
     }
   ],
   "testPresets": [
@@ -53,6 +93,18 @@
       "name": "tests",
       "configurePreset": "vcpkg-msvc-release",
       "configuration": "Release",
+      "output": {"outputOnFailure": true},
+      "execution": {"jobs": 4}
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "output": {"outputOnFailure": true},
+      "execution": {"jobs": 4}
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos",
       "output": {"outputOnFailure": true},
       "execution": {"jobs": 4}
     }

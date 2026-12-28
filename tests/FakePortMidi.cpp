@@ -128,7 +128,7 @@ int Pm_Read(PortMidiStream* pStream, PmEvent* pBuffer, int32_t length)
 
 PmError Pm_WriteShort(PortMidiStream*, PmTimestamp, PmMessage message)
 {
-	FakePortMidi::output.push_back(FakePortMidi::Message{FakePortMidi::now, Pm_MessageStatus(message), Pm_MessageData1(message), Pm_MessageData2(message)});
+	FakePortMidi::output.push_back(FakePortMidi::Message{FakePortMidi::now, int(Pm_MessageStatus(message)), int(Pm_MessageData1(message)), int(Pm_MessageData2(message))});
 	return pmNoError;
 }
 
