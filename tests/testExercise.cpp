@@ -34,9 +34,13 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTemporaryDir>
 
+#include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace
 {
@@ -180,16 +184,16 @@ TEST(exercise, "fast notes, a missing one does not shift the others")
 TEST(exercise, "the provided exercises are complete")
 {
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 9);
+	CHECK_EQUAL(int(files.size()), 73);
 	for (const QString& path : files)
 	{
 		QFile file(path);
 		CHECK(file.open(QIODevice::ReadOnly));
 		Score score;
 		CHECK_EQUAL(score.fromJson(QJsonDocument::fromJson(file.readAll()).object()).toStdString(), "");
-		CHECK(score.getNotes().size()>=40 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty());
+		CHECK(score.getNotes().size()>=25 && score.getTempo()>0 && !score.title.isEmpty() && !score.instructions.isEmpty());
 		CHECK(score.getSvg().contains("id=\"staff\""));
-		CHECK(score.getSvg().contains("aria-label=\"snare\"") || score.getSvg().contains("aria-label=\"hi-hat")); // The legend
+		CHECK(score.getSvg().contains("aria-label=\"snare\"") || score.getSvg().contains("aria-label=\"hi-hat") || score.getSvg().contains("aria-label=\"b")); // The bass drum // The legend
 		CHECK(score.bDrawnTexts && !score.getSvg().contains("<text")); // The fonts of LilyPond are not needed
 		for (const Score::Note& n : score.getNotes())
 		{
@@ -197,6 +201,53 @@ TEST(exercise, "the provided exercises are complete")
 			CHECK(score.getSvg().contains("id=\""+Score::getNoteId(n.index).toLatin1()+"\""));
 		}
 	}
+}
+
+TEST(exercise, "the lists of eProDrums can be played")
+{
+	std::set<QString> used;
+	for (const QString& title : ExerciseList::getProvidedLists())
+	{
+		ExerciseList list;
+		CHECK_EQUAL(list.readProvidedList(title).toStdString(), "");
+		CHECK(list.title==title && !list.description.isEmpty() && list.hasAllProvided(title));
+		for (ExerciseList::Node* pNode : list.getExercises())
+		{
+			CHECK(used.insert(pNode->provided).second); // Only in one list
+			CHECK_EQUAL(pNode->load().toStdString(), "");
+			CHECK(pNode->pParent!=&list.getRoot());
+			const Score& score = pNode->score;
+
+			// Two hands, two feet, and the hi-hat can't be closed if the left foot is on the double pedal
+			std::map<int, std::vector<int> > hits;
+			bool bClosed = false;
+			for (const Score::Note& n : score.getNotes())
+			{
+				if (!n.bGrace)
+				{
+					hits[int(n.moment*1920+0.5)].push_back(n.padType);
+				}
+				bClosed = bClosed || n.padType==Pad::HIHAT || n.padType==Pad::HIHAT_PEDAL;
+			}
+			CHECK(!bClosed || !pNode->provided.startsWith("double-pedal"));
+			CHECK(score.source.contains("bda") || !pNode->provided.startsWith("double-pedal")); // The left foot has its own place
+			CHECK(score.source.contains("bda")==score.getSvg().contains("aria-label=\"bdrum left"));
+			for (std::pair<const int, std::vector<int> >& hit : hits)
+			{
+				const auto isFoot = [](int pad) {return pad==Pad::BASS_DRUM || pad==Pad::HIHAT_PEDAL;};
+				const int hands = int(std::count_if(hit.second.begin(), hit.second.end(), [&isFoot](int pad) {return !isFoot(pad);}));
+				CHECK(hands<=2 && int(hit.second.size())-hands<=2);
+				CHECK(std::count(hit.second.begin(), hit.second.end(), int(Pad::BASS_DRUM))<=1);
+			}
+
+			// The goal is faster than the beginning
+			const QRegularExpressionMatch goal = QRegularExpression("Goal: 9\\d % at (\\d+) bpm").match(score.instructions);
+			CHECK(goal.hasMatch() ? goal.captured(1).toInt()>score.getTempo() : pNode->pParent->name=="Check your kit");
+		}
+	}
+	CHECK_EQUAL(int(used.size()), int(Exercises::getProvidedFiles().size()));
+	ExerciseList list;
+	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
 }
 
 TEST(exercise, "a flam is two hits")
@@ -322,8 +373,10 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	QTemporaryDir dir;
 	const auto createFolder = [](const char* pName) {ExerciseList::Node::Ptr p(new ExerciseList::Node); p->bFolder = true; p->name = pName; return p;};
 	ExerciseList list;
-	CHECK(list.addProvided() && !list.addProvided());
-	CHECK(list.hasAllProvided());
+	const QString LESSONS = ExerciseList::getProvidedLists().value(0);
+	CHECK(!list.hasAllProvided(LESSONS) && list.addProvided(LESSONS) && !list.addProvided(LESSONS));
+	CHECK(list.hasAllProvided(LESSONS));
+	list.title = "My title";
 	const int songs = [&]() {ExerciseList::Node::Ptr p = createFolder("Songs"); const int id = p->id; CHECK(list.add(std::move(p)).isEmpty()); return id;}();
 
 	// A score of the user and its file, near the list
@@ -349,11 +402,13 @@ TEST(exercise, "the list of exercises keeps its folders and its scores")
 	const QJsonObject content = QJsonDocument::fromJson(file.readAll()).object();
 	file.close();
 	CHECK_EQUAL(content["items"][1]["items"][0]["file"].toString().toStdString(), "scores/song.ly"); // The folder can be moved to another computer
-	CHECK(!content["items"][0]["items"][0].toObject().contains("score")); // Drawn again with each version
+	CHECK(content["items"][0]["items"][0]["items"][0].toObject().contains("provided"));
+	CHECK(!content["items"][0]["items"][0]["items"][0].toObject().contains("score")); // Drawn again with each version
 
 	ExerciseList copy;
 	CHECK_EQUAL(copy.read(path).toStdString(), "");
 	CHECK_EQUAL(copy.description.toStdString(), list.description.toStdString());
+	CHECK_EQUAL(copy.title.toStdString(), "My title");
 	const ExerciseList::Node* pFolder = copy.getRoot().children[1].get();
 	ExerciseList::Node* pSong = pFolder->children[0].get();
 	CHECK_EQUAL(pSong->name.toStdString(), "My song");

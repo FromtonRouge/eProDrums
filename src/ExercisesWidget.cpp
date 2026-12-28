@@ -269,7 +269,15 @@ void ExercisesWidget::createList()
 	addAction(Icons::SAVE, tr("Save List"), "actionSaveList", &ExercisesWidget::signalSaveList);
 	addAction(Icons::SAVE_AS, tr("Save List As..."), "actionSaveListAs", &ExercisesWidget::signalSaveListAs);
 	pMenu->addSeparator();
-	_pActionProvided = addAction(Icons::DRUM, tr("Add the eProDrums Exercises"), "actionAddProvided", &ExercisesWidget::signalAddProvided);
+	QMenu* pMenuProvided = pMenu->addMenu(Icons::get(Icons::DRUM), tr("eProDrums Lists"));
+	pMenuProvided->setObjectName("menuProvidedLists");
+	_pMenuAddProvided = pMenu->addMenu(tr("Add to This List"));
+	_pMenuAddProvided->setObjectName("menuAddProvided");
+	for (const QString& title : ExerciseList::getProvidedLists())
+	{
+		pMenuProvided->addAction(title, this, [this, title]() {emit signalOpenProvidedList(title);});
+		_pMenuAddProvided->addAction(title, this, [this, title]() {emit signalAddProvided(title);});
+	}
 	_pButtonList->setMenu(pMenu);
 	pTitle->addWidget(_pButtonList);
 	pLayout->addLayout(pTitle);
@@ -359,7 +367,10 @@ void ExercisesWidget::updateDescriptionHeight()
 void ExercisesWidget::setList(const ExerciseList& list)
 {
 	_pTree->setList(list);
-	_pActionProvided->setEnabled(!list.hasAllProvided());
+	for (QAction* pAction : _pMenuAddProvided->actions())
+	{
+		pAction->setEnabled(!list.hasAllProvided(pAction->text()));
+	}
 	setDescription(list.description);
 }
 
@@ -387,9 +398,9 @@ void ExercisesWidget::editName(int id)
 	}
 }
 
-void ExercisesWidget::setListFile(const QString& path, bool bModified)
+void ExercisesWidget::setListFile(const QString& path, const QString& title, bool bModified)
 {
-	const QString name = path.isEmpty() ? tr("New list") : QFileInfo(path).completeBaseName();
+	const QString name = path.isEmpty() ? (title.isEmpty() ? tr("New list") : title) : QFileInfo(path).completeBaseName();
 	_pLabelList->setText(bModified ? name+" *" : name);
 	_pLabelList->setToolTip(QString("<p>%1%2</p>").arg(path.isEmpty() ? tr("This list has no file yet") : QDir::toNativeSeparators(path).toHtmlEscaped(),
 			bModified ? "<br>"+tr("The last changes are not in the file. They are not lost if you close eProDrums") : QString()));

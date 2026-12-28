@@ -52,6 +52,30 @@ namespace
 		return QRegularExpression("^[\\w-]+$").match(name).hasMatch() && file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
 	}
 
+	QJsonArray readProvidedLists()
+	{
+		QFile file(QString(PROVIDED_DIR)+"/lists.json");
+		return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).array() : QJsonArray();
+	}
+
+	/// @return Empty if it does not exist
+	QJsonObject findProvidedList(const QString& title)
+	{
+		for (const QJsonValue& list : readProvidedLists())
+		{
+			if (list["title"].toString()==title)
+			{
+				return list.toObject();
+			}
+		}
+		return QJsonObject();
+	}
+
+	bool isProvidedIn(const std::vector<ExerciseList::Node*>& nodes, const QString& name)
+	{
+		return std::any_of(nodes.begin(), nodes.end(), [&name](const ExerciseList::Node* pNode) {return pNode->provided==name;});
+	}
+
 	QString toName(const QString& text)
 	{
 		const QString name = text.simplified().left(MAX_NAME);
@@ -281,39 +305,90 @@ QStringList ExerciseList::getProvidedFiles()
 	return files;
 }
 
-bool ExerciseList::hasAllProvided() const
+QStringList ExerciseList::getProvidedLists()
+{
+	QStringList titles;
+	for (const QJsonValue& list : readProvidedLists())
+	{
+		titles << list["title"].toString();
+	}
+	return titles;
+}
+
+QString ExerciseList::readProvidedList(const QString& providedTitle)
+{
+	const QJsonObject& content = findProvidedList(providedTitle);
+	if (content.isEmpty())
+	{
+		return QObject::tr("The list \"%1\" is not in this version of eProDrums.").arg(providedTitle);
+	}
+	ExerciseList list;
+	list.title = providedTitle;
+	list.description = content["description"].toString();
+	list.addProvided(providedTitle);
+	*this = std::move(list);
+	return QString();
+}
+
+bool ExerciseList::hasAllProvided(const QString& providedTitle) const
 {
 	const std::vector<Node*>& nodes = getExercises();
-	for (const QString& path : getProvidedFiles())
+	for (const QJsonValue& folder : findProvidedList(providedTitle)["folders"].toArray())
 	{
-		const QString name = QFileInfo(path).completeBaseName();
-		if (std::none_of(nodes.begin(), nodes.end(), [&name](const Node* pNode) {return pNode->provided==name;}))
+		for (const QJsonValue& exercise : folder["exercises"].toArray())
 		{
-			return false;
+			if (!isProvidedIn(nodes, exercise.toString()))
+			{
+				return false;
+			}
 		}
 	}
 	return true;
 }
 
-bool ExerciseList::addProvided()
+bool ExerciseList::addProvided(const QString& providedTitle)
 {
 	const std::vector<Node*>& nodes = getExercises();
-	Node::Ptr pFolder(new Node);
-	pFolder->bFolder = true;
-	pFolder->name = QObject::tr("eProDrums exercises");
-	for (const QString& path : getProvidedFiles())
+	bool bAdded = false;
+	for (const QJsonValue& folder : findProvidedList(providedTitle)["folders"].toArray())
 	{
-		const QString name = QFileInfo(path).completeBaseName();
-		if (std::none_of(nodes.begin(), nodes.end(), [&name](const Node* pNode) {return pNode->provided==name;}))
+		for (const QJsonValue& exercise : folder["exercises"].toArray())
 		{
+			const QString name = exercise.toString();
+			if (isProvidedIn(nodes, name))
+			{
+				continue;
+			}
+			int parent = ROOT;
+			if (title!=providedTitle)
+			{
+				parent = getFolder(providedTitle, ROOT, true);
+			}
+			parent = getFolder(folder["folder"].toString(), parent, folder["expanded"].toBool());
 			Node::Ptr pNode(new Node);
 			pNode->provided = name;
 			pNode->name = toName(readProvided(name)["title"].toString());
-			pNode->pParent = pFolder.get();
-			pFolder->children.push_back(std::move(pNode));
+			bAdded = add(std::move(pNode), parent).isEmpty() || bAdded;
 		}
 	}
-	return !pFolder->children.empty() && add(std::move(pFolder)).isEmpty();
+	return bAdded;
+}
+
+int ExerciseList::getFolder(const QString& name, int parent, bool bExpanded)
+{
+	for (const Node::Ptr& pNode : find(parent)->children)
+	{
+		if (pNode->bFolder && pNode->name==name)
+		{
+			return pNode->id;
+		}
+	}
+	Node::Ptr pFolder(new Node);
+	pFolder->bFolder = true;
+	pFolder->bExpanded = bExpanded;
+	pFolder->name = name;
+	const int id = pFolder->id;
+	return add(std::move(pFolder), parent).isEmpty() ? id : parent; // The list can be full
 }
 
 bool ExerciseList::isLocalPath(const QString& path)
@@ -363,7 +438,7 @@ QJsonArray ExerciseList::toArray(const Node& folder, const QDir* pDir)
 
 QJsonObject ExerciseList::toJson(const QDir* pDir) const
 {
-	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"description", description}, {"items", toArray(*_pRoot, pDir)}};
+	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"title", title}, {"description", description}, {"items", toArray(*_pRoot, pDir)}};
 }
 
 QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const QDir& dir, int depth, int& rCount)
@@ -422,6 +497,7 @@ QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
 	if (error.isEmpty())
 	{
 		_pRoot.swap(list._pRoot);
+		title = object["title"].toString().simplified().left(MAX_NAME);
 		description = object["description"].toString().left(MAX_DESCRIPTION);
 	}
 	return error;

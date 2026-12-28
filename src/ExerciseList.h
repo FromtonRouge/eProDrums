@@ -103,10 +103,17 @@ public:
 	/// @return What was removed, null if it does not exist
 	Node::Ptr remove(int id);
 
-	/// Adds a folder with the exercises of eProDrums which are not in the list
+	/// Titles of the lists of eProDrums, the first one is the default one
+	static QStringList getProvidedLists();
+
+	/// This list becomes one of eProDrums. It is not changed if there is an error
+	/// @return Error message, empty if it is done
+	QString readProvidedList(const QString& providedTitle);
+
+	/// Adds the exercises of a list of eProDrums which are not in this one, in their folders
 	/// @return false if they are all there
-	bool addProvided();
-	bool hasAllProvided() const;
+	bool addProvided(const QString& providedTitle);
+	bool hasAllProvided(const QString& providedTitle) const;
 
 	/// Files of the exercises of eProDrums
 	static QStringList getProvidedFiles();
@@ -126,9 +133,13 @@ public:
 	QJsonObject toJson(const QDir* pDir) const;
 	QString fromJson(const QJsonObject& object, const QDir& dir);
 
+	QString title;			///< Name if it has no file: the one of the list of eProDrums it comes from
 	QString description;
 
 private:
+	/// @return Id of the folder with this name, created if it does not exist
+	int getFolder(const QString& name, int parent, bool bExpanded);
+
 	static int count(const Node& node);
 	static int getDepth(const Node& node);			///< 0 for the first level
 	static int getHeight(const Node& node);			///< Folders inside this one, itself included

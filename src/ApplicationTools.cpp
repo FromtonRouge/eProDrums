@@ -2640,10 +2640,10 @@ void ApplicationTools::addPlayTools()
 			const ExerciseList& list = _pExercises->getList();
 			const ExerciseList::Node* pSelected = _pExercises->getCurrent()==ExerciseList::ROOT ? nullptr : list.find(_pExercises->getCurrent());
 			reply(QJsonObject{{"exercises", QJsonArray::fromStringList(_pExercises->getNames())}, {"selected", pSelected ? pSelected->name : QString()}, {"selected_id", pSelected ? pSelected->id : 0},
-				{"tree", toTree(list.getRoot())}, {"description", list.description}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
+				{"tree", toTree(list.getRoot())}, {"title", list.title}, {"description", list.description}, {"provided_lists", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
 		});
 
-	add("edit_exercise_list", "Changes the list of the exercises. add_folder, rename, move, describe (text of the user about the list), add_provided (the exercises of eProDrums which are missing) and draw_again (the LilyPond file has changed) are done at once. "
+	add("edit_exercise_list", "Changes the list of the exercises. add_folder, rename, move, describe (text of the user about the list), add_provided (the exercises of a list of eProDrums which are missing, name is one of provided_lists) and draw_again (the LilyPond file has changed) are done at once. "
 		"remove, and describe when it replaces a text, always wait for the agreement of the user. The file of the list does not change: see exercise_list_file.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -2651,17 +2651,18 @@ void ApplicationTools::addPlayTools()
 			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove and draw_again")},
 			{"folder", integer("Id of the folder where it is added or moved, 0 for the first level, which is the default")},
 			{"position", integer("From 1 in this folder, at the end by default")},
-			{"name", text("For add_folder and rename")},
+			{"name", text("For add_folder, rename and add_provided")},
 			{"description", text("For describe")},
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {editExerciseList(arguments, reply);}, true);
 
-	add("exercise_list_file", "Files of the lists of exercises (.exerciselist). They contain the folders, the description and the scores, not the results. new: empty list; open; save: in the file of the current list; save_as: in a new file. "
-		"save always waits for the agreement of the user, and so do new and open if the current list has changes which are not in its file.",
+	add("exercise_list_file", "Files of the lists of exercises (.exerciselist). They contain the folders, the description and the scores, not the results. new: empty list; open; open_provided: a list of eProDrums; save: in the file of the current list; save_as: in a new file. "
+		"save always waits for the agreement of the user, and so do new, open and open_provided if the current list has changes which are not in its file.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"new", "open", "save", "save_as"})},
+			{"action", choice({"new", "open", "open_provided", "save", "save_as"})},
 			{"path", text("Complete path of a file .exerciselist, for open and save_as")},
+			{"name", text("One of provided_lists in list_exercises, for open_provided")},
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {useExerciseListFile(arguments, reply);}, true);
 
@@ -2834,7 +2835,8 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	}
 	else if (action=="add_provided")
 	{
-		error = list.hasAllProvided() ? QString("They are all in the list.") : _pExercises->addProvided();
+		error = !ExerciseList::getProvidedLists().contains(name) ? QString("Give the name of a list of eProDrums: see provided_lists in list_exercises.")
+				: list.hasAllProvided(name) ? QString("They are all in the list.") : _pExercises->addProvided(name);
 	}
 	else if (action=="draw_again")
 	{
@@ -2909,23 +2911,19 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 			return _pExercises->getListPath()==current ? _pExercises->saveList(current) : tr("Another list is open now, nothing is saved in %1.").arg(current);
 		};
 	}
-	else if (action=="open" || action=="new")
+	else if (action=="open" || action=="new" || action=="open_provided")
 	{
 		const bool bOpen = action=="open";
-		error = bOpen ? checkInputFile(path, {ExerciseList::SUFFIX}) : QString();
-		text = (bOpen ? tr("Open the list of exercises <b>%1</b>.").arg(QDir::toNativeSeparators(path).toHtmlEscaped()) : tr("Begin a new list of exercises."))+" "+LOST;
-		apply = [this, bOpen, path]()
+		const QString name = action=="open_provided" ? arguments["name"].toString() : QString();
+		error = action=="open_provided" && !ExerciseList::getProvidedLists().contains(name) ? QString("This list does not exist: see provided_lists in list_exercises.") : bOpen ? checkInputFile(path, {ExerciseList::SUFFIX}) : QString();
+		text = (bOpen ? tr("Open the list of exercises <b>%1</b>.").arg(QDir::toNativeSeparators(path).toHtmlEscaped()) : name.isEmpty() ? tr("Begin a new list of exercises.") : tr("Open the list of exercises <b>%1</b>.").arg(name))+" "+LOST;
+		apply = [this, bOpen, path, name]()
 		{
 			if (_pExercises->isDrawing())
 			{
 				return tr("LilyPond draws a score: try again in a few seconds.");
 			}
-			if (bOpen)
-			{
-				return _pExercises->openList(path);
-			}
-			_pExercises->newList();
-			return QString();
+			return bOpen ? _pExercises->openList(path) : name.isEmpty() ? _pExercises->newList() : _pExercises->openProvidedList(name);
 		};
 		if (error.isEmpty() && !bModified)
 		{

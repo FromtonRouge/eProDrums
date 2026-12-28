@@ -162,18 +162,25 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalDescriptionChanged, this, &Exercises::setDescription);
 	connect(_pWidget, &ExercisesWidget::signalDrawAgain, this, [this, TITLE](int id) {showError(TITLE, drawAgain(id));});
-	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this]()
+	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this, TITLE]()
 	{
 		if (isReplacementAccepted())
 		{
-			newList();
+			showError(TITLE, newList());
 		}
 	});
 	connect(_pWidget, &ExercisesWidget::signalOpenList, this, &Exercises::openListDialog);
 	connect(_pWidget, &ExercisesWidget::signalOpenRecentList, this, [this](const QString& path) {open({path});});
 	connect(_pWidget, &ExercisesWidget::signalSaveList, this, [this]() {saveListDialog(false);});
 	connect(_pWidget, &ExercisesWidget::signalSaveListAs, this, [this]() {saveListDialog(true);});
-	connect(_pWidget, &ExercisesWidget::signalAddProvided, this, [this, TITLE]() {showError(TITLE, addProvided());});
+	connect(_pWidget, &ExercisesWidget::signalAddProvided, this, [this, TITLE](const QString& title) {showError(TITLE, addProvided(title));});
+	connect(_pWidget, &ExercisesWidget::signalOpenProvidedList, this, [this, TITLE](const QString& title)
+	{
+		if (isReplacementAccepted())
+		{
+			showError(TITLE, openProvidedList(title));
+		}
+	});
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
@@ -230,7 +237,7 @@ void Exercises::updateList()
 {
 	_pWidget->setList(_list);
 	_pWidget->setCurrentExercise(_current);
-	_pWidget->setListFile(_listPath, _bListModified);
+	_pWidget->setListFile(_listPath, _list.title, _bListModified);
 
 	QStringList recentLists;
 	for (const QString& path : _environment.pSettings->value(KEY_LIST_RECENT).toStringList())
@@ -246,7 +253,7 @@ void Exercises::updateList()
 void Exercises::setListModified(bool state)
 {
 	_bListModified = state;
-	_pWidget->setListFile(_listPath, _bListModified);
+	_pWidget->setListFile(_listPath, _list.title, _bListModified);
 	_bCopyNeeded = true;
 	_timerCopy.start();
 }
@@ -295,12 +302,21 @@ void Exercises::restoreList()
 		}
 		if (_list.read(getCopyPath()).isEmpty())
 		{
-			return;
+			const bool bProvided = _listPath.isEmpty() && !_bListModified;
+			if (bProvided && !_list.title.isEmpty())
+			{
+				_list.addProvided(_list.title); // The new ones of this version
+			}
+			if (!bProvided || !_list.title.isEmpty() || _list.getRoot().children.empty())
+			{
+				return;
+			}
+			// It has the exercises of the first version of the lists, without any change
 		}
 		_listPath.clear();
 		_bListModified = false;
 	}
-	_list.addProvided();
+	_list.readProvidedList(ExerciseList::getProvidedLists().value(0));
 }
 
 void Exercises::addRecentList(const QString& path)
@@ -524,9 +540,9 @@ void Exercises::removeDialog(const std::vector<int>& ids)
 	showError(tr("Remove from the List"), remove(ids));
 }
 
-QString Exercises::addProvided()
+QString Exercises::addProvided(const QString& title)
 {
-	if (_list.addProvided())
+	if (_list.addProvided(title))
 	{
 		setListModified();
 		updateList();
@@ -544,8 +560,12 @@ void Exercises::setDescription(const QString& text)
 	}
 }
 
-void Exercises::newList()
+QString Exercises::newList()
 {
+	if (_player.isPlaying())
+	{
+		return tr("Another exercise is being played."); // Its result would be lost
+	}
 	keepResults(_list.getRoot());
 	_list = ExerciseList();
 	_listPath.clear();
@@ -553,6 +573,21 @@ void Exercises::newList()
 	_pWidget->showSourceChanged(QString());
 	setListModified(false);
 	updateList();
+	return QString();
+}
+
+QString Exercises::openProvidedList(const QString& title)
+{
+	ExerciseList list;
+	QString error = list.readProvidedList(title);
+	error = error.isEmpty() ? newList() : error;
+	if (error.isEmpty())
+	{
+		_list = std::move(list);
+		setListModified(false);
+		updateList();
+	}
+	return error;
 }
 
 QString Exercises::openList(const QString& path)
@@ -595,7 +630,7 @@ bool Exercises::saveListDialog(bool bNewFile)
 	if (bNewFile || path.isEmpty())
 	{
 		const QDir dir(_environment.pSettings->value(KEY_LIST_DIR, QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString());
-		path = QFileDialog::getSaveFileName(_pParent, TITLE, path.isEmpty() ? dir.filePath(tr("My exercises")+"."+ExerciseList::SUFFIX) : path, tr("Lists of exercises (*.%1)").arg(ExerciseList::SUFFIX));
+		path = QFileDialog::getSaveFileName(_pParent, TITLE, path.isEmpty() ? dir.filePath((_list.title.isEmpty() ? tr("My exercises") : _list.title)+"."+ExerciseList::SUFFIX) : path, tr("Lists of exercises (*.%1)").arg(ExerciseList::SUFFIX));
 		if (path.isEmpty())
 		{
 			return false;
@@ -1404,7 +1439,7 @@ void Exercises::addTools()
 
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
-		"Drums: bd, sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
+		"Drums: bd (right foot), bda (left foot, only with a double pedal), sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
 		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat unfold 4 { ... }. Same time signature and tempo everywhere, one page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject

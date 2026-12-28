@@ -1202,10 +1202,14 @@ namespace
 		bench.selectSlot(1);
 		window.findChild<QDockWidget*>("dockWidgetPadSettings")->hide();
 		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
-		ExerciseTree* pTree = window.findChild<ExerciseTree*>("treeExercises");
-		pTree->setCurrentItem(pTree->topLevelItem(0)->child(0));
-		wait(200);
-		writer.check(pTree->topLevelItem(0)->childCount()==Exercises::getProvidedFiles().size(), "exercises");
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		for (const ExerciseList::Node* pNode : rExercises.getList().getExercises())
+		{
+			if (pNode->provided=="1-hihat-closed-open")
+			{
+				writer.check(rExercises.select(pNode->id).isEmpty(), "exercise");
+			}
+		}
 
 		// The result
 		ExercisePlayer& rPlayer = window.findChild<Exercises*>()->getPlayer();
@@ -1223,28 +1227,12 @@ namespace
 			return window.grab().toImage();
 		});
 
-		// The same exercises in folders
-		Exercises& rExercises = *window.findChild<Exercises*>();
-		const auto findId = [&rExercises](const QString& name)
+		// Folders of the first list
+		for (const ExerciseList::Node::Ptr& pNode : rExercises.getList().getRoot().children)
 		{
-			for (const ExerciseList::Node* pNode : rExercises.getList().getExercises())
-			{
-				if (pNode->name==name)
-				{
-					return pNode->id;
-				}
-			}
-			return int(ExerciseList::ROOT);
-		};
-		int warmUp = 0, hiHat = 0, songs = 0;
-		rExercises.setDescription("Exercises to improve my hi-hat.\nTen minutes each day, slowly at first: the foot before the speed.");
-		rExercises.addFolder("Warm-up", ExerciseList::ROOT, 0, &warmUp);
-		rExercises.addFolder("Hi-hat", ExerciseList::ROOT, 1, &hiHat);
-		rExercises.addFolder("With the hands", hiHat, 0, &songs);
-		rExercises.move({findId("Rolls"), findId("Ghost notes")}, warmUp);
-		rExercises.move({findId("Hi-hat: closed and open"), findId("Hi-hat: closed, half-open, open")}, songs);
-		rExercises.move({findId("Hi-hat: foot")}, hiHat);
-		writer.check(rExercises.saveList(QFileInfo(QSettings().fileName()).dir().filePath("My practice.exerciselist")).isEmpty(), "list of exercises");
+			window.findChild<ExerciseTree*>("treeExercises")->findItem(pNode->id)->setExpanded(!pNode->name.startsWith("Check"));
+		}
+		window.findChild<ExerciseTree*>("treeExercises")->scrollToTop();
 		wait(100);
 		QWidget* pTab = window.findChild<ExercisesWidget*>();
 		const QWidget* pLast = window.findChild<QPushButton*>("buttonOpenExercise");

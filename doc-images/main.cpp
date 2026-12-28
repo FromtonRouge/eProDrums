@@ -39,11 +39,12 @@
 namespace
 {
 	/// Draws the provided exercises: they are in the application, which does not need LilyPond to show them
-	bool drawExercises(const QDir& dir)
+	/// @param filter Files to draw, for example level1-*
+	bool drawExercises(const QDir& dir, const QString& filter)
 	{
 		bool bRight = true;
 		Lilypond lilypond;
-		for (const QString& name : dir.entryList({"*.ly"}, QDir::Files, QDir::Name))
+		for (const QString& name : dir.entryList({filter+".ly"}, QDir::Files, QDir::Name))
 		{
 			QFile file(dir.filePath(name));
 			QString error = file.open(QIODevice::ReadOnly) ? QString() : file.errorString();
@@ -74,15 +75,16 @@ namespace
 
 /**
  * eProDrumsDocImages <directory>: write all the images of the help in this directory.
- * eProDrumsDocImages --exercises <src/lilypond/exercises>: draw the provided exercises again, LilyPond is needed.
+ * eProDrumsDocImages --exercises <src/lilypond/exercises> [filter]: draw the provided exercises again, LilyPond is needed. Several ones can
+ * be started at the same time with a filter: 'level1-*'.
  * The windows of the application are displayed for a few seconds, the mouse must not be moved over them.
  */
 int main(int argc, char** argv)
 {
-	const bool bExercises = argc==3 && QString(argv[1])=="--exercises";
+	const bool bExercises = (argc==3 || argc==4) && QString(argv[1])=="--exercises";
 	if (argc!=2 && !bExercises)
 	{
-		std::cerr << "Usage: eProDrumsDocImages [--exercises] <directory>" << std::endl;
+		std::cerr << "Usage: eProDrumsDocImages [--exercises] <directory> [filter]" << std::endl;
 		return EXIT_FAILURE;
 	}
 
@@ -104,16 +106,16 @@ int main(int argc, char** argv)
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
 
-	const QString directory = QString::fromLocal8Bit(argv[argc-1]);
+	const QString directory = QString::fromLocal8Bit(argv[bExercises ? 2 : 1]);
 	if (!QDir(directory).exists())
 	{
-		std::cerr << "This directory does not exist: " << argv[argc-1] << std::endl;
+		std::cerr << "This directory does not exist: " << directory.toStdString() << std::endl;
 		return EXIT_FAILURE;
 	}
 
 	if (bExercises)
 	{
-		return drawExercises(QDir(directory)) ? EXIT_SUCCESS : EXIT_FAILURE;
+		return drawExercises(QDir(directory), argc==4 ? QString(argv[3]) : QString("*")) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
 
 	const bool bDiagrams = Diagrams::create(directory);

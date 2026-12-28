@@ -62,7 +62,8 @@ signals:
 	void signalOpenRecentList(const QString& path);
 	void signalSaveList();
 	void signalSaveListAs();
-	void signalAddProvided();
+	void signalAddProvided(const QString& title);
+	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
@@ -87,7 +88,7 @@ public:
 	void editName(int id);
 
 	/// @param path Empty if the list has no file
-	void setListFile(const QString& path, bool bModified);
+	void setListFile(const QString& path, const QString& title, bool bModified);
 	void setRecentLists(const QStringList& paths);
 
 	/// @return Folder which is selected, or the first level
@@ -144,7 +145,7 @@ private:
 	QPushButton*	_pButtonList;
 	QPlainTextEdit*	_pEditDescription;
 	QMenu*			_pMenuRecent;
-	QAction*		_pActionProvided;
+	QMenu*	_pMenuAddProvided;	///< Lists of eProDrums
 	QAction*		_pActionRename;
 	QAction*		_pActionRemove;
 	QWidget*		_pSourceChanged;

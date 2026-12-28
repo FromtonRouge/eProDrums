@@ -1,0 +1,151 @@
+[
+	{
+		"title": "Drum lessons",
+		"description": "Drum lessons, from the first hit to complete songs. Play 15 minutes each day, one folder after the other.\nStart at the tempo of the score. When 90 % of the notes are right, add 5 bpm, until the goal of the exercise. Then go to the next one.\nThe folder Check your kit is for the settings: play it first with a new drum kit.",
+		"folders": [
+			{
+				"folder": "Check your kit",
+				"exercises": [
+					"4-all-pads",
+					"1-hihat-closed-open",
+					"2-hihat-foot",
+					"3-hihat-half-open",
+					"5-rolls",
+					"6-flams",
+					"7-crashes",
+					"9-ghost-notes",
+					"8-groove"
+				]
+			},
+			{
+				"folder": "Level 1: first steps",
+				"expanded": true,
+				"exercises": [
+					"level1-01-find-the-beat",
+					"level1-02-rests",
+					"level1-03-eighth-notes",
+					"level1-04-around-the-drums",
+					"level1-05-bass-drum",
+					"level1-06-foot-and-hand",
+					"level1-07-hi-hat",
+					"level1-08-hi-hat-and-bass-drum",
+					"level1-09-hi-hat-and-snare",
+					"level1-10-first-beat",
+					"level1-11-first-crash",
+					"level1-12-study"
+				]
+			},
+			{
+				"folder": "Level 2: beginner",
+				"exercises": [
+					"level2-01-sixteenth-notes",
+					"level2-02-change-the-speed",
+					"level2-03-bass-drum-between",
+					"level2-04-bass-drum-patterns",
+					"level2-05-four-on-the-floor",
+					"level2-06-ride",
+					"level2-07-short-fill",
+					"level2-08-longer-fill",
+					"level2-09-open-hi-hat",
+					"level2-10-fill-and-crash",
+					"level2-11-first-accents",
+					"level2-12-study"
+				]
+			}
+		]
+	},
+	{
+		"title": "Rock and metal",
+		"description": "From the first rock beat to the blast beat. You can play a simple beat with a fill? Then you are ready: if not, begin with the Drum lessons.\nStart at the tempo of the score, add 5 bpm when 90 % of the notes are right. Stop if an arm or a leg becomes hard.\nMost of the metal exercises need a double pedal: the list Double pedal teaches it.",
+		"folders": [
+			{
+				"folder": "1. Rock",
+				"expanded": true,
+				"exercises": [
+					"rock-solid",
+					"rock-push",
+					"rock-crash-chorus",
+					"rock-open-hi-hat",
+					"rock-floor-tom",
+					"rock-sixteenth-hi-hat",
+					"rock-shuffle"
+				]
+			},
+			{
+				"folder": "2. Hard rock and punk",
+				"exercises": [
+					"rock-sixteenth-bass-drum",
+					"rock-half-time",
+					"rock-big-fills",
+					"rock-stops",
+					"rock-punk",
+					"rock-study"
+				]
+			},
+			{
+				"folder": "3. Metal: the foundations",
+				"exercises": [
+					"metal-gallop",
+					"metal-double-bass-beat",
+					"metal-breakdown",
+					"metal-half-time"
+				]
+			},
+			{
+				"folder": "4. Metal: speed",
+				"exercises": [
+					"metal-thrash",
+					"metal-hands-and-feet",
+					"metal-blast-beat",
+					"metal-study"
+				]
+			}
+		]
+	},
+	{
+		"title": "Double pedal",
+		"description": "The double pedal, from the first steps of the left foot to the speed. Ten minutes each day are better than two hours on Sunday.\nOn the scores the right foot is in the first space, and the left one is just under it, on the bottom line.\nWarm up with the first folder each time. Start at the tempo of the score, and stop at the first pain.\neProDrums hears one bass drum: it checks the time of each hit, not the foot. Listen to the difference between your two feet.",
+		"folders": [
+			{
+				"folder": "1. The left foot",
+				"expanded": true,
+				"exercises": [
+					"double-pedal-left-foot",
+					"double-pedal-same-sound",
+					"double-pedal-eighth-notes",
+					"double-pedal-left-leads"
+				]
+			},
+			{
+				"folder": "2. Sixteenth notes",
+				"exercises": [
+					"double-pedal-beat-by-beat",
+					"double-pedal-whole-measures",
+					"double-pedal-hands-move",
+					"double-pedal-endurance"
+				]
+			},
+			{
+				"folder": "3. Rhythms with both feet",
+				"exercises": [
+					"double-pedal-doubles",
+					"double-pedal-paradiddle",
+					"double-pedal-gallops",
+					"double-pedal-holes",
+					"double-pedal-triplets",
+					"double-pedal-herta"
+				]
+			},
+			{
+				"folder": "4. Hands and feet, speed",
+				"exercises": [
+					"double-pedal-beat-changes",
+					"double-pedal-fills",
+					"double-pedal-pyramid",
+					"double-pedal-bursts",
+					"double-pedal-study"
+				]
+			}
+		]
+	}
+]

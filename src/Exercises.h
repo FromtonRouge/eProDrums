@@ -106,11 +106,12 @@ public:
 	QString rename(int id, const QString& name);
 	QString move(const std::vector<int>& ids, int folder, int position=ExerciseList::END);
 	QString remove(const std::vector<int>& ids);
-	QString addProvided();
+	QString addProvided(const QString& title);
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
 	QString openList(const QString& path);					///< The current list is lost if it is not saved
 	QString saveList(const QString& path);
-	void newList();											///< The current list is lost if it is not saved
+	QString openProvidedList(const QString& title);				///< See ExerciseList::getProvidedLists(). The current list is lost if it is not saved
+	QString newList();											///< The current list is lost if it is not saved
 	void setDescription(const QString& text);
 
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
