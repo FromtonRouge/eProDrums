@@ -29,7 +29,8 @@ function(eprodrums_add_program NAME)
 
     target_compile_definitions(${NAME} PRIVATE
         EPRODRUMS_VERSION="${PROJECT_VERSION}"
-        SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples")
+        SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples"
+        TEST_SONGS_DIR="${CMAKE_SOURCE_DIR}/tests/songs")
     target_include_directories(${NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/tests")
     if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
         target_include_directories(${NAME} PRIVATE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include/qwt")
@@ -57,9 +58,11 @@ eprodrums_add_program(eProDrumsTests
     Foot.h
     HiHatLearnDrummer.h
     Test.h
+    YargScores.h
     main.cpp
     testChameleon.cpp
     testDoubleHitLearner.cpp
+    testMinimumVelocityLearner.cpp
     testExercise.cpp
     testFlamLearner.cpp
     testFlams.cpp
@@ -72,13 +75,14 @@ eprodrums_add_program(eProDrumsTests
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
+    testSong.cpp
     testTiming.cpp
     testTriggers.cpp
     testWindow.cpp
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots timing triggers window yarg)
+foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song timing triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

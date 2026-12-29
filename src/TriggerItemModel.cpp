@@ -57,6 +57,8 @@ QVariant TriggerItemModel::headerData(int section, Qt::Orientation orientation, 
 		return bName?tr("Pad"):tr("Pad played by this trigger. Several triggers can play the same pad.<br>A trigger can also select the next or the previous slot");
 	case COLUMN_NOTES:
 		return bName?tr("Input notes"):tr("Midi notes sent by this trigger, usually one per hit zone (bow, edge, bell...)");
+	case COLUMN_MINIMUM_VELOCITY:
+		return bName?tr("Min velocity"):tr("The hits under this velocity are ignored: vibrations of the other drums, foot moving on the pedal...<br>For all the slots. To hide your real ghost notes from one game, use Ghost notes in Pad Settings.<br>0 = disabled");
 	case COLUMN_MASK_TIME:
 		return bName?tr("Mask time"):tr("After a hit, <b>all</b> the hits of this trigger are ignored during this time.<br>Removes the very close double hits. Keep it short: a real fast hit is also ignored.<br>0 = disabled");
 	case COLUMN_RETRIG_WINDOW:
@@ -104,6 +106,8 @@ QVariant TriggerItemModel::data(const QModelIndex& index, int role) const
 				return trigger.name;
 			case COLUMN_PAD:
 				return static_cast<int>(trigger.padType);
+			case COLUMN_MINIMUM_VELOCITY:
+				return trigger.minimumVelocity;
 			case COLUMN_MASK_TIME:
 				return trigger.maskTime;
 			case COLUMN_RETRIG_WINDOW:
@@ -175,6 +179,11 @@ bool TriggerItemModel::setData(const QModelIndex& index, const QVariant& value, 
 			rTrigger.padType = static_cast<Pad::Type>(value.toInt());
 			break;
 		}
+	case COLUMN_MINIMUM_VELOCITY:
+		{
+			rTrigger.minimumVelocity = value.toInt();
+			break;
+		}
 	case COLUMN_MASK_TIME:
 		{
 			rTrigger.maskTime = value.toInt();
@@ -209,6 +218,11 @@ void TriggerItemModel::setCorrection(int row, int maskTime, int retrigWindow, in
 	rTrigger.retrigLevel = retrigLevel;
 	emitRowsChanged();
 	emit triggersChanged();
+}
+
+void TriggerItemModel::setMinimumVelocity(int row, int velocity)
+{
+	setData(index(row, COLUMN_MINIMUM_VELOCITY), velocity);
 }
 
 void TriggerItemModel::setTriggers(const Trigger::List& triggers)

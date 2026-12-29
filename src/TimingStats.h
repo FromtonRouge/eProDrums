@@ -82,6 +82,15 @@ public:
 
 	Report compute() const;
 
+	/// Hits needed to compute an offset
+	static const int MIN_OFFSET_HITS = 16;
+
+	/**
+	 * Offset of the beats of the songs for which the average of the hits is 0. If several ones are possible, the nearest to the current offset.
+	 * @return false if there are not enough hits, or if they are compared with the metronome
+	 */
+	bool findSongOffset(int& rOffset) const;
+
 private:
 	struct Hit
 	{

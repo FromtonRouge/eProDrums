@@ -56,7 +56,7 @@
 <p><b>Click on the cross</b> to open the setting that ignored this hit. If it was a real hit, you know what to change.</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Reason</th><th>Where to change it</th></tr>
-<tr><td>mask time, retrig</td><td><a href="triggers.html">Triggers</a>, in the settings</td></tr>
+<tr><td>mask time, retrig, minimum velocity</td><td><a href="triggers.html">Triggers</a>, in the settings</td></tr>
 <tr><td>ghost note</td><td><a href="crashes-flams-ghosts.html">Ghost Notes</a>, in Pad Settings</td></tr>
 <tr><td>foot splash cancel, foot splash cancel after a pedal hit, cancel while open</td><td><a href="hi-hat.html">Foot splash</a>, in Pad Settings</td></tr>
 </table>
@@ -78,9 +78,16 @@
 <li>YARG can be on <b>another computer</b> of the same network, there is nothing to set for the beats. For the name of the song, see below. If no line appears, check that the firewall of the computer with eProDrums allows it, and that both computers are on the same network (not a guest Wi-Fi).</li>
 <li>If several YARG are running on the network, only one is used, first the one on the same computer as eProDrums. The Logs window tells you which one.</li>
 <li>Rock Band does not send its beats.</li>
-<li>YARG sends its messages every 11 ms, and only checks the beats once per image: a line can be about 10 to 30 ms late. The offset also depends on the calibration of the game. Do not use the lines to calibrate the game.</li>
-<li>If the lines are always too late or too early, change the <b>Beat offset</b> in the settings, page YARG: a negative value moves them to the left. Play a simple rhythm on the beat, replay the session, then change the offset until most of the hits are on the lines. The session itself does not change.</li>
+<li>YARG sends its messages every 11 ms, and only checks the beats once per image: a line can be about 10 to 30 ms late. Do not use the lines to calibrate the game.</li>
+<li>YARG sends its beats too early if it has an <b>audio calibration</b>: all your hits are then late by the same time, but your score does not suffer from it. See <a href="#beat-offset">below</a> to correct it.</li>
 </ul>
+<h3><a name="beat-offset"></a>All the hits are beside the beats</h3>
+<ol>
+<li>Play a song in YARG as well as you can, or <a href="#sessions">open its session</a>. At least 16 hits, a whole song is better.</li>
+<li>Open the settings, page <b>YARG</b>, and click on <b>Use my average</b>, next to <b>Beat offset</b>. The average of your hits becomes 0.</li>
+</ol>
+<p>The lines move at once in the graph, also with the sessions already recorded, and the <a href="#timing">timing</a> changes too. The game and the sessions themselves do not change. You can also type the value: a positive one moves the lines to the right, a negative one to the left.</p>
+<p>Do it only once, and again if you change the audio calibration of YARG. After each song, it would hide your own delay.</p>
 
 <h3><a name="yarg-folder"></a>Name of the song</h3>
 <p>YARG does not send the name of the song with the beats: it writes it in the file <tt>currentSong.txt</tt>, in the folder of its saved data. If YARG is on the same computer, there is nothing to do. Otherwise the marker only shows "New song", until you share this folder:</p>
@@ -91,6 +98,33 @@
 </ol>
 <p align="center"><img src="images/screen-settings-yarg.png" alt="Page YARG of the settings" /></p>
 <p>Use this page too if you start YARG with another data folder on the same computer.</p>
+
+<h3><a name="yarg-result"></a>Result of the song</h3>
+<p>When you have played a song until its end, eProDrums reads the result in the same folder, a moment after YARG displays the score:</p>
+<ul>
+<li>a green line at the end of the song in the graph, with the percentage, the right notes, the <b>extra hits</b> (the ones without a note: they break the combo), the stars and the difficulty. The status bar displays it too;</li>
+<li>then your <b>timing</b> in the whole song: your average, early or late, and your regularity. <a href="#timing">eProDrums computes it</a> from the beats of the song, because YARG does not save the average offset of its score screen. The two values are close if the offset of the beats is right, but not equal. There is nothing if fewer than 16 hits can be compared;</li>
+<li>it is saved in the session: you see it again in a replay, and beside the name of the song in the list of Export Everything.</li>
+</ul>
+<p>Your missed notes and the bars to work on are in the <a href="#song-report">tab Song</a>.</p>
+<p>There is nothing to set, and eProDrums never changes the files of YARG. The curve <b>Songs and beats (YARG)</b> must be displayed. There is no result if you leave the song before its end, in the practice mode, or if YARG does not save the score: a song played slower than 100 % for example. If several persons play the drums, only the first one is displayed.</p>
+
+<h3><a name="song-report"></a>What to work on: the tab Song</h3>
+<p>The tab <b>Song</b>, behind the slots, is the report of the last song you have played in YARG. It is computed from the replay saved by YARG and from the notes of the song, with the rules of the game: each missed note and each extra hit is known, and the timing is exact, even if the <a href="#beat-offset">offset of the beats</a> is wrong.</p>
+<p align="center"><img src="images/screen-song.png" alt="Tab Song: result, advice, curve, last attempts, pads and parts of the song" /></p>
+<ul>
+<li><b>To work on</b>: the bars with the most errors, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
+<li>The <b>curve</b> shows if you are late (at the top) or early (at the bottom) during the song. Below, each red line is a missed note and each yellow line an extra hit: put the mouse on them to read the bar and the pad.</li>
+<li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed.</li>
+<li>The <b>tables</b> give the result of each pad and of each part of the song.</li>
+<li>The <b>arrows</b> at the top display the songs played before, also the ones played without eProDrums.</li>
+</ul>
+<p>Drums and Pro Drums have all these details, and the 5-lane drums too. There is only the result, with the reason below it:</p>
+<ul>
+<li>for the <b>Elite Drums</b>;</li>
+<li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, and the packages for Rock Band (CON files). It can not read the <tt>.sng</tt> and <tt>.yargsong</tt> files. If YARG is on another computer, its songs must have the same path on this one;</li>
+<li>if eProDrums does not find the same count of right notes as YARG, for example after a change of the rules of the game: it prefers to display nothing instead of wrong numbers.</li>
+</ul>
 
 <h2><a name="metronome"></a>Practice with the metronome</h2>
 <p>The top of the window always shows its tempo and its time signature: click on them to see all the settings, or on the arrow to play it. The settings are in a dock behind the slots. You can move it with the mouse, so that it stays visible, or close it: the metronome goes on without it.</p>
@@ -188,7 +222,7 @@
 <li>Each start of the metronome is a new exercise: the previous hits are forgotten. <b>Clear</b> does the same.</li>
 <li>With a <a href="#sessions">session</a>, the result is the one of the last exercise. The ignored hits are not counted.</li>
 <li>The drum kit and the computer need a few milliseconds to send a hit: do not look for 0, compare your results with the previous ones.</li>
-<li>It also works with a song of YARG, if its <a href="#beats">beats</a> are displayed in the graph. The result is less precise: the beats arrive some milliseconds late, and not always the same. Adjust the offset of the beats first.</li>
+<li>It also works with a song of YARG, if its <a href="#beats">beats</a> are displayed in the graph. The result is less precise: the beats arrive some milliseconds late, and not always the same. Adjust the <a href="#beat-offset">offset of the beats</a> first.</li>
 </ul>
 
 <h3><a name="sound-delay"></a>The clicks are heard late</h3>
@@ -198,7 +232,7 @@
 <li>Click on <b>Use my average</b>, next to <b>Sound delay</b> at the bottom of the metronome. Your average becomes 0.</li>
 </ol>
 <p>The lines of the metronome move in the graph and the result changes at once, also with the sessions already recorded. The sound itself does not change. The hits of the silent measures are not used.</p>
-<p>Do it only once for each sound card, when you play well: afterwards, the average shows your real progress. If you use the button after each exercise, it hides your own delay. To check the value, compare your average with a song that you play well in YARG: both must be almost the same.</p>
+<p>Do it only once for each sound card, when you play well: afterwards, the average shows your real progress. If you use the button after each exercise, it hides your own delay.</p>
 
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>

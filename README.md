@@ -12,7 +12,7 @@ eProDrums sits between your electronic drum kit and the game. It receives what y
 Features
 --------
 
-- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. eProDrums can find these settings while you play with the metronome. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
+- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. The false hits that come alone, when your foot moves on the pedal for example, are ignored too. eProDrums can find these settings while you play with the metronome. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
 
   ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 
@@ -35,7 +35,11 @@ Features
   ![Review of all the rhythms on the snare in full screen, with rolls, flams, accents and ghost notes: the violet notes were played with the wrong force](src/doc/images/readme-exercises-full-screen.png)
 
 - **Your assistant can help** (Claude, ChatGPT, Gemini... with the MCP protocol): it can use all the features of eProDrums. It can be your drum teacher: it looks at your results, chooses or writes your next exercise, and tells you what to improve. It can also read what you played in a recorded session, try other settings (many values at once) with the same hits, prepare a slot or the metronome... It knows when you have finished to play, without a word from you. Your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open, on the port of your choice.
-- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.
+- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. At the end of the song, its result is saved with them: percentage, extra hits, stars. You failed a song? Practice it at the same tempo with the metronome.
+- **Report of each song of YARG**: your missed notes, your extra hits, the bars to work on, early or late during the whole song, and your last attempts. It reads the songs in folders (`notes.mid` or `notes.chart`) and the packages for Rock Band (CON). For the Elite Drums, only the result is displayed for now.
+
+  ![Report of a song: 97.2 %, the bars to work on, the curve of the timing, the last attempts, and the result of each pad and of each part](src/doc/images/readme-song.png)
+
 - **Light and dark themes**, or the same as your system.
 
 Documentation
@@ -49,3 +53,8 @@ Installation
 There is no installer to download at the moment. [INSTALL.md](INSTALL.md) explains how to build the application and its Windows installer from the source code.
 
 For a game on the same computer, such as YARG, you also need a virtual midi cable: [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
+
+About
+-----
+
+eProDrums was written by hand from 2012 to 2015. Since 2026 it is developed with the help of Claude, an AI assistant by Anthropic.

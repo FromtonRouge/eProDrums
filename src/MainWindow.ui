@@ -135,6 +135,15 @@
    </attribute>
    <widget class="QWidget" name="dockWidgetContents_6"/>
   </widget>
+  <widget class="QDockWidget" name="dockWidgetSong">
+   <property name="windowTitle">
+    <string>Song</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_8"/>
+  </widget>
   <widget class="QDockWidget" name="dockWidgetExercises">
    <property name="windowTitle">
     <string>Exercises</string>

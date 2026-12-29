@@ -31,6 +31,7 @@
 
 #include "MidiMessage.h"
 #include "MidiSession.h"
+#include "SongResult.h"
 #include "SongTempo.h"
 #include "MidiDevice.h"
 
@@ -57,6 +58,7 @@ signals:
 	void signalSong(int time, const QString& name); ///< Beginning of a song, the name is empty if it is not known
 	void signalRhythm(int time, const SongRhythm&); ///< Tempo and time signature of the song from this measure. Not valid from the beginning of a song to its first measure
 	void signalSection(int time, int type); ///< Beginning of a verse or a chorus, see MidiSession::SectionType
+	void signalResult(int time, const SongResult&); ///< Result of the song which is finished
 	void signalSlotRequested(int offset); ///< 1 for the next slot, -1 for the previous one
 	void signalAverageLatency(double);
 	void signalStarted();
@@ -97,6 +99,7 @@ public slots:
 	void onSong(const QString& name); ///< A song starts now
 	void onSection(int type); ///< A verse or a chorus starts now
 	void onMeasure(const SongRhythm&); ///< See YargListener::signalMeasure
+	void onResult(const SongResult&); ///< See YargListener::signalResult
 	void start(const QString& midiInName, const QString& midiOutName, int midiInHintId, int midiOutHintId);
 	void stop();
 

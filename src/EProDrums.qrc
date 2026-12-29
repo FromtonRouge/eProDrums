@@ -25,7 +25,17 @@
     <file>lilypond/assistants/flams-tomfl.svg</file>
     <file>lilypond/assistants/flams-tomh.svg</file>
     <file>lilypond/assistants/flams-tomml.svg</file>
+    <file>lilypond/assistants/ghost-notes-bd.svg</file>
+    <file>lilypond/assistants/ghost-notes-cymc.svg</file>
+    <file>lilypond/assistants/ghost-notes-cymca.svg</file>
+    <file>lilypond/assistants/ghost-notes-cymr.svg</file>
+    <file>lilypond/assistants/ghost-notes-hhc.svg</file>
+    <file>lilypond/assistants/ghost-notes-hho.svg</file>
+    <file>lilypond/assistants/ghost-notes-hhp.svg</file>
     <file>lilypond/assistants/ghost-notes-sn.svg</file>
+    <file>lilypond/assistants/ghost-notes-tomfl.svg</file>
+    <file>lilypond/assistants/ghost-notes-tomh.svg</file>
+    <file>lilypond/assistants/ghost-notes-tomml.svg</file>
     <file>lilypond/assistants/open-fourth-hhc.svg</file>
     <file>lilypond/assistants/quarters-bd.svg</file>
     <file>lilypond/assistants/quarters-cymc.svg</file>

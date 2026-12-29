@@ -42,6 +42,8 @@ TriggerTableView::TriggerTableView(QWidget* pParent): QTableView(pParent)
 
 	_pActionLearn = new QAction(Icons::get(Icons::TRIGGER), tr("Learn Double Hits..."), this);
 	connect(_pActionLearn, &QAction::triggered, this, &TriggerTableView::learnRequested);
+	_pActionLearnMinimum = new QAction(Icons::get(Icons::TRIGGER), tr("Learn Min Velocity..."), this);
+	connect(_pActionLearnMinimum, &QAction::triggered, this, &TriggerTableView::learnMinimumRequested);
 	_pActionAdd = createAction(Icons::ADD, tr("Add"), SLOT(onAdd()), QKeySequence(Qt::CTRL | Qt::Key_N));
 	_pActionCopy = createAction(Icons::COPY, tr("Copy"), SLOT(onCopy()), QKeySequence::Copy);
 	_pActionPaste = createAction(Icons::PASTE, tr("Paste"), SLOT(onPaste()), QKeySequence::Paste);
@@ -114,6 +116,7 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 
 	QMenu menu(this);
 	menu.addAction(_pActionLearn);
+	menu.addAction(_pActionLearnMinimum);
 	menu.addSeparator();
 	menu.addAction(_pActionAdd);
 	menu.addSeparator();
@@ -127,6 +130,7 @@ void TriggerTableView::contextMenuEvent(QContextMenuEvent* pEvent)
 
 	const QMimeData* pMimeData = QGuiApplication::clipboard()->mimeData();
 	_pActionLearn->setEnabled(bSelected && getTriggerModel()->getTriggers()[row].inputNotes.size()>0);
+	_pActionLearnMinimum->setEnabled(_pActionLearn->isEnabled());
 	_pActionCopy->setEnabled(bSelected);
 	_pActionPaste->setEnabled(pMimeData && pMimeData->hasFormat(model()->mimeTypes().front()));
 	_pActionMoveUp->setEnabled(row>0);

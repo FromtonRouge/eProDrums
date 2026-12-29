@@ -22,6 +22,7 @@
 #include "MidiSession.h"
 #include "HitHistory.h"
 #include "MidiMessage.h"
+#include "SongResult.h"
 #include "SongTempo.h"
 
 #include <QtCore/QStringList>
@@ -139,6 +140,15 @@ void MidiSession::onSection(int time, int type)
 	}
 	else
 	{
+		add(message);
+	}
+}
+
+void MidiSession::onResult(int time, const SongResult& result)
+{
+	if (!_bNewSession)
+	{
+		const Message message = {time, STATUS_SONG, SONG_RESULT, 0, result.toString()};
 		add(message);
 	}
 }

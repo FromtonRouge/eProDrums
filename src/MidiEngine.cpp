@@ -327,6 +327,15 @@ void MidiEngine::replay(const MidiSession::List& messages)
 				emit signalBeat(message.time, message.data1, message.data2);
 				continue;
 			}
+			if (message.status==MidiSession::STATUS_SONG && message.data1==MidiSession::SONG_RESULT)
+			{
+				SongResult result;
+				if (SongResult::parse(message.text, result))
+				{
+					emit signalResult(message.time, result);
+				}
+				continue;
+			}
 			if (message.status==MidiSession::STATUS_SONG)
 			{
 				emit signalSong(message.time, message.text);
@@ -482,6 +491,14 @@ void MidiEngine::onSection(int type)
 	if (_running)
 	{
 		emit signalSection(getCurrentTime(), type);
+	}
+}
+
+void MidiEngine::onResult(const SongResult& result)
+{
+	if (_running)
+	{
+		emit signalResult(getCurrentTime(), result);
 	}
 }
 
@@ -923,7 +940,8 @@ bool MidiEngine::isFalseHit(MidiMessage& midiMessage)
 			return false;
 		}
 
-		midiMessage.ignore(result==HitFilter::IGNORED_MASK_TIME ? MidiMessage::IGNORED_BECAUSE_MASK_TIME : MidiMessage::IGNORED_BECAUSE_RETRIG);
+		midiMessage.ignore(result==HitFilter::IGNORED_MINIMUM_VELOCITY ? MidiMessage::IGNORED_BECAUSE_MINIMUM_VELOCITY
+				: result==HitFilter::IGNORED_MASK_TIME ? MidiMessage::IGNORED_BECAUSE_MASK_TIME : MidiMessage::IGNORED_BECAUSE_RETRIG);
 		_falseHits.push_back(midiMessage);
 		return true;
 	}

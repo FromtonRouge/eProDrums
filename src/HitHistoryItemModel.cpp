@@ -126,6 +126,8 @@ QVariant HitHistoryItemModel::data(const QModelIndex& index, int role) const
 
 					switch (row.result.result)
 					{
+					case HitFilter::IGNORED_MINIMUM_VELOCITY:
+						return tr("Ignored (minimum velocity)");
 					case HitFilter::IGNORED_MASK_TIME:
 						return tr("Ignored (mask time)");
 					case HitFilter::IGNORED_RETRIG:

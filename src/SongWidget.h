@@ -1,0 +1,149 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+
+#pragma once
+
+#include "SongReport.h"
+
+#include <QtWidgets/QWidget>
+
+class MidiMessage;
+class QGridLayout;
+class QLabel;
+class QToolButton;
+class QTreeWidget;
+class QVBoxLayout;
+
+/**
+ * Percentages of the last times that this song was played, the last one is green.
+ */
+class SongAttemptsView : public QWidget
+{
+	Q_OBJECT
+
+public:
+	explicit SongAttemptsView(QWidget* pParent=nullptr);
+
+	void setAttempts(const std::vector<SongResult::Attempt>& attempts);
+
+	QSize sizeHint() const override;
+	QSize minimumSizeHint() const override;
+
+protected:
+	void paintEvent(QPaintEvent*) override;
+
+private:
+	std::vector<SongResult::Attempt> _attempts;
+};
+
+/**
+ * From the beginning to the end of the song: early or late, missed notes and extra hits.
+ */
+class SongCurveView : public QWidget
+{
+	Q_OBJECT
+
+public:
+	explicit SongCurveView(QWidget* pParent=nullptr);
+
+	void setReport(const SongReport& report);
+
+	/// @return Text of the tooltip, empty if there is nothing here
+	QString getText(const QPoint& position) const;
+
+	QSize sizeHint() const override;
+	QSize minimumSizeHint() const override;
+
+protected:
+	void paintEvent(QPaintEvent*) override;
+	bool event(QEvent* pEvent) override;
+
+private:
+	QRectF getArea() const;
+	double getX(double time) const;
+
+private:
+	SongReport	_report;
+	int			_range;	///< In ms
+};
+
+/**
+ * Report of the last song played in YARG, see SongReport.
+ */
+class SongWidget : public QWidget
+{
+	Q_OBJECT
+
+signals:
+	/// The answer is given to setReport()
+	/// @param play 0 for the last song played, 1 for the one before...
+	void signalReportRequested(int play);
+
+public:
+	explicit SongWidget(QWidget* pParent=nullptr);
+
+	/// @param play -1 if the song was just played
+	void setReport(const SongReport& report, int play);
+	const SongReport& getReport() const {return _report;}
+
+public slots:
+	/// A new song begins
+	void onSong();
+
+	void onHitIgnored(const MidiMessage& message);
+
+protected:
+	void showEvent(QShowEvent* pEvent) override;
+
+private:
+	void request(int play);
+	void updateReport();
+	QLabel* addTitle(const QString& text);
+
+private:
+	SongReport			_report;
+	int					_play;			///< Song displayed, 0 for the last one
+	int					_requestedPlay;	///< -1 if nothing is expected
+	int					_ignoredCount;	///< Hits removed since the beginning of the song
+	int					_reportIgnoredCount; ///< -1 if it is not known
+	bool				_bRequested;	///< At least once
+
+	QVBoxLayout*		_pLayout;
+	QLabel*				_pLabelSong;
+	QLabel*				_pLabelMode;
+	QToolButton*		_pButtonPrevious;
+	QToolButton*		_pButtonNext;
+	QLabel*				_pLabelPercent;
+	QLabel*				_pLabelStars;
+	QLabel*				_pLabelRecord;
+	QWidget*			_pCards;
+	std::vector<QLabel*> _values;		///< In the cards
+	QLabel*				_pLabelAdvice;
+	QLabel*				_pTitleAttempts;
+	SongAttemptsView*	_pAttempts;
+	QLabel*				_pTitleCurve;
+	SongCurveView*		_pCurve;
+	QLabel*				_pTitlePads;
+	QTreeWidget*		_pTreePads;
+	QLabel*				_pTitleParts;
+	QTreeWidget*		_pTreeParts;
+	QLabel*				_pLabelDetails;
+};

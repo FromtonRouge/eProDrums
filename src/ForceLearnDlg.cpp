@@ -255,7 +255,7 @@ void ForceLearnDlg::onHit(const MidiMessage& midiMessage)
 	{
 		return;
 	}
-	if (midiMessage.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_MASK_TIME || midiMessage.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_RETRIG)
+	if (midiMessage.isFalseHit())
 	{
 		return; // Not a real hit
 	}

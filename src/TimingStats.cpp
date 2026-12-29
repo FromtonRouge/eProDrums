@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <tuple>
 
 namespace
 {
@@ -121,6 +123,51 @@ void TimingStats::onSong()
 	{
 		clear();
 	}
+}
+
+/**
+ * With a wrong offset, the hits are compared with the wrong notes: the search begins from several offsets, and the best one is where the hits need the fewest notes.
+ */
+bool TimingStats::findSongOffset(int& rOffset) const
+{
+	const int USUAL_OFFSET = 30; // YARG sends its beats too early if it has an audio calibration
+	const int START_RANGE = 120;
+	const int START_STEP = 40;
+	const int MAX_STEPS = 10;
+	const int center = _songOffset!=0 ? _songOffset : USUAL_OFFSET;
+
+	bool bFound = false;
+	std::tuple<bool, int, int> best;
+	TimingStats stats(*this);
+	for (int start=center-START_RANGE; start<=center+START_RANGE; start+=START_STEP)
+	{
+		// Several steps: the hits too far from a note are not counted, so the first average is too small
+		stats.setSongOffset(start);
+		Report report = stats.compute();
+		for (int step=0; step<MAX_STEPS && std::lround(report.all.average)!=0; ++step)
+		{
+			stats.setSongOffset(stats._songOffset+int(std::lround(report.all.average)));
+			report = stats.compute();
+		}
+		if (report.bMetronome)
+		{
+			return false;
+		}
+		if (report.all.count<MIN_OFFSET_HITS)
+		{
+			continue;
+		}
+
+		const bool bManyMistakes = report.all.count<MIN_RATIO*(report.all.count+report.betweenCount);
+		const std::tuple<bool, int, int> value(bManyMistakes, report.division, std::abs(stats._songOffset-center));
+		if (!bFound || value<best)
+		{
+			bFound = true;
+			best = value;
+			rOffset = stats._songOffset;
+		}
+	}
+	return bFound;
 }
 
 std::vector<TimingStats::Position> TimingStats::getPositions() const

@@ -51,7 +51,6 @@ public:
 	virtual void draw(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap&, const QRectF& canvasRect) const
 	{
 		const QColor color(255, 150, 60);
-		const int MARGIN = 4;
 
 		pPainter->save();
 		if (_curve._bSectionsVisible)
@@ -62,7 +61,19 @@ public:
 		{
 			drawRhythms(pPainter, xMap, canvasRect);
 		}
-		for (const Song& song : songs)
+		drawSongs(pPainter, xMap, canvasRect, songs, QChar(0x266A), color);
+		drawSongs(pPainter, xMap, canvasRect, results, QChar(0x2605), QColor(120, 220, 130));
+		pPainter->restore();
+	}
+
+	std::vector<Song> songs;
+	std::vector<Song> results;	///< The name is the text of the result
+
+private:
+	void drawSongs(QPainter* pPainter, const QwtScaleMap& xMap, const QRectF& canvasRect, const std::vector<Song>& items, QChar icon, const QColor& color) const
+	{
+		const int MARGIN = 4;
+		for (const Song& song : items)
 		{
 			const double x = qRound(xMap.transform(song.time));
 			if (x<canvasRect.left() || x>canvasRect.right())
@@ -74,7 +85,7 @@ public:
 			pPainter->drawLine(QPointF(x, canvasRect.top()), QPointF(x, canvasRect.bottom()));
 
 			// On the left of the line if there is not enough space on the right
-			const QString text = QChar(0x266A)+QString(" ")+song.name;
+			const QString text = icon+QString(" ")+song.name;
 			const QFontMetrics metrics(pPainter->font());
 			QRectF rect(x+1, canvasRect.top()+2, metrics.horizontalAdvance(text)+2*MARGIN, metrics.height()+MARGIN);
 			if (rect.right()>canvasRect.right() && x-1-rect.width()>=canvasRect.left())
@@ -85,12 +96,8 @@ public:
 			pPainter->setPen(color);
 			pPainter->drawText(rect, Qt::AlignCenter, text);
 		}
-		pPainter->restore();
 	}
 
-	std::vector<Song> songs;
-
-private:
 	/**
 	 * On the right of the number of the measure, over the lanes: a crash is often played with the first beat.
 	 */
@@ -208,6 +215,21 @@ void BeatCurve::addSong(int time, const QString& name)
 	_pSongLayer->songs.push_back(SongLayer::Song{time, name.isEmpty() ? QObject::tr("New song") : name});
 }
 
+void BeatCurve::addResult(int time, const QString& text)
+{
+	_pSongLayer->results.push_back(SongLayer::Song{time, text});
+}
+
+int BeatCurve::getResultCount() const
+{
+	return int(_pSongLayer->results.size());
+}
+
+QString BeatCurve::getResult(int index) const
+{
+	return _pSongLayer->results[index].name;
+}
+
 void BeatCurve::addRhythm(int time, const SongRhythm& rhythm)
 {
 	std::vector<std::pair<int, SongRhythm>>::iterator it = _rhythms.end();
@@ -294,6 +316,7 @@ QString BeatCurve::getSongName(int index) const
 void BeatCurve::clear()
 {
 	_pSongLayer->songs.clear();
+	_pSongLayer->results.clear();
 	_numbers.clear();
 	_rhythms.clear();
 	_sections.clear();

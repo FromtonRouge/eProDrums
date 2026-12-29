@@ -20,12 +20,17 @@
 // ============================================================ 
 #pragma once
 
+#include "SongReport.h"
+#include "SongResult.h"
 #include "SongTempo.h"
 
 #include <QtCore/QByteArray>
+#include <QtCore/QDateTime>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtNetwork/QHostAddress>
+
+#include <functional>
 
 class QUdpSocket;
 
@@ -60,6 +65,13 @@ signals:
 	/// @param rhythm Exact rhythm of this measure. Not valid when a song starts
 	void signalMeasure(const SongRhythm& rhythm);
 
+	/// The song was played until its end, YARG displays the score
+	void signalResult(const SongResult& result);
+
+	/// What to know about a song, later than its result
+	/// @param play -1 for the song which is finished, otherwise the one given to requestReport()
+	void signalReport(const SongReport& report, int play);
+
 public:
 	/// Where to listen, only changed by the tests
 	static QHostAddress	listenAddress;
@@ -72,6 +84,7 @@ public:
 	{
 		bool	bFound;	///< The file exists, it is empty in the menus of YARG
 		QString	name;	///< "Name - Artist" of the current song, empty if there is none
+		QString	path;	///< Folder of the song, empty if it is not known
 	};
 
 	/// Can be slow with a shared folder of another computer
@@ -102,6 +115,22 @@ public slots:
 	/// Signal the current song again, if any
 	void repeatSong();
 
+	/**
+	 * Read one of the songs already played, even if YARG is not running now. See signalReport().
+	 * @param play 0 for the last one, 1 for the one before...
+	 */
+	void requestReport(int play);
+
+public:
+	/// The answer is only given to the function
+	void requestReport(int play, const std::function<void(const SongReport&)>& answer);
+
+	/// Last song played until its end, not valid if there is none since eProDrums is started
+	const SongResult& getLastResult() const {return _lastResult;}
+
+	/// Report of the last song, not valid if there is none since eProDrums is started
+	const SongReport& getLastReport() const {return _lastReport;}
+
 private slots:
 	void onReadyRead();
 
@@ -109,6 +138,13 @@ private:
 	bool isLocal(const QHostAddress& sender);
 	bool isSource(const QHostAddress& sender, qint64 time);
 	void finishSong(int request, const QString& name);
+
+	/// @return Folders where YARG writes the name of the song and the result
+	QStringList getDirectories();
+
+	/// In another thread
+	void readResult();
+	void readReport(const SongResult& result);
 
 private:
 	QUdpSocket*					_pSocket;
@@ -120,6 +156,11 @@ private:
 	QString						_directory;
 	int							_songRequest;	///< Number of the last name to read, the older ones are ignored
 	int							_section;		///< Last value received
+	QDateTime					_songDate;		///< Beginning of the last song, its result is written after
+	SongResult					_lastResult;
+	SongReport					_lastReport;
+	QString						_songPath;		///< Folder of the last song, if it is known
 	bool						_bSong;			///< A song is playing or paused
+	bool						_bResultExpected;	///< The song is not stopped by the user until now
 	bool						_bVersionLogged;
 };

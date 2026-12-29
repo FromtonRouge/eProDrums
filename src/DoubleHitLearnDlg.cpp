@@ -332,6 +332,10 @@ void DoubleHitLearnDlg::onMidiIn(const MidiMessage& midiMessage)
 		}
 		return;
 	}
+	if (velocity<_triggers[_trigger].minimumVelocity)
+	{
+		return; // Already corrected
+	}
 	_lastTime = time;
 	_otherTrigger.clear();
 

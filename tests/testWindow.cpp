@@ -21,9 +21,12 @@
 
 #include "CommandLine.h"
 #include "Test.h"
+#include "YargReplay.h"
+#include "YargScores.h"
 #include "Bench.h"
 #include "BeatCurve.h"
 #include "DoubleHitLearnDlg.h"
+#include "MinimumVelocityLearnDlg.h"
 #include "ForceLearnDlg.h"
 #include "LearnScore.h"
 #include "HiHatLearnDrummer.h"
@@ -58,12 +61,14 @@
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
+#include "SongWidget.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
 #include "Lilypond.h"
 #include "LilypondDlg.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
+#include "SongResult.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
@@ -679,9 +684,20 @@ TEST(window, "the songs and beats of YARG in the graph, also in a replay")
 	CHECK_EQUAL(pBeats->getOffset(), -30); // The recorded times do not change
 	CHECK_EQUAL(QSettings().value("BeatOffset").toInt(), -30);
 
+	SongResult songResult;
+	songResult.song = "My Song - My Band";
+	songResult.percent = 97;
+	songResult.rightCount = 97;
+	songResult.noteCount = 100;
+	emit const_cast<YargListener*>(pListener)->signalResult(songResult);
+	CHECK_EQUAL(pBeats->getResultCount(), 1);
+	CHECK_EQUAL(bench.pWindow->statusBar()->currentMessage().toStdString(), std::string("My Song - My Band: 97 %, 97 of 100 notes"));
+
 	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
 	CHECK_EQUAL(pBeats->getSongCount(), 1);
 	CHECK_EQUAL(pBeats->getSongName(0).toStdString(), std::string("My Song - My Band"));
+	CHECK_EQUAL(pBeats->getResultCount(), 1);
+	CHECK_EQUAL(pBeats->getResult(0).toStdString(), std::string("97 %, 97 of 100 notes")); // Not enough hits for the timing
 	CHECK_EQUAL(bench.getCurveSize("Snare"), 2);
 	CHECK_EQUAL(bench.getCurveSize(BEATS), 2);
 	CHECK_EQUAL(bench.getCurve(BEATS)->sample(0).x(), first);
@@ -2602,6 +2618,31 @@ TEST(graphwindow, "the learned double hits change the selected trigger")
 		CHECK_EQUAL(pModel->getTriggers()[row].retrigLevel, 0);
 		learn("pushButtonApply", [&]() {emit pTable->learnRequested();}); // Same thing with the menu
 		CHECK_EQUAL(count, 2);
+		const auto learnMinimum = [&](const char* szLastButton, const std::function<void()>& open)
+		{
+			QTimer::singleShot(50, [&]()
+			{
+				if (MinimumVelocityLearnDlg* pLearn = qobject_cast<MinimumVelocityLearnDlg*>(QApplication::activeModalWidget()))
+				{
+					++count;
+					pLearn->findChild<QPushButton*>("pushButtonStart")->click();
+					QMetaObject::invokeMethod(pLearn, "onCountEnd");
+					pDialog->forwardMidiIn(MidiMessage(200000, 0x99, inputNote(Pad::TOM1), 100));
+					pLearn->findChild<QPushButton*>("pushButtonNext")->click();
+					QMetaObject::invokeMethod(pLearn, "onCountEnd");
+					pDialog->forwardMidiIn(MidiMessage(201000, 0x99, inputNote(Pad::TOM1), 10));
+					pLearn->findChild<QPushButton*>("pushButtonNext")->click();
+					pLearn->findChild<QPushButton*>(szLastButton)->click();
+				}
+			});
+			open();
+		};
+		CHECK(pDialog->findChild<QPushButton*>("pushButtonLearnMinimum")->isEnabled());
+		learnMinimum("pushButtonCancel", [&]() {pDialog->findChild<QPushButton*>("pushButtonLearnMinimum")->click();});
+		CHECK_EQUAL(pModel->getTriggers()[row].minimumVelocity, 0);
+		learnMinimum("pushButtonApply", [&]() {emit pTable->learnMinimumRequested();});
+		CHECK_EQUAL(count, 4);
+		CHECK_EQUAL(pModel->getTriggers()[row].minimumVelocity, 20);
 		const Trigger& trigger = pModel->getTriggers()[row];
 		CHECK(trigger.retrigLevel>=25 && trigger.retrigWindow>=50 && trigger.maskTime==0);
 		for (const Trigger& other : pModel->getTriggers())
@@ -3136,6 +3177,14 @@ TEST(window, "the settings go back to the last hits, and are saved in their file
 		TriggerConfig config;
 		CHECK(config.load(settings.getTriggersConfigFile()).isEmpty());
 		CHECK_EQUAL(config.triggers[1].maskTime, 33);
+		pTriggers->setMinimumVelocity(1, 21);
+		CHECK(pSaveTriggers->isEnabled());
+		QSpinBox* pMinimum = qobject_cast<QSpinBox*>(pDialog->findChild<TriggerTableView*>()->indexWidget(pTriggers->index(1, TriggerItemModel::COLUMN_MINIMUM_VELOCITY)));
+		CHECK(pMinimum && pMinimum->value()==21);
+		pMinimum->setValue(22);
+		pSaveTriggers->click();
+		CHECK(config.load(settings.getTriggersConfigFile()).isEmpty());
+		CHECK_EQUAL(config.triggers[1].minimumVelocity, 22);
 
 		QAbstractItemModel* pPads = pDialog->findChild<QTableView*>("tableViewDrumKit")->model();
 		const QModelIndex index = pPads->index(3, 1);
@@ -4246,7 +4295,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 37);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 38);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4425,6 +4474,180 @@ namespace
 		QString		error;
 		McpClient	client;
 	};
+}
+
+/**
+ * Two songs are in the scores of YARG: the last one has all its files, YARG has not saved the replay of the other one.
+ */
+TEST(window, "report of the songs in the tab Song")
+{
+	const QTemporaryDir dir;
+	const QString song = QString(TEST_SONGS_DIR)+"/chart";
+	const QString replayPath = song+"/prodrums-expertplus-1.replay";
+	YargReplay replay;
+	CHECK(YargReplay::read(replayPath, replay));
+	const YargReplay::Player& player = replay.players[0];
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	SongWidget* pWidget = bench.pWindow->findChild<SongWidget*>();
+	QLabel* pSong = pWidget->findChild<QLabel*>("labelSongName");
+	QLabel* pDetails = pWidget->findChild<QLabel*>("labelSongDetails");
+	const auto waitReport = [&](const QString& text)
+	{
+		for (int i=0; i<100 && !pSong->text().contains(text); ++i)
+		{
+			bench.wait(20);
+		}
+		CHECK_EQUAL(pSong->text().toStdString(), text.toStdString());
+		bench.wait(20);
+	};
+
+	// The files of YARG are not read before the tab is used
+	bench.wait(50);
+	CHECK(!pWidget->getReport().isValid());
+	CHECK(bench.refuse("get_song_report").contains("no such song"));
+	CHECK(bench.refuse("get_song_report", QJsonObject{{"play", -1}}).contains("0 or more"));
+	bench.use("show_view", QJsonObject{{"tab", "song"}});
+	waitReport("No song yet");
+	CHECK(pDetails->text().startsWith("Play a song in YARG"));
+	CHECK(pWidget->findChild<QTreeWidget*>("treeSongPads")->isHidden());
+
+	Scores scores(dir.filePath("nightly"), true);
+	const QDateTime now = QDateTime::currentDateTime();
+	scores.addSong(now.addSecs(-900), "Lost", song, "", "21, 5, 500, 6, 98, 2, 0, 0, 0.98");
+	scores.addSong(now.addSecs(-60), "Mine", song, replayPath, QString("21, 5, %1, 3, %2, %3, 0, 0, 0.99").arg(player.score).arg(player.rightCount).arg(player.noteCount-player.rightCount));
+	QFile settings(dir.filePath("nightly/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{TEST_SONGS_DIR}}}).toJson());
+	settings.close();
+
+	const QJsonObject report = bench.use("get_song_report");
+	CHECK(report["detailed"].toBool());
+	CHECK_EQUAL(report["right_notes"].toInt(), player.rightCount);
+	CHECK_EQUAL(report["longest_streak"].toInt(), player.longestStreak);
+	CHECK_EQUAL(report["attempts"].toArray().size(), 2);
+	CHECK_EQUAL(report["previous_best_percent"].toDouble(), 98.);
+	CHECK(!report["hardest_bars"].toArray().isEmpty());
+	const QJsonObject lost = bench.use("get_song_report", QJsonObject{{"play", 1}});
+	CHECK_EQUAL(lost["song"].toString().toStdString(), std::string("Lost - Band"));
+	CHECK(lost["why_not_detailed"].toString().contains("not saved a replay"));
+
+	// At the end of the song the tab changes alone
+	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	pListener->requestReport(0, [pListener](const SongReport& report) {emit pListener->signalReport(report, -1);});
+	waitReport("Mine - Band");
+	const auto getText = [&](const char* szName) {return pWidget->findChild<QLabel*>(szName)->text();};
+	CHECK_EQUAL(getText("labelSongNotes").toStdString(), QString("%1 / %2").arg(player.rightCount).arg(player.noteCount).toStdString());
+	CHECK_EQUAL(getText("labelSongExtraHits").toInt(), player.extraHitCount);
+	CHECK_EQUAL(getText("labelSongStreak").toInt(), player.longestStreak);
+	CHECK(getText("labelSongRegularity").contains("ms"));
+	CHECK(getText("labelSongRecord").contains("New record"));
+	CHECK(getText("labelSongMode").startsWith("Pro Drums Expert+"));
+	CHECK(getText("labelSongAdvice").contains("To work on"));
+	CHECK(pDetails->isHidden());
+	const QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
+	CHECK_EQUAL(pPads->topLevelItemCount(), report["pads"].toArray().size());
+	CHECK(pPads->isVisible() && pPads->verticalScrollBar()->maximum()==0);
+	const SongCurveView* pCurve = pWidget->findChild<SongCurveView*>("songCurve");
+	QStringList texts;
+	for (int x=0; x<pCurve->width(); ++x)
+	{
+		texts << pCurve->getText(QPoint(x, 20));
+	}
+	CHECK(texts.join("|").contains("missed note, "));
+	CHECK(texts.join("|").contains("extra hit, "));
+	CHECK(pCurve->getText(QPoint(-50, 20)).isEmpty());
+
+	// The previous songs
+	QToolButton* pPrevious = pWidget->findChild<QToolButton*>("toolButtonPreviousSong");
+	QToolButton* pNext = pWidget->findChild<QToolButton*>("toolButtonNextSong");
+	CHECK(pPrevious->isEnabled() && !pNext->isEnabled());
+	pPrevious->click();
+	waitReport("Lost - Band");
+	CHECK(pCurve->isHidden() && pPads->isHidden());
+	CHECK(pDetails->text().contains("not saved a replay"));
+	CHECK_EQUAL(getText("labelSongStreak").toStdString(), std::string("?"));
+	pPrevious->click();
+	for (int i=0; i<100 && pPrevious->isEnabled(); ++i)
+	{
+		bench.wait(20);
+	}
+	CHECK(!pPrevious->isEnabled());
+	CHECK_EQUAL(pSong->text().toStdString(), std::string("Lost - Band"));
+	pNext->click();
+	waitReport("Mine - Band");
+	CHECK(pCurve->isVisible());
+	bench.use("take_screenshot", QJsonObject{{"part", "song"}});
+}
+
+TEST(window, "the timing at the end of a song")
+{
+	SongResult result;
+	result.rightCount = result.noteCount = 10;
+	result.percent = 100;
+	QTemporaryDir dir;
+	const QString path = dir.filePath("song.csv");
+	const auto write = [&](int hitCount, int source)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n900,249,0,0,Song\n");
+		for (int i=0; i<hitCount; ++i)
+		{
+			file.write(QString("%1,%2,%3,%4\n%5,153,%6,100\n").arg(1000+i*500).arg(MidiSession::STATUS_BEAT).arg(i%4 ? MidiSession::BEAT_STRONG : MidiSession::BEAT_MEASURE).arg(source)
+					.arg(1000+i*500+(i%2 ? 10 : 30)).arg(inputNote(Pad::SNARE)).toLatin1());
+		}
+		file.write(QString("%1,%2,1,%3\n").arg(1000+hitCount*500).arg(MidiSession::STATUS_BEAT).arg(source).toLatin1());
+		file.write(QString("%1,249,1,0,%2\n").arg(2000+hitCount*500).arg(result.toString()).toUtf8());
+	};
+	ToolBench bench;
+	const BeatCurve* pBeats = static_cast<BeatCurve*>(bench.getCurve("Songs and beats (YARG)"));
+	const auto getText = [&]()
+	{
+		bench.use("open_session", QJsonObject{{"file", path}});
+		CHECK_EQUAL(pBeats->getResultCount(), 1);
+		return pBeats->getResult(0).toStdString();
+	};
+	write(40, MidiSession::SOURCE_YARG);
+	CHECK_EQUAL(getText(), std::string("100 %, 10 of 10 notes, 20 ms late, regularity \xC2\xB1 10 ms"));
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"file", path}})["timing_of_the_last_song"].toObject()["suggested_yarg_beat_offset_ms"].toInt(-1), 20);
+
+	const auto useAverage = [&]() // In the settings
+	{
+		bool bDone = false;
+		Test::isDialogExpected() = true;
+		QTimer::singleShot(50, [&]()
+		{
+			if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+			{
+				pDialog->showPage(SettingsDlg::SETTING_YARG);
+				QPushButton* pButton = pDialog->findChild<QPushButton*>("pushButtonBeatOffset");
+				CHECK(pButton->isVisible());
+				pButton->click();
+				CHECK_EQUAL(pDialog->findChild<QSpinBox*>("spinBoxBeatOffset")->value(), pBeats->getOffset());
+				bDone = true;
+				pDialog->reject();
+			}
+		});
+		bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+		Test::isDialogExpected() = false;
+		CHECK(bDone);
+	};
+	CHECK_EQUAL(pBeats->getOffset(), 0);
+	useAverage();
+	CHECK_EQUAL(pBeats->getOffset(), 20);
+	CHECK_EQUAL(int(std::lround(bench.pWindow->findChild<TimingWidget*>()->getReport().all.average)), 0);
+	useAverage();
+	CHECK_EQUAL(pBeats->getOffset(), 20);
+
+	write(10, MidiSession::SOURCE_YARG);
+	CHECK_EQUAL(getText(), std::string("100 %, 10 of 10 notes"));
+	useAverage(); // Not enough hits
+	CHECK_EQUAL(pBeats->getOffset(), 20);
+	write(40, MidiSession::SOURCE_METRONOME);
+	CHECK_EQUAL(getText(), std::string("100 %, 10 of 10 notes"));
+	useAverage();
+	CHECK_EQUAL(pBeats->getOffset(), 20);
 }
 
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
@@ -4631,6 +4854,12 @@ TEST(mcp, "a session is read and tried with other settings")
 			write(1040+i*500, 0x99, inputNote(Pad::SNARE), 20); // Double hit
 			write(1100+i*500, 0x99, 56, 80); // Not in the drum kit
 		}
+		SongResult result;
+		result.percent = 90;
+		result.rightCount = 9;
+		result.noteCount = 10;
+		result.extraHitCount = 2;
+		file.write("7000,249,0,0,Song\n7100,249,1,0,"+result.toString().toUtf8()+"\n7200,249,1,0,damaged\n");
 	}
 	ToolBench bench;
 	QSettings().setValue("RecordingDir", recordings.path());
@@ -4646,6 +4875,9 @@ TEST(mcp, "a session is read and tried with other settings")
 	CHECK_EQUAL(summary["pads"]["Hi-hat"]["sent"].toInt(), 10);
 	CHECK_EQUAL(summary["unknown_notes"]["56"].toInt(), 10);
 	CHECK_EQUAL(summary["hits_for_each_10_s"][0].toInt(), 40);
+	CHECK_EQUAL(summary["songs_and_sections"].toArray().size(), 2);
+	CHECK_EQUAL(summary["songs_and_sections"][0]["song"].toString().toStdString(), "Song");
+	CHECK_EQUAL(summary["songs_and_sections"][1]["result"]["extra_hits"].toInt(), 2);
 	const QJsonArray cowbell({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}, {"notes", QJsonArray({QJsonObject{{"note", 56}}})}}});
 	CHECK_EQUAL(bench.use("try_on_session", QJsonObject{{"file", "evening.csv"}, {"triggers", cowbell}})["changed_count"].toInt(), 10);
 	const QJsonArray hits = bench.use("read_session", QJsonObject{{"file", path}, {"content", "hits"}, {"pad", "Hi-hat"}, {"from_ms", 2000}, {"to_ms", 3000}})["hits"].toArray();
@@ -4705,6 +4937,9 @@ TEST(mcp, "a session is read and tried with other settings")
 	CHECK_EQUAL(masks["scan"][2]["sent"].toInt(), 20);
 	CHECK_EQUAL(masks["scan"][2]["changed"]["Snare: Snare -> removed (mask time)"].toInt(), 10);
 	CHECK_EQUAL(bench.use("try_on_session", scan("buffer_ms", QJsonArray({0, 30})))["scan"].toArray().size(), 2);
+	const QJsonObject minimums = bench.use("try_on_session", scan("minimum_velocity", QJsonArray({0, 20, 21}), QJsonObject{{"scan_trigger", snare}}));
+	CHECK_EQUAL(minimums["scan"][1]["changed_count"].toInt(), 0);
+	CHECK_EQUAL(minimums["scan"][2]["changed"]["Snare: Snare -> removed (minimum velocity)"].toInt(), 10);
 	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}))).contains("scan_trigger"));
 	CHECK(bench.refuse("try_on_session", scan("buffer_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", snare}})).contains("mask_time_ms"));
 	CHECK(bench.refuse("try_on_session", scan("mask_time_ms", QJsonArray({10}), QJsonObject{{"scan_trigger", "Unknown"}})).contains("Unknown"));
@@ -4966,7 +5201,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 37);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 38);
 	}
 }
 
@@ -5444,8 +5679,19 @@ TEST(mcpevents, "the assistant receives the events")
 	ToolBench bench;
 	McpServer& rServer = bench.rExercises.getServer();
 	ModernClient client(rServer.getAddress());
+	{
+		SongResult result;
+		result.noteCount = 10;
+		result.rightCount = 9;
+		const int last = bench.use("wait_for", QJsonObject{{"timeout_s", 0}})["last_event"].toInt();
+		CHECK(!bench.use("get_state").contains("last_result_in_yarg"));
+		emit bench.pWindow->findChild<YargListener*>()->signalResult(result);
+		const QJsonArray events = bench.use("wait_for", QJsonObject{{"after", last}, {"events", QJsonArray({"song_result"})}, {"timeout_s", 0}})["events"].toArray();
+		CHECK_EQUAL(events.size(), 1);
+		CHECK_EQUAL(events[0]["right_notes"].toInt(), 9);
+	}
 	const QJsonArray types = client.call("events/list")["result"]["events"].toArray();
-	CHECK_EQUAL(types.size(), 4);
+	CHECK_EQUAL(types.size(), 5);
 	for (const QJsonValue& type : types)
 	{
 		CHECK(type["delivery"].toArray()==QJsonArray({"push", "poll"}));
@@ -5677,6 +5923,17 @@ TEST(export, "the last sessions and results are selected")
 	writeFile(getPath(saved, "ouverture.csv"), createSession(3, "Still Into You"), now.addSecs(-60)); // Same as the first one
 	writeFile(getPath(saved, "auto-20261228-210000.csv"), createSession(7), now.addSecs(-7200)); // Same name
 	writeFile(getPath(saved, "accounts.csv"), "date,amount\n1,2\n", now);
+	SongResult songResult;
+	songResult.percent = 96;
+	songResult.rightCount = 96;
+	songResult.noteCount = 100;
+	const QByteArray first = "2500,249,1,0,"+songResult.toString().toUtf8()+"\n2501,249,0,0,Still Into You\n";
+	songResult.percent = 100;
+	songResult.rightCount = 100;
+	songResult.song = "Alone - Band";
+	const QByteArray second = "2502,249,1,0,"+songResult.toString().toUtf8()+"\n";
+	writeFile(getPath(saved, "results.csv"), createSession(3, "Still Into You")+first+second, now.addSecs(-30));
+	writeFile(getPath(saved, "unnamed.csv"), createSession(3)+second, now.addSecs(-20));
 	const QByteArray result = createResult();
 	writeFile(getPath(exercises, "old.exercise"), result, now.addDays(-3));
 	writeFile(getPath(exercises, "damaged.exercise"), "{", now);
@@ -5693,6 +5950,8 @@ TEST(export, "the last sessions and results are selected")
 	const QStringList dirs{recordings.path(), saved.path(), recordings.path(), QString()};
 	const Export::List items = Export::find(dirs, exercises.path(), {{"My: result?", result+" "}, {"Same as the file", result}}, now);
 	CHECK_EQUAL(getText(items), std::string("+Exercises/My- result-.exercise: result of an exercise\n"
+			"+Sessions/unnamed.csv: 0:01, 3 hits, Alone - Band (100 %)\n"
+			"+Sessions/results.csv: 0:01, 3 hits, Still Into You (96 %, 100 %)\n"
 			"+Sessions/ouverture.csv: 0:01, 3 hits, Still Into You\n"
 			"+Sessions/auto-20261228-210000.csv: 1:04, 130 hits\n"
 			"+Sessions/auto-20261228-210000 (2).csv: 0:03, 7 hits\n"

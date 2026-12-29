@@ -1,0 +1,636 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+
+#include "SongWidget.h"
+#include "EProPlot.h"
+#include "MidiMessage.h"
+
+#include <QtCore/QLocale>
+#include <QtGui/QHelpEvent>
+#include <QtGui/QPainter>
+#include <QtGui/QPixmap>
+#include <QtWidgets/QGridLayout>
+#include <QtWidgets/QHeaderView>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QToolButton>
+#include <QtWidgets/QToolTip>
+#include <QtWidgets/QTreeWidget>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+	const int ON_THE_BEAT(10);	// ms, green zone
+	const int MIN_RANGE(30);	// ms
+	const int GOLD_STARS(6);
+	const int STAR_COUNT(5);
+
+	const QColor COLOR_EARLY(255, 165, 60);
+	const QColor COLOR_GOOD(85, 205, 120);
+	const QColor COLOR_LATE(90, 170, 255);
+	const QColor COLOR_ATTEMPT(62, 112, 145);
+	const QColor COLOR_MISSED(255, 90, 90);
+	const QColor COLOR_EXTRA(255, 200, 70);
+	const QColor COLOR_TEXT(210, 210, 210);
+
+	/// Not a style sheet: the texts inside would keep their color when the theme changes
+	class CardFrame : public QWidget
+	{
+	public:
+		explicit CardFrame(QWidget* pParent):QWidget(pParent) {}
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter(this);
+			painter.setRenderHint(QPainter::Antialiasing);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(palette().alternateBase());
+			painter.drawRoundedRect(rect(), 5, 5);
+		}
+	};
+
+	class AdviceLabel : public QLabel
+	{
+	public:
+		explicit AdviceLabel(QWidget* pParent):QLabel(pParent)
+		{
+			setContentsMargins(9, 6, 6, 6);
+		}
+
+	protected:
+		void paintEvent(QPaintEvent* pEvent) override
+		{
+			QPainter painter(this);
+			painter.fillRect(rect(), QColor(COLOR_GOOD.red(), COLOR_GOOD.green(), COLOR_GOOD.blue(), 40));
+			painter.fillRect(QRect(0, 0, 3, height()), COLOR_GOOD);
+			painter.end();
+			QLabel::paintEvent(pEvent);
+		}
+	};
+
+	enum Card {CARD_NOTES, CARD_EXTRA, CARD_STREAK, CARD_REGULARITY, CARD_COUNT};
+
+	QString getPercentText(double percent)
+	{
+		return SongWidget::tr("%1 %").arg(QLocale().toString(std::floor(10*percent+0.001)/10, 'f', percent>=100 ? 0 : 1));
+	}
+
+	QString getTimingText(double average)
+	{
+		const int value = qRound(average);
+		return value==0 ? SongWidget::tr("On time") : value<0 ? SongWidget::tr("%1 ms early").arg(-value) : SongWidget::tr("%1 ms late").arg(value);
+	}
+
+	QString getTimeText(double time)
+	{
+		const int seconds = int(std::max(0., time));
+		return QString("%1:%2").arg(seconds/60).arg(seconds%60, 2, 10, QChar('0'));
+	}
+
+	/// The tab scrolls, not the table
+	void adjustHeight(QTreeWidget* pTree)
+	{
+		int height = pTree->header()->sizeHint().height()+2*pTree->frameWidth();
+		for (int i=0; i<pTree->topLevelItemCount(); ++i)
+		{
+			height += pTree->visualItemRect(pTree->topLevelItem(i)).height();
+		}
+		pTree->setFixedHeight(height);
+	}
+
+	QTreeWidget* createTree(const QString& name, const QStringList& headers, QWidget* pParent)
+	{
+		QTreeWidget* pTree = new QTreeWidget(pParent);
+		pTree->setObjectName(name);
+		pTree->setHeaderLabels(headers);
+		pTree->setRootIsDecorated(false);
+		pTree->setUniformRowHeights(true);
+		pTree->setSelectionMode(QAbstractItemView::NoSelection);
+		pTree->setFocusPolicy(Qt::NoFocus);
+		pTree->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		pTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		pTree->header()->setStretchLastSection(false);
+		pTree->header()->setSectionsMovable(false);
+		pTree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+		pTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+		pTree->header()->setMinimumSectionSize(30);
+		for (int column=1; column<headers.size(); ++column)
+		{
+			pTree->headerItem()->setTextAlignment(column, (column==2 ? Qt::AlignHCenter : Qt::AlignRight)|Qt::AlignVCenter);
+		}
+		return pTree;
+	}
+
+	/// Name, right notes, extra hits, average, regularity
+	QTreeWidgetItem* addRow(QTreeWidget* pTree, const QString& name, const SongReport::Group& group)
+	{
+		QTreeWidgetItem* pItem = new QTreeWidgetItem(pTree);
+		pItem->setText(0, name);
+		pItem->setToolTip(0, name);
+		pItem->setText(1, QString("%1 / %2").arg(group.rightCount).arg(group.noteCount));
+		pItem->setText(2, group.extraHitCount>0 ? QString::number(group.extraHitCount) : QString());
+		if (group.timing.count>0)
+		{
+			pItem->setText(3, getTimingText(group.timing.average));
+		}
+		if (group.timing.count>1)
+		{
+			pItem->setText(4, QString("\xC2\xB1 %1 ms").arg(qRound(group.timing.deviation)));
+		}
+		for (int column=1; column<5; ++column)
+		{
+			pItem->setTextAlignment(column, (column==2 ? Qt::AlignHCenter : Qt::AlignRight)|Qt::AlignVCenter);
+		}
+		if (group.getMissedCount()>0)
+		{
+			QFont font = pItem->font(1);
+			font.setBold(true);
+			pItem->setFont(1, font);
+		}
+		return pItem;
+	}
+}
+
+SongAttemptsView::SongAttemptsView(QWidget* pParent):QWidget(pParent)
+{
+	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void SongAttemptsView::setAttempts(const std::vector<SongResult::Attempt>& attempts)
+{
+	_attempts = attempts;
+	update();
+}
+
+QSize SongAttemptsView::sizeHint() const {return QSize(240, 90);}
+QSize SongAttemptsView::minimumSizeHint() const {return QSize(160, 90);}
+
+void SongAttemptsView::paintEvent(QPaintEvent*)
+{
+	QPainter painter(this);
+	painter.fillRect(rect(), EProPlot::COLOR_BACKGROUND);
+	if (_attempts.empty())
+	{
+		return;
+	}
+
+	// The differences are small: the bars do not begin at 0
+	double min = 100;
+	double max = 0;
+	for (const SongResult::Attempt& attempt : _attempts)
+	{
+		min = std::min(min, attempt.percent);
+		max = std::max(max, attempt.percent);
+	}
+	const double range = std::max(2., (max-min)*1.4);
+	const int textHeight = fontMetrics().height();
+	const QRectF area = QRectF(rect()).adjusted(4, textHeight+6, -4, -4);
+	const double step = area.width()/std::max<size_t>(5, _attempts.size());
+	const double left = area.center().x()-step*_attempts.size()/2;
+	for (size_t i=0; i<_attempts.size(); ++i)
+	{
+		const double height = std::max(3., area.height()*(1-(max-_attempts[i].percent)/range));
+		const double x = left+i*step;
+		const bool bLast = i+1==_attempts.size();
+		painter.fillRect(QRectF(x+step*0.15, area.bottom()-height, step*0.7, height), bLast ? COLOR_GOOD : COLOR_ATTEMPT);
+		painter.setPen(bLast ? QColor(Qt::white) : COLOR_TEXT);
+		const double value = std::floor(10*_attempts[i].percent+0.001)/10;
+		painter.drawText(QRectF(x, area.bottom()-height-textHeight-2, step, textHeight), Qt::AlignCenter, QLocale().toString(value, 'f', value>=100 ? 0 : 1));
+	}
+}
+
+SongCurveView::SongCurveView(QWidget* pParent):QWidget(pParent),
+	_range(MIN_RANGE)
+{
+	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void SongCurveView::setReport(const SongReport& report)
+{
+	_report = report;
+	double max = 0;
+	for (const SongReport::Point& point : _report.points)
+	{
+		max = std::max(max, std::abs(point.timing.average));
+	}
+	_range = std::max(MIN_RANGE, int(std::ceil(max*1.6/10))*10);
+	update();
+}
+
+QSize SongCurveView::sizeHint() const {return QSize(240, 140);}
+QSize SongCurveView::minimumSizeHint() const {return QSize(160, 140);}
+
+QRectF SongCurveView::getArea() const
+{
+	return QRectF(rect()).adjusted(10, 6, -10, -4);
+}
+
+double SongCurveView::getX(double time) const
+{
+	const QRectF& area = getArea();
+	return area.left()+area.width()*std::max(0., std::min(1., time/std::max(1., _report.length)));
+}
+
+/**
+ * The curve is at the top. The errors are below: one line for the missed notes and one line for the extra hits.
+ */
+void SongCurveView::paintEvent(QPaintEvent*)
+{
+	QPainter painter(this);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.fillRect(rect(), EProPlot::COLOR_BACKGROUND);
+
+	const QRectF area = getArea();
+	const int textHeight = fontMetrics().height();
+	const double errorHeight = 12;
+	const QRectF curve = area.adjusted(0, 0, 0, -textHeight-2*errorHeight-8);
+	const double scale = curve.height()/2/_range;
+	const double center = curve.center().y();
+
+	painter.fillRect(QRectF(curve.left(), center-ON_THE_BEAT*scale, curve.width(), 2*ON_THE_BEAT*scale), QColor(32, 58, 45));
+	painter.setPen(QColor(200, 200, 200));
+	painter.drawLine(QPointF(curve.left(), center), QPointF(curve.right(), center));
+
+	// Late at the top
+	QPolygonF line;
+	for (const SongReport::Point& point : _report.points)
+	{
+		line << QPointF(getX(point.time), center-point.timing.average*scale);
+	}
+	painter.setPen(QPen(COLOR_LATE, 2));
+	painter.drawPolyline(line);
+	painter.setPen(Qt::NoPen);
+	for (size_t i=0; i<_report.points.size(); ++i)
+	{
+		const double average = _report.points[i].timing.average;
+		painter.setBrush(std::abs(average)<=ON_THE_BEAT ? COLOR_GOOD : average<0 ? COLOR_EARLY : COLOR_LATE);
+		painter.drawEllipse(line[int(i)], 3.5, 3.5);
+	}
+	painter.setPen(COLOR_LATE);
+	painter.drawText(curve, Qt::AlignLeft|Qt::AlignTop, tr("Late"));
+	painter.setPen(COLOR_EARLY);
+	painter.drawText(curve, Qt::AlignLeft|Qt::AlignBottom, tr("Early"));
+	painter.setPen(COLOR_TEXT);
+	painter.drawText(curve, Qt::AlignRight|Qt::AlignTop, tr("+%1 ms").arg(_range));
+	painter.drawText(curve, Qt::AlignRight|Qt::AlignBottom, tr("-%1 ms").arg(_range));
+
+	const double missedTop = curve.bottom()+4;
+	const double extraTop = missedTop+errorHeight+2;
+	painter.setPen(Qt::NoPen);
+	painter.setRenderHint(QPainter::Antialiasing, false);
+	painter.fillRect(QRectF(area.left(), missedTop, area.width(), errorHeight), QColor(40, 45, 51));
+	painter.fillRect(QRectF(area.left(), extraTop, area.width(), errorHeight), QColor(40, 45, 51));
+	for (const SongReport::Error& error : _report.errors)
+	{
+		painter.fillRect(QRectF(getX(error.time)-1, error.bExtraHit ? extraTop : missedTop, 2, errorHeight), error.bExtraHit ? COLOR_EXTRA : COLOR_MISSED);
+	}
+
+	const QRectF bottom(area.left(), area.bottom()-textHeight, area.width(), textHeight);
+	const QString missed = tr("Missed notes");
+	painter.setPen(COLOR_MISSED);
+	painter.drawText(bottom, Qt::AlignLeft|Qt::AlignVCenter, missed);
+	painter.setPen(COLOR_EXTRA);
+	painter.drawText(bottom.adjusted(fontMetrics().horizontalAdvance(missed+"   "), 0, 0, 0), Qt::AlignLeft|Qt::AlignVCenter, tr("Extra hits"));
+	painter.setPen(COLOR_TEXT);
+	painter.drawText(bottom, Qt::AlignRight|Qt::AlignVCenter, getTimeText(_report.length));
+}
+
+QString SongCurveView::getText(const QPoint& position) const
+{
+	const int DISTANCE = 4; // Pixels
+	const QRectF& area = getArea();
+	if (!_report.bDetailed || !area.adjusted(-DISTANCE, 0, DISTANCE, 0).contains(position))
+	{
+		return QString();
+	}
+	const double time = _report.length*std::max(0., std::min(1., (position.x()-area.left())/area.width()));
+	QStringList lines;
+	QString name;
+	for (const SongReport::Part& part : _report.parts)
+	{
+		name = part.start<=time ? part.name : name;
+	}
+	lines << (name.isEmpty() ? getTimeText(time) : tr("%1, %2").arg(getTimeText(time), name));
+
+	const int MAX_LINES = 8;
+	for (const SongReport::Error& error : _report.errors)
+	{
+		if (std::abs(getX(error.time)-position.x())<=DISTANCE && lines.size()<MAX_LINES)
+		{
+			lines << (error.bExtraHit ? tr("Bar %1: extra hit, %2") : tr("Bar %1: missed note, %2")).arg(error.bar).arg(_report.getPadName(error.pad).toLower());
+		}
+	}
+	return lines.join('\n');
+}
+
+bool SongCurveView::event(QEvent* pEvent)
+{
+	if (pEvent->type()==QEvent::ToolTip)
+	{
+		QHelpEvent* pHelpEvent = static_cast<QHelpEvent*>(pEvent);
+		QToolTip::showText(pHelpEvent->globalPos(), getText(pHelpEvent->pos()), this);
+		return true;
+	}
+	return QWidget::event(pEvent);
+}
+
+SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
+	_play(0),
+	_requestedPlay(-1),
+	_ignoredCount(0),
+	_reportIgnoredCount(-1),
+	_bRequested(false),
+	_pLayout(new QVBoxLayout(this))
+{
+	const auto setFont = [](QLabel* pLabel, double size, bool bBold)
+	{
+		QFont font = pLabel->font();
+		font.setPointSizeF(font.pointSizeF()*size);
+		font.setBold(bBold);
+		pLabel->setFont(font);
+	};
+
+	// Name of the song
+	_pLabelSong = new QLabel(this);
+	_pLabelSong->setObjectName("labelSongName");
+	_pLabelSong->setWordWrap(true);
+	_pLabelSong->setTextFormat(Qt::PlainText);
+	setFont(_pLabelSong, 1.2, true);
+	const auto createButton = [this](const QString& name, Qt::ArrowType arrow, const QString& toolTip)
+	{
+		QToolButton* pButton = new QToolButton(this);
+		pButton->setObjectName(name);
+		pButton->setArrowType(arrow);
+		pButton->setAutoRaise(true);
+		pButton->setToolTip(toolTip);
+		return pButton;
+	};
+	_pButtonPrevious = createButton("toolButtonPreviousSong", Qt::LeftArrow, tr("Song played before this one"));
+	_pButtonNext = createButton("toolButtonNextSong", Qt::RightArrow, tr("Song played after this one"));
+	connect(_pButtonPrevious, &QToolButton::clicked, this, [this]() {request(_play+1);});
+	connect(_pButtonNext, &QToolButton::clicked, this, [this]() {request(_play-1);});
+	QHBoxLayout* pLayoutSong = new QHBoxLayout();
+	pLayoutSong->addWidget(_pLabelSong, 1);
+	pLayoutSong->addWidget(_pButtonPrevious, 0, Qt::AlignTop);
+	pLayoutSong->addWidget(_pButtonNext, 0, Qt::AlignTop);
+	_pLayout->addLayout(pLayoutSong);
+	_pLabelMode = new QLabel(this);
+	_pLabelMode->setObjectName("labelSongMode");
+	_pLabelMode->setWordWrap(true);
+	_pLayout->addWidget(_pLabelMode);
+
+	// Result
+	_pLabelPercent = new QLabel(this);
+	_pLabelPercent->setObjectName("labelSongPercent");
+	setFont(_pLabelPercent, 2.4, true);
+	_pLabelStars = new QLabel(this);
+	_pLabelStars->setObjectName("labelSongStars");
+	setFont(_pLabelStars, 1.5, false);
+	_pLabelRecord = new QLabel(this);
+	_pLabelRecord->setObjectName("labelSongRecord");
+	_pLabelRecord->setWordWrap(true);
+	QHBoxLayout* pLayoutResult = new QHBoxLayout();
+	pLayoutResult->addWidget(_pLabelPercent);
+	pLayoutResult->addWidget(_pLabelStars);
+	pLayoutResult->addWidget(_pLabelRecord, 1);
+	_pLayout->addLayout(pLayoutResult);
+
+	_pCards = new QWidget(this);
+	QGridLayout* pLayoutCards = new QGridLayout(_pCards);
+	pLayoutCards->setContentsMargins(0, 0, 0, 0);
+	const QStringList names = {tr("Right notes"), tr("Extra hits"), tr("Longest streak"), tr("Regularity")};
+	const QStringList toolTips = {tr("Hits which have their note"), tr("Hits without a note: they break the streak"), tr("Greatest count of right notes in a row"),
+		tr("About two thirds of the hits are within this distance of your average. The smaller it is, the more regular you are")};
+	const QStringList objectNames = {"labelSongNotes", "labelSongExtraHits", "labelSongStreak", "labelSongRegularity"};
+	for (int i=0; i<CARD_COUNT; ++i)
+	{
+		QWidget* pFrame = new CardFrame(_pCards);
+		pFrame->setToolTip(toolTips[i]);
+		QVBoxLayout* pLayoutCard = new QVBoxLayout(pFrame);
+		pLayoutCard->setContentsMargins(8, 5, 8, 5);
+		pLayoutCard->setSpacing(1);
+		pLayoutCard->addWidget(new QLabel(names[i], pFrame));
+		QLabel* pValue = new QLabel(pFrame);
+		pValue->setObjectName(objectNames[i]);
+		setFont(pValue, 1.25, true);
+		pLayoutCard->addWidget(pValue);
+		_values.push_back(pValue);
+		pLayoutCards->addWidget(pFrame, i/2, i%2);
+	}
+	_pLayout->addWidget(_pCards);
+
+	_pLabelAdvice = new AdviceLabel(this);
+	_pLabelAdvice->setObjectName("labelSongAdvice");
+	_pLabelAdvice->setWordWrap(true);
+	_pLabelAdvice->setTextFormat(Qt::RichText);
+	_pLayout->addWidget(_pLabelAdvice);
+
+	_pTitleCurve = addTitle(tr("Early or late, from the beginning to the end"));
+	_pCurve = new SongCurveView(this);
+	_pCurve->setObjectName("songCurve");
+	_pLayout->addWidget(_pCurve);
+
+	_pTitleAttempts = addTitle(tr("Your last attempts, in percent"));
+	_pAttempts = new SongAttemptsView(this);
+	_pAttempts->setObjectName("songAttempts");
+	_pLayout->addWidget(_pAttempts);
+
+	_pTitlePads = addTitle(tr("Pads"));
+	_pTreePads = createTree("treeSongPads", {tr("Pad"), tr("Right notes"), tr("Extra"), tr("Average"), tr("Regularity")}, this);
+	_pLayout->addWidget(_pTreePads);
+	_pTitleParts = addTitle(tr("Parts of the song"));
+	_pTreeParts = createTree("treeSongParts", {tr("Part"), tr("Right notes"), tr("Extra"), tr("Average"), tr("Regularity")}, this);
+	_pLayout->addWidget(_pTreeParts);
+
+	_pLabelDetails = new QLabel(this);
+	_pLabelDetails->setObjectName("labelSongDetails");
+	_pLabelDetails->setWordWrap(true);
+	_pLabelDetails->setTextFormat(Qt::PlainText);
+	_pLayout->addWidget(_pLabelDetails);
+	_pLayout->addStretch(1);
+	updateReport();
+}
+
+QLabel* SongWidget::addTitle(const QString& text)
+{
+	QLabel* pLabel = new QLabel(text, this);
+	QFont font = pLabel->font();
+	font.setBold(true);
+	pLabel->setFont(font);
+	pLabel->setWordWrap(true);
+	pLabel->setContentsMargins(0, 6, 0, 0);
+	_pLayout->addWidget(pLabel);
+	return pLabel;
+}
+
+void SongWidget::onSong()
+{
+	_ignoredCount = 0;
+}
+
+void SongWidget::onHitIgnored(const MidiMessage& message)
+{
+	_ignoredCount += message.isNoteOnMsg() && message.getValue()>0;
+}
+
+/**
+ * The files of YARG are only read when the user needs them.
+ */
+void SongWidget::showEvent(QShowEvent* pEvent)
+{
+	QWidget::showEvent(pEvent);
+	if (!_bRequested && !_report.isValid())
+	{
+		request(0);
+	}
+}
+
+void SongWidget::request(int play)
+{
+	_bRequested = true;
+	_requestedPlay = play;
+	updateReport();
+	emit signalReportRequested(play);
+}
+
+void SongWidget::setReport(const SongReport& report, int play)
+{
+	if (play>=0 && play!=_requestedPlay)
+	{
+		return; // Too late, another one is expected
+	}
+	_requestedPlay = -1;
+	if (play>0 && !report.isValid())
+	{
+		_pButtonPrevious->setEnabled(false); // No older song: the same one stays displayed
+		updateReport();
+		return;
+	}
+	_report = report;
+	_play = std::max(0, play);
+	_reportIgnoredCount = play<0 ? _ignoredCount : -1;
+	_pButtonPrevious->setEnabled(true);
+	updateReport();
+}
+
+void SongWidget::updateReport()
+{
+	const SongResult& result = _report.result;
+	const bool bValid = _report.isValid();
+	const bool bDetailed = _report.bDetailed;
+	const bool bWaiting = _requestedPlay>=0;
+	for (QWidget* pWidget : std::initializer_list<QWidget*>({_pLabelMode, _pLabelPercent, _pLabelStars, _pLabelRecord, _pCards, _pButtonPrevious, _pButtonNext}))
+	{
+		pWidget->setVisible(bValid);
+	}
+	for (QWidget* pWidget : std::initializer_list<QWidget*>({_pTitleCurve, _pCurve, _pTitlePads, _pTreePads, _pTitleParts, _pTreeParts, _pLabelAdvice}))
+	{
+		pWidget->setVisible(bValid && bDetailed);
+	}
+	_pTitleAttempts->setVisible(bValid && result.attempts.size()>1);
+	_pAttempts->setVisible(bValid && result.attempts.size()>1);
+	_pButtonNext->setEnabled(_play>0);
+	if (!bValid)
+	{
+		_pLabelSong->setText(bWaiting ? tr("Reading the last song...") : tr("No song yet"));
+		_pLabelDetails->setText(bWaiting ? QString() : tr("Play a song in YARG until its end: your missed notes, your extra hits and the bars to work on are displayed here. "
+			"The songs played slower than 100 % are not saved by YARG."));
+		return;
+	}
+
+	_pLabelSong->setText(result.song);
+	QStringList mode(result.getModeText());
+	if (result.date.isValid())
+	{
+		mode << QLocale().toString(result.date, QLocale::ShortFormat);
+	}
+	mode.removeAll(QString());
+	_pLabelMode->setText(mode.join(", "));
+	_pLabelPercent->setText(getPercentText(result.percent));
+	const int stars = std::max(0, std::min(STAR_COUNT, result.stars));
+	_pLabelStars->setText(QString("<span style=\"color:%1\">%2</span><span style=\"color:gray\">%3</span>").arg(result.stars>=GOLD_STARS ? "#ffb300" : "#e8c547")
+		.arg(QString(stars, QChar(0x2605)), QString(STAR_COUNT-stars, QChar(0x2606))));
+	_pLabelStars->setToolTip(result.stars>=GOLD_STARS ? tr("Gold stars") : QString());
+
+	const double difference = result.percent-result.previousBest;
+	QString record;
+	if (result.previousBest>=0 && difference>0.005)
+	{
+		record = QString("<span style=\"color:%1\">%2</span>").arg(COLOR_GOOD.name(), tr("New record: +%1 %").arg(QLocale().toString(difference, 'f', difference<0.1 ? 2 : 1)));
+	}
+	else if (result.previousBest>=0)
+	{
+		record = tr("Your record: %1").arg(getPercentText(result.previousBest));
+	}
+	_pLabelRecord->setText(result.bFullCombo ? record+(record.isEmpty() ? "" : "<br>")+tr("Full combo") : record);
+
+	_values[CARD_NOTES]->setText(QString("%1 / %2").arg(result.rightCount).arg(result.noteCount));
+	_values[CARD_EXTRA]->setText(result.extraHitCount>=0 ? QString::number(result.extraHitCount) : QString("?"));
+	_values[CARD_STREAK]->setText(bDetailed ? QString::number(_report.longestStreak) : QString("?"));
+	_values[CARD_REGULARITY]->setText(bDetailed ? QString("\xC2\xB1 %1 ms").arg(qRound(_report.timing.deviation)) : QString("?"));
+	_pAttempts->setAttempts(result.attempts);
+
+	QStringList details;
+	if (bDetailed)
+	{
+		_pCurve->setReport(_report);
+		QStringList advice = _report.getAdvice();
+		for (QString& rLine : advice)
+		{
+			rLine = rLine.toHtmlEscaped();
+		}
+		_pLabelAdvice->setText(QString("<b>%1</b><br>%2").arg(tr("To work on"), advice.isEmpty() ? tr("Nothing special: your errors are isolated.") : advice.join("<br>")));
+
+		_pTreePads->clear();
+		for (const SongReport::Pad& pad : _report.pads)
+		{
+			QPixmap pixmap(12, 12);
+			pixmap.fill(SongReport::getPadColor(pad.pad, _report.mode==SongChart::FIVE_LANES));
+			addRow(_pTreePads, _report.getPadName(pad.pad), pad)->setIcon(0, QIcon(pixmap));
+		}
+		adjustHeight(_pTreePads);
+		_pTreeParts->clear();
+		for (const SongReport::Part& part : _report.parts)
+		{
+			addRow(_pTreeParts, part.name.isEmpty() ? tr("Beginning") : part.name, part);
+		}
+		adjustHeight(_pTreeParts);
+		const bool bParts = _report.parts.size()>1;
+		_pTitleParts->setVisible(bParts);
+		_pTreeParts->setVisible(bParts);
+	}
+	else
+	{
+		details << tr("No details for this song. %1").arg(_report.problem);
+	}
+	if (_reportIgnoredCount>0)
+	{
+		details << (_reportIgnoredCount==1 ? tr("False hits removed by eProDrums: 1.") : tr("False hits removed by eProDrums: %1.").arg(_reportIgnoredCount));
+	}
+	if (bWaiting)
+	{
+		details << tr("Reading another song...");
+	}
+	_pLabelDetails->setText(details.join("\n"));
+	_pLabelDetails->setVisible(!details.isEmpty());
+}

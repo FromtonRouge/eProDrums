@@ -48,6 +48,7 @@
 #include "HiHatDiagram.h"
 #include "Metronome.h"
 #include "MetronomeWidget.h"
+#include "SongWidget.h"
 #include "TimingWidget.h"
 #include "TriggerConfig.h"
 #include "Exercises.h"
@@ -339,6 +340,21 @@ MainWindow::MainWindow():
 			_pSession->onRhythm(time, rhythm);
 		}
 	});
+	connect(_pYargListener, &YargListener::signalResult, &_midiEngine, &MidiEngine::onResult);
+	const auto getResultText = [this](const SongResult& result)
+	{
+		const QString timing = _pTimingWidget->getSongText(); // Computed again in a replay, with the current offset
+		return timing.isEmpty() ? result.getText() : result.getText()+", "+timing;
+	};
+	connect(_pYargListener, &YargListener::signalResult, this, [this, getResultText](const SongResult& result) {statusbar->showMessage(QString("%1: %2").arg(result.song, getResultText(result)));});
+	connect(&_midiEngine, &MidiEngine::signalResult, _pGrapSubWindow, [this, getResultText](int time, const SongResult& result) {_pGrapSubWindow->onResult(time, getResultText(result));});
+	connect(&_midiEngine, &MidiEngine::signalResult, _pSession, [this](int time, const SongResult& result)
+	{
+		if (_midiEngine.isRunning())
+		{
+			_pSession->onResult(time, result);
+		}
+	});
 	connect(_pYargListener, SIGNAL(signalSong(const QString&)), &_midiEngine, SLOT(onSong(const QString&)));
 	connect(&_midiEngine, SIGNAL(signalSong(int, const QString&)), _pGrapSubWindow, SLOT(onSong(int, const QString&)));
 	connect(&_midiEngine, SIGNAL(signalStarted()), _pYargListener, SLOT(repeatSong()), Qt::QueuedConnection); // After the graph is cleared
@@ -395,6 +411,26 @@ MainWindow::MainWindow():
 		}
 		_pTimingWidget->setPadColors(colors);
 	});
+
+	// Report of the songs played in YARG
+	_pSongWidget = new SongWidget(this);
+	delete dockWidgetSong->widget();
+	QScrollArea* pScrollSong = new QScrollArea(dockWidgetSong);
+	pScrollSong->setFrameShape(QFrame::NoFrame);
+	pScrollSong->setWidgetResizable(true);
+	pScrollSong->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	pScrollSong->setWidget(_pSongWidget);
+	dockWidgetSong->setWidget(pScrollSong);
+	connect(_pYargListener, &YargListener::signalReport, _pSongWidget, &SongWidget::setReport);
+	connect(_pSongWidget, &SongWidget::signalReportRequested, _pYargListener, [this](int play) {_pYargListener->requestReport(play);});
+	connect(_pYargListener, &YargListener::signalSong, _pSongWidget, [this](const QString& name)
+	{
+		if (!name.isEmpty()) // Empty at the end of a song
+		{
+			_pSongWidget->onSong();
+		}
+	});
+	connect(&_midiEngine, &MidiEngine::signalHitIgnored, _pSongWidget, &SongWidget::onHitIgnored);
 
 	connect(_pMetronomeWidget, &MetronomeWidget::signalAverageRequested, this, [this]()
 	{
@@ -1311,7 +1347,7 @@ void MainWindow::on_actionSettings_triggered()
 void MainWindow::onIgnoredHitClicked(const MidiMessage& midiMessage)
 {
 	const MidiMessage::IgnoreReason reason = midiMessage.getIgnoreReason();
-	if (reason==MidiMessage::IGNORED_BECAUSE_MASK_TIME || reason==MidiMessage::IGNORED_BECAUSE_RETRIG)
+	if (midiMessage.isFalseHit())
 	{
 		openSettings(&midiMessage);
 		return;
@@ -1588,6 +1624,18 @@ void MainWindow::openSettings(const MidiMessage* pHit, int page)
 	};
 	showAssistant(QString());
 	connect(&settings, &SettingsDlg::signalAssistant, this, [this, showAssistant](bool bEnabled, bool bDirect) {showAssistant(_pExercises->setAssistant(bEnabled, bDirect));});
+	connect(&settings, &SettingsDlg::signalBeatOffsetRequested, this, [this, &settings]()
+	{
+		int offset = 0;
+		if (_pTimingWidget->findSongOffset(offset))
+		{
+			settings.setBeatOffset(offset);
+		}
+		else
+		{
+			settings.showBeatOffsetMessage(tr("Play a song of YARG first, at least %1 hits, or open its session").arg(int(TimingWidget::MIN_DELAY_HITS)));
+		}
+	});
 	if (page>=0)
 	{
 		settings.showPage(SettingsDlg::SettingIndex(page));
@@ -1676,7 +1724,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetExercises, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -1685,7 +1733,8 @@ void MainWindow::resetLayout()
 	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
 	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
 	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
-	tabifyDockWidget(dockWidgetTiming, dockWidgetExercises);
+	tabifyDockWidget(dockWidgetTiming, dockWidgetSong);
+	tabifyDockWidget(dockWidgetSong, dockWidgetExercises);
 	tabifyDockWidget(dockWidgetExercises, dockWidgetUndo);
 	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
 	addToolBar(Qt::TopToolBarArea, toolBar);
@@ -1694,6 +1743,7 @@ void MainWindow::resetLayout()
 	dockWidgetSlots->show();
 	dockWidgetMetronome->show();
 	dockWidgetTiming->show();
+	dockWidgetSong->show();
 	dockWidgetExercises->show();
 	dockWidgetPadSettings->show();
 	dockWidgetUndo->hide();
@@ -1712,7 +1762,7 @@ void MainWindow::restoreLayout()
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
 	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
-	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetExercises})
+	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises})
 	{
 		if (!savedDocks.contains(pDock->objectName()))
 		{

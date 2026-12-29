@@ -19,21 +19,31 @@
 // 
 // ============================================================ 
 #include "Test.h"
+#include "YargScores.h"
 #include "Bench.h"
 #include "MidiSession.h"
+#include "SongResult.h"
 #include "YargListener.h"
 
 #include <QtCore/QDateTime>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QThread>
+#include <QtCore/QJsonObject>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonArray>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QLocale>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QTimeZone>
 #include <QtNetwork/QUdpSocket>
 #include <QtWidgets/QApplication>
 
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <sqlite3.h>
 #include <string>
 #include <vector>
 
@@ -610,6 +620,175 @@ TEST(yarg, "the songs are saved in the session")
 	CHECK_EQUAL(int(session.getMessages().size()), 1);
 }
 
+TEST(yarg, "result of a song in the files of YARG")
+{
+	const QTemporaryDir dir;
+	const QDateTime now = QDateTime::currentDateTime();
+	const auto read = [&](int from=-60) {return SongResult::read(dir.path(), now.addSecs(from), now.addSecs(1));};
+	CHECK(!read().isValid());
+	CHECK(!SongResult::read("", now, now).isValid());
+	{
+		QFile file(dir.filePath("other.txt"));
+		CHECK(file.open(QIODevice::WriteOnly));
+	}
+
+	Scores release(dir.filePath("release"));
+	Scores nightly(dir.filePath("nightly"));
+	CHECK(!read().isValid());
+
+	// Of all the editions the last one, and only the drums. The percentage of YARG is not always the one of the notes
+	release.add(now.addSecs(-3000), "Old", {"21, 4, 1000, 3, 80, 20, 0, 0, 0.8"});
+	release.add(now.addSecs(-30), "Song", {"0, 4, 9000, 6, 500, 0, 1, 0, 1.0", "21, 4, 123456, 5, 991, 9, 0, 0, 0.9912"});
+	nightly.add(now.addSecs(-40), "Before", {"23, 3, 10, 1, 1, 1, 0, 0, NULL"});
+	SongResult result = read();
+	CHECK_EQUAL(result.song.toStdString(), std::string("Song - Band"));
+	CHECK_EQUAL(result.extraHitCount, -1); // No replay
+	CHECK_EQUAL(result.score, 123456);
+	CHECK(std::abs(result.date.secsTo(now)-30)<=1);
+	const QString point = QLocale().decimalPoint();
+	CHECK_EQUAL(result.getText().toStdString(), QString("99%1%2 %, 991 of 1000 notes, 5 stars, Pro Drums Expert").arg(point).arg(1).toStdString());
+	CHECK(!read(-20).isValid());
+
+	for (int optional : {0, 1, 8, 9})
+	{
+		release.addReplay("Song", 123456, 1000, 991, 14+optional, optional);
+		CHECK_EQUAL(read().extraHitCount, 14+optional);
+	}
+	CHECK(read().getText().contains("991 of 1000 notes, 23 extra hits, 5 stars"));
+	CHECK_EQUAL(read().toJson()["extra_hits"].toInt(), 23);
+	release.addReplay("Song", 1, 1000, 991, 14, 1); // Not this song
+	CHECK_EQUAL(read().extraHitCount, -1);
+
+	// Without the percentage, and somebody else plays the replay
+	nightly.add(now.addSecs(-10), "Elite", {"23, 5, 10, 6, 200, 0, 0, 1, 1.0", "23, 5, 500, 6, 1999, 1, 0, 0, NULL"}, 1.2f);
+	result = read();
+	CHECK_EQUAL(result.getText().toStdString(), QString("99%1%2 %, 1999 of 2000 notes, gold stars, Elite Drums Expert+, speed 120 %").arg(point).arg(9).toStdString()); // Not 100 %
+	nightly.add(now.addSecs(-5), "Perfect", {"20, 2, 10, 1, 10, 0, 1, 0, 1.0"});
+	result = read();
+	result.extraHitCount = 0;
+	CHECK_EQUAL(result.getText().toStdString(), std::string("100 %, 10 of 10 notes, 0 extra hits, full combo, 1 star, Drums Medium"));
+
+	SongResult copy;
+	CHECK(SongResult::parse(result.toString(), copy));
+	CHECK_EQUAL(copy.toString().toStdString(), result.toString().toStdString());
+	CHECK_EQUAL(copy.getText().toStdString(), result.getText().toStdString());
+	CHECK(!result.toString().contains('\n'));
+	for (const char* szText : {"", "{}", "Song - Band", "[1]"})
+	{
+		CHECK(!SongResult::parse(szText, copy));
+	}
+
+	// Another program has damaged the file
+	QFile file(dir.filePath("nightly/scores/scores.db"));
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write("not a database");
+	file.close();
+	CHECK_EQUAL(read().song.toStdString(), std::string("Song - Band"));
+}
+
+TEST(yarg, "the result is read when YARG displays the score")
+{
+	const QTemporaryDir dir;
+	Scores scores(dir.filePath("release"));
+	YargListener::defaultDirectory = dir.path();
+	YargListener listener;
+	std::vector<std::string> results;
+	QObject::connect(&listener, &YargListener::signalResult, [&results](const SongResult& result) {results.push_back(result.song.toStdString());});
+	qint64 time = 1000;
+	const auto play = [&](int scene, int pause)
+	{
+		for (int i=0; i<3; ++i)
+		{
+			listener.processDatagram(createDatagram(NO_BEAT, 5, scene, pause), QHostAddress::LocalHost, time += 11);
+		}
+	};
+	const auto add = [&](const QString& name) {scores.add(QDateTime::currentDateTime(), name, {"21, 4, 100, 5, 9, 1, 0, 0, 0.9"});};
+	const auto waitResult = [&](size_t count)
+	{
+		QElapsedTimer timer;
+		timer.start();
+		while (results.size()<count && timer.elapsed()<5000)
+		{
+			wait(20);
+		}
+		wait(50);
+	};
+
+	scores.add(QDateTime::currentDateTime().addSecs(-100), "Yesterday", {"21, 4, 100, 5, 9, 1, 0, 0, 0.9"});
+	play(3, 0); // eProDrums is started at the end of the song
+	wait(100);
+	CHECK(results.empty());
+
+	play(1, 0);
+	play(2, 1);
+	play(2, 2); // Pause
+	play(2, 1);
+	add("First");
+	play(3, 0);
+	waitResult(1);
+	play(3, 0);
+	wait(50);
+	CHECK_EQUAL(results, (std::vector<std::string>{"First - Band"}));
+	CHECK_EQUAL(listener.getLastResult().rightCount, 9);
+
+	// Stopped by the user, then the practice mode
+	play(2, 1);
+	play(1, 0);
+	play(3, 0);
+	play(5, 1);
+	play(3, 0);
+	wait(100);
+	CHECK_EQUAL(int(results.size()), 1);
+
+	// Written a little later
+	wait(1100);
+	play(2, 1);
+	play(2, 0); // Loading of the score
+	play(3, 0);
+	wait(100);
+	add("Late");
+	waitResult(2);
+	CHECK_EQUAL(results, (std::vector<std::string>{"First - Band", "Late - Band"}));
+}
+
+TEST(yarg, "the result is saved in the session")
+{
+	SongResult result;
+	result.song = QString::fromUtf8("\xC3\x89t\xC3\xA9, \"1,2\" - Band");
+	result.percent = 98.5;
+	result.rightCount = 197;
+	result.noteCount = 200;
+	result.extraHitCount = 3;
+	result.instrument = 21;
+	result.difficulty = 4;
+	MidiSession session;
+	session.onResult(50, result); // Nothing was played
+	session.onSong(100, "Song");
+	session.onMidiIn(MidiMessage(500, 0x99, 38, 100));
+	session.onResult(900, result);
+	CHECK_EQUAL(int(session.getMessages().size()), 3);
+
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("session.csv");
+	CHECK(session.save(path).isEmpty());
+	MidiSession loaded;
+	CHECK(loaded.load(path).isEmpty());
+
+	MidiEngine engine;
+	const DrumKitMidiMap kit = createKit();
+	engine.onDrumKitLoaded(const_cast<DrumKitMidiMap*>(&kit), "");
+	engine.onSlotChanged(createSlot());
+	int songCount = 0;
+	QObject::connect(&engine, &MidiEngine::signalSong, [&songCount]() {++songCount;});
+	std::vector<std::pair<int, QString>> results;
+	QObject::connect(&engine, &MidiEngine::signalResult, [&results](int time, const SongResult& r) {results.push_back(std::make_pair(time, r.toString()));});
+	engine.onResult(result); // Stopped
+	CHECK(results.empty());
+	engine.replay(loaded.getMessages());
+	CHECK_EQUAL(songCount, 1);
+	CHECK(results==(std::vector<std::pair<int, QString>>{{900, result.toString()}}));
+}
+
 TEST(yarg, "receive from the network only when enabled")
 {
 	YargListener::listenAddress = QHostAddress::LocalHost;
@@ -692,4 +871,143 @@ TEST(yarg, "the beats are saved in the session and do not change the hits")
 		CHECK_EQUAL(times, (std::vector<int>{1010, 1510, 2010, 2510}));
 		CHECK_EQUAL(beats, (Beats{0, 1, 1, 1}));
 	}
+}
+
+TEST(yarg, "previous attempts and songs played before")
+{
+	const QTemporaryDir dir;
+	const QString song = QString(TEST_SONGS_DIR)+"/chart";
+	const QString other = QString(TEST_SONGS_DIR)+"/five lanes";
+	const QDateTime now = QDateTime::currentDateTime();
+	CHECK(!SongResult::readPlay({}, 0).isValid());
+	CHECK(!SongResult::readPlay({"", dir.path()}, 0).isValid());
+
+	Scores release(dir.filePath("release"), true);
+	Scores nightly(dir.filePath("nightly"), true);
+	release.addSong(now.addDays(-9), "First", song, "", "21, 4, 10, 5, 99, 1, 0, 0, 0.99");
+	for (int i=0; i<9; ++i)
+	{
+		release.addSong(now.addDays(-8).addSecs(i), QString("Song %1").arg(i), song, "", QString("21, 4, 10, 5, 90, 10, 0, 0, 0.8%1").arg(i));
+	}
+	release.addSong(now.addDays(-7), "Hard", song, "", "21, 3, 10, 5, 90, 10, 0, 0, 1.0");
+	release.addSong(now.addDays(-6), "Drums", song, "", "20, 4, 10, 5, 90, 10, 0, 0, 1.0");
+	release.addSong(now.addDays(-5), "Guitar", song, "", "0, 4, 10, 5, 90, 10, 0, 0, 1.0");
+	release.addSong(now.addDays(-4), "Replay", song, "", "21, 4, 10, 5, 90, 10, 0, 1, 1.0");
+	nightly.addSong(now.addDays(-3), "Other", other, "", "21, 4, 10, 5, 90, 10, 0, 0, 1.0");
+	release.addSong(now.addDays(-2), "Last", song, "", "21, 4, 10, 5, 90, 10, 0, 0, 0.95");
+
+	const SongResult last = SongResult::readPlay({dir.path()}, 0);
+	CHECK_EQUAL(last.song.toStdString(), std::string("Last - Band"));
+	CHECK_EQUAL(int(last.attempts.size()), 8);
+	CHECK(std::abs(last.attempts.back().percent-95)<0.01);
+	CHECK(std::abs(last.attempts.front().percent-82)<0.01);
+	CHECK(std::abs(last.previousBest-99)<0.01);
+	CHECK(last.replayPath.isEmpty());
+
+	QStringList names;
+	for (int i=0; i<20; ++i)
+	{
+		const SongResult& result = SongResult::readPlay({dir.path()}, i);
+		names << result.song.section(" - ", 0, 0);
+	}
+	CHECK_EQUAL(names.join(",").toStdString(), std::string("Last,Other,Drums,Hard,Song 8,Song 7,Song 6,Song 5,Song 4,Song 3,Song 2,Song 1,Song 0,First,,,,,,"));
+	CHECK_EQUAL(SongResult::readPlay({dir.path()}, 1).previousBest, -1.);
+	CHECK_EQUAL(int(SongResult::readPlay({dir.path()}, 1).attempts.size()), 1);
+
+	// The first versions of YARG do not have the checksums
+	const QTemporaryDir old;
+	Scores scores(old.path());
+	scores.add(now, "Old", {"21, 4, 10, 5, 90, 10, 0, 0, 0.9"});
+	CHECK_EQUAL(SongResult::readPlay({old.path()}, 0).song.toStdString(), std::string("Old - Band"));
+	CHECK(SongResult::readPlay({old.path()}, 0).attempts.empty());
+}
+
+TEST(yarg, "report after a song, and of the songs played before")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	const QString song = QString(TEST_SONGS_DIR)+"/chart";
+	Scores scores(dir.filePath("release"), true);
+	YargListener listener;
+	QStringList events;
+	SongReport last;
+	QObject::connect(&listener, &YargListener::signalResult, [&](const SongResult& result) {events << "result "+result.song;});
+	QObject::connect(&listener, &YargListener::signalReport, [&](const SongReport& report, int play)
+	{
+		events << QString("report %1 %2").arg(play).arg(report.result.song);
+		last = report;
+	});
+	const auto wait = [&](int count)
+	{
+		QElapsedTimer timer;
+		timer.start();
+		while (events.size()<count && timer.elapsed()<5000)
+		{
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		}
+	};
+	listener.requestReport(0);
+	wait(1);
+	CHECK_EQUAL(events.join("|").toStdString(), std::string("report 0 "));
+	CHECK(!last.isValid());
+
+	// YARG says where the song is: the folder is not in its settings here
+	YargReplay replay;
+	const QString replayPath = song+"/prodrums-expertplus-1.replay";
+	CHECK(YargReplay::read(replayPath, replay));
+	const YargReplay::Player& player = replay.players[0];
+	const auto writeSong = [&](const QString& text, const QString& json)
+	{
+		for (const auto& file : {std::make_pair(QString("currentSong.txt"), text), std::make_pair(QString("currentSong.json"), json)})
+		{
+			QFile output(dir.filePath("release/"+file.first));
+			CHECK(output.open(QIODevice::WriteOnly));
+			output.write(file.second.toUtf8());
+		}
+	};
+	writeSong("Mine\nMe", QString::fromUtf8(QJsonDocument(QJsonObject{{"ActualLocation", song}}).toJson()));
+	CHECK_EQUAL(YargListener::readSongFile(dir.path()).path.toStdString(), song.toStdString());
+	qint64 time = 1000;
+	const auto play = [&](int scene, int pause)
+	{
+		for (int i=0; i<3; ++i)
+		{
+			listener.processDatagram(createDatagram(NO_BEAT, 5, scene, pause), QHostAddress::LocalHost, time += 11);
+		}
+	};
+	events.clear();
+	bool bSong = false;
+	QObject::connect(&listener, &YargListener::signalSong, [&bSong](const QString& name) {bSong = bSong || !name.isEmpty();});
+	play(2, 1);
+	for (int i=0; i<300 && !bSong; ++i)
+	{
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		QThread::msleep(5);
+	}
+	CHECK(bSong);
+	writeSong("", "");
+	CHECK(YargListener::readSongFile(dir.path()).path.isEmpty());
+	scores.addSong(QDateTime::currentDateTime(), "Mine", song, replayPath, QString("21, 5, %1, 3, %2, %3, 0, 0, 0.7").arg(player.score).arg(player.rightCount).arg(player.noteCount-player.rightCount));
+	play(3, 0);
+	wait(2);
+	CHECK_EQUAL(events.join("|").toStdString(), std::string("result Mine - Band|report -1 Mine - Band"));
+	CHECK_EQUAL(last.problem.toStdString(), std::string());
+	CHECK(last.bDetailed);
+	CHECK_EQUAL(last.result.extraHitCount, player.extraHitCount);
+	CHECK_EQUAL(listener.getLastReport().longestStreak, player.longestStreak);
+
+	// Later, with the folders in the settings of YARG
+	events.clear();
+	listener.requestReport(0);
+	wait(1);
+	CHECK(last.isValid() && !last.bDetailed);
+	CHECK(last.problem.contains("not found"));
+	QFile settings(dir.filePath("release/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{"", dir.filePath("missing"), QString(TEST_SONGS_DIR)}}}).toJson());
+	settings.close();
+	listener.requestReport(0);
+	wait(2);
+	CHECK(last.bDetailed);
+	CHECK_EQUAL(events.last().toStdString(), std::string("report 0 Mine - Band"));
 }

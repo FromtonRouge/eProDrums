@@ -184,6 +184,32 @@
                   </spacer>
                  </item>
                  <item>
+                  <widget class="QPushButton" name="pushButtonLearn">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list: eProDrums finds the correction of its double hits</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Double Hits...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonLearnMinimum">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list, then on the other ones: eProDrums finds its minimum velocity</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Min Velocity...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <widget class="QPushButton" name="pushButtonSetupNotes">
                    <property name="toolTip">
                     <string>Hit the triggers one after the other to assign their midi notes</string>
@@ -258,19 +284,6 @@
                     </size>
                    </property>
                   </spacer>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonLearn">
-                   <property name="toolTip">
-                    <string>Play on the trigger selected above: eProDrums finds the correction of its double hits</string>
-                   </property>
-                   <property name="text">
-                    <string>Learn Double Hits...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
                  </item>
                  <item>
                   <widget class="QPushButton" name="pushButtonLoadHits">
@@ -665,6 +678,19 @@ Leave this field empty if YARG is on this computer. If it is on another computer
              </property>
              <property name="maximum">
               <number>500</number>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="2">
+            <widget class="QPushButton" name="pushButtonBeatOffset">
+             <property name="toolTip">
+              <string>If your hits are always late or early in a song: moves the beats so that your average becomes 0. Play a song first, or open its session.</string>
+             </property>
+             <property name="text">
+              <string>Use my average</string>
+             </property>
+             <property name="autoDefault">
+              <bool>false</bool>
              </property>
             </widget>
            </item>

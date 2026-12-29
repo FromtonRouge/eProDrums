@@ -53,6 +53,7 @@ set(EPRODRUMS_HEADERS
     ExerciseReportView.h
     ReportActions.h
     CommandPadsDlg.h
+    ConFile.h
     Exercises.h
     ExercisesWidget.h
     ExerciseTree.h
@@ -118,7 +119,12 @@ set(EPRODRUMS_HEADERS
     MetronomeSounds.h
     MetronomeSoundsDlg.h
     MetronomeWidget.h
+    SongChart.h
+    SongPlay.h
+    SongReport.h
+    SongResult.h
     SongTempo.h
+    SongWidget.h
     TapTempo.h
     SvgText.h
     TimingStats.h
@@ -130,6 +136,8 @@ set(EPRODRUMS_HEADERS
     MidiEngine.h
     MidiMessage.h
     MidiSession.h
+    MinimumVelocityLearnDlg.h
+    MinimumVelocityLearner.h
     ModelIndex.h
     PortMidiLibrary.h
     Pad.h
@@ -166,6 +174,7 @@ set(EPRODRUMS_HEADERS
     UniqueName.h
     UserSettings.h
     YargListener.h
+    YargReplay.h
     ZipWriter.h
 )
 
@@ -192,6 +201,7 @@ set(EPRODRUMS_SOURCES
     ExerciseReportView.cpp
     ReportActions.cpp
     CommandPadsDlg.cpp
+    ConFile.cpp
     Exercises.cpp
     ExercisesWidget.cpp
     ExerciseTree.cpp
@@ -260,6 +270,8 @@ set(EPRODRUMS_SOURCES
     MidiEngine.cpp
     MidiMessage.cpp
     MidiSession.cpp
+    MinimumVelocityLearnDlg.cpp
+    MinimumVelocityLearner.cpp
     Pad.cpp
     PadMonitor.cpp
     PadNotesWidget.cpp
@@ -276,7 +288,12 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    SongChart.cpp
+    SongPlay.cpp
+    SongReport.cpp
+    SongResult.cpp
     SongTempo.cpp
+    SongWidget.cpp
     Theme.cpp
     TimeBar.cpp
     ToggleSwitch.cpp
@@ -292,6 +309,7 @@ set(EPRODRUMS_SOURCES
     UniqueName.cpp
     UserSettings.cpp
     YargListener.cpp
+    YargReplay.cpp
     ZipWriter.cpp
 )
 

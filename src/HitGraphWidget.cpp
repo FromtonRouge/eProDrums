@@ -141,6 +141,15 @@ public:
 		const Rows::const_iterator itBegin = std::lower_bound(rows.begin(), rows.end(), start-maxLimit, [](const Row& row, double time) {return row.hit.time<time;});
 
 		const double bottom = yMap.transform(0);
+		if (trigger.minimumVelocity>0 && selectedTrigger>=0)
+		{
+			const double y = yMap.transform(trigger.minimumVelocity);
+			QColor color(COLOR_LIMIT);
+			color.setAlpha(40);
+			pPainter->fillRect(QRectF(QPointF(canvasRect.left(), y), QPointF(canvasRect.right(), bottom)), color);
+			pPainter->setPen(QPen(COLOR_LIMIT, 1));
+			pPainter->drawLine(QPointF(canvasRect.left(), y), QPointF(canvasRect.right(), y));
+		}
 		for (Rows::const_iterator it=itBegin; it!=rows.end() && it->hit.time<=end; ++it)
 		{
 			if (it->result.trigger!=selectedTrigger || isIgnored(*it))

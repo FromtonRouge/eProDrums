@@ -34,6 +34,8 @@
 #include "SettingsDlg.h"
 #include "SlotListView.h"
 #include "SlotTemplate.h"
+#include "SongReport.h"
+#include "SongResult.h"
 #include "SongTempo.h"
 #include "Theme.h"
 #include "TimeBar.h"
@@ -96,7 +98,7 @@ namespace
 	const char* const URI_SESSIONS("eprodrums://sessions");
 	const char* const URI_RESULT("eprodrums://exercise/result");
 
-	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished"});
+	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished", "song_result"});
 
 	/// Some assistants only read the first 2000 characters or so: the ways to work are before the details
 	const char* const INSTRUCTIONS =
@@ -295,6 +297,17 @@ namespace
 		{
 			object["measures_with_sound"] = toJson(report.sound);
 			object["silent_measures"] = toJson(report.silent);
+		}
+		return object;
+	}
+
+	/// With the offset of the beats of YARG to use, if it can be computed
+	QJsonObject toJson(const TimingStats::Report& report, bool bOffset, int offset)
+	{
+		QJsonObject object = toJson(report);
+		if (bOffset)
+		{
+			object["suggested_yarg_beat_offset_ms"] = offset;
 		}
 		return object;
 	}
@@ -517,6 +530,11 @@ QJsonObject ApplicationTools::getState() const
 	{
 		state["song_in_yarg"] = QJsonObject{{"name", w._pMetronomeWidget->getSongName()}, {"tempo", song.getText()}};
 	}
+	const SongResult& result = w._pYargListener->getLastResult();
+	if (result.isValid())
+	{
+		state["last_result_in_yarg"] = result.toJson();
+	}
 	state["center"] = w._pGrapSubWindow->isHidden() ? "score" : "graph";
 	state["full_screen"] = w.isFullScreenScore();
 	state["undo"] = w._pUndoStack->undoText();
@@ -723,7 +741,7 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 			});
 	}
 
-	addNumber("yarg.beat_offset_ms", "Added to the time of the beats of YARG in the graph and in Timing", -500, 500, false, [pSettings]() {return pSettings->getBeatOffset();}, [pSettings](int value) {pSettings->setBeatOffset(value);});
+	addNumber("yarg.beat_offset_ms", "Added to the time of the beats of YARG in the graph and in Timing. YARG sends them too early by its audio calibration, so all the hits look late: the value for which the average is 0 is suggested_yarg_beat_offset_ms, given with the timing of a song", -500, 500, false, [pSettings]() {return pSettings->getBeatOffset();}, [pSettings](int value) {pSettings->setBeatOffset(value);});
 	addSwitch("yarg.song_tempo", "Tempo and time signature of the song in the graph", true, [pSettings]() {return pSettings->isSongRhythms();}, [pSettings](bool value) {pSettings->setSongRhythms(value);});
 	addSwitch("yarg.song_sections", "Verses and choruses of the song in the graph", true, [pSettings]() {return pSettings->isSongSections();}, [pSettings](bool value) {pSettings->setSongSections(value);});
 	add("yarg.folder", "Folder of the saved data of YARG, only if it is not in its usual place, empty otherwise", Parameter::TEXT, 0, 0, QStringList(), false, [pSettings]() {return QJsonValue(pSettings->getYargDir());},
@@ -806,6 +824,11 @@ void ApplicationTools::addEvents()
 	rServer.addEventType("change_answered", "The user has accepted or rejected a change asked by an assistant.", QJsonObject{{"change_id", number}, {"state", string}});
 	rServer.addEventType("session_recorded", "The drum kit is stopped, and everything that it sent is recorded: read_session reads this file.", QJsonObject{{"file", string}, {"hits", number}});
 	rServer.addEventType("song_finished", "A song of YARG is finished, stopped or starts again. read_session without a file gives the hits while the drum kit is started.", QJsonObject{{"name", string}});
+	const QJsonObject decimal{{"type", "number"}};
+	const QJsonObject boolean{{"type", "boolean"}};
+	rServer.addEventType("song_result", "Result saved by YARG, one or two seconds after song_finished if the song was played until its end.", QJsonObject{{"song", string}, {"percent", decimal}, {"right_notes", number}, {"notes", number},
+			{"extra_hits", number}, {"score", number}, {"stars", number}, {"instrument", string}, {"difficulty", string}, {"full_combo", boolean}, {"speed", decimal},
+			{"timing", QJsonObject{{"type", "object"}, {"description", "Computed by eProDrums, if there are enough hits: average_ms, positive when the user is late, and deviation_ms"}}}});
 
 	connect(_pWindow->_pSession, &MidiSession::signalRecorded, this, [this, &rServer](const QString& path)
 	{
@@ -815,6 +838,17 @@ void ApplicationTools::addEvents()
 	connect(_pWindow->_pYargListener, &YargListener::signalSongFinished, this, [this, &rServer]()
 	{
 		rServer.emitEvent("song_finished", QJsonObject{{"name", _pWindow->_pMetronomeWidget->getSongName()}});
+	});
+	connect(_pWindow->_pYargListener, &YargListener::signalResult, this, [this, &rServer](const SongResult& result)
+	{
+		QJsonObject data = result.toJson();
+		const TimingStats::Report& timing = _pWindow->_pTimingWidget->getReport();
+		if (!timing.bMetronome && timing.all.count>=TimingWidget::MIN_DELAY_HITS)
+		{
+			data["timing"] = toJson(timing.all);
+		}
+		rServer.emitEvent("song_result", data);
+		_updateTimer.start();
 	});
 
 	rServer.addResource(URI_STATE, "State of eProDrums", "Same thing as get_state. Not updated for each hit.", "get_state");
@@ -846,7 +880,7 @@ void ApplicationTools::addEvents()
 	connect(&_updateTimer, &QTimer::timeout, this, &ApplicationTools::updateResources);
 
 	add("wait_for", QString("Waits until something happens and answers at once. exercise_finished: the user has finished or stopped the exercise. change_answered: the user has accepted or rejected one of your changes. "
-		"session_recorded: the drum kit is stopped and the session is written. song_finished: end of a song in YARG. "
+		"session_recorded: the drum kit is stopped and the session is written. song_finished: end of a song in YARG. song_result: its result (percentage, right notes, extra hits which break the combo, stars), only if it was played until its end. "
 		"After %1 s without event, the answer is an empty list: call it again if it is still useful. The user can talk to you only between two calls.").arg(MAX_WAIT),
 		Exercises::createSchema(QJsonObject
 		{
@@ -1595,6 +1629,7 @@ void ApplicationTools::addDrumKitTools()
 		{"pad", text("Pad played by the trigger, or \"Next slot\" or \"Previous slot\"")},
 		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger"}, {"items", Exercises::createSchema(QJsonObject
 			{{"note", integer("0 to 127")}, {"zone", choice(zones)}}, {"note"})}}},
+		{"minimum_velocity", integer("0 to 127. The hits under this velocity are false hits, for all the slots: vibrations, foot moving on the pedal. 0: disabled. The ghost_velocity of a slot is for the real ghost notes that one game does not want")},
 		{"mask_time_ms", integer("0 to 200. A hit nearer than this time from the previous one is a false hit, 0: disabled")},
 		{"retrig_window_ms", integer("0 to 1000. Time after a hit during which the weaker hits are false hits, the threshold decreases during this time")},
 		{"retrig_level", integer("0 to 100. Velocity, in % of the previous hit, under which a hit is false, 0: disabled")}
@@ -1623,7 +1658,7 @@ void ApplicationTools::addDrumKitTools()
 			{"file", text("See read_session")},
 			{"changes", QJsonObject{{"type", "object"}, {"description", "Settings of the slot by key, see list_settings, and \"buffer_ms\""}}},
 			{"triggers", triggers},
-			{"scan_key", text("Setting to try with several values, in addition to the changes: a key of list_settings, \"buffer_ms\", or with scan_trigger: \"mask_time_ms\", \"retrig_window_ms\" or \"retrig_level\"")},
+			{"scan_key", text("Setting to try with several values, in addition to the changes: a key of list_settings, \"buffer_ms\", or with scan_trigger: \"minimum_velocity\", \"mask_time_ms\", \"retrig_window_ms\" or \"retrig_level\"")},
 			{"scan_values", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", QJsonArray({"number", "boolean", "string"})}}}, {"description", QString("%1 values at most").arg(MAX_SCAN)}}},
 			{"scan_trigger", text("Name of the trigger in get_kit, only if scan_key is a setting of a trigger")},
 			{"slot", text("Name of the slot, the selected one by default. Another slot without changes is compared with the selected one")},
@@ -1645,7 +1680,7 @@ QJsonObject ApplicationTools::getKit() const
 			const auto it = std::find_if(ZONES.begin(), ZONES.end(), [&note](const std::pair<const char*, int>& zone) {return zone.second==note.hitZone;});
 			notes.append(QJsonObject{{"note", note.midiNote}, {"zone", it==ZONES.end() ? "none" : it->first}});
 		}
-		triggers.append(QJsonObject{{"trigger", trigger.name}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"mask_time_ms", trigger.maskTime},
+		triggers.append(QJsonObject{{"trigger", trigger.name}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"minimum_velocity", trigger.minimumVelocity}, {"mask_time_ms", trigger.maskTime},
 				{"retrig_window_ms", trigger.retrigWindow}, {"retrig_level", trigger.retrigLevel}});
 	}
 	for (const Pad::MidiDescription& pad : kit.getDescription().pads)
@@ -1785,7 +1820,7 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			}
 		}
 		struct Number {const char* key; QString label; int maximum; int* pValue;};
-		for (const Number& number : {Number{"mask_time_ms", tr("mask time (ms)"), 200, &rTrigger.maskTime}, Number{"retrig_window_ms", tr("retrig window (ms)"), 1000, &rTrigger.retrigWindow},
+		for (const Number& number : {Number{"minimum_velocity", tr("minimum velocity"), 127, &rTrigger.minimumVelocity}, Number{"mask_time_ms", tr("mask time (ms)"), 200, &rTrigger.maskTime}, Number{"retrig_window_ms", tr("retrig window (ms)"), 1000, &rTrigger.retrigWindow},
 				Number{"retrig_level", tr("retrig level (%)"), 100, &rTrigger.retrigLevel}})
 		{
 			const int before = *number.pValue;
@@ -1807,8 +1842,8 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 		if (bNew)
 		{
 			rLines = previousLines;
-			rLines << tr("New trigger <b>%1</b>: pad %2, notes %3, mask time %4 ms, retrig window %5 ms, retrig level %6 %").arg(rTrigger.name.toHtmlEscaped(), getPadName(rTrigger.padType).toHtmlEscaped(),
-					getNotes(rTrigger)).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
+			rLines << tr("New trigger <b>%1</b>: pad %2, notes %3, minimum velocity %4, mask time %5 ms, retrig window %6 ms, retrig level %7 %").arg(rTrigger.name.toHtmlEscaped(), getPadName(rTrigger.padType).toHtmlEscaped(),
+					getNotes(rTrigger)).arg(rTrigger.minimumVelocity).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
 		}
 	}
 
@@ -2033,7 +2068,7 @@ void ApplicationTools::addSessionTools()
 	add("list_sessions", "Sessions recorded automatically by eProDrums, the latest first: everything that the drum kit sent, with the songs and the beats of YARG or of the metronome.",
 		Exercises::createSchema(QJsonObject{{"folder", text("Another folder of this computer")}}), true, [this](const QJsonObject& arguments, const Reply& reply) {listSessions(arguments, reply);});
 
-	add("read_session", "Reads a session as if it was played now, with the current settings of a slot and not the ones of that day. The graph does not change. summary: songs, sections, hits of each pad (sent, removed and why, velocity, short intervals between two hits), notes which are not in the drum kit, number of hits for each 10 s, states of the hi-hat and timing. "
+	add("read_session", "Reads a session as if it was played now, with the current settings of a slot and not the ones of that day. The graph does not change. summary: songs with the result given by YARG, sections, hits of each pad (sent, removed and why, velocity, short intervals between two hits), notes which are not in the drum kit, number of hits for each 10 s, states of the hi-hat and timing. "
 		"hits: each hit, 200 at most for one call. pedal: positions of the hi-hat pedal. The times are in ms since the start of the drum kit.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -2068,12 +2103,39 @@ void ApplicationTools::addSessionTools()
 			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
 
+	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
+		"hardest bars, errors one by one, last attempts, and advice. Same thing as the tab Song. It reads the files of YARG: the game can be closed. Bars are counted from 1 in the song. "
+		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute.",
+		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}}), true,
+		[this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const int play = arguments["play"].toInt(0);
+			if (play<0)
+			{
+				reply(QJsonObject(), "play must be 0 or more.");
+				return;
+			}
+			_pWindow->_pYargListener->requestReport(play, [reply](const SongReport& report)
+			{
+				if (report.isValid())
+				{
+					reply(report.toJson(), QString());
+				}
+				else
+				{
+					reply(QJsonObject(), "There is no such song in the scores of YARG. The songs played slower than 100 % are not saved by YARG.");
+				}
+			});
+		});
+
 	add("get_timing", "Are the hits early or late, compared with the metronome or with the song? Same thing as the tab Timing: hits since the last start of the metronome, or in the session of the graph. "
 		"Positive: late. The deviation is the regularity.",
 		Exercises::createSchema(QJsonObject{{"clear", boolean("Forget these hits after the answer, to begin a new measure")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply)
 		{
-			reply(toJson(_pWindow->_pTimingWidget->getReport()), QString());
+			int offset = 0;
+			const bool bOffset = _pWindow->_pTimingWidget->findSongOffset(offset);
+			reply(toJson(_pWindow->_pTimingWidget->getReport(), bOffset, offset), QString());
 			if (arguments["clear"].toBool())
 			{
 				_pWindow->_pTimingWidget->clear();
@@ -2372,7 +2434,16 @@ void ApplicationTools::readSession(const QJsonObject& arguments, const Reply& re
 			++beats;
 			continue;
 		}
-		if (message.status==MidiSession::STATUS_SONG)
+		SongResult songResult;
+		if (message.status==MidiSession::STATUS_SONG && message.data1==MidiSession::SONG_RESULT)
+		{
+			if (!SongResult::parse(message.text, songResult))
+			{
+				continue;
+			}
+			event["result"] = songResult.toJson();
+		}
+		else if (message.status==MidiSession::STATUS_SONG)
 		{
 			event["song"] = message.text;
 		}
@@ -2402,7 +2473,9 @@ void ApplicationTools::readSession(const QJsonObject& arguments, const Reply& re
 	result["beats"] = beats;
 	if (beats>0)
 	{
-		result["timing_of_the_last_song"] = toJson(replay.timing.compute());
+		int offset = 0;
+		const bool bOffset = replay.timing.findSongOffset(offset);
+		result["timing_of_the_last_song"] = toJson(replay.timing.compute(), bOffset, offset);
 	}
 	reply(result, QString());
 }
@@ -2456,7 +2529,7 @@ void ApplicationTools::tryOnSession(const QJsonObject& arguments, const Reply& r
 	const QString scanKey = arguments["scan_key"].toString();
 	const QString scanTrigger = arguments["scan_trigger"].toString();
 	const QJsonArray scanValues = arguments["scan_values"].toArray();
-	static const QStringList TRIGGER_KEYS({"mask_time_ms", "retrig_window_ms", "retrig_level"});
+	static const QStringList TRIGGER_KEYS({"minimum_velocity", "mask_time_ms", "retrig_window_ms", "retrig_level"});
 	if (scanKey.isEmpty()!=scanValues.isEmpty())
 	{
 		error = "scan_key and scan_values go together: one setting, and the list of its values.";
@@ -3146,7 +3219,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 
 void ApplicationTools::addViewTools()
 {
-	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "exercises", "undo", "logs"});
+	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "undo", "logs"});
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -3190,7 +3263,7 @@ void ApplicationTools::addViewTools()
 void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply)
 {
 	MainWindow& w = *_pWindow;
-	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming},
+	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
 			{"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
@@ -3292,7 +3365,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
 			{"open_window", QApplication::activeModalWidget()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
-			{"timing", w.dockWidgetTiming}, {"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
+			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
 	if (it==parts.end() || !it->second || it->second->isHidden())
 	{

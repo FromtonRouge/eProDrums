@@ -35,6 +35,7 @@ QString HitText::getIgnoreReason(int reason)
 	case MidiMessage::IGNORED_BECAUSE_OPEN: return QObject::tr("cancel while open");
 	case MidiMessage::IGNORED_BECAUSE_MASK_TIME: return QObject::tr("mask time");
 	case MidiMessage::IGNORED_BECAUSE_RETRIG: return QObject::tr("retrig");
+	case MidiMessage::IGNORED_BECAUSE_MINIMUM_VELOCITY: return QObject::tr("minimum velocity");
 	case MidiMessage::IGNORED: return QObject::tr("note which is not in the drum kit");
 	default: return QObject::tr("unknown reason");
 	}

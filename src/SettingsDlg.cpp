@@ -24,6 +24,7 @@
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
 #include "DoubleHitLearnDlg.h"
+#include "MinimumVelocityLearnDlg.h"
 #include "HitHistoryItemModel.h"
 #include "TriggerItemDelegate.h"
 #include "TriggerItemModel.h"
@@ -46,6 +47,7 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QToolTip>
 
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/bind.hpp>
@@ -104,12 +106,18 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	// Building the trigger view
 	tableViewTriggers->setModel(_pTriggerItemModel.get());
 	tableViewTriggers->setItemDelegate(_pTriggerItemDelegate.get());
-	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 190);
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 172);
+	for (int column : {TriggerItemModel::COLUMN_MINIMUM_VELOCITY, TriggerItemModel::COLUMN_MASK_TIME, TriggerItemModel::COLUMN_RETRIG_LEVEL, TriggerItemModel::COLUMN_IGNORED})
+	{
+		tableViewTriggers->setColumnWidth(column, 84); // More space for the notes
+	}
 	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Stretch);
 	connect(_pTriggerItemModel.get(), SIGNAL(triggersChanged()), this, SLOT(onTriggersChanged()));
 	connect(tableViewTriggers->selectionModel(), SIGNAL(currentRowChanged(const QModelIndex&, const QModelIndex&)), this, SLOT(updateHits()));
 	connect(tableViewTriggers, &TriggerTableView::learnRequested, this, [this]() {on_pushButtonLearn_clicked();});
+	connect(tableViewTriggers, &TriggerTableView::learnMinimumRequested, this, [this]() {on_pushButtonLearnMinimum_clicked();});
 	pushButtonLearn->setIcon(Icons::get(Icons::TRIGGER));
+	pushButtonLearnMinimum->setIcon(Icons::get(Icons::TRIGGER));
 	connect(widgetGraph, SIGNAL(hitClicked(int)), this, SLOT(onHitClicked(int)));
 
 	// Building the hit view, not updated for each hit
@@ -322,6 +330,23 @@ void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
 	_pSettings->setBeatOffset(value);
 }
 
+void SettingsDlg::on_pushButtonBeatOffset_clicked(bool)
+{
+	emit signalBeatOffsetRequested();
+}
+
+void SettingsDlg::setBeatOffset(int offset)
+{
+	const int previous = spinBoxBeatOffset->value();
+	spinBoxBeatOffset->setValue(offset);
+	showBeatOffsetMessage(spinBoxBeatOffset->value()==previous ? tr("Your average is already 0, the offset does not change") : tr("Beat offset: %1 ms instead of %2 ms").arg(spinBoxBeatOffset->value()).arg(previous));
+}
+
+void SettingsDlg::showBeatOffsetMessage(const QString& text)
+{
+	QToolTip::showText(pushButtonBeatOffset->mapToGlobal(QPoint(0, pushButtonBeatOffset->height())), text, pushButtonBeatOffset, QRect(), 5000);
+}
+
 void SettingsDlg::on_pushButtonBrowseYargDir_clicked(bool)
 {
 	const QString& current = _pSettings->getYargDir();
@@ -399,6 +424,7 @@ void SettingsDlg::updateHits()
 	}
 
 	pushButtonLearn->setEnabled(selectedTrigger>=0 && _pTriggerItemModel->getTriggers()[selectedTrigger].inputNotes.size()>0);
+	pushButtonLearnMinimum->setEnabled(pushButtonLearn->isEnabled());
 	const bool bHits = !_pHitHistory->getHits().empty();
 	pushButtonSaveHits->setEnabled(bHits);
 	pushButtonClearHits->setEnabled(bHits);
@@ -523,6 +549,30 @@ void SettingsDlg::on_pushButtonLearn_clicked(bool)
 	{
 		const DoubleHitLearner::Result& result = dialog.getResult();
 		_pTriggerItemModel->setCorrection(row, result.maskTime, result.retrigWindow, result.retrigLevel);
+	}
+}
+
+void SettingsDlg::on_pushButtonLearnMinimum_clicked(bool)
+{
+	const int row = tableViewTriggers->getSelectedRow();
+	const Trigger::List& triggers = _pTriggerItemModel->getTriggers();
+	if (row<0 || triggers[row].inputNotes.size()==0)
+	{
+		return;
+	}
+
+	if (!_bHitsReceived)
+	{
+		QMessageBox::information(this, tr("Learn Min Velocity"), tr("eProDrums does not receive your drum kit: close the settings and click on Start first."));
+		return;
+	}
+
+	MinimumVelocityLearnDlg dialog(triggers, row, _pTriggerItemModel->getPadColor(triggers[row].padType), _pMetronome, this);
+	connect(this, &SettingsDlg::onMidiIn, &dialog, &MinimumVelocityLearnDlg::onMidiIn);
+	connect(this, &SettingsDlg::onBeat, &dialog, &MinimumVelocityLearnDlg::onBeat);
+	if (dialog.exec()==QDialog::Accepted && dialog.getResult().bFound)
+	{
+		_pTriggerItemModel->setMinimumVelocity(row, dialog.getResult().minimumVelocity);
 	}
 }
 

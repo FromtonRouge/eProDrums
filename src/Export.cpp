@@ -22,6 +22,7 @@
 #include "Export.h"
 #include "ExercisePlayer.h"
 #include "MidiSession.h"
+#include "SongResult.h"
 #include "ZipWriter.h"
 
 #include <QtCore/QCoreApplication>
@@ -68,14 +69,35 @@ namespace
 		const int seconds = (messages.back().time-messages.front().time)/1000;
 		QString text = tr("%1:%2, %3 hits").arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')).arg(session.getHitCount());
 		QStringList songs;
+		std::map<QString, QStringList> results; // Of each song
+		QString name;
 		for (const MidiSession::Message& message : messages)
 		{
-			if (message.status==MidiSession::STATUS_SONG && !message.text.isEmpty() && !songs.contains(message.text))
+			if (message.status!=MidiSession::STATUS_SONG || message.text.isEmpty())
 			{
-				songs << message.text;
+				continue;
+			}
+			SongResult result;
+			if (message.data1!=MidiSession::SONG_RESULT)
+			{
+				name = message.text;
+			}
+			else if (SongResult::parse(message.text, result))
+			{
+				name = name.isEmpty() ? result.song : name; // YARG was on another computer without its folder
+				results[name] << result.getPercentText();
+			}
+			if (!name.isEmpty() && !songs.contains(name))
+			{
+				songs << name;
 			}
 		}
-		return songs.isEmpty() ? text : text+", "+songs.join(", ");
+		for (const QString& song : songs)
+		{
+			const std::map<QString, QStringList>::const_iterator it = results.find(song);
+			text += ", "+song+(it==results.end() ? QString() : " ("+it->second.join(", ")+")");
+		}
+		return text;
 	}
 
 	/// @return Newest files first

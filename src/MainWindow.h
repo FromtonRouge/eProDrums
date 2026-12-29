@@ -41,6 +41,7 @@
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
+class SongWidget;
 class TimingWidget;
 class ApplicationTools;
 class Exercises;
@@ -184,6 +185,7 @@ private:
 	Metronome*				_pMetronome;
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
+	SongWidget*				_pSongWidget;
 	Exercises*				_pExercises;
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant

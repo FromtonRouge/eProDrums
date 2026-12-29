@@ -74,7 +74,7 @@ public:
 	void setMetronomeOffset(int offset);
 
 	/// Hits needed to compute the sound delay
-	static const int MIN_DELAY_HITS = 16;
+	static const int MIN_DELAY_HITS = TimingStats::MIN_OFFSET_HITS;
 
 	/**
 	 * Average of the hits played with the sound of the metronome: in the silent measures, the user does not follow the clicks.
@@ -83,6 +83,12 @@ public:
 	bool getMetronomeAverage(double& rAverage) const;
 
 	TimingStats::Report getReport() const {return _stats.compute();}
+
+	/// See TimingStats::findSongOffset
+	bool findSongOffset(int& rOffset) const {return _stats.findSongOffset(rOffset);}
+
+	/// @return for example "12 ms late, regularity +- 15 ms", empty if there are not enough hits compared with the song
+	QString getSongText() const;
 
 	/// @return for example "12 ms late"
 	static QString getText(double average);

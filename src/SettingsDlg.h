@@ -70,6 +70,9 @@ signals:
 	/// See MidiEngine::signalBeat
 	void onBeat(int time, int type, int source);
 
+	/// The answer is setBeatOffset() or showBeatOffsetMessage()
+	void signalBeatOffsetRequested();
+
 	/// The user has changed the page of the assistant: it is applied at once, see setAssistant()
 	void signalAssistant(bool bEnabled, bool bDirect);
 
@@ -90,6 +93,12 @@ public:
 
 	/// Used to learn the double hits
 	void setMetronome(Metronome* pMetronome) {_pMetronome = pMetronome;}
+
+	/// Computed from the hits of the user
+	void setBeatOffset(int offset);
+
+	/// Under the button which computes the offset
+	void showBeatOffsetMessage(const QString& text);
 
 	/// false: the drum kit is not started, its hits are not received
 	void setHitsReceived(bool state) {_bHitsReceived = state;}
@@ -113,6 +122,7 @@ private Q_SLOTS:
 	void on_pushButtonClearNotes_clicked(bool checked=false);
 	void on_checkBoxSelectedTrigger_toggled(bool checked);
 	void on_pushButtonLearn_clicked(bool checked=false);
+	void on_pushButtonLearnMinimum_clicked(bool checked=false);
 	void on_pushButtonLoadHits_clicked(bool checked=false);
 	void on_pushButtonSaveHits_clicked(bool checked=false);
 	void on_pushButtonClearHits_clicked(bool checked=false);
@@ -131,6 +141,7 @@ private Q_SLOTS:
 	void on_lineEditYargDir_textChanged(const QString& text);
 	void on_pushButtonBrowseYargDir_clicked(bool checked=false);
 	void on_spinBoxBeatOffset_valueChanged(int value);
+	void on_pushButtonBeatOffset_clicked(bool checked=false);
 	void on_checkBoxSongRhythms_clicked(bool state);
 	void on_checkBoxSongSections_clicked(bool state);
 	void checkYargDir();

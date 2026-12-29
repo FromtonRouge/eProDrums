@@ -34,6 +34,7 @@
 #include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
 #include "DoubleHitLearnDlg.h"
+#include "MinimumVelocityLearnDlg.h"
 #include "FlamLearnDlg.h"
 #include "ForceLearnDlg.h"
 #include "HiHatLearnDrummer.h"
@@ -52,6 +53,9 @@
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
 #include "TimeBar.h"
+#include "SongPlay.h"
+#include "SongReport.h"
+#include "SongWidget.h"
 #include "TimingWidget.h"
 #include "TreeViewParameters.h"
 #include "ParamItemProxyModel.h"
@@ -869,6 +873,41 @@ namespace
 		dialog.reject();
 	}
 
+	/// A bass drum with small false hits when the foot moves
+	void createMinimumVelocityLearnImage(Bench& bench, SettingsDlg& settings, Writer& writer)
+	{
+		FakeAudioOutput::Installer installer; // No sound
+		const int note = 36;
+		Trigger trigger("Bass Drum", Pad::BASS_DRUM);
+		trigger.inputNotes.insert(DrumNote(note));
+		MinimumVelocityLearnDlg dialog(Trigger::List(1, trigger), 0, Pad::getDefaultColor(Pad::BASS_DRUM), bench.pWindow->findChild<Metronome*>(), &settings);
+		dialog.resize(560, 560);
+		dialog.show();
+		std::mt19937 random(8); // Always the same hits
+		const auto vary = [&random](int value, int deviation) {return value-deviation+int(random()%(2*deviation+1));};
+		int time = 1000;
+		const auto hit = [&](int delay, int velocity) {dialog.onMidiIn(MidiMessage(time+delay, 0x99, note, velocity));};
+		const auto step = [&]() {QMetaObject::invokeMethod(&dialog, "onCountEnd");};
+
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		step();
+		for (int i=0; i<MinimumVelocityLearnDlg::HIT_COUNT; ++i, time+=500)
+		{
+			dialog.onBeat(time, i%2 ? MidiSession::BEAT_WEAK : MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+			if (i%3==1) {hit(-120, vary(10, 5));}
+			hit(5, i%2 ? vary(56, 7) : vary(108, 9));
+			QMetaObject::invokeMethod(&dialog, "onSilence");
+		}
+		step();
+		for (int i=0; i<6; ++i, time+=1000) {hit(0, vary(12, 6));}
+		dialog.findChild<QPushButton*>("pushButtonNext")->click();
+		wait(100);
+		const MinimumVelocityLearner::Result& result = dialog.getResult();
+		writer.check(dialog.getStep()==MinimumVelocityLearnDlg::STEP_RESULT && result.bFound && result.removedCount==result.falseCount, "learning of the minimum velocity");
+		writer.save("screen-min-velocity-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
 	void createSettingsImages(Bench& bench, Writer& writer)
 	{
 		QAction* pActionSettings = bench.pWindow->findChild<QAction*>("actionSettings");
@@ -894,10 +933,11 @@ namespace
 				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs")->width()+190, 12)),
 				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSetupNotes"), QPoint(-2, 2)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
-				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(4), 0)),
+				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(TriggerItemModel::COLUMN_MINIMUM_VELOCITY), 0)),
 				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
 
 			createDoubleHitLearnImage(bench, dialog, writer);
+			createMinimumVelocityLearnImage(bench, dialog, writer);
 
 			// The other pages
 			QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeWidget");
@@ -1468,6 +1508,130 @@ namespace
 		bench.selectSlot(0);
 	}
 
+	/// Invented song of 104 bars: a rock beat, with a fill at the end of each part
+	QString createSongText()
+	{
+		const int RESOLUTION = 192;
+		const int BAR = 4*RESOLUTION;
+		const std::pair<int, const char*> parts[] = {{0, "Intro"}, {8, "Verse 1"}, {24, "Chorus 1"}, {40, "Verse 2"}, {56, "Chorus 2"}, {72, "Bridge"}, {84, "Chorus 3"}, {104, ""}};
+		QString events;
+		QString notes;
+		const auto add = [&notes](int tick, int lane, bool bCymbal=false)
+		{
+			notes += QString("  %1 = N %2 0\n").arg(tick).arg(lane);
+			notes += bCymbal ? QString("  %1 = N %2 0\n").arg(tick).arg(64+lane) : QString();
+		};
+		for (int part=0; parts[part].first<104; ++part)
+		{
+			events += QString("  %1 = E \"section %2\"\n").arg(parts[part].first*BAR).arg(parts[part].second);
+			const bool bChorus = QString(parts[part].second).startsWith("Chorus");
+			for (int bar=parts[part].first; bar<parts[part+1].first; ++bar)
+			{
+				const int start = bar*BAR;
+				const bool bFill = bar+1==parts[part+1].first;
+				for (int i=0; i<8; ++i)
+				{
+					const int tick = start+i*RESOLUTION/2;
+					if (bFill && i>=4)
+					{
+						const int lanes[] = {1, 2, 3, 4};
+						add(tick, lanes[i-4]);
+						add(tick+RESOLUTION/4, lanes[i-4]);
+						continue;
+					}
+					if (i==0 || i==4 || (i==5 && bar%2)) {add(tick, 0);}
+					if (i==2 || i==6) {add(tick, 1);}
+					const bool bCrash = i==0 && bar==parts[part].first;
+					add(tick, bCrash ? 4 : bChorus ? 3 : 2, true);
+				}
+			}
+		}
+		return QString("[Song]\n{\n  Resolution = %1\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 128000\n}\n[Events]\n{\n%2}\n[ExpertDrums]\n{\n%3}\n").arg(RESOLUTION).arg(events, notes);
+	}
+
+	/// Late in the choruses, with some missed notes in the fills
+	void createSongImage(Bench& bench, Writer& writer)
+	{
+		const QTemporaryDir dir;
+		QFile file(dir.filePath("notes.chart"));
+		file.open(QIODevice::WriteOnly);
+		file.write(createSongText().toUtf8());
+		file.close();
+		SongChart chart;
+		writer.check(SongChart::read(dir.path(), chart), "song of the report");
+		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+
+		YargReplay::Player player;
+		player.instrument = 21;
+		player.difficulty = SongChart::EXPERT;
+		player.window.max = player.window.min = 0.14;
+		std::mt19937 random(6); // Always the same hits
+		const auto vary = [&random](int deviation) {return (int(random()%(2*deviation+1))+int(random()%(2*deviation+1)))/2-deviation;};
+		const double bar = 4*60./128;
+		for (const SongChart::Chord& chord : track.chords)
+		{
+			const int index = int(chord.time/bar+0.001);
+			const bool bFill = index%16==7 && chord.time/bar-index>0.49;
+			const double drift = 7+11*std::sin(index/104.*9);
+			for (const SongChart::Note& note : chord.notes)
+			{
+				const bool bHard = index==55 || index==71 || (bFill && note.pad>=SongChart::BLUE);
+				if (random()%100<(bHard ? 38u : 1u))
+				{
+					continue;
+				}
+				const int late = note.pad==SongChart::KICK ? 9 : note.pad==SongChart::GREEN ? 14 : 0;
+				player.hits.push_back({chord.time+(drift+late+vary(22))/1000, note.pad, 0.8});
+				if (random()%260==0)
+				{
+					player.hits.push_back({chord.time+0.09, SongChart::YELLOW, 0.3});
+				}
+			}
+		}
+		std::sort(player.hits.begin(), player.hits.end(), [](const YargReplay::Hit& a, const YargReplay::Hit& b) {return a.time<b.time;});
+		const SongPlay& play = SongPlay::compute(chart, track, player);
+		player.rightCount = play.rightCount;
+		player.noteCount = play.noteCount;
+		player.extraHitCount = int(play.extraHits.size());
+		player.longestStreak = play.longestStreak;
+		YargReplay replay;
+		replay.players.push_back(player);
+
+		SongResult result;
+		result.song = "Seven Broken Sticks - The Garage Cats";
+		result.instrument = player.instrument;
+		result.difficulty = player.difficulty;
+		result.rightCount = player.rightCount;
+		result.noteCount = player.noteCount;
+		result.extraHitCount = player.extraHitCount;
+		result.stars = 5;
+		result.percent = 100.*player.rightCount/player.noteCount;
+		result.date = QDateTime(QDate(2026, 12, 29), QTime(21, 14));
+		for (const double percent : {91.8, 94.2, 93.6, 96.1, result.percent})
+		{
+			result.attempts.push_back({result.date.addDays(int(result.attempts.size())-4), percent});
+		}
+		result.previousBest = 96.1;
+		const SongReport& report = SongReport::create(result, chart, replay);
+		writer.check(report.bDetailed, "report of the song");
+
+		SongWidget* pWidget = bench.pWindow->findChild<SongWidget*>();
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSong");
+		YargListener::defaultDirectory = dir.filePath("yarg"); // Not the songs of this computer
+		pDock->raise();
+		wait(200);
+		pWidget->onSong();
+		for (int i=0; i<4; ++i)
+		{
+			pWidget->onHitIgnored(MidiMessage(0, 0x99, 36, 10));
+		}
+		pWidget->setReport(report, -1);
+		wait(200);
+		const auto grab = [pWidget]() {return pWidget->grab().toImage();};
+		writer.save("screen-song.png", grab());
+		writer.saveDark("readme-song.png", grab);
+	}
+
 	void createSessionImage(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1491,5 +1655,6 @@ bool Screens::create(const QString& directory)
 	createReadmeExerciseImages(bench, writer);
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
+	createSongImage(bench, writer);
 	return writer.isOk();
 }

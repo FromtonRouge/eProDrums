@@ -29,7 +29,7 @@
 #include <vector>
 
 /**
- * Removes the false hits of the triggers (double hits, micro hits after a strong hit).
+ * Removes the false hits of the triggers (vibrations, double hits, micro hits after a strong hit).
  */
 class HitFilter
 {
@@ -37,6 +37,7 @@ public:
 	enum Result
 	{
 		KEPT=0,
+		IGNORED_MINIMUM_VELOCITY,
 		IGNORED_MASK_TIME,
 		IGNORED_RETRIG
 	};

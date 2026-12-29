@@ -121,6 +121,7 @@ public Q_SLOTS:
 	void onSong(int time, const QString& name);
 	void onRhythm(int time, const SongRhythm&);
 	void onSection(int time, int type);
+	void onResult(int time, const QString& text); ///< At the end of a song
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();

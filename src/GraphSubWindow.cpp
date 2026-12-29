@@ -680,6 +680,15 @@ void GraphSubWindow::onSection(int time, int type)
 	}
 }
 
+void GraphSubWindow::onResult(int time, const QString& text)
+{
+	_curveBeats->addResult(time, text);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
 /**
  * Something visible was added at this time.
  */

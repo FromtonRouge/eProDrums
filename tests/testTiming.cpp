@@ -156,6 +156,61 @@ TEST(timing, "only the hits played with the beats")
 	CHECK_EQUAL(report.betweenCount, 0);
 }
 
+TEST(timing, "offset of the beats of a song")
+{
+	std::mt19937 random(3);
+	std::normal_distribution<double> distribution(0, 18);
+	for (int late : {-60, 0, 50, 70, 90, 110}) // The hits too far from a note are not counted at first
+	{
+		TimingStats stats;
+		int offset = 1000;
+		CHECK(!stats.findSongOffset(offset));
+		addBeats(stats, 0, 200, 480, YARG);
+		for (int i=0; i<2*199; ++i)
+		{
+			stats.addHit(int(i*240+late+distribution(random)), Pad::SNARE);
+		}
+		CHECK(stats.findSongOffset(offset));
+		CHECK(std::abs(offset-late)<=3);
+		const int found = offset;
+		stats.setSongOffset(found);
+		CHECK_EQUAL(toMs(stats.compute().all.average), 0);
+		CHECK(stats.findSongOffset(offset)); // The second click changes nothing
+		CHECK_EQUAL(offset, found);
+	}
+
+	// Sixteenth notes: several offsets are possible, the current one is kept
+	for (int late : {-20, 45, 70})
+	{
+		TimingStats stats;
+		addBeats(stats, 0, 100, 480, YARG);
+		for (int i=0; i<4*99; ++i)
+		{
+			stats.addHit(int(i*120+late+distribution(random)/2), Pad::SNARE);
+		}
+		int offset = 0;
+		CHECK(stats.findSongOffset(offset));
+		CHECK(std::abs(offset-late)<=3);
+		stats.setSongOffset(late+110);
+		CHECK(stats.findSongOffset(offset));
+		CHECK(std::abs(offset-late-120)<=3);
+	}
+
+	for (int source : {METRONOME, YARG})
+	{
+		TimingStats stats;
+		addBeats(stats, 0, 40, 500, source);
+		int offset = 1000;
+		for (int i=0; i<TimingStats::MIN_OFFSET_HITS; ++i)
+		{
+			CHECK(!stats.findSongOffset(offset));
+			stats.addHit(i*500+20, Pad::SNARE);
+		}
+		CHECK_EQUAL(stats.findSongOffset(offset), source==YARG);
+		CHECK_EQUAL(offset, source==YARG ? 20 : 1000);
+	}
+}
+
 TEST(timing, "silent measures")
 {
 	TimingStats stats;

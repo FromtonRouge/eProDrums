@@ -102,7 +102,10 @@ QList<LearnScore::Drawing> LearnScore::getDrawings()
 		add(DOUBLE_STROKES, pDrum, "\\repeat unfold 2 { *16 * r8 r4 }");
 	}
 	add(ACCENTS, "sn", "\\repeat unfold 4 { *8-> * }");
-	add(GHOST_NOTES, "sn", "\\repeat unfold 4 { *8 \\ghost * }");
+	for (const char* pDrum : {"sn", "hhc", "hho", "hhp", "tomh", "tomml", "tomfl", "cymca", "cymc", "cymr", "bd"})
+	{
+		add(GHOST_NOTES, pDrum, "\\repeat unfold 4 { *8 \\ghost * }");
+	}
 	add(OPEN_FOURTH, "hhc", "*4 * * hho");
 	return drawings;
 }

@@ -241,6 +241,12 @@ QString TimingWidget::getText(double average)
 	return value==0 ? tr("On the beat") : value<0 ? tr("%1 ms early").arg(-value) : tr("%1 ms late").arg(value);
 }
 
+QString TimingWidget::getSongText() const
+{
+	const TimingStats::Report& report = _stats.compute();
+	return report.bMetronome || report.all.count<MIN_DELAY_HITS ? QString() : tr("%1, regularity \xC2\xB1 %2 ms").arg(getText(report.all.average).toLower()).arg(qRound(report.all.deviation));
+}
+
 void TimingWidget::clear()
 {
 	_stats.clear();

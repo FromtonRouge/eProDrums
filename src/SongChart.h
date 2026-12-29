@@ -1,0 +1,231 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+
+#pragma once
+
+#include <QtCore/QByteArray>
+#include <QtCore/QString>
+
+#include <array>
+#include <vector>
+
+/**
+ * Drum part of a song of YARG: a folder with song.ini and notes.mid or notes.chart, or a song in a package for Rock Band (see ConFile). The notes are the ones that YARG gives to the player.
+ */
+class SongChart
+{
+public:
+	/// As in YARG
+	enum Difficulty
+	{
+		BEGINNER,
+		EASY,
+		MEDIUM,
+		HARD,
+		EXPERT,
+		EXPERT_PLUS
+	};
+
+	enum Mode
+	{
+		FOUR_LANES,
+		PRO,
+		FIVE_LANES
+	};
+
+	/// As in YARG: also the order from the left to the right to choose the note which activates the star power
+	enum Pad
+	{
+		KICK,
+		RED,
+		YELLOW,
+		BLUE,
+		GREEN,
+		YELLOW_CYMBAL,
+		BLUE_CYMBAL,
+		GREEN_CYMBAL,
+		PAD_COUNT,
+
+		FIVE_YELLOW = 2, ///< A cymbal
+		FIVE_BLUE = 3,
+		FIVE_ORANGE = 4, ///< A cymbal
+		FIVE_GREEN = 5
+	};
+
+	struct Note
+	{
+		int		pad = KICK;
+		bool	bAccent = false;
+		bool	bGhost = false;
+		bool	bActivator = false;	///< Starts the star power
+		bool	bTremolo = false;	///< In a roll, on one pad
+		bool	bTrill = false;		///< In a roll, on two pads
+		bool	bLaneStart = false;	///< First note of the roll
+		bool	bLaneEnd = false;
+		bool	bKickLane = false;
+		bool	bKickLaneStart = false;
+		bool	bKickLaneEnd = false;
+
+		bool isLane() const {return bTremolo || bTrill;}
+	};
+
+	/// All the notes at the same time
+	struct Chord
+	{
+		quint32				tick = 0;
+		double				time = 0;			///< In s
+		int					phrase = -1;		///< Star power phrase
+		bool				bPhraseEnd = false;
+		bool				bFreeEnding = false;///< Big rock ending: the hits are free
+		std::vector<Note>	notes;
+	};
+
+	struct Range
+	{
+		double start;	///< In s
+		double end;
+	};
+
+	struct Track
+	{
+		std::vector<Chord>	chords;
+		std::vector<Range>	endings;
+		int					lastFree = -1;		///< Last chord of the first free ending
+		bool				bFiveLanes = false;
+
+		int getNoteCount() const;
+	};
+
+	struct Section
+	{
+		double	time;		///< In s
+		QString	name;		///< "Verse 1"
+	};
+
+public:
+	/**
+	 * Can be slow with a shared folder. Nothing is changed in the files.
+	 * @param path Folder of the song, or a file of a package. The first song if it is only the package
+	 * @param pError Why the song can not be read
+	 */
+	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr);
+
+	/// Same checksum as in the scores and in the replays of YARG, empty if the file can not be read
+	static QByteArray computeChecksum(const QString& path);
+
+	/// notes.mid, notes.midi or notes.chart, empty if the folder is not a song
+	static QString findNotes(const QString& path);
+
+	/// @param path Folder of a song, or a package: each of its songs is compared. @return Path for read(), empty if the song is not there
+	static QString findSong(const QString& path, const QByteArray& checksum);
+
+	/**
+	 * @param bAllActivators All the notes of the last chord of a fill start the star power, otherwise the one on the right
+	 * @param bKicks False for the option of YARG without the bass drum
+	 * @return Empty if this difficulty does not exist
+	 */
+	Track getTrack(Mode mode, int difficulty, bool bAllActivators=false, bool bKicks=true) const;
+
+	/// Number of the measure from 0, with decimals
+	double getMeasure(double time) const;
+
+	/// As in YARG: position in a measure, rounded: it decides when the star power ends
+	quint32 getMeasureTick(double time) const;
+
+	/// Count of units in one measure
+	quint32 getMeasureResolution() const {return 4*_resolution;}
+
+	const std::vector<Section>& getSections() const {return _sections;}
+
+private:
+	enum Lane {LANE_RED, LANE_YELLOW, LANE_BLUE, LANE_ORANGE, LANE_GREEN, LANE_KICK};
+	enum Type {PHRASE_STAR_POWER, PHRASE_FILL, PHRASE_ENDING, PHRASE_TREMOLO, PHRASE_TRILL, PHRASE_KICK_LANE};
+	enum Drums {DRUMS_UNKNOWN, DRUMS_FOUR_LANES, DRUMS_FIVE_LANES};
+	static const int DIFFICULTY_COUNT = 4; // From easy to expert
+
+	struct RawNote
+	{
+		quint32	tick;
+		int		lane;
+		bool	bCymbal;
+		bool	bPlus;		///< Second bass drum pedal
+		bool	bAccent;
+		bool	bGhost;
+	};
+
+	struct Phrase
+	{
+		quint32	tick;
+		quint32	end;
+		int		type;
+	};
+
+	struct Flip
+	{
+		quint32	tick;
+		bool	bDisco;
+	};
+
+	struct RawTrack
+	{
+		std::vector<RawNote>	notes;
+		std::vector<Phrase>		phrases;
+		std::vector<Flip>		flips;
+	};
+
+	struct Tempo
+	{
+		quint32	tick;
+		double	time;
+		double	secondsPerTick;
+	};
+
+	struct Signature
+	{
+		quint32	tick;
+		quint32	measureTick;
+		quint32	ticksPerMeasure;
+		bool	bShort;			///< Only one measure, cut by the next signature
+	};
+
+	class Midi;
+	class Text;
+
+	void addTempo(quint32 tick, double secondsPerQuarter);
+	void addSignature(quint32 tick, int numerator, int denominator);
+	void addText(quint32 tick, const QString& text);	///< Text of the drums: disco flip
+	void addEvent(quint32 tick, const QString& text);	///< Sections and endings
+	void finish();
+
+	double toTime(quint32 tick) const;
+	quint32 toMeasureTick(quint32 tick) const;
+
+	int								_resolution = 480;
+	int								_starPowerNote = 116;
+	Drums							_drums = DRUMS_UNKNOWN;
+	quint32							_snap = 0;			///< Greatest distance between the notes of a chord, in ticks
+	std::array<RawTrack, DIFFICULTY_COUNT>	_tracks;
+	std::vector<Tempo>				_tempos;
+	std::vector<Signature>			_signatures;
+	std::vector<Section>			_sections;
+	quint32							_endingEnd = 0;		///< Tick of the end of the first free ending
+	std::vector<std::pair<quint32, QString>> _events;
+};

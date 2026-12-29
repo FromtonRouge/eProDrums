@@ -28,6 +28,7 @@
 #include <vector>
 
 class MidiMessage;
+struct SongResult;
 struct SongRhythm;
 
 /**
@@ -49,7 +50,7 @@ public:
 		int status;
 		int data1;
 		int data2;
-		QString text;	///< Only for a song and its rhythm
+		QString text;	///< Only for a song, its rhythm and its result
 	};
 	typedef std::vector<Message> List;
 
@@ -90,6 +91,9 @@ public:
 
 	/// Beginning of a song, text is its name. Not defined in the midi norm either
 	static const int STATUS_SONG = 0xF9;
+
+	/// data1 of STATUS_SONG at the end of a song, text is then its result, see SongResult::toString(). The older versions of eProDrums display it as a song
+	static const int SONG_RESULT = 1;
 
 	/// Tempo and time signature of the song from this time, see SongRhythm::toString(). Not defined in the midi norm either
 	static const int STATUS_RHYTHM = 0xF5;
@@ -142,6 +146,9 @@ public slots:
 
 	/// The rhythm known before the first message is recorded with it
 	void onRhythm(int time, const SongRhythm& rhythm);
+
+	/// Not recorded before the first message
+	void onResult(int time, const SongResult& result);
 
 	/// The last section before the first message is recorded with it
 	void onSection(int time, int type);
