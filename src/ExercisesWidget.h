@@ -178,7 +178,11 @@ public:
 	/// What the drum kit can't do is not checked: the user is told
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
-	void setHiHatLimits(bool bNoPedal, bool bNoControl);
+	/// @param bSkipped The exercise which is shown is about it: see setSkipped()
+	void setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped);
+
+	/// Exercises of the pack that the drum kit can't play, see ExerciseList::isOutOfReach(). Before setResults()
+	void setSkipped(const std::set<int>& ids);
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;

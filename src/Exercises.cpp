@@ -659,9 +659,20 @@ void Exercises::updateKit()
 {
 	const DrumKitMidiMap& kit = _environment.getKit();
 	_bRecordBetter = false; // As in onForceCheck()
+	const bool bNoPedal = _player.isNoHiHatPedal();
+	const bool bNoControl = _player.isNoHiHatControl();
 	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl());
 	_bRecordBetter = true;
-	_pWidget->setHiHatLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl());
+	if (bNoPedal!=_player.isNoHiHatPedal() || bNoControl!=_player.isNoHiHatControl())
+	{
+		updateResults(); // Other exercises are out of reach
+	}
+	updateNeighbors();
+}
+
+bool Exercises::isOutOfReach(const ExerciseList::Node& node) const
+{
+	return ExerciseList::isOutOfReach(node, _player.isNoHiHatPedal(), _player.isNoHiHatControl());
 }
 
 Exercises::~Exercises()
@@ -2745,8 +2756,13 @@ void Exercises::updateResults()
 {
 	const Attempts attempts = getAttempts();
 	std::map<int, ExerciseTree::Result> results;
+	std::set<int> skipped;
 	for (const ExerciseList::Node* pNode : _list.getExercises())
 	{
+		if (isOutOfReach(*pNode))
+		{
+			skipped.insert(pNode->id);
+		}
 		const Progress progress = getProgress(*pNode, attempts);
 		if (progress.pBest || progress.bMarked)
 		{
@@ -2754,6 +2770,7 @@ void Exercises::updateResults()
 			results[pNode->id] = ExerciseTree::Result{progress.grade, text, progress.bMarked};
 		}
 	}
+	_pWidget->setSkipped(skipped);
 	_pWidget->setResults(results);
 }
 
@@ -2803,7 +2820,7 @@ int Exercises::getNeighbor(int step) const
 		return ExerciseList::ROOT;
 	}
 	int index = int(it-exercises.begin())+step;
-	while (index>=0 && index<int(exercises.size()) && !_pWidget->isListed(exercises[index]->id)) {index += step;}
+	while (index>=0 && index<int(exercises.size()) && (!_pWidget->isListed(exercises[index]->id) || isOutOfReach(*exercises[index]))) {index += step;}
 	return index>=0 && index<int(exercises.size()) ? exercises[index]->id : int(ExerciseList::ROOT);
 }
 
@@ -2814,6 +2831,8 @@ void Exercises::updateNeighbors()
 	_pWidget->setNeighbors(pPrevious ? pPrevious->name : QString(), pNext ? pNext->name : QString());
 
 	_pView->setNumber(getNumber(_list.find(_current)));
+	const ExerciseList::Node* pNode = getNode();
+	_pWidget->setHiHatLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode));
 }
 
 /// @return Place in the folder, without the other folders

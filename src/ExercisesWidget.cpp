@@ -911,12 +911,20 @@ bool ExercisesWidget::isPreciseTime() const
 	return _pCheckBoxPrecise->isChecked();
 }
 
-void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl)
+void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped)
 {
-	_pLabelHiHatLimits->setText(bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
+	const QString text = bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
 		: bNoControl ? tr("Your hi-hat pedal has no controller: open or closed, a hit on the hi-hat is right.")
-		: bNoPedal ? tr("No trigger of your drum kit is the hi-hat pedal: its notes are not counted.") : QString());
+		: bNoPedal ? tr("No trigger of your drum kit is the hi-hat pedal: its notes are not counted.") : QString();
+	_pLabelHiHatLimits->setText(bSkipped ? text+" "+tr("This exercise is about it: Next Exercise skips it.") : text);
 	_pLabelHiHatLimits->setVisible(bNoPedal || bNoControl);
+}
+
+void ExercisesWidget::setSkipped(const std::set<int>& ids)
+{
+	const QString reason = tr("Your drum kit can't play this exercise, which is about the hi-hat pedal: Next Exercise skips it.");
+	_pTree->setSkipped(ids, reason);
+	_pTreeScores->setSkipped(ids, reason);
 }
 
 void ExercisesWidget::setLiveColors(bool state)

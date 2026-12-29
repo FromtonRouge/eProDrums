@@ -53,6 +53,17 @@ namespace
 	const int MAX_CLUSTER(3);			// More is a buzz roll
 	const int MAX_FALSE_LEVEL(60);		// %
 
+	// A freeze: nothing comes from the drum kit, then the hits played meanwhile come in the same instant
+	const int STALL_BURST_TIME(5);		// ms
+	const int MIN_STALL_HITS(5);
+	const int MIN_STALL_SAME(3);		// Hits of the same note: a drummer can't do it, and a double hit is two hits
+	const int MIN_STALL_SILENCE(500);	// ms
+	const int STALL_BEAT_COUNT(8);		// Beats before the freeze which give their usual interval
+	const int MIN_PERIOD_STALLS(3);
+	const int MIN_STALL_PERIOD(30000);	// ms
+	const int STALL_PERIOD_MARGIN(2000);// ms
+	const int MAX_STALL_DATES(8);
+
 	// A very weak hit at the same time as a much stronger one on another pad
 	const int WEAK_VELOCITY(20);
 	const int CROSSTALK_TIME(8);		// ms
@@ -262,6 +273,7 @@ namespace
 			}
 			_outcome = play(_base);
 			_result.hitCount = int(_outcome.hits.size());
+			findStalls();
 			findSongs();
 			addSongs(_outcome);
 			for (size_t i=0; i<_exercises.size(); ++i)
@@ -287,6 +299,7 @@ namespace
 				findClips(int(i), triggers[i]);
 			}
 			addClips();
+			addStalls();
 			findHiHat();
 			findLateHits();
 			findBeatOffset();
@@ -499,7 +512,7 @@ namespace
 			std::vector<const Hit*> hits;
 			for (const Hit& hit : _outcome.hits)
 			{
-				if (getTrigger(hit)==index)
+				if (getTrigger(hit)==index && !isInStall(hit.time))
 				{
 					hits.push_back(&hit);
 				}
@@ -623,7 +636,7 @@ namespace
 			for (size_t i=0; i<_outcome.hits.size(); ++i)
 			{
 				const Hit& hit = _outcome.hits[i];
-				if (getTrigger(hit)!=index || !isKept(hit))
+				if (getTrigger(hit)!=index || !isKept(hit) || isInStall(hit.time))
 				{
 					continue;
 				}
@@ -741,6 +754,200 @@ namespace
 			{
 				_clips.push_back(clip);
 			}
+		}
+
+		/// The hits of a freeze are not looked at for the other problems: they are not what the drum kit does
+		bool isInStall(int time) const
+		{
+			for (const SessionAdvisor::Stall& stall : _result.stalls)
+			{
+				if (time>=stall.time && time<=stall.time+STALL_BURST_TIME)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void findStalls()
+		{
+			std::vector<const MidiSession::Message*> kit, beats;
+			for (const MidiSession::Message& message : _messages)
+			{
+				if (message.status<0xF0)
+				{
+					kit.push_back(&message);
+				}
+				else if (message.status==MidiSession::STATUS_BEAT && message.data2==MidiSession::SOURCE_YARG)
+				{
+					beats.push_back(&message);
+				}
+			}
+			for (size_t begin=0; begin<kit.size();)
+			{
+				size_t end = begin+1;
+				while (end<kit.size() && kit[end]->time-kit[begin]->time<=STALL_BURST_TIME) {++end;}
+				std::map<int, int> notes;
+				int count = 0;
+				int same = 0;
+				for (size_t i=begin; i<end; ++i)
+				{
+					if (MidiSession::isHit(*kit[i]))
+					{
+						++count;
+						same = std::max(same, ++notes[((kit[i]->status & 0x0F)<<8)|kit[i]->data1]);
+					}
+				}
+				const int time = kit[begin]->time;
+				const int silence = begin>0 ? time-kit[begin-1]->time : 0;
+				if (count>=MIN_STALL_HITS && same>=MIN_STALL_SAME && silence>=MIN_STALL_SILENCE && time>=_input.begin && time<=_input.end)
+				{
+					_result.stalls.push_back(SessionAdvisor::Stall{time, silence, count, getStallBeats(beats, time-silence, time), getSongName(time)});
+				}
+				begin = end;
+			}
+
+			// The same time between them, or a multiple when nothing was played during a freeze
+			const std::vector<SessionAdvisor::Stall>& stalls = _result.stalls;
+			if (int(stalls.size())<MIN_PERIOD_STALLS)
+			{
+				return;
+			}
+			int period = stalls[1].time-stalls[0].time;
+			for (size_t i=2; i<stalls.size(); ++i)
+			{
+				period = std::min(period, stalls[i].time-stalls[i-1].time);
+			}
+			int periods = 0;
+			for (size_t i=1; i<stalls.size() && period>=MIN_STALL_PERIOD; ++i)
+			{
+				const int interval = stalls[i].time-stalls[i-1].time;
+				const int multiple = (interval+period/2)/period;
+				if (std::abs(interval-multiple*period)>STALL_PERIOD_MARGIN)
+				{
+					return;
+				}
+				periods += multiple;
+			}
+			if (periods>0)
+			{
+				_result.stallPeriod = (stalls.back().time-stalls.front().time)/periods;
+			}
+		}
+
+		/// The beats of YARG stop too when the whole computer is slowed down
+		static SessionAdvisor::Stall::Beats getStallBeats(const std::vector<const MidiSession::Message*>& beats, int begin, int end)
+		{
+			const auto first = std::lower_bound(beats.begin(), beats.end(), begin, [](const MidiSession::Message* pBeat, int time) {return pBeat->time<time;});
+			const size_t index = first-beats.begin(); // First beat in the freeze, or after it
+			if (index<STALL_BEAT_COUNT+1 || index>=beats.size())
+			{
+				return SessionAdvisor::Stall::BEATS_UNKNOWN;
+			}
+			std::vector<int> intervals;
+			for (size_t i=index-STALL_BEAT_COUNT; i<index; ++i)
+			{
+				intervals.push_back(beats[i]->time-beats[i-1]->time);
+			}
+			std::sort(intervals.begin(), intervals.end());
+			const int usual = intervals[intervals.size()/2];
+			if (beats[index-1]->time<begin-2*usual)
+			{
+				return SessionAdvisor::Stall::BEATS_UNKNOWN; // The song was not playing just before
+			}
+			for (size_t i=index; i<beats.size() && beats[i-1]->time<end; ++i)
+			{
+				if (2*(beats[i]->time-beats[i-1]->time)>3*usual) // A slow song has less than two beats in a freeze
+				{
+					return SessionAdvisor::Stall::BEATS_STOPPED;
+				}
+			}
+			return beats[index]->time<=end+usual ? SessionAdvisor::Stall::BEATS_REGULAR : SessionAdvisor::Stall::BEATS_UNKNOWN;
+		}
+
+		/// @return Song of YARG which is played at this time, read in the session: its replay is not needed
+		QString getSongName(int time) const
+		{
+			QString name;
+			for (const MidiSession::Message& message : _input.messages)
+			{
+				if (message.time>time)
+				{
+					break;
+				}
+				if (message.status==MidiSession::STATUS_SONG)
+				{
+					name = message.data1==MidiSession::SONG_RESULT ? QString() : message.text;
+				}
+			}
+			return name;
+		}
+
+		void addStalls()
+		{
+			const std::vector<SessionAdvisor::Stall>& stalls = _result.stalls;
+			if (stalls.empty())
+			{
+				return;
+			}
+			SessionAdvisor::Suggestion suggestion;
+			suggestion.id = "freezes";
+			suggestion.group = SessionAdvisor::COMPUTER;
+			suggestion.count = int(stalls.size());
+			suggestion.title = stalls.size()==1 ? tr("1 freeze: the hits stop, then come all at once") : tr("%1 freezes: the hits stop, then come all at once").arg(stalls.size());
+			std::vector<int> silences;
+			QStringList dates;
+			int hits = 0;
+			int least = stalls.front().hitCount;
+			int most = least;
+			int stopped = 0;
+			int regular = 0;
+			for (const SessionAdvisor::Stall& stall : stalls)
+			{
+				silences.push_back(stall.silence);
+				hits += stall.hitCount;
+				least = std::min(least, stall.hitCount);
+				most = std::max(most, stall.hitCount);
+				stopped += stall.beats==SessionAdvisor::Stall::BEATS_STOPPED;
+				regular += stall.beats==SessionAdvisor::Stall::BEATS_REGULAR;
+				suggestion.times.push_back(stall.time);
+				if (!stall.song.isEmpty() && !suggestion.sources.contains(stall.song))
+				{
+					suggestion.sources << stall.song;
+				}
+				if (_input.start.isValid() && dates.size()<=MAX_STALL_DATES)
+				{
+					dates << (dates.size()<MAX_STALL_DATES ? _input.start.addMSecs(stall.time).toString("HH:mm:ss") : QString("..."));
+				}
+			}
+			std::sort(silences.begin(), silences.end());
+			const QString silence = tr("%1 s").arg(silences[silences.size()/2]/1000., 0, 'f', 1);
+			QStringList lines;
+			lines << (stalls.size()==1
+				? tr("The drum kit sent nothing for %1, then %2 hits came in the same instant.").arg(silence).arg(hits)
+				: least==most
+					? tr("%1 times, the drum kit sent nothing for about %2, then %3 hits came in the same instant: %4 hits in all.").arg(stalls.size()).arg(silence).arg(most).arg(hits)
+					: tr("%1 times, the drum kit sent nothing for about %2, then %3 to %4 hits came in the same instant: %5 hits in all.").arg(stalls.size()).arg(silence).arg(least).arg(most).arg(hits));
+			lines << tr("These hits are not played late, they are received late: the notes missed there are not yours, and no setting of eProDrums corrects it.");
+			if (stopped>0 && regular==0)
+			{
+				lines << tr("The beats of YARG stop at the same time: the whole computer is slowed down, not only the link with the drum kit.");
+			}
+			else if (regular>0 && stopped==0)
+			{
+				lines << tr("The beats of YARG go on meanwhile: look at the link with the drum kit (cable, Bluetooth, driver).");
+			}
+			if (_result.stallPeriod>0)
+			{
+				lines << tr("It comes back every %1: look for what the computer does at this period.").arg(SessionAdvisor::getDurationText(_result.stallPeriod));
+			}
+			if (!dates.isEmpty())
+			{
+				lines << tr("Time of the computer: %1.").arg(dates.join(", "));
+			}
+			suggestion.evidence = lines.join(' ');
+			addCount(suggestion.id, tr("Freezes"), suggestion.count);
+			_result.suggestions.push_back(suggestion);
 		}
 
 		/// One suggestion for all the pads: it is the same thing to do
@@ -1241,7 +1448,18 @@ const SessionAdvisor::Suggestion* SessionAdvisor::Result::find(const QString& id
 
 QJsonObject SessionAdvisor::Result::toJson() const
 {
-	static const char* const GROUPS[] = {"setting", "drum_module", "playing"};
+	static const char* const GROUPS[] = {"setting", "drum_module", "computer", "playing"};
+	static const char* const BEATS[] = {"unknown", "stopped_too", "regular"};
+	QJsonArray freezes;
+	for (const Stall& stall : stalls)
+	{
+		QJsonObject object{{"at_ms", stall.time}, {"nothing_received_for_ms", stall.silence}, {"hits_received_together", stall.hitCount}, {"beats_of_yarg", BEATS[stall.beats]}};
+		if (!stall.song.isEmpty())
+		{
+			object["song"] = stall.song;
+		}
+		freezes.append(object);
+	}
 	QJsonArray list;
 	for (const Suggestion& suggestion : suggestions)
 	{
@@ -1297,7 +1515,16 @@ QJsonObject SessionAdvisor::Result::toJson() const
 			exercises.append(QJsonObject{{"exercise", reference.name}, {"begin_ms", reference.begin}, {"notes", reference.count}, {"right", reference.rightBefore}, {"right_with_all_the_changes", reference.rightAfter}});
 		}
 	}
-	return QJsonObject{{"from_ms", begin}, {"to_ms", end}, {"hits", hitCount}, {"suggestions", list}, {"exercises", exercises}, {"songs", songs}};
+	QJsonObject result{{"from_ms", begin}, {"to_ms", end}, {"hits", hitCount}, {"suggestions", list}, {"exercises", exercises}, {"songs", songs}};
+	if (!freezes.isEmpty())
+	{
+		result["freezes"] = freezes;
+		if (stallPeriod>0)
+		{
+			result["freezes_every_ms"] = stallPeriod;
+		}
+	}
+	return result;
 }
 
 QString SessionAdvisor::getDurationText(int ms)

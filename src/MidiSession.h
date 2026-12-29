@@ -114,6 +114,9 @@ public:
 	 */
 	bool isModified() const {return _bModified;}
 
+	/// @return Date of a time of the session. Not valid if it is not known: a file which is not an automatic recording
+	QDateTime getDate(int time) const;
+
 	/**
 	 * Save and load a csv file. The hit recordings can also be loaded.
 	 * @return error message, empty if there is no error
@@ -163,7 +166,8 @@ private:
 private:
 	List	_messages;
 	List	_waitingSong;	///< Last song started before the first message, its last rhythm and its last section, empty if there is none
-	QDateTime	_startDate;		///< Date of the first message
+	QDateTime	_startDate;		///< Date of the first message of the drum kit, not valid if it is not known
+	int			_startTime;		///< Its time
 	QString		_recordingPath;	///< File written by saveRecording() for this session
 	bool	_bNewSession;
 	bool	_bModified;

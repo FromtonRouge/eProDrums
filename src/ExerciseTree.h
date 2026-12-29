@@ -68,6 +68,11 @@ public:
 	/// Color of each exercise, and number of the ones which are done in each folder
 	void setResults(const std::map<int, Result>& results);
 
+	/// Exercises that the drum kit can't play: gray, and not counted in their folder. Before setResults()
+	/// @param reason For the user
+	void setSkipped(const std::set<int>& ids, const QString& reason);
+	bool isSkipped(int id) const {return _skipped.count(id)>0;}
+
 	enum StateFilter
 	{
 		ALL,
@@ -139,6 +144,8 @@ private:
 	int						_root;
 	int						_current;
 	std::map<int, Result>	_results;
+	std::set<int>			_skipped;		///< See setSkipped()
+	QString					_skipReason;
 	QStringList				_words;			///< Of the filter
 	StateFilter				_stateFilter;
 	std::set<int>			_listed;		///< Visible exercises

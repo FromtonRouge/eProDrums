@@ -40,6 +40,7 @@ namespace
 {
 	const char* const SETTING_COLOR("#c9a227");	// Same color as the marks of the analyses in the graph
 	const char* const MODULE_COLOR("#808080");
+	const char* const COMPUTER_COLOR("#d9534f");
 	const char* const PLAYING_COLOR("#5b9bd5");
 	const char* const DONE_COLOR("#3fa45b");
 	const int MAX_REFERENCES(6);
@@ -202,7 +203,7 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 	QFrame* pCard = new QFrame(_pCards);
 	pCard->setObjectName("analysisCard");
 	pCard->setProperty("suggestion", id);
-	const char* pColor = bApplied ? DONE_COLOR : suggestion.group==SessionAdvisor::MODULE ? MODULE_COLOR : suggestion.group==SessionAdvisor::PLAYING ? PLAYING_COLOR : SETTING_COLOR;
+	const char* pColor = bApplied ? DONE_COLOR : suggestion.group==SessionAdvisor::MODULE ? MODULE_COLOR : suggestion.group==SessionAdvisor::COMPUTER ? COMPUTER_COLOR : suggestion.group==SessionAdvisor::PLAYING ? PLAYING_COLOR : SETTING_COLOR;
 	pCard->setStyleSheet(QString("QFrame#analysisCard {border: 1px solid palette(mid); border-left: 4px solid %1; border-radius: 4px;}").arg(pColor));
 	QVBoxLayout* pLayout = new QVBoxLayout(pCard);
 	pLayout->setContentsMargins(9, 6, 8, 6);
@@ -356,7 +357,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 		_pLabelResults->setVisible(true);
 	}
 
-	static const char* const TITLES[] = {QT_TR_NOOP("Settings to change"), QT_TR_NOOP("On the drum module"), QT_TR_NOOP("Your playing")};
+	static const char* const TITLES[] = {QT_TR_NOOP("Settings to change"), QT_TR_NOOP("On the drum module"), QT_TR_NOOP("On the computer"), QT_TR_NOOP("Your playing")};
 	int count = 0;
 	for (int group=SessionAdvisor::SETTINGS; group<=SessionAdvisor::PLAYING; ++group)
 	{

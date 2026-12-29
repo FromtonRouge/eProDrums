@@ -32,6 +32,7 @@
 #include <QtCore/QSaveFile>
 
 #include <algorithm>
+#include <map>
 
 namespace
 {
@@ -241,6 +242,48 @@ const ExerciseList::Node& ExerciseList::getTop(const Node& node)
 bool ExerciseList::isScore(const Node& node)
 {
 	return getTop(node).id==SCORES;
+}
+
+bool ExerciseList::isOutOfReach(const Node& node, bool bNoPedal, bool bNoControl)
+{
+	if (node.bFolder || node.provided.isEmpty() || (!bNoPedal && !bNoControl))
+	{
+		return false;
+	}
+	struct Counts
+	{
+		int all;
+		int pedal;
+		int open;
+	};
+	static std::map<QString, Counts> cache;
+	auto it = cache.find(node.provided);
+	if (it==cache.end())
+	{
+		// The notes as they are written: a repeat is counted once
+		static const QRegularExpression COMMENT("^%[^\n]*$", QRegularExpression::MultilineOption);
+		static const QRegularExpression NOTE("(?<![\\\\A-Za-z])(bda?|sn|ss|hh(?:c|o|ho|p)?|tom(?:h|mh|ml|l|fh|fl)|cym(?:c[ab]?|r[ab]?|s|ch)|rb|cb)(?![A-Za-z])");
+		static const QRegularExpression OPEN("\\\\(open|halfopen)(?![A-Za-z])");
+		const QString source = node.getTexts().source.remove(COMMENT);
+		Counts counts = {0, 0, 0};
+		QRegularExpressionMatchIterator notes = NOTE.globalMatch(source);
+		while (notes.hasNext())
+		{
+			const QString name = notes.next().captured(1);
+			++counts.all;
+			counts.pedal += name=="hhp";
+			counts.open += name=="hho" || name=="hhho";
+		}
+		QRegularExpressionMatchIterator marks = OPEN.globalMatch(source);
+		while (marks.hasNext())
+		{
+			marks.next();
+			++counts.open;
+		}
+		it = cache.insert(std::make_pair(node.provided, counts)).first;
+	}
+	const int count = std::min(it->second.all, (bNoPedal ? it->second.pedal : 0)+(bNoControl ? it->second.open : 0));
+	return count>0 && 100*count>=OUT_OF_REACH_PERCENT*it->second.all;
 }
 
 ExerciseList::Node* ExerciseList::find(int id) const

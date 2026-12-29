@@ -187,6 +187,9 @@ public:
 	/// The drum kit has changed. What it can't do with its hi-hat pedal is not checked in the exercises: see ScoreMatcher::Options
 	void updateKit();
 
+	/// @return true if Next Exercise skips it: an exercise of the pack which is about what the drum kit can't do
+	bool isOutOfReach(const ExerciseList::Node& node) const;
+
 	/// While another window uses the hits of the user, the pads are not buttons
 	void suspendDrumCommands(bool state) {_bCommandsSuspended = state;}
 	bool hasLilypond() const {return !_lilypond.getProgram().isEmpty();}

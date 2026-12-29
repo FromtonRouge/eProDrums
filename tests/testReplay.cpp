@@ -225,6 +225,28 @@ TEST(replay, "files of sessions")
 		CHECK_EQUAL(int(session.getHitCount()), 182);
 	}
 	CHECK(!session.load(dir.filePath("missing.csv")).isEmpty());
+	CHECK(!session.getDate(0).isValid()); // Not an automatic recording
+
+	// An automatic recording has the date of the first message of the drum kit in its name
+	const QString recording = dir.filePath("auto-20261229-214222.csv");
+	{
+		QFile file(recording);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write("time_ms,status,data1,data2\n90000,249,0,0,A Song\n120000,153,38,100\n125000,153,38,100\n");
+	}
+	CHECK(session.load(recording).isEmpty());
+	CHECK(session.getDate(120000)==QDateTime(QDate(2026, 12, 29), QTime(21, 42, 22)) && session.getDate(0)==QDateTime(QDate(2026, 12, 29), QTime(21, 40, 22)));
+
+	// The date of a session which is played is the one of the computer
+	Player player(createSlot());
+	MidiSession live;
+	QObject::connect(&player.engine, &MidiEngine::signalMidiIn, &live, &MidiSession::onMidiIn);
+	CHECK(!live.getDate(0).isValid());
+	const QDateTime before = QDateTime::currentDateTime();
+	player.hit(5000, Pad::SNARE);
+	player.hit(8000, Pad::SNARE);
+	player.engine.stop();
+	CHECK(live.getDate(5000)>=before && live.getDate(5000)<=QDateTime::currentDateTime() && live.getDate(5000).msecsTo(live.getDate(8000))==3000);
 }
 
 TEST(replay, "a session is kept until the first message after a start")

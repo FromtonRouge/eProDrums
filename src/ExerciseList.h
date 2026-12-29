@@ -123,6 +123,16 @@ public:
 	/// @return true if it is in "My Scores", false if it is in the pack or in no list
 	static bool isScore(const Node& node);
 
+	/// In %. An exercise is about what a drum kit can't do from this share of its written notes
+	static const int OUT_OF_REACH_PERCENT = 30;
+
+	/**
+	 * @param bNoPedal The drum kit has no trigger for the hi-hat pedal: it can't play its notes
+	 * @param bNoControl The drum kit does not tell if the hi-hat is open: it can't play an open note
+	 * @return true for an exercise of eProDrums which is about what this drum kit can't do. Never for a score of the user
+	 */
+	static bool isOutOfReach(const Node& node, bool bNoPedal, bool bNoControl);
+
 	/// @return Null if it does not exist. The two lists are searched
 	Node* find(int id) const;
 

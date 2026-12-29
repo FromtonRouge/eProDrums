@@ -41,7 +41,7 @@
 
 namespace
 {
-	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED, ROLE_PROVIDED};
+	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED, ROLE_PROVIDED, ROLE_TIP};
 	enum Column {COLUMN_NAME, COLUMN_RESULT, COLUMN_COUNT};
 	const int ICON_SIZE(16);
 	const int BAR_HEIGHT(3);
@@ -216,7 +216,8 @@ void ExerciseTree::addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& 
 		pItem->setData(0, ROLE_FOLDER, pNode->bFolder);
 		pItem->setData(0, ROLE_PROVIDED, !pNode->provided.isEmpty());
 		updateIcon(pItem);
-		pItem->setToolTip(0, (pNode->path.isEmpty() ? pNode->name : pNode->name+"\n"+QDir::toNativeSeparators(pNode->path)).toHtmlEscaped().replace('\n', "<br>").prepend("<p>").append("</p>"));
+		pItem->setData(0, ROLE_TIP, (pNode->path.isEmpty() ? pNode->name : pNode->name+"\n"+QDir::toNativeSeparators(pNode->path)).toHtmlEscaped().replace('\n', "<br>").prepend("<p>").append("</p>"));
+		pItem->setToolTip(0, pItem->data(0, ROLE_TIP).toString());
 		pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | (pNode->bFolder ? Qt::ItemIsDropEnabled : Qt::NoItemFlags));
 		pItem->setData(0, ROLE_TEXT, toSearchText(pNode->bFolder ? pNode->name : pNode->name+"\n"+pNode->getTexts().instructions));
 		pItem->setData(0, ROLE_EXPANDED, pNode->bExpanded);
@@ -233,6 +234,12 @@ void ExerciseTree::setResults(const std::map<int, Result>& results)
 	{
 		showItem(pItem); // Its color has changed
 	}
+}
+
+void ExerciseTree::setSkipped(const std::set<int>& ids, const QString& reason)
+{
+	_skipped = ids;
+	_skipReason = reason;
 }
 
 void ExerciseTree::updateResults()
@@ -325,6 +332,10 @@ bool ExerciseTree::isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const
 		return true;
 	}
 	const int grade = pItem->data(0, ROLE_GRADE).toInt();
+	if (_stateFilter!=ALL && _stateFilter!=DONE && isSkipped(getId(pItem)))
+	{
+		return false; // Nothing to do with it
+	}
 	switch (_stateFilter)
 	{
 	case TO_WORK_ON:
@@ -408,9 +419,16 @@ std::pair<int, int> ExerciseTree::updateFolder(QTreeWidgetItem* pFolder)
 		}
 		const auto it = _results.find(getId(pItem));
 		const ExerciseReport::Grade grade = it==_results.end() ? ExerciseReport::NOT_PLAYED : it->second.grade;
+		const bool bSkipped = isSkipped(getId(pItem));
 		pItem->setData(COLUMN_NAME, ROLE_GRADE, int(grade));
 		pItem->setText(COLUMN_RESULT, it==_results.end() ? QString() : it->second.text);
 		pItem->setIcon(COLUMN_RESULT, grade==ExerciseReport::NOT_PLAYED ? QIcon() : QIcon(ExerciseReportView::createIcon(grade, ICON_SIZE, devicePixelRatioF())));
+		pItem->setData(COLUMN_NAME, Qt::ForegroundRole, bSkipped ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant());
+		pItem->setToolTip(COLUMN_NAME, pItem->data(COLUMN_NAME, ROLE_TIP).toString()+(bSkipped ? QString("<p>%1</p>").arg(_skipReason.toHtmlEscaped()) : QString()));
+		if (bSkipped)
+		{
+			continue; // Not an exercise to do
+		}
 		++count;
 		doneCount += grade==ExerciseReport::DONE ? 1 : 0;
 	}

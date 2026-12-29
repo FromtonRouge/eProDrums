@@ -28,7 +28,7 @@ Features
 
   ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
-- **Analysis**: one click after some songs or some exercises, and eProDrums proposes the settings to change: double hits, very weak false hits, hits which are all late, hi-hat closed when the song asked for an open one. Each value is tried with your own hits before it is proposed, and you see the result that your exercises and your songs would have had.
+- **Analysis**: one click after some songs or some exercises, and eProDrums proposes the settings to change: double hits, very weak false hits, hits which are all late, hi-hat closed when the song asked for an open one. Each value is tried with your own hits before it is proposed, and you see the result that your exercises and your songs would have had. It also finds the freezes of the computer, when the hits arrive late all at once: these missed notes are not yours.
 
   ![Tab Analysis: the sound delay of the metronome and the retrig of the bass drum, checked with the same hits](src/doc/images/readme-analysis.png)
 

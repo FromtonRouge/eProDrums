@@ -8284,6 +8284,106 @@ TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not ch
 	CHECK(pLabel->text().contains("No trigger") && !pLabel->text().contains("open or closed"));
 }
 
+TEST(reportsettings, "an exercise about the hi-hat pedal is skipped by a drum kit which has none")
+{
+	ToolBench bench;
+	Exercises& rExercises = bench.rExercises;
+	const ExerciseList& list = rExercises.getList();
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	const int closedOpen = findId(list, "Hi-hat: closed and open");
+	const int foot = findId(list, "Hi-hat: foot");
+	const int halfOpen = findId(list, "Hi-hat: closed, half-open, open");
+	const int allPads = findId(list, "All the pads");
+	const int signs = findId(list, "The signs of the hi-hat");
+	const int rolls = findId(list, "Rolls");
+	CHECK(rolls!=ExerciseList::ROOT && closedOpen!=ExerciseList::ROOT && foot!=ExerciseList::ROOT && halfOpen!=ExerciseList::ROOT && allPads!=ExerciseList::ROOT && signs!=ExerciseList::ROOT);
+	const auto changeKit = [&bench](const QJsonObject& change)
+	{
+		QJsonObject arguments(change);
+		arguments["reason"] = "Test";
+		bench.use("change_kit", arguments);
+		bench.answer(true);
+		CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	};
+	const auto findItem = [&bench](int id)
+	{
+		QTreeWidgetItem* pFound = nullptr;
+		for (ExerciseTree* pTree : bench.pWindow->findChildren<ExerciseTree*>())
+		{
+			for (QTreeWidgetItemIterator it(pTree); *it; ++it)
+			{
+				pFound = (*it)->data(0, Qt::UserRole).toInt()==id ? *it : pFound;
+			}
+		}
+		return pFound;
+	};
+	const auto isGray = [&findItem](int id) {return findItem(id) && findItem(id)->data(0, Qt::ForegroundRole).isValid();};
+	const auto getSkipped = [&bench]()
+	{
+		QStringList names;
+		std::vector<QJsonArray> folders = {bench.use("list_exercises")["tree"].toArray()};
+		while (!folders.empty())
+		{
+			const QJsonArray folder = folders.back();
+			folders.pop_back();
+			for (const QJsonValue& item : folder)
+			{
+				if (item["skipped_with_this_drum_kit"].toBool())
+				{
+					names << item["exercise"].toString();
+				}
+				if (item["items"].isArray())
+				{
+					folders.push_back(item["items"].toArray());
+				}
+			}
+		}
+		names.sort();
+		return names.join('|').toStdString();
+	};
+	QString pedalTrigger;
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		pedalTrigger = trigger["pad"].toString()=="Hi-hat pedal" ? trigger["trigger"].toString() : pedalTrigger;
+	}
+
+	// A complete drum kit plays them all
+	const int count = bench.use("list_exercises")["exercise_count"].toInt();
+	CHECK(rExercises.select(closedOpen).isEmpty());
+	CHECK(rExercises.getNext()==foot && !isGray(foot) && pLabel->isHidden());
+	CHECK_EQUAL(getSkipped(), "");
+
+	// No trigger for the pedal: the exercise of the foot is skipped, gray in the list and not counted
+	changeKit(QJsonObject{{"remove_triggers", QJsonArray{pedalTrigger}}});
+	CHECK(rExercises.getNext()==halfOpen && isGray(foot) && !isGray(closedOpen) && !isGray(halfOpen));
+	CHECK(findItem(foot) && findItem(foot)->toolTip(0).contains("can't play this exercise") && !findItem(halfOpen)->toolTip(0).contains("can't play"));
+	CHECK_EQUAL(getSkipped(), "Hi-hat: foot");
+	CHECK_EQUAL(bench.use("list_exercises")["exercise_count"].toInt(), count-1);
+	CHECK(!pLabel->isHidden() && !pLabel->text().contains("skips"));
+	CHECK(rExercises.select(halfOpen).isEmpty());
+	CHECK(rExercises.getPrevious()==closedOpen);
+
+	// The user can still open it: they are told
+	CHECK(rExercises.select(foot).isEmpty());
+	CHECK(pLabel->text().contains("Next Exercise skips it") && rExercises.getNext()==halfOpen && rExercises.getPrevious()==closedOpen);
+	CHECK(rExercises.select(halfOpen).isEmpty());
+	CHECK(!pLabel->text().contains("skips"));
+
+	// No controller either: the exercises about the open hi-hat too
+	changeKit(QJsonObject{{"hihat_control_cc", -1}});
+	CHECK_EQUAL(getSkipped(), "Hi-hat: closed and open|Hi-hat: closed, half-open, open|Hi-hat: foot|The signs of the hi-hat");
+	CHECK_EQUAL(bench.use("list_exercises")["exercise_count"].toInt(), count-4);
+	CHECK(isGray(closedOpen) && isGray(halfOpen) && isGray(signs) && !isGray(allPads) && pLabel->text().contains("skips"));
+	CHECK(rExercises.getNext()==rolls && rExercises.getPrevious()==allPads);
+	CHECK(rExercises.select(rolls).isEmpty());
+	CHECK(rExercises.getPrevious()==allPads && !pLabel->text().contains("skips"));
+
+	// The controller comes back
+	changeKit(QJsonObject{{"hihat_control_cc", 4}});
+	CHECK_EQUAL(getSkipped(), "Hi-hat: foot");
+	CHECK(!isGray(closedOpen) && isGray(foot) && rExercises.getPrevious()==halfOpen);
+}
+
 TEST(reportsettings, "the assistants have a small score")
 {
 	for (const LearnScore::Drawing& drawing : LearnScore::getDrawings())

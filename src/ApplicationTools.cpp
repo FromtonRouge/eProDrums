@@ -186,6 +186,12 @@ namespace
 				{
 					object["played"] = true;
 				}
+				if (exercises.isOutOfReach(*pNode))
+				{
+					object["skipped_with_this_drum_kit"] = true; // Not an exercise to do
+					items.append(object);
+					continue;
+				}
 				++rCount;
 				rDoneCount += progress.grade==ExerciseReport::DONE ? 1 : 0;
 			}
@@ -2109,7 +2115,7 @@ void ApplicationTools::addSessionTools()
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {readSession(arguments, reply);});
 
 	add("get_advice", "Same as the button Analyze of the tab Analysis: looks at what was played since the last analysis, or in the whole session, and finds double hits, very weak false hits, wrong states of the hi-hat "
-		"in the exercises, hits which are all late, pads at the maximum. Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
+		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
 		"with a mark in the graph. It can take a few seconds: not while the user is playing. Then apply_advice.",
 		Exercises::createSchema(QJsonObject{{"whole_session", boolean("The whole session, otherwise only what was played since the last analysis")}}), false,
 		[this](const QJsonObject& arguments, const Reply& reply)
@@ -2973,7 +2979,7 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();

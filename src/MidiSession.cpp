@@ -48,6 +48,7 @@ static bool hasText(int status)
 }
 
 MidiSession::MidiSession(QObject* pParent): QObject(pParent),
+	_startTime(0),
 	_bNewSession(true),
 	_bModified(false)
 {
@@ -76,6 +77,7 @@ void MidiSession::onMidiIn(const MidiMessage& msg)
 		_waitingSong.clear();
 		_bNewSession = false;
 		_startDate = QDateTime::currentDateTime();
+		_startTime = msg.getTimestamp();
 		_recordingPath.clear();
 	}
 
@@ -298,5 +300,17 @@ QString MidiSession::load(const QString& filePath)
 	_recordingPath.clear();
 	_bNewSession = true;
 	_bModified = false;
+
+	// An automatic recording has the date of the first message of the drum kit in its name
+	static const QRegularExpression EXPRESSION("^auto-(\\d{8}-\\d{6})\\.csv$");
+	const QRegularExpressionMatch match = EXPRESSION.match(QFileInfo(filePath).fileName());
+	const List::const_iterator first = std::find_if(_messages.begin(), _messages.end(), [](const Message& message) {return message.status<0xF0;});
+	_startDate = match.hasMatch() && first!=_messages.end() ? QDateTime::fromString(match.captured(1), "yyyyMMdd-HHmmss") : QDateTime();
+	_startTime = first!=_messages.end() ? first->time : 0;
 	return QString();
+}
+
+QDateTime MidiSession::getDate(int time) const
+{
+	return _startDate.isValid() && !_messages.empty() ? _startDate.addMSecs(time-_startTime) : QDateTime();
 }

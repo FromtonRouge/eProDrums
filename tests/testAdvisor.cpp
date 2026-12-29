@@ -60,6 +60,7 @@ namespace
 			input.exercises = exercises;
 			input.songs = songs;
 			input.ignored = ignored;
+			input.start = start;
 			return SessionAdvisor::analyze(input);
 		}
 
@@ -86,7 +87,46 @@ namespace
 		MidiSession::List					messages;
 		std::vector<SessionAdvisor::Exercise>	exercises;
 		std::vector<SessionAdvisor::Song>		songs;
+		QDateTime							start;
 	};
+
+	/// A rhythm played in a song of YARG. In a freeze, nothing comes for two seconds, then the hits come together
+	AdvisorBench createFrozenSession(const std::vector<int>& freezes, bool bBeats=true, int beatTime=500)
+	{
+		AdvisorBench bench;
+		const int END = 300000;
+		const auto getTime = [&freezes](int time)
+		{
+			for (int freeze : freezes)
+			{
+				if (time>freeze-2000 && time<=freeze)
+				{
+					return freeze;
+				}
+			}
+			return time;
+		};
+		bench.messages.push_back(MidiSession::Message{500, MidiSession::STATUS_SONG, 0, 0, "Invented Song"});
+		for (int time=1000; time<END; time+=250)
+		{
+			bench.messages.push_back(MidiSession::Message{getTime(time), 0x99, NOTE_HIHAT_EDGE, 100, QString()});
+		}
+		for (int i=0; 1500+i*1000<END; ++i)
+		{
+			bench.hit(getTime(1000+i*1000), Pad::BASS_DRUM, 90);
+			bench.hit(getTime(1500+i*1000), Pad::SNARE, i%2 ? 120 : 50); // Together in a freeze, they look like a double hit
+		}
+		for (int time=1000; time<END; time+=beatTime)
+		{
+			// YARG stops too, a shorter time
+			if (!bBeats || getTime(time)==time || getTime(time)-time<700)
+			{
+				bench.messages.push_back(MidiSession::Message{time, MidiSession::STATUS_BEAT, MidiSession::BEAT_STRONG, MidiSession::SOURCE_YARG, QString()});
+			}
+		}
+		bench.messages.push_back(MidiSession::Message{END, MidiSession::STATUS_SONG, MidiSession::SONG_RESULT, 0, QString()});
+		return bench;
+	}
 
 	ScoreMatcher::Expected note(double time, int padType, Score::HiHat hiHat=Score::HIHAT_ANY)
 	{
@@ -602,4 +642,109 @@ TEST(advisor, "a song of YARG is counted again with the settings: the open hi-ha
 
 	// The song is not in the part which is analyzed
 	CHECK(bench.analyze(QStringList(), 0, songEnd-1000).references.empty());
+}
+
+TEST(advisor, "a freeze of the computer is found: its hits are not the ones of the drummer")
+{
+	// Nothing without a freeze
+	AdvisorBench quiet = createFrozenSession({});
+	const SessionAdvisor::Result none = quiet.analyze();
+	CHECK(none.stalls.empty() && none.stallPeriod==0 && none.find("freezes")==nullptr && !none.toJson().contains("freezes"));
+
+	// Every minute, and one where nothing was played
+	AdvisorBench bench = createFrozenSession({30000, 90000, 210000, 270000});
+	const QString snare = bench.getTrigger(Pad::SNARE).name;
+	const SessionAdvisor::Result result = bench.analyze();
+	CHECK_EQUAL(int(result.stalls.size()), 4);
+	CHECK_EQUAL(result.stallPeriod, 60000);
+	CHECK_EQUAL(int(result.suggestions.size()), 1);
+	const SessionAdvisor::Suggestion* pSuggestion = result.find("freezes");
+	CHECK(pSuggestion!=nullptr);
+	if (pSuggestion && result.stalls.size()==4)
+	{
+		const SessionAdvisor::Stall& stall = result.stalls[1];
+		CHECK(stall.time==90000 && stall.silence==2000 && stall.hitCount==12 && stall.beats==SessionAdvisor::Stall::BEATS_STOPPED && stall.song=="Invented Song");
+		CHECK(pSuggestion->group==SessionAdvisor::COMPUTER && pSuggestion->count==4 && pSuggestion->changes.empty() && result.getChanges().empty());
+		CHECK(pSuggestion->times==std::vector<int>({30000, 90000, 210000, 270000}) && pSuggestion->sources==QStringList({"Invented Song"}));
+		CHECK_EQUAL(pSuggestion->title.toStdString(), "4 freezes: the hits stop, then come all at once");
+		CHECK_EQUAL(pSuggestion->evidence.toStdString(), "4 times, the drum kit sent nothing for about 2.0 s, then 12 hits came in the same instant: 48 hits in all. "
+			"These hits are not played late, they are received late: the notes missed there are not yours, and no setting of eProDrums corrects it. "
+			"The beats of YARG stop at the same time: the whole computer is slowed down, not only the link with the drum kit. "
+			"It comes back every 1 min: look for what the computer does at this period.");
+	}
+
+	// Two hits of the snare which come together are not a double hit of its pad
+	CHECK(result.counts.count("double_hits:"+snare)==0 && result.counts.count("freezes")==1);
+
+	// For an agent
+	const QJsonObject json = result.toJson();
+	CHECK(json["freezes"].toArray().size()==4 && json["freezes_every_ms"].toInt()==60000 && json["suggestions"][0]["kind"].toString()=="computer");
+	CHECK(json["freezes"][0]["at_ms"].toInt()==30000 && json["freezes"][0]["nothing_received_for_ms"].toInt()==2000 && json["freezes"][0]["hits_received_together"].toInt()==12);
+	CHECK(json["freezes"][0]["beats_of_yarg"].toString()=="stopped_too" && json["freezes"][0]["song"].toString()=="Invented Song");
+
+	// The time of the computer when the date of the session is known, and only the part which is analyzed
+	bench.start = QDateTime(QDate(2026, 12, 29), QTime(21, 40, 0));
+	const SessionAdvisor::Result part = bench.analyze(QStringList(), 60000, 100000);
+	CHECK_EQUAL(int(part.stalls.size()), 1);
+	CHECK(part.stallPeriod==0 && part.find("freezes")!=nullptr);
+	if (part.find("freezes"))
+	{
+		CHECK_EQUAL(part.find("freezes")->title.toStdString(), "1 freeze: the hits stop, then come all at once");
+		CHECK_EQUAL(part.find("freezes")->evidence.toStdString(), "The drum kit sent nothing for 2.0 s, then 12 hits came in the same instant. "
+			"These hits are not played late, they are received late: the notes missed there are not yours, and no setting of eProDrums corrects it. "
+			"The beats of YARG stop at the same time: the whole computer is slowed down, not only the link with the drum kit. "
+			"Time of the computer: 21:41:30.");
+	}
+
+	// A slow song: YARG is stopped less than two beats
+	const SessionAdvisor::Result slow = createFrozenSession({30000, 100000}, true, 750).analyze();
+	CHECK_EQUAL(int(slow.stalls.size()), 2);
+	CHECK(slow.stalls.size()==2 && slow.stalls[0].beats==SessionAdvisor::Stall::BEATS_STOPPED && slow.stalls[1].beats==SessionAdvisor::Stall::BEATS_STOPPED);
+
+	// YARG goes on: only the drum kit stops
+	AdvisorBench link = createFrozenSession({30000, 100000}, false);
+	const SessionAdvisor::Result linkResult = link.analyze();
+	CHECK_EQUAL(int(linkResult.stalls.size()), 2);
+	CHECK(linkResult.stallPeriod==0 && linkResult.find("freezes")!=nullptr);
+	if (linkResult.find("freezes"))
+	{
+		CHECK(linkResult.stalls[0].beats==SessionAdvisor::Stall::BEATS_REGULAR && linkResult.stalls[1].beats==SessionAdvisor::Stall::BEATS_REGULAR);
+		CHECK(linkResult.find("freezes")->evidence.contains("The beats of YARG go on meanwhile: look at the link with the drum kit (cable, Bluetooth, driver)."));
+		CHECK(!linkResult.find("freezes")->evidence.contains("every"));
+	}
+}
+
+TEST(advisor, "what a drummer can play is not a freeze")
+{
+	// All the limbs together after a silence, with crosstalk on the other pads
+	AdvisorBench bench;
+	for (int i=0; i<6; ++i)
+	{
+		const int time = 5000+i*3000;
+		for (int padType : {Pad::BASS_DRUM, Pad::SNARE, Pad::RIGHT_CRASH, Pad::RIDE, Pad::TOM1, Pad::TOM2})
+		{
+			bench.hit(time+padType%3, padType, padType==Pad::TOM1 || padType==Pad::TOM2 ? 30 : 110);
+		}
+	}
+	CHECK(bench.analyze().stalls.empty() && bench.analyze().find("freezes")==nullptr);
+
+	// A pad which sends three hits for one, with other pads
+	AdvisorBench buzz;
+	for (int i=0; i<6; ++i)
+	{
+		const int time = 5000+i*3000;
+		buzz.hit(time, Pad::SNARE, 120);
+		buzz.hit(time+2, Pad::SNARE, 40);
+		buzz.hit(time+4, Pad::SNARE, 30);
+		buzz.hit(time+1, Pad::BASS_DRUM, 100);
+	}
+	CHECK(buzz.analyze().stalls.empty());
+
+	// A fast roll after a silence: the hits do not come in the same instant
+	AdvisorBench roll;
+	for (int i=0; i<12; ++i)
+	{
+		roll.hit(5000+i*45, Pad::SNARE, 90);
+	}
+	CHECK(roll.analyze().stalls.empty());
 }

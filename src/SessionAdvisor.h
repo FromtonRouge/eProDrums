@@ -29,6 +29,7 @@
 #include "YargReplay.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
 #include <QtCore/QStringList>
@@ -38,7 +39,7 @@
 
 /**
  * Looks at a part of a session like a technician: double hits, very weak false hits, wrong states of the hi-hat, hits which are all
- * early or late. For each problem it looks for the setting which corrects it, and plays the same hits again with this setting
+ * early or late, freezes of the computer. For each problem it looks for the setting which corrects it, and plays the same hits again with this setting
  * before it proposes it. Nothing changes in the application: the changes are applied by the caller.
  * What should have been played is known in the exercises, and in the songs of YARG which have a replay: the right notes are
  * counted again with each setting.
@@ -74,6 +75,7 @@ public:
 	{
 		SETTINGS,	///< It has some changes
 		MODULE,		///< To be changed on the drum module: eProDrums can't do it
+		COMPUTER,	///< The computer or its link with the drum kit: eProDrums can't do it either
 		PLAYING		///< No setting does better
 	};
 
@@ -105,6 +107,23 @@ public:
 		int		rightBefore;	///< For a song: counted by YARG
 		int		rightAfter;		///< With all the changes which are not ignored. For a song it is an estimate: the drummer would not play exactly the same thing
 		bool	bSong;
+	};
+
+	/// A freeze: nothing comes from the drum kit, then all the hits played meanwhile come in the same instant
+	struct Stall
+	{
+		enum Beats
+		{
+			BEATS_UNKNOWN,	///< No song at this time
+			BEATS_STOPPED,	///< YARG stops too
+			BEATS_REGULAR	///< Only the drum kit stops
+		};
+
+		int		time;		///< When the hits come, in ms
+		int		silence;	///< Time without any message of the drum kit before, in ms
+		int		hitCount;
+		Beats	beats;
+		QString	song;		///< Played at this time, can be empty
 	};
 
 	struct Exercise
@@ -139,11 +158,12 @@ public:
 		std::vector<Exercise>		exercises;	///< Only the ones which begin in this part are used
 		std::vector<Song>			songs;		///< Only the ones which end in this part are used
 		QStringList					ignored;	///< Ids of the suggestions that the user does not want
+		QDateTime					start;		///< Date of the time 0 of the session, not valid if it is not known
 	};
 
 	struct Result
 	{
-		Result(): begin(0), end(0), hitCount(0) {}
+		Result(): begin(0), end(0), hitCount(0), stallPeriod(0) {}
 
 		/// @return Changes of all the suggestions which are neither ignored nor left aside
 		Changes getChanges() const;
@@ -160,6 +180,8 @@ public:
 		std::vector<Reference>		references;
 		std::map<QString, int>		counts;			///< Cases of each problem by id, also the ones which are too rare for a suggestion
 		std::map<QString, QString>	titles;			///< Their names
+		std::vector<Stall>			stalls;
+		int							stallPeriod;	///< In ms, 0 if the freezes do not come back at a regular time
 	};
 
 	static Result analyze(const Input& input);

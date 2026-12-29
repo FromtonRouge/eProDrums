@@ -208,6 +208,7 @@ SessionAdvisor::Result MainWindow::runAdvisor(const SessionAnalysis& analysis, i
 		input.exercises.push_back(SessionAdvisor::Exercise{take.first, take.second});
 	}
 	input.ignored = _ignoredAdvice;
+	input.start = _pSession->getDate(0);
 	QApplication::setOverrideCursor(Qt::WaitCursor);
 	input.songs = findAnalysisSongs(begin, end);
 	const SessionAdvisor::Result& result = SessionAdvisor::analyze(input);

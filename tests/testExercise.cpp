@@ -1097,6 +1097,38 @@ TEST(report, "the goal is read in the instructions")
 	CHECK_EQUAL(writtenCount, 111);
 }
 
+TEST(exercise, "the exercises of eProDrums which are about what a drum kit can't do")
+{
+	const auto find = [](bool bNoPedal, bool bNoControl)
+	{
+		QStringList names;
+		for (const QString& name : ExerciseList::getProvidedLists())
+		{
+			ExerciseList list;
+			CHECK(list.addProvided(name));
+			for (const ExerciseList::Node* pNode : list.getExercises())
+			{
+				if (ExerciseList::isOutOfReach(*pNode, bNoPedal, bNoControl) && !names.contains(pNode->provided))
+				{
+					names << pNode->provided;
+				}
+			}
+			CHECK(!ExerciseList::isOutOfReach(list.getRoot(), true, true) && !ExerciseList::isOutOfReach(*list.getRoot().children.front(), true, true)); // Folders
+		}
+		names.sort();
+		return names.join(' ').toStdString();
+	};
+	CHECK_EQUAL(find(false, false), "");
+	CHECK_EQUAL(find(true, false), "2-hihat-foot"); // The swing has the foot on 2 and 4: the rest is worth playing
+	CHECK_EQUAL(find(false, true), "1-hihat-closed-open 3-hihat-half-open read-6-hi-hat-signs"); // Not the grooves with some open notes
+	CHECK_EQUAL(find(true, true), "1-hihat-closed-open 2-hihat-foot 3-hihat-half-open read-6-hi-hat-signs");
+
+	// A score of the user is never skipped
+	ExerciseList::Node node;
+	node.score.source = "\\new DrumStaff \\drummode { hhp4 hhp hho hhp }";
+	CHECK(!ExerciseList::isOutOfReach(node, true, true));
+}
+
 TEST(report, "force of the hits, and hits on the rests")
 {
 	const Score score = createBeat(10); // 40 notes
