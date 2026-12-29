@@ -298,7 +298,7 @@ TEST(exercise, "a score written for LilyPond alone has the settings of eProDrums
 	CHECK(document.startsWith("%% eProDrums: beginning of the settings"));
 	CHECK(document.endsWith("%% eProDrums: end of the settings\n\n"+source));
 	for (const char* pText : {"#(define epd-standalone #t)\n", "\\pointAndClickOff", "\nghost = #(define-music-function", "(define (epd-create-legend)", "\\header { title = \"Mine \\\"quoted\\\"\" }",
-		"#(set! epd-instructions \"Play it\")", "paper-width = 210\\mm", "(%make-void-port"})
+		"#(set! epd-instructions \"Play it\")", "paper-width = 210\\mm", "(%make-void-port", "\\bold \\override #'(baseline-skip . 4.8) \\epd-title"}) // A long title is on several lines
 	{
 		CHECK(document.contains(pText));
 	}

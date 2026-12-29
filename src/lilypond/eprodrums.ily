@@ -454,6 +454,43 @@ ghost = #(define-music-function (music) (ly:music?)
   page-breaking = #ly:one-page-breaking
 }
 
+%% A title which is longer than the page is written on several lines, each one in the middle of the page: on one line, LilyPond
+%% cuts it on both sides. Nothing changes for the other titles
+#(define-markup-command (epd-title layout props) ()
+   (let ((title (chain-assoc-get 'header:title props #f))
+         (width (chain-assoc-get 'line-width props #f)))
+     (if (markup? title)
+         (let ((line (interpret-markup layout props title)))
+           (if (and (string? title) (number? width) (> (interval-length (ly:stencil-extent line X)) width))
+               (interpret-markup layout props (make-center-column-markup (make-wordwrap-lines-markup-list (string-tokenize title))))
+               line))
+         empty-stencil)))
+
+%% The titles of LilyPond, with this title
+\paper {
+  bookTitleMarkup = \markup {
+    \override #'(baseline-skip . 3.5)
+    \column {
+      \fill-line { \fromproperty #'header:dedication }
+      \override #'(baseline-skip . 3.5)
+      \column {
+        \fill-line { \huge \larger \larger \bold \override #'(baseline-skip . 4.8) \epd-title }
+        \fill-line { \large \bold \fromproperty #'header:subtitle }
+        \fill-line { \smaller \bold \fromproperty #'header:subsubtitle }
+        \fill-line {
+          \fromproperty #'header:poet
+          { \large \bold \fromproperty #'header:instrument }
+          \fromproperty #'header:composer
+        }
+        \fill-line {
+          \fromproperty #'header:meter
+          \fromproperty #'header:arranger
+        }
+      }
+    }
+  }
+}
+
 %% For a SVG file, LilyPond measures the texts with the fonts of the computer: the words would not be at the right place. The
 %% texts are replaced by the outlines of these fonts in SvgText.cpp
 \paper {
