@@ -384,6 +384,14 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK_EQUAL(int(exercises.size()), 1);
 	CHECK(!exercises.empty() && exercises[0].name=="Full score (Elite Drums Expert)" && exercises[0].text.contains("cymca4 \\acciaccatura sn8 sn4"));
 
+	// Under the title: the album and the charter if they are known, not the year nor the number of bars
+	CHECK(!exercises.empty() && exercises[0].text.contains("%% instructions: Elite Drums Expert.\n"));
+	report.info.year = "1997";
+	report.info.album = "The album";
+	report.info.charter = "Me";
+	const std::vector<SongPassage::Exercise>& described = SongScore::createExercises(report);
+	CHECK(!described.empty() && described[0].text.contains("%% instructions: The album. Charter: Me. Elite Drums Expert.\n"));
+
 	// What it tells about the song, without any guess
 	const SongTechniques techniques = SongTechniques::compute(chart);
 	CHECK_EQUAL(techniques.get(SongTechniques::DYNAMICS), 2);

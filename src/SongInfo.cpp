@@ -98,6 +98,10 @@ namespace
 			{
 				rInfo.year = cleanYear(value);
 			}
+			else if (key=="album" && rInfo.album.isEmpty())
+			{
+				rInfo.album = clean(value);
+			}
 			else if (key=="charter" && rInfo.charter.isEmpty())
 			{
 				rInfo.charter = clean(value);
@@ -203,6 +207,7 @@ namespace
 				rInfo.year = cleanYear(year.isEmpty() ? song.getValue("year_recorded") : year);
 				rInfo.title = clean(song.getValue("name"));
 				rInfo.artist = clean(song.getValue("artist"));
+				rInfo.album = clean(song.getValue("album_name"));
 				rInfo.charter = clean(song.getValue("author"));
 				rInfo.style = cleanStyle(song.getValue("genre"));
 				const Item* pRanks = song.find("rank");

@@ -43,6 +43,7 @@ struct SongInfo
 	QString	title;
 	QString	artist;
 	QString	year;
+	QString	album;
 	QString	charter;	///< Who has written the notes for the game
 	QString	style;		///< "Metal", as in the lists of YARG
 	int		drums = -1;	///< Difficulty of the drums from 0 to 6, -1 if it is not known

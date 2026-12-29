@@ -580,6 +580,10 @@ QJsonObject SongReport::toJson() const
 	{
 		object["year"] = info.year;
 	}
+	if (!info.album.isEmpty())
+	{
+		object["album"] = info.album;
+	}
 	if (!info.charter.isEmpty())
 	{
 		object["charter"] = info.charter;

@@ -861,13 +861,15 @@ TEST(song, "cover, year and charter of a song")
 	SongInfo info = SongInfo::read(dir.path());
 	CHECK(info.year.isEmpty() && info.charter.isEmpty() && info.cover.isNull());
 
-	write("notes.chart", "[Song]\n{\n  Year = \", 1998\"\n  Charter = \"Somebody\"\n}\n[Events]\n{\n  0 = E \"Year = 1000\"\n}\n");
+	write("notes.chart", "[Song]\n{\n  Year = \", 1998\"\n  Album = \"First <i>album</i>\"\n  Charter = \"Somebody\"\n}\n[Events]\n{\n  0 = E \"Year = 1000\"\n}\n");
 	info = SongInfo::read(dir.path());
 	CHECK_EQUAL(info.year.toStdString(), std::string("1998"));
+	CHECK_EQUAL(info.album.toStdString(), std::string("First album"));
 	CHECK_EQUAL(info.charter.toStdString(), std::string("Somebody"));
-	write("song.ini", "[song]\nyear = 2006\ncharter = <color=#ff0000>Red</color> <b>Drummer</b>\nfrets = Old\n");
+	write("song.ini", "[song]\nyear = 2006\nalbum = Second album\ncharter = <color=#ff0000>Red</color> <b>Drummer</b>\nfrets = Old\n");
 	info = SongInfo::read(dir.path());
 	CHECK_EQUAL(info.year.toStdString(), std::string("2006"));
+	CHECK_EQUAL(info.album.toStdString(), std::string("Second album"));
 	CHECK_EQUAL(info.charter.toStdString(), std::string("Red Drummer"));
 	write("song.ini", "[song]\nyear = 2006\nfrets = Old\n");
 	CHECK_EQUAL(SongInfo::read(dir.path()).charter.toStdString(), std::string("Old"));
@@ -918,7 +920,7 @@ TEST(song, "cover, year and charter of a song")
 	writer.add("a", "", 0);
 	writer.add("b", "", 0);
 	writer.add("gen", "", 2);
-	writer.add("songs.dta", "; list\n(one (song (name \"songs/a/a\")) (year_released 1970) (author \"Wrong\"))\n('two' ('name' \"It's (mine)\") ('song' ('name' \"songs/b/b\") (tracks (drum (0 1))))\n('year_released' 1991) ; comment )\n(author \"Me, You\"))", 0);
+	writer.add("songs.dta", "; list\n(one (song (name \"songs/a/a\")) (year_released 1970) (author \"Wrong\"))\n('two' ('name' \"It's (mine)\") ('song' ('name' \"songs/b/b\") (tracks (drum (0 1))))\n('year_released' 1991) ; comment )\n(album_name \"Third (album)\")\n(author \"Me, You\"))", 0);
 	writer.add("a.mid", "MThd1", 1);
 	writer.add("b.mid", "MThd2", 2);
 	writer.add("b_keep.png_xbox", header+red+mixed, 3);
@@ -926,8 +928,9 @@ TEST(song, "cover, year and charter of a song")
 	info = SongInfo::read(dir.filePath("My pack_rb3con")+"/songs/b/b.mid");
 	CHECK_EQUAL(info.year.toStdString(), std::string("1991"));
 	CHECK_EQUAL(info.charter.toStdString(), std::string("Me, You"));
+	CHECK_EQUAL(info.album.toStdString(), std::string("Third (album)"));
 	CHECK(info.cover==cover);
 	info = SongInfo::read(dir.filePath("My pack_rb3con"));
 	CHECK_EQUAL(info.charter.toStdString(), std::string("Wrong"));
-	CHECK(info.cover.isNull());
+	CHECK(info.album.isEmpty() && info.cover.isNull());
 }
