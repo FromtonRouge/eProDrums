@@ -174,6 +174,11 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_savedTriggers = getTriggerConfig().toXml();
 	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, &SettingsDlg::updateSaveButtons);
 	connect(spinBoxCC, SIGNAL(valueChanged(int)), this, SLOT(updateSaveButtons()));
+	connect(checkBoxCC, &QCheckBox::toggled, this, [this](bool state)
+	{
+		spinBoxCC->setEnabled(state);
+		updateSaveButtons();
+	});
 	updateSaveButtons();
 }
 
@@ -295,6 +300,7 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 			spinBoxBeatOffset->setValue(_pSettings->getBeatOffset());
 			checkBoxSongRhythms->setChecked(_pSettings->isSongRhythms());
 			checkBoxSongSections->setChecked(_pSettings->isSongSections());
+			checkBoxSongTab->setChecked(_pSettings->isSongTabShown());
 			lineEditYargDir->setText(QDir::toNativeSeparators(_pSettings->getYargDir()));
 			checkYargDir();
 			break;
@@ -323,6 +329,11 @@ void SettingsDlg::on_checkBoxSongRhythms_clicked(bool state)
 void SettingsDlg::on_checkBoxSongSections_clicked(bool state)
 {
 	_pSettings->setSongSections(state);
+}
+
+void SettingsDlg::on_checkBoxSongTab_clicked(bool state)
+{
+	_pSettings->setSongTabShown(state);
 }
 
 void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
@@ -641,7 +652,12 @@ void SettingsDlg::openDrumKit(const QString& filePath)
 
 TriggerConfig SettingsDlg::getTriggerConfig() const
 {
-	return TriggerConfig(static_cast<unsigned short>(spinBoxCC->value()), _pTriggerItemModel->getTriggers());
+	return TriggerConfig(getControlCC(), _pTriggerItemModel->getTriggers());
+}
+
+unsigned short SettingsDlg::getControlCC() const
+{
+	return checkBoxCC->isChecked() ? static_cast<unsigned short>(spinBoxCC->value()) : DrumKitMidiMap::NO_HIHAT_CONTROL;
 }
 
 void SettingsDlg::setTriggerConfig(const TriggerConfig& triggerConfig)
@@ -796,7 +812,7 @@ QByteArray SettingsDlg::getDrumKitXml() const
 void SettingsDlg::saveDrumKit(const QString& filePath)
 {
 	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
-	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
+	drumKitMidiMap.setHiHatControlCC(getControlCC());
 	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
 	_pSettings->saveDrumKitMidiMap(fs::path(filePath.toStdString()));
 	lineEditPath->setText(filePath);
@@ -829,7 +845,9 @@ void SettingsDlg::on_pushButtonSaveAs_clicked(bool)
 
 void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& pathConfig)
 {
-	spinBoxCC->setValue(pDrumKit->getHiHatControlCC());
+	checkBoxCC->setChecked(pDrumKit->hasHiHatControl());
+	spinBoxCC->setValue(pDrumKit->hasHiHatControl() ? int(pDrumKit->getHiHatControlCC()) : int(DrumKitMidiMap::DEFAULT_HIHAT_CONTROL)); // The usual number, if the box is checked again
+	spinBoxCC->setEnabled(pDrumKit->hasHiHatControl());
 	_pDrumKitItemModel->setDrumKit(*pDrumKit);
 
 	// Open persistent editors
@@ -884,7 +902,7 @@ void SettingsDlg::accept()
 {
 	// Accept settings
 	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
-	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
+	drumKitMidiMap.setHiHatControlCC(getControlCC());
 	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
 	_bKitApplied = true;
 
@@ -960,7 +978,7 @@ void SettingsDlg::selectDescription(size_t id)
 	DrumKitMidiMap drumKit(_pDrumKitItemModel->getDrumKit());
 	if (drumKit.getSelectedId()!=id)
 	{
-		drumKit.setHiHatControlCC(spinBoxCC->value());
+		drumKit.setHiHatControlCC(getControlCC());
 		drumKit.select(id);
 		onDrumKitLoaded(&drumKit);
 	}

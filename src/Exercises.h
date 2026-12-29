@@ -183,6 +183,12 @@ public:
 	/// The user can replace the LilyPond which is used, for example if it is too old
 	/// @return false if they keep it
 	bool changeLilypond();
+
+	/// The drum kit has changed. What it can't do with its hi-hat pedal is not checked in the exercises: see ScoreMatcher::Options
+	void updateKit();
+
+	/// While another window uses the hits of the user, the pads are not buttons
+	void suspendDrumCommands(bool state) {_bCommandsSuspended = state;}
 	bool hasLilypond() const {return !_lilypond.getProgram().isEmpty();}
 
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
@@ -568,6 +574,7 @@ private:
 	static const int DEFAULT_WAIT = 1500;
 	int					_commandPads[COMMAND_COUNT];
 	bool				_bCommands;			///< The pads can be used as buttons
+	bool				_bCommandsSuspended;	///< See suspendDrumCommands()
 	QTimer				_timerCommands;		///< Displays their state
 	QElapsedTimer		_commandsTime;		///< From the end of the exercise
 	int					_commandsWait;		///< The hits before this time are not commands

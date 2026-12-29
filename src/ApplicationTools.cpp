@@ -759,6 +759,8 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 
 	addNumber("yarg.beat_offset_ms", "Added to the time of the beats of YARG in the graph and in Timing. YARG sends them too early by its audio calibration, so all the hits look late: the value for which the average is 0 is suggested_yarg_beat_offset_ms, given with the timing of a song", -500, 500, false, [pSettings]() {return pSettings->getBeatOffset();}, [pSettings](int value) {pSettings->setBeatOffset(value);});
 	addSwitch("yarg.song_tempo", "Tempo and time signature of the song in the graph", true, [pSettings]() {return pSettings->isSongRhythms();}, [pSettings](bool value) {pSettings->setSongRhythms(value);});
+	addSwitch("yarg.show_song_tab", "At the end of a song of YARG, the tab Song comes in front of the other tabs with the report of the song", true,
+		[pSettings]() {return pSettings->isSongTabShown();}, [pSettings](bool value) {pSettings->setSongTabShown(value);});
 	addSwitch("yarg.song_sections", "Verses and choruses of the song in the graph", true, [pSettings]() {return pSettings->isSongSections();}, [pSettings](bool value) {pSettings->setSongSections(value);});
 	add("yarg.folder", "Folder of the saved data of YARG, only if it is not in its usual place, empty otherwise", Parameter::TEXT, 0, 0, QStringList(), false, [pSettings]() {return QJsonValue(pSettings->getYargDir());},
 		[pWindow, pSettings](const QJsonValue& value)
@@ -1659,7 +1661,7 @@ void ApplicationTools::addDrumKitTools()
 	const QJsonObject properties
 	{
 		{"hand", choice(HANDS, "Set of pads")},
-		{"hihat_control_cc", integer("Midi controller of the hi-hat pedal, usually 4")},
+		{"hihat_control_cc", integer("Midi controller of the hi-hat pedal, usually 4. -1 if the hi-hat has no pedal which sends its position: the exercises do not check if the hi-hat is open or closed")},
 		{"triggers", triggers},
 		{"remove_triggers", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Names of the triggers to remove"}}},
 		{"pads", QJsonObject{{"type", "array"}, {"items", Exercises::createSchema(QJsonObject{{"pad", text("Name of the pad")}, {"output_note", integer("Sent to the game, 0 to 127")}, {"color", text("Like #FF6060")}}, {"pad"})}}},
@@ -1708,7 +1710,7 @@ QJsonObject ApplicationTools::getKit() const
 	{
 		pads.append(QJsonObject{{"pad", getPadName(pad.type)}, {"output_note", pad.outputNote}, {"color", pad.color}});
 	}
-	return QJsonObject{{"hand", HANDS.value(int(kit.getSelectedId()))}, {"hihat_control_cc", kit.getHiHatControlCC()}, {"triggers", triggers}, {"pads", pads},
+	return QJsonObject{{"hand", HANDS.value(int(kit.getSelectedId()))}, {"hihat_control_cc", kit.hasHiHatControl() ? int(kit.getHiHatControlCC()) : -1}, {"hihat_pedal_trigger", !kit.getDescription().isWithoutHiHatPedal()}, {"triggers", triggers}, {"pads", pads},
 			{"kit_file", toPath(_pWindow->_pSettings->getDrumKitConfigPath())}, {"triggers_file", _pWindow->_pSettings->getTriggersConfigFile()}};
 }
 
@@ -1761,10 +1763,13 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 		}
 	}
 	int cc = rKit.getHiHatControlCC();
-	const int previousCC = cc;
-	if (readNumber(arguments, "hihat_control_cc", 127, cc, error))
+	const auto getControlText = [](int control) {return control<DrumKitMidiMap::NO_HIHAT_CONTROL ? QString::number(control) : tr("None");};
+	const QString previousCC = getControlText(cc);
+	const bool bNoControl = arguments["hihat_control_cc"].toDouble()==-1;
+	if (bNoControl || readNumber(arguments, "hihat_control_cc", 127, cc, error))
 	{
-		addLine(tr("Controller of the hi-hat pedal"), QString::number(previousCC), QString::number(cc));
+		cc = bNoControl ? int(DrumKitMidiMap::NO_HIHAT_CONTROL) : cc;
+		addLine(tr("Controller of the hi-hat pedal"), previousCC, getControlText(cc));
 		rKit.setHiHatControlCC(cc);
 	}
 
@@ -3522,12 +3527,12 @@ void ApplicationTools::addViewTools()
 		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window"})+DOCKS, "window by default. center: only the graph or the score")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply) {takeScreenshot(arguments, reply);});
 
-	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), and the double hits with the button Learn of settings_triggers. "
+	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
 		"change_lilypond: if the LilyPond of the user is too old to draw a score. "
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"window", choice({"learn_hihat", "learn_flams", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
+			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
 				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "help", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
@@ -3676,6 +3681,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 	const std::map<QString, std::function<void()>> windows =
 	{
 		{"learn_hihat", [pWindow]() {pWindow->learnHiHat();}},
+		{"learn_sound_delay", [pWindow]() {pWindow->learnSoundDelay();}},
 		{"settings_triggers", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_TRIGGERS);}},
 		{"settings_drum_kit", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_DRUM_KIT);}},
 		{"settings_graph", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_CURVE);}},
@@ -3724,6 +3730,14 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 	if (error.isEmpty() && name.startsWith("learn_") && !pWindow->_midiEngine.isRunning())
 	{
 		error = "The drum kit is not started: use start_drum_kit first.";
+	}
+	if (error.isEmpty() && name=="learn_hihat" && !pWindow->_pSettings->getDrumKitMidiMap()->hasHiHatControl())
+	{
+		error = "The drum kit has no controller for the hi-hat pedal (hihat_control_cc is -1 in get_kit): there is nothing to learn.";
+	}
+	if (error.isEmpty() && name=="learn_sound_delay" && _pExercises->getPlayer().isPlaying())
+	{
+		error = "The metronome is used by the exercise: use stop_exercise first.";
 	}
 	if (error.isEmpty() && (name=="print_score" || name=="save_exercise_result") && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY)
 	{

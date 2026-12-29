@@ -236,6 +236,13 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2));
 	connect(_pCheckBoxPrecise, &QCheckBox::toggled, this, &ExercisesWidget::signalPreciseTime);
 	pLayout->addWidget(_pCheckBoxPrecise);
+	_pLabelHiHatLimits = new QLabel(this);
+	_pLabelHiHatLimits->setObjectName("labelHiHatLimits");
+	_pLabelHiHatLimits->setWordWrap(true);
+	_pLabelHiHatLimits->setToolTip(tr("What your drum kit can't do is not checked. It comes from the settings, page Triggers:\n"
+			"the controller of the hi-hat pedal, and the trigger of the pedal with its note"));
+	_pLabelHiHatLimits->hide();
+	pLayout->addWidget(_pLabelHiHatLimits);
 	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
 	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
 	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, choose what to do next in the report with your pads.\n"
@@ -902,6 +909,14 @@ void ExercisesWidget::setPreciseTime(bool state)
 bool ExercisesWidget::isPreciseTime() const
 {
 	return _pCheckBoxPrecise->isChecked();
+}
+
+void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl)
+{
+	_pLabelHiHatLimits->setText(bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
+		: bNoControl ? tr("Your hi-hat pedal has no controller: open or closed, a hit on the hi-hat is right.")
+		: bNoPedal ? tr("No trigger of your drum kit is the hi-hat pedal: its notes are not counted.") : QString());
+	_pLabelHiHatLimits->setVisible(bNoPedal || bNoControl);
 }
 
 void ExercisesWidget::setLiveColors(bool state)

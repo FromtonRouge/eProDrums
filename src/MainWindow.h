@@ -164,6 +164,7 @@ private:
 	void		openSettings(const MidiMessage* pHit = nullptr, int page = -1);
 	void		learnFlams(const AnyProperty::Ptr& pProperty);
 	void		learnHiHat();
+	void		learnSoundDelay();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
 	void		showSongs();			///< List of the songs played, in the center

@@ -38,6 +38,7 @@
 #include "MinimumVelocityLearnDlg.h"
 #include "FlamLearnDlg.h"
 #include "ForceLearnDlg.h"
+#include "SoundDelayLearnDlg.h"
 #include "HiHatLearnDrummer.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
@@ -973,12 +974,12 @@ namespace
 
 			// The other pages
 			QTreeWidget* pTree = dialog.findChild<QTreeWidget*>("treeWidget");
-			dialog.resize(880, 620);
+			dialog.resize(910, 620);
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_DRUM_KIT));
 			wait(150);
 			writer.save("screen-drum-kit.png", dialog.grab().toImage());
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_SLOTS));
-			dialog.resize(880, 330);
+			dialog.resize(910, 330);
 			wait(150);
 			writer.save("screen-settings-slots.png", dialog.grab().toImage());
 
@@ -989,6 +990,7 @@ namespace
 
 			// A folder that does not exist: the result is replaced by an example
 			pTree->setCurrentItem(pTree->topLevelItem(SettingsDlg::SETTING_YARG));
+			dialog.resize(910, 370);
 			QLineEdit* pYargDir = dialog.findChild<QLineEdit*>("lineEditYargDir");
 			pYargDir->setText("Z:\\missing");
 			wait(600);
@@ -1139,6 +1141,38 @@ namespace
 		wait(100);
 		writer.check(dialog.getStep()==ForceLearnDlg::STEP_RESULT && dialog.getResult().bAccents && dialog.getResult().bGhosts && dialog.getResult().rightGhosts>=15, "learning of the accents");
 		writer.save("screen-force-learn.png", dialog.grab().toImage());
+		dialog.reject();
+	}
+
+	/// The result: the same delay at the two tempos, and one hit which is a mistake
+	void createSoundDelayLearnImage(Bench& bench, Writer& writer)
+	{
+		FakeAudioOutput::Installer installer; // No sound
+		SoundDelayLearnDlg dialog(bench.pWindow->findChild<Metronome*>(), 0, bench.pWindow.get());
+		dialog.resize(560, 600);
+		dialog.show();
+		std::mt19937 random(4); // Always the same hits
+		const auto vary = [&random](int value, int deviation) {return value-deviation+int(random()%(2*deviation+1));};
+		int time = 0;
+		const auto play = [&](int beatCount, int interval, int late)
+		{
+			for (int i=0; i<beatCount; ++i, time+=interval) {dialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);}
+			wait(500); // End of the count
+			for (int i=0; i<=SoundDelayLearnDlg::HIT_COUNT; ++i, time+=interval)
+			{
+				dialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+				MidiMessage message(time+(i==9 && interval>600 ? late+110 : vary(late, 14)), 0x99, SNARE, 100);
+				message.padType = Pad::SNARE;
+				message.inputPadType = Pad::SNARE;
+				dialog.onHit(message);
+			}
+		};
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		play(SoundDelayLearnDlg::BEAT_COUNT, 750, 38);
+		play(2*SoundDelayLearnDlg::BEAT_COUNT, 500, 34);
+		wait(100);
+		writer.check(dialog.getStep()==SoundDelayLearnDlg::STEP_RESULT && dialog.getResult().bFound && !dialog.getResult().bTempo, "learning of the sound delay");
+		writer.save("screen-sound-delay-learn.png", dialog.grab().toImage());
 		dialog.reject();
 	}
 
@@ -1357,6 +1391,7 @@ namespace
 
 		createFlamLearnImage(bench, writer);
 		createForceLearnImages(bench, writer);
+		createSoundDelayLearnImage(bench, writer);
 		createHiHatLearnImage(bench, writer);
 
 		window.resize(size);

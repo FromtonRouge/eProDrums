@@ -181,6 +181,16 @@ void Settings::setSongSections(bool state)
 	signalSongSectionsChanged(state);
 }
 
+bool Settings::isSongTabShown() const
+{
+	return _qSettings.value("SongTabShown", true).toBool();
+}
+
+void Settings::setSongTabShown(bool state)
+{
+	_qSettings.setValue("SongTabShown", state);
+}
+
 Rhythm Settings::getMetronomeRhythm() const
 {
 	const Rhythm defaults;

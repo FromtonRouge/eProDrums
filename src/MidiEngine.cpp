@@ -953,6 +953,10 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 
 void MidiEngine::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)
 {
+	if (pDrumKit->getHiHatControlCC()!=_hiHatControlCC && _pCurrentSlot.get())
+	{
+		resetHiHat(); // The pedal was known by another controller: without it, an open hi-hat would never close
+	}
 	_hiHatControlCC = pDrumKit->getHiHatControlCC();
 	_hitFilter.setTriggers(pDrumKit->getTriggers());
 }

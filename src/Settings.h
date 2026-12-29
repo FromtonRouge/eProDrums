@@ -141,6 +141,10 @@ public:
 	bool isSongSections() const;
 	void setSongSections(bool state);
 
+	/// At the end of a song of YARG, the tab Song comes in front of the other ones
+	bool isSongTabShown() const;
+	void setSongTabShown(bool state);
+
 	Rhythm getMetronomeRhythm() const;
 	void setMetronomeRhythm(const Rhythm& rhythm);
 

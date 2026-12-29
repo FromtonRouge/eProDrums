@@ -63,6 +63,7 @@
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
 #include "HiHatLearnDlg.h"
+#include "SoundDelayLearnDlg.h"
 #include "ParamItemDelegate.h"
 #include "YargListener.h"
 
@@ -425,6 +426,15 @@ MainWindow::MainWindow():
 	pScrollSong->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	dockWidgetSong->setWidget(pScrollSong); // Its content needs the exercises
 	connect(_pYargListener, &YargListener::signalReport, _pSongWidget, &SongWidget::setReport);
+	connect(_pYargListener, &YargListener::signalReport, this, [this](const SongReport& report, int play)
+	{
+		// The song which has just been played, not an older one asked by the user
+		if (play<0 && report.isValid() && _pSettings->isSongTabShown())
+		{
+			dockWidgetSong->show();
+			dockWidgetSong->raise();
+		}
+	});
 	connect(_pSongWidget, &SongWidget::signalReportRequested, _pYargListener, [this](int play) {_pYargListener->requestReport(play);});
 	connect(_pSongWidget, &SongWidget::signalResultRequested, _pYargListener, [this](const SongResult& result) {_pYargListener->requestReport(result);});
 	connect(_pYargListener, &YargListener::signalSong, _pSongWidget, [this](const QString& name)
@@ -464,6 +474,8 @@ MainWindow::MainWindow():
 			_pMetronomeWidget->showDelayMessage(tr("Click on Start, then play at least %1 hits with the metronome").arg(int(TimingWidget::MIN_DELAY_HITS)));
 		}
 	});
+
+	connect(_pMetronomeWidget, &MetronomeWidget::signalLearnRequested, this, &MainWindow::learnSoundDelay);
 
 	// Not the shortcut of the button: it must work when the dock is behind another one
 	QAction* pActionMetronome = new QAction(tr("Metronome"), this);
@@ -592,6 +604,7 @@ MainWindow::MainWindow():
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
 	layoutGraph->addWidget(_pExercises->getView(), 1);
 	_pExercises->getView()->hide();
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const fs::path&) {_pExercises->updateKit();});
 	_pSongs = new Songs(_pYargListener, _pExercises, _pSongWidget, environment.getKitName, this);
 	pScrollSong->setWidget(_pSongs->getTab());
 	layoutGraph->addWidget(_pSongs->getWidget(), 1);
@@ -1630,6 +1643,42 @@ void MainWindow::showFullScreenScore(bool state)
 	}
 }
 
+/**
+ * The user plays on the clicks of the metronome: its sound delay is found.
+ */
+void MainWindow::learnSoundDelay()
+{
+	const QString title = tr("Learn the sound delay of the metronome");
+	if (!_midiEngine.isRunning())
+	{
+		QMessageBox::information(this, title, tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+	if (_pExercises->getPlayer().isPlaying())
+	{
+		QMessageBox::information(this, title, tr("The metronome is used by the exercise: stop it first."));
+		return;
+	}
+
+	bool bAccepted = false;
+	int delay = 0;
+	_pExercises->suspendDrumCommands(true); // The hits of the user are for the assistant
+	{
+		SoundDelayLearnDlg dialog(_pMetronome, _pSettings->getMetronomeDelay(), this);
+		connect(&dialog, &QObject::destroyed, this, [this]() {updateMetronomeButtons();}); // The tempo has been restored
+		connect(&_midiEngine, &MidiEngine::signalMidiOut, &dialog, &SoundDelayLearnDlg::onHit);
+		connect(&_midiEngine, &MidiEngine::signalBeat, &dialog, &SoundDelayLearnDlg::onBeat);
+		bAccepted = dialog.exec()==QDialog::Accepted && dialog.getResult().bFound;
+		delay = dialog.getResult().delay;
+	}
+	_pExercises->suspendDrumCommands(false);
+	if (bAccepted)
+	{
+		_pMetronomeWidget->setOptions(delay, _pSettings->isMetronomeStopped());
+		_pSettings->setMetronomeDelay(delay);
+	}
+}
+
 void MainWindow::learnHiHat()
 {
 	const Slot::Ptr pSlot = getSelectedSlot(); // The slot can be changed from the drum kit in the meantime
@@ -1640,6 +1689,12 @@ void MainWindow::learnHiHat()
 	if (!_midiEngine.isRunning())
 	{
 		QMessageBox::information(this, tr("Learn the hi-hat"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+	if (!_pSettings->getDrumKitMidiMap()->hasHiHatControl())
+	{
+		QMessageBox::information(this, tr("Learn the hi-hat"), tr("Your drum kit has no controller for the hi-hat pedal: there is nothing to find.\n"
+				"If you have a pedal, check \"Hi-Hat control CC#\" in the settings, page Triggers."));
 		return;
 	}
 

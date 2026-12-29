@@ -175,6 +175,11 @@ public:
 	void setPreciseTime(bool state);
 	bool isPreciseTime() const;
 
+	/// What the drum kit can't do is not checked: the user is told
+	/// @param bNoPedal No trigger is the hi-hat pedal
+	/// @param bNoControl The hi-hat pedal has no midi controller
+	void setHiHatLimits(bool bNoPedal, bool bNoControl);
+
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
 	void setRepeatCount(int count);	///< 0: until Stop
@@ -273,6 +278,7 @@ private:
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
 	QCheckBox*		_pCheckBoxPrecise;
+	QLabel*			_pLabelHiHatLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;
 	QPushButton*	_pButtonLearnForce;

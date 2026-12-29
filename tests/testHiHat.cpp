@@ -128,6 +128,30 @@ TEST(hihat, "position only: closed under the threshold")
 	CHECK_EQUAL(reasons, std::vector<int>{Pedal::REASON_POSITION, Pedal::REASON_POSITION});
 }
 
+TEST(hihat, "a drum kit which loses the controller of its pedal has a closed hi-hat")
+{
+	const Slot::Ptr pSlot = createHiHatSlot();
+	getPedal(pSlot).isBlueDetectionByPosition->set(true);
+	Player player(pSlot);
+	player.movePedal(1000, 0);
+	player.movePedal(1200, 70);
+	player.hitHiHat(1350);
+	CHECK_EQUAL(player.takeNotes(), Notes{OPEN});
+
+	// The same number: nothing changes
+	player.engine.onDrumKitLoaded(&player.kit, "");
+	player.hitHiHat(1500);
+	CHECK_EQUAL(player.takeNotes(), Notes{OPEN});
+
+	// No controller anymore: the last position of the pedal is forgotten, and its messages are not read
+	player.kit.setHiHatControlCC(DrumKitMidiMap::NO_HIHAT_CONTROL);
+	player.engine.onDrumKitLoaded(&player.kit, "");
+	player.hitHiHat(1700);
+	player.movePedal(1800, 90);
+	player.hitHiHat(1900);
+	CHECK_EQUAL(player.takeNotes(), (Notes{CLOSED, CLOSED}));
+}
+
 TEST(hihat, "position: the delay starts again each time, even with a still pedal")
 {
 	const Slot::Ptr pSlot = createHiHatSlot();

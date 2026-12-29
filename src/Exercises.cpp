@@ -406,6 +406,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bTabVisible(false),
 	_bReady(false),
 	_bCommands(false),
+	_bCommandsSuspended(false),
 	_commandsWait(0),
 	_lastPad(Pad::UNKNOWN),
 	_lastVelocity(0),
@@ -599,6 +600,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		_player.setPreciseTime(state);
 		_bRecordBetter = true;
 	});
+	updateKit();
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
 	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
@@ -651,6 +653,15 @@ void Exercises::learnForce()
 	{
 		setDrumCommands(true);
 	}
+}
+
+void Exercises::updateKit()
+{
+	const DrumKitMidiMap& kit = _environment.getKit();
+	_bRecordBetter = false; // As in onForceCheck()
+	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl());
+	_bRecordBetter = true;
+	_pWidget->setHiHatLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl());
 }
 
 Exercises::~Exercises()
@@ -2617,6 +2628,7 @@ void Exercises::play(int tempo, int repeatCount)
 	}
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
+	updateKit();
 	_player.start(tempo, repeatCount);
 	emit signalShown();
 }
@@ -2649,6 +2661,7 @@ void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repea
 {
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
+	updateKit();
 	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
 	emit signalShown();
 }
@@ -3091,7 +3104,7 @@ void Exercises::setDrumCommands(bool state, int wait)
 
 bool Exercises::isDrumCommandsUsable() const
 {
-	return _bCommands && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
+	return _bCommands && !_bCommandsSuspended && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
 }
 
 ReportActions::Commands Exercises::getDrumCommands() const
@@ -3617,7 +3630,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	const ScoreMatcher::Report& report = take.compare(hits);
 	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"percent", qRound(report.getPercent())},
 		{"extra_hits", int(report.extraHits.size())}, {"on_a_rest", int(report.restHits.size())}, {"force_checked", take.force.bChecked},
-		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}};
+		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}, {"hihat_pedal_notes_counted", !take.bNoPedal}, {"hihat_state_checked", !take.bNoControl}};
 	if (report.saturatedCount>0)
 	{
 		object["accents_not_checked"] = report.saturatedCount; // See the help of get_result

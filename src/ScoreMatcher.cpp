@@ -341,8 +341,21 @@ std::vector<double> ScoreMatcher::getWindows(const std::vector<Expected>& expect
 	return windows;
 }
 
-ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected, const std::vector<Hit>& allHits, double now, const Options& options)
+ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, const std::vector<Hit>& allHits, double now, const Options& options)
 {
+	// What the drum kit can't do is not checked: without a pedal its notes are like the ones of an unknown instrument, without its controller the hi-hat has no state
+	std::vector<Expected> changed;
+	if (options.bNoPedal || options.bNoControl)
+	{
+		changed = score;
+		for (Expected& rNote : changed)
+		{
+			rNote.padType = options.bNoPedal && rNote.padType==Pad::HIHAT_PEDAL ? int(Pad::UNKNOWN) : rNote.padType;
+			rNote.hiHat = options.bNoControl ? Score::HIHAT_ANY : rNote.hiHat;
+		}
+	}
+	const std::vector<Expected>& expected = changed.empty() ? score : changed;
+
 	Report report;
 	report.notes.resize(expected.size(), Result{MISSING, -1, 0});
 

@@ -28,6 +28,7 @@
 #include "DoubleHitLearnDlg.h"
 #include "MinimumVelocityLearnDlg.h"
 #include "ForceLearnDlg.h"
+#include "SoundDelayLearnDlg.h"
 #include "LearnScore.h"
 #include "HiHatLearnDrummer.h"
 #include "EProPlot.h"
@@ -2449,6 +2450,21 @@ TEST(graphwindow, "options of the songs in the graph")
 				pBox->click();
 				displays.push_back(getDisplay());
 			}
+			// The hi-hat pedal can have no controller
+			QCheckBox* pControl = pDialog->findChild<QCheckBox*>("checkBoxCC");
+			QSpinBox* pControlNumber = pDialog->findChild<QSpinBox*>("spinBoxCC");
+			CHECK(pControl->isChecked() && pControlNumber->isEnabled());
+			pControl->click();
+			CHECK(!pControlNumber->isEnabled());
+			pControl->click();
+			CHECK(pControlNumber->isEnabled());
+			CHECK_EQUAL(pControlNumber->value(), 4);
+			QCheckBox* pSongTab = pDialog->findChild<QCheckBox*>("checkBoxSongTab");
+			CHECK(pSongTab->isChecked());
+			pSongTab->click();
+			CHECK(!QSettings().value("SongTabShown", true).toBool());
+			pSongTab->click();
+			CHECK(QSettings().value("SongTabShown", false).toBool());
 			pDialog->accept();
 		}
 	});
@@ -5385,10 +5401,43 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(lost["song"].toString().toStdString(), std::string("Lost - Band"));
 	CHECK(lost["why_not_detailed"].toString().contains("not saved a replay"));
 
-	// At the end of the song the tab changes alone
+	// At the end of the song the tab changes alone. It comes in front of the other ones, if the user wants it
 	YargListener* pListener = bench.pWindow->findChild<YargListener*>();
+	QDockWidget* pSongDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSong");
+	QDockWidget* pOtherDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises");
+	CHECK(bench.getValue("yarg.show_song_tab").toBool());
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.show_song_tab", false}}}, {"reason", "Test"}});
+	pOtherDock->show();
+	pOtherDock->raise();
+	bench.wait(50);
+	CHECK(pSongDock->visibleRegion().isEmpty() && !pOtherDock->visibleRegion().isEmpty());
 	pListener->requestReport(0, [pListener](const SongReport& report) {emit pListener->signalReport(report, -1);});
 	waitReport("Mine - Band");
+	bench.wait(50);
+	CHECK(pSongDock->visibleRegion().isEmpty());
+
+	// As in YARG, the stars are gold only for the gold stars
+	QLabel* pStars = pWidget->findChild<QLabel*>("labelSongStars");
+	const QString threeStars(3, QChar(0x2605));
+	CHECK(pStars && pStars->text().startsWith(threeStars) && !pStars->text().contains(threeStars+QChar(0x2605)) && !pStars->text().contains("#ffb300"));
+	const SongReport playedReport = pWidget->getReport();
+	SongReport goldReport = playedReport;
+	goldReport.result.stars = 6;
+	pWidget->setReport(goldReport, -1);
+	CHECK(pStars->text().contains(QString("#ffb300\">")+QString(5, QChar(0x2605))) && pStars->toolTip()=="Gold stars");
+	goldReport.result.stars = 5;
+	pWidget->setReport(goldReport, -1);
+	CHECK(pStars->text().startsWith(QString(5, QChar(0x2605))) && pStars->toolTip().isEmpty());
+	pWidget->setReport(playedReport, -1);
+
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.show_song_tab", true}}}, {"reason", "Test"}});
+	emit pListener->signalReport(pWidget->getReport(), 1); // An older song which is asked does not move the tabs
+	bench.wait(50);
+	CHECK(pSongDock->visibleRegion().isEmpty());
+	pListener->requestReport(0, [pListener](const SongReport& report) {emit pListener->signalReport(report, -1);});
+	waitReport("Mine - Band");
+	bench.wait(50);
+	CHECK(!pSongDock->visibleRegion().isEmpty() && pOtherDock->visibleRegion().isEmpty());
 	const auto getText = [&](const char* szName) {return pWidget->findChild<QLabel*>(szName)->text();};
 	CHECK_EQUAL(getText("labelSongNotes").toStdString(), QString("%1 / %2").arg(player.rightCount).arg(player.noteCount).toStdString());
 	CHECK_EQUAL(getText("labelSongExtraHits").toInt(), player.extraHitCount);
@@ -5477,6 +5526,14 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK(texts.join("|").contains("missed note, "));
 	CHECK(texts.join("|").contains("extra hit, "));
 	CHECK(pCurve->getText(QPoint(-50, 20)).isEmpty());
+
+	// The average of the whole song is written on the curve
+	const int average = qRound(pWidget->getReport().timing.average);
+	CHECK(pWidget->getReport().timing.count>0);
+	CHECK_EQUAL(pCurve->getAverageText().toStdString(), (average==0 ? QString("Average: on time") : QString("Average: %1 ms %2").arg(std::abs(average)).arg(average<0 ? "early" : "late")).toStdString());
+	CHECK(texts.join("|").contains(pCurve->getAverageText()+" for the whole song"));
+	SongCurveView emptyCurve;
+	CHECK(emptyCurve.getAverageText().isEmpty());
 
 	// The previous songs
 	QToolButton* pPrevious = pWidget->findChild<QToolButton*>("toolButtonPreviousSong");
@@ -8113,6 +8170,120 @@ TEST(reportsettings, "the precise timing of YARG is an option which is kept, and
 	CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxPreciseTime")->isChecked());
 }
 
+TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not checked")
+{
+	ToolBench bench;
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	CHECK(pLabel && pLabel->isHidden() && !rPlayer.isNoHiHatPedal() && !rPlayer.isNoHiHatControl());
+	const QJsonObject kit = bench.use("get_kit");
+	CHECK_EQUAL(kit["hihat_control_cc"].toInt(), 4);
+	CHECK(kit["hihat_pedal_trigger"].toBool());
+	QString pedalTrigger;
+	for (const QJsonValue& trigger : kit["triggers"].toArray())
+	{
+		pedalTrigger = trigger["pad"].toString()=="Hi-hat pedal" ? trigger["trigger"].toString() : pedalTrigger;
+	}
+	CHECK(!pedalTrigger.isEmpty());
+	const auto changeKit = [&bench](const QJsonObject& change)
+	{
+		QJsonObject arguments(change);
+		arguments["reason"] = "Test";
+		bench.use("change_kit", arguments);
+		bench.answer(true);
+		CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	};
+
+	// The open hi-hat, then the foot: the user hits a closed hi-hat for each note of the hands
+	for (int file=0; file<2; ++file)
+	{
+		ExerciseTake take;
+		const Score original = FakeLilypond::read(FakeLilypond::getFiles()[file]);
+		CHECK_EQUAL(take.score.load(original.getSvg(), original.toJson()["notes"].toString().toUtf8()).toStdString(), "");
+		take.tempo = 40;
+		take.begin = 1000;
+		const double WHOLE = 6000;
+		std::vector<ScoreMatcher::Hit> hits;
+		int pedalCount = 0, openCount = 0;
+		for (const Score::Note& note : take.score.getNotes())
+		{
+			take.expected.push_back(ScoreMatcher::Expected{1000+(note.moment+take.score.getOffset())*WHOLE, note.padType, note.hiHat, note.bGrace, note.force, 0});
+			pedalCount += note.padType==Pad::HIHAT_PEDAL ? 1 : 0;
+			openCount += note.padType==Pad::HIHAT && note.hiHat==Score::HIHAT_OPEN ? 1 : 0;
+			if (note.padType>=0 && note.padType!=Pad::HIHAT_PEDAL)
+			{
+				hits.push_back(ScoreMatcher::Hit());
+				hits.back().time = int(take.expected.back().time);
+				hits.back().padType = note.padType;
+				hits.back().hiHat = note.padType==Pad::HIHAT ? Score::HIHAT_CLOSED : Score::HIHAT_ANY;
+				hits.back().velocity = 100;
+			}
+		}
+		take.end = int(1000+take.score.getDuration(40)*1000);
+		CHECK(file==0 ? openCount>0 : pedalCount>0);
+		rPlayer.setTake(take, hits);
+		const int count = rPlayer.getReport().all.count;
+		const int wrongCount = file==0 ? openCount : 0; // From the second exercise, the drum kit has no controller
+		CHECK_EQUAL(rPlayer.getReport().all.right, count-pedalCount-wrongCount);
+		CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], wrongCount);
+
+		if (file==0)
+		{
+			// No controller: the state of the hi-hat is not known. The last result follows the drum kit
+			changeKit(QJsonObject{{"hihat_control_cc", -1}});
+			CHECK_EQUAL(bench.use("get_kit")["hihat_control_cc"].toInt(), -1);
+			CHECK(rPlayer.isNoHiHatControl() && !rPlayer.isNoHiHatPedal() && rPlayer.getTake().bNoControl);
+			CHECK(!pLabel->isHidden() && pLabel->text().contains("no controller") && !pLabel->text().contains("not counted"));
+			CHECK_EQUAL(rPlayer.getReport().all.count, count);
+			CHECK_EQUAL(rPlayer.getReport().all.right, count-pedalCount);
+			CHECK_EQUAL(rPlayer.getReport().counts[ScoreMatcher::WRONG_HIHAT], 0);
+			CHECK(!bench.use("get_result")["hihat_state_checked"].toBool() && bench.use("get_result")["hihat_pedal_notes_counted"].toBool());
+		}
+		else
+		{
+			// No trigger for the pedal either: its notes are not counted
+			changeKit(QJsonObject{{"remove_triggers", QJsonArray{pedalTrigger}}});
+			CHECK(!bench.use("get_kit")["hihat_pedal_trigger"].toBool());
+			CHECK(rPlayer.isNoHiHatControl() && rPlayer.isNoHiHatPedal());
+			CHECK(pLabel->text().contains("no hi-hat pedal") && pLabel->text().contains("not counted"));
+			CHECK_EQUAL(rPlayer.getReport().all.count, count-pedalCount);
+			CHECK_EQUAL(rPlayer.getReport().all.right, count-pedalCount);
+			CHECK(!bench.use("get_result")["hihat_pedal_notes_counted"].toBool());
+		}
+	}
+
+	// The assistant of the hi-hat has nothing to learn without the controller, and the settings propose the usual number
+	CHECK(bench.refuse("open_window", QJsonObject{{"window", "learn_hihat"}}).contains("no controller"));
+	bool bMessage = false;
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pWindow)
+	{
+		bMessage = qobject_cast<QMessageBox*>(pWindow) && qobject_cast<QMessageBox*>(pWindow)->text().contains("no controller");
+		pWindow->close();
+	});
+	bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat")->click();
+	Test::isDialogExpected() = false;
+	CHECK(bMessage);
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pWindow)
+	{
+		QCheckBox* pControl = pWindow->findChild<QCheckBox*>("checkBoxCC");
+		QSpinBox* pNumber = pWindow->findChild<QSpinBox*>("spinBoxCC");
+		CHECK(pControl && pNumber && !pControl->isChecked() && !pNumber->isEnabled());
+		if (pNumber) {CHECK_EQUAL(pNumber->value(), 4);}
+		pWindow->close();
+	});
+	bench.use("open_window", QJsonObject{{"window", "settings_triggers"}});
+	bench.wait(300);
+	Test::isDialogExpected() = false;
+
+	// The controller comes back
+	changeKit(QJsonObject{{"hihat_control_cc", 7}});
+	CHECK_EQUAL(bench.use("get_kit")["hihat_control_cc"].toInt(), 7);
+	CHECK(!rPlayer.isNoHiHatControl() && rPlayer.isNoHiHatPedal());
+	CHECK(pLabel->text().contains("No trigger") && !pLabel->text().contains("open or closed"));
+}
+
 TEST(reportsettings, "the assistants have a small score")
 {
 	for (const LearnScore::Drawing& drawing : LearnScore::getDrawings())
@@ -8285,6 +8456,157 @@ TEST(reportsettings, "the force of the accents and of the ghost notes is learned
 		CHECK(!dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled());
 	}));
 	CHECK_EQUAL(check.ghostLimit, 55);
+}
+
+TEST(metronomewindow, "the sound delay is learned at two tempos")
+{
+	ToolBench bench;
+	QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("pushButtonLearnDelay");
+	QSpinBox* pDelay = bench.pWindow->findChild<QSpinBox*>("spinBoxDelay");
+	pDelay->setValue(10);
+	const auto learn = [&](const std::function<void(SoundDelayLearnDlg&)>& use, bool bTool=false)
+	{
+		bool bUsed = false;
+		Test::isDialogExpected() = true;
+		onNextWindow([&](QWidget* pWindow)
+		{
+			if (SoundDelayLearnDlg* pDialog = qobject_cast<SoundDelayLearnDlg*>(pWindow))
+			{
+				use(*pDialog);
+				bUsed = true;
+			}
+			pWindow->close();
+		});
+		if (bTool)
+		{
+			bench.use("open_window", QJsonObject{{"window", "learn_sound_delay"}});
+			bench.wait(400);
+		}
+		else
+		{
+			pButton->click();
+		}
+		Test::isDialogExpected() = false;
+		return bUsed;
+	};
+	bench.use("stop_drum_kit");
+	CHECK(!learn([](SoundDelayLearnDlg&) {})); // The drum kit is not started: only a message
+	CHECK(bench.refuse("open_window", QJsonObject{{"window", "learn_sound_delay"}}).contains("start_drum_kit"));
+
+	bench.use("start_drum_kit");
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	const double bpm = pMetronome->getRhythm().bpm;
+	int time = 0;
+	const auto hit = [](SoundDelayLearnDlg& rDialog, int hitTime, MidiMessage::IgnoreReason reason=MidiMessage::NOT_IGNORED)
+	{
+		MidiMessage message(hitTime, 0x99, 48, 100); // Any pad
+		message.padType = Pad::TOM1;
+		message.inputPadType = Pad::TOM1;
+		if (reason!=MidiMessage::NOT_IGNORED) {message.ignore(reason);}
+		rDialog.onHit(message);
+	};
+	const auto count = [&](SoundDelayLearnDlg& rDialog, int beats, int interval)
+	{
+		const SoundDelayLearnDlg::Step step = rDialog.getStep();
+		for (int i=0; i<beats; ++i)
+		{
+			time += interval;
+			rDialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+			rDialog.onBeat(time+interval/2, MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+			if (i==1) {hit(rDialog, time+30);} // Not used
+		}
+		CHECK_EQUAL(int(rDialog.getStep()), int(step));
+		QElapsedTimer timer;
+		timer.start();
+		while (rDialog.getStep()==step && timer.elapsed()<2000) {bench.wait(10);}
+	};
+	const auto play = [&](SoundDelayLearnDlg& rDialog, int interval, int late, int hitCount=SoundDelayLearnDlg::HIT_COUNT)
+	{
+		for (int i=0; i<=SoundDelayLearnDlg::HIT_COUNT; ++i)
+		{
+			time += interval;
+			rDialog.onBeat(time, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME);
+			rDialog.onBeat(time+interval/2, MidiSession::BEAT_WEAK, MidiSession::SOURCE_METRONOME);
+			if (i<hitCount)
+			{
+				hit(rDialog, time+late+(i%2 ? 6 : -6));
+				hit(rDialog, time+late+90, MidiMessage::IGNORED_BECAUSE_RETRIG); // A double hit which is removed
+			}
+		}
+	};
+	const auto getText = [](const SoundDelayLearnDlg& dialog, const char* szName) {return dialog.findChild<QLabel*>(szName)->text();};
+
+	CHECK(learn([&](SoundDelayLearnDlg& dialog)
+	{
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_READY));
+		CHECK(getText(dialog, "labelText").contains("80 bpm") && getText(dialog, "labelText").contains("120 bpm"));
+		CHECK(dialog.findChild<QPushButton*>("pushButtonApply")->isHidden());
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_COUNT_SLOW));
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 80.);
+		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "quarters-sn");
+		count(dialog, 4, 750);
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_SLOW));
+		CHECK_EQUAL(dialog.findChild<QProgressBar*>("progress")->value(), 0);
+		play(dialog, 750, 46);
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_COUNT_FAST));
+		CHECK_EQUAL(pMetronome->getRhythm().bpm, 120.);
+		CHECK(pMetronome->isRunning());
+		CHECK_EQUAL(getText(dialog, "labelTitle").toStdString(), "Stop, 120 bpm is next");
+		count(dialog, 8, 500);
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_FAST));
+		play(dialog, 500, 44, 5);
+		CHECK_EQUAL(dialog.getResult().parts[SoundDelayLearner::PART_FAST].count, 5);
+		CHECK(dialog.findChild<QProgressBar*>("progress")->isHidden());
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_RESULT));
+		CHECK(!pMetronome->isRunning());
+		CHECK_EQUAL(getText(dialog, "labelTitle").toStdString(), "Nothing found");
+		CHECK(getText(dialog, "labelText").contains("80 bpm: 46 ms after the clicks on average") && getText(dialog, "labelText").contains("120 bpm: only 5 hits of 16"));
+		CHECK(!dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled());
+
+		// Again, with all the hits
+		CHECK_EQUAL(dialog.findChild<QPushButton*>("pushButtonStart")->text().toStdString(), "Retry");
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		CHECK(pMetronome->isRunning());
+		count(dialog, 4, 750);
+		play(dialog, 750, 46);
+		count(dialog, 8, 500);
+		play(dialog, 500, 44);
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_RESULT));
+		CHECK(dialog.getResult().bFound && !dialog.getResult().bTempo);
+		CHECK_EQUAL(getText(dialog, "labelTitle").toStdString(), "Sound delay: 45 ms");
+		CHECK(getText(dialog, "labelText").contains("The value of the metronome is 10 ms now."));
+		CHECK_EQUAL(getText(dialog, "labelHint").trimmed().toStdString(), "");
+		CHECK_EQUAL(pDelay->value(), 10); // Before Apply
+		dialog.findChild<QPushButton*>("pushButtonApply")->click();
+	}));
+	CHECK_EQUAL(pDelay->value(), 45);
+	CHECK_EQUAL(bench.getValue("metronome.sound_delay_ms").toInt(), 45);
+	CHECK_EQUAL(QSettings().value("Metronome/Delay").toInt(), 45);
+	CHECK_EQUAL(pMetronome->getRhythm().bpm, bpm);
+
+	// Opened by an agent. The averages of the two tempos are too different, then the metronome stops by itself
+	CHECK(learn([&](SoundDelayLearnDlg& dialog)
+	{
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		count(dialog, 4, 750);
+		play(dialog, 750, 70);
+		count(dialog, 8, 500);
+		play(dialog, 500, 30);
+		CHECK(dialog.getResult().bFound && dialog.getResult().bTempo);
+		CHECK_EQUAL(getText(dialog, "labelTitle").toStdString(), "Sound delay: 50 ms");
+		CHECK(getText(dialog, "labelHint").contains("40 ms apart"));
+		CHECK(dialog.findChild<QPushButton*>("pushButtonApply")->isEnabled());
+
+		dialog.findChild<QPushButton*>("pushButtonStart")->click();
+		count(dialog, 4, 750);
+		pMetronome->setRunning(false);
+		bench.wait(20);
+		CHECK_EQUAL(int(dialog.getStep()), int(SoundDelayLearnDlg::STEP_READY));
+		CHECK_EQUAL(getText(dialog, "labelTitle").toStdString(), "The metronome stopped");
+		CHECK(dialog.findChild<QPushButton*>("pushButtonApply")->isHidden());
+	}, true));
+	CHECK_EQUAL(pDelay->value(), 45); // Closed without Apply
 }
 
 TEST(reportmcp, "an assistant reads the report and the statistics")

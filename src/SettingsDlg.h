@@ -144,6 +144,7 @@ private Q_SLOTS:
 	void on_pushButtonBeatOffset_clicked(bool checked=false);
 	void on_checkBoxSongRhythms_clicked(bool state);
 	void on_checkBoxSongSections_clicked(bool state);
+	void on_checkBoxSongTab_clicked(bool state);
 	void checkYargDir();
 	void on_radioButtonRightHanded_toggled(bool checked);
 	void on_radioButtonLeftHanded_toggled(bool checked);
@@ -162,6 +163,7 @@ private:
 	void selectDescription(size_t id);
 	void openDrumKit(const QString& filePath);
 	TriggerConfig getTriggerConfig() const;
+	unsigned short getControlCC() const; ///< DrumKitMidiMap::NO_HIHAT_CONTROL if the pedal has no controller
 	void setTriggerConfig(const TriggerConfig& triggerConfig);
 	void setTriggersFile(const QString& filePath);
 	bool isTriggerConfigModified() const;

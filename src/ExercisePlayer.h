@@ -45,7 +45,7 @@ class MidiMessage;
  */
 struct ExerciseTake
 {
-	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false) {}
+	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false), bNoPedal(false), bNoControl(false) {}
 
 	Score								score;
 	double								tempo;		///< Quarter notes per minute
@@ -57,6 +57,8 @@ struct ExerciseTake
 	MidiSession::List					messages;	///< Received from the drum kit
 	ScoreMatcher::ForceCheck			force;		///< Check of the accents and the ghost notes. Not saved: it is a choice of the user
 	bool								bPrecise;	///< Time allowed around each note, see ScoreMatcher::Options. Not saved either
+	bool								bNoPedal;	///< No trigger for the hi-hat pedal, see ScoreMatcher::Options. Not saved: it comes from the drum kit
+	bool								bNoControl;	///< No controller for the hi-hat pedal, see ScoreMatcher::Options. Not saved either
 
 	bool isEmpty() const {return expected.empty();}
 
@@ -155,6 +157,13 @@ public:
 	void setPreciseTime(bool state);
 	bool isPreciseTime() const {return _bPrecise;}
 
+	/// What the drum kit can't do is not checked. The result is computed again
+	/// @param bNoPedal No trigger is the hi-hat pedal: its notes are not counted
+	/// @param bNoControl The pedal has no midi controller: the state of the hi-hat is not checked
+	void setKit(bool bNoPedal, bool bNoControl);
+	bool isNoHiHatPedal() const {return _bNoPedal;}
+	bool isNoHiHatControl() const {return _bNoControl;}
+
 	/// Hit at a moment when nothing is written
 	struct RestHit
 	{
@@ -238,6 +247,8 @@ private:
 	bool				_bReportDirty;
 	ScoreMatcher::ForceCheck _force;
 	bool				_bPrecise;
+	bool				_bNoPedal;
+	bool				_bNoControl;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
 };

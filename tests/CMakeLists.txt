@@ -76,6 +76,7 @@ eprodrums_add_program(eProDrumsTests
     testFlamLearner.cpp
     testFlams.cpp
     testForceLearner.cpp
+    testSoundDelayLearner.cpp
     testHiHat.cpp
     testHiHatLearner.cpp
     testHistory.cpp
@@ -92,7 +93,7 @@ eprodrums_add_program(eProDrumsTests
     testYarg.cpp
 )
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song timing training triggers window yarg)
+foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner timing training triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

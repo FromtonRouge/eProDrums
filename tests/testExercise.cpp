@@ -467,6 +467,42 @@ TEST(exercise, "precise timing: the window of each note is the one of the Precis
 	CHECK_EQUAL(ScoreMatcher::compare(fast, late, 10000).all.right, 8);
 }
 
+TEST(exercise, "what the drum kit can't do with its hi-hat pedal is not checked")
+{
+	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::HIHAT, Score::HIHAT_CLOSED), note(1000, Pad::HIHAT_PEDAL), note(1500, Pad::HIHAT, Score::HIHAT_OPEN),
+		note(2000, Pad::HIHAT, Score::HIHAT_HALF_OPEN), note(2000, Pad::SNARE), note(2500, Pad::HIHAT_PEDAL), note(3000, Pad::HIHAT, Score::HIHAT_OPEN)};
+	const std::vector<ScoreMatcher::Hit> hits = {hit(1000, Pad::HIHAT, Score::HIHAT_CLOSED), hit(1500, Pad::HIHAT, Score::HIHAT_CLOSED), hit(2000, Pad::HIHAT, Score::HIHAT_CLOSED),
+		hit(2000, Pad::SNARE), hit(2700, Pad::HIHAT_PEDAL)};
+
+	const ScoreMatcher::Report usual = ScoreMatcher::compare(expected, hits, 10000);
+	CHECK(getStatuses(usual)==std::vector<int>({ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::WRONG_HIHAT, ScoreMatcher::WRONG_HIHAT, ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::MISSING}));
+	CHECK_EQUAL(usual.all.count, 7);
+	CHECK_EQUAL(usual.all.right, 2);
+
+	// No controller: the state of the hi-hat is not known
+	ScoreMatcher::Options options;
+	options.bNoControl = true;
+	const ScoreMatcher::Report noControl = ScoreMatcher::compare(expected, hits, 10000, options);
+	CHECK(getStatuses(noControl)==std::vector<int>({ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::MISSING}));
+	CHECK_EQUAL(noControl.all.count, 7);
+
+	// No trigger for the pedal: its notes are not counted, the state is still checked
+	options.bNoControl = false;
+	options.bNoPedal = true;
+	const ScoreMatcher::Report noPedal = ScoreMatcher::compare(expected, hits, 10000, options);
+	CHECK(getStatuses(noPedal)==std::vector<int>({ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::WRONG_HIHAT, ScoreMatcher::WRONG_HIHAT, ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::MISSING}));
+	CHECK_EQUAL(noPedal.all.count, 5);
+
+	options.bNoControl = true;
+	const ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, 10000, options);
+	CHECK(getStatuses(report)==std::vector<int>({ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::MISSING}));
+	CHECK_EQUAL(report.all.count, 5); // The notes of the pedal are not counted
+	CHECK_EQUAL(report.all.right, 4);
+	CHECK_EQUAL(report.counts[ScoreMatcher::PENDING], 0);
+	CHECK(report.pads.count(Pad::HIHAT_PEDAL)==0 && report.pads.at(Pad::HIHAT).right==3);
+	CHECK(report.extraHits.empty() && report.restHits.empty()); // A pedal which is hit anyway is not an error
+}
+
 TEST(exercise, "hits on the rests")
 {
 	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(2000, Pad::HIHAT), note(3000, Pad::SNARE), note(4000, Pad::UNKNOWN)};

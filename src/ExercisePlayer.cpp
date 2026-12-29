@@ -123,6 +123,8 @@ ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>&
 	ScoreMatcher::Options options;
 	options.force = force;
 	options.bPrecise = bPrecise;
+	options.bNoPedal = bNoPedal;
+	options.bNoControl = bNoControl;
 	options.begin = begin;
 	options.end = end;
 	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW, options);
@@ -195,7 +197,9 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_passCount(0),
 	_startedPasses(0),
 	_bReportDirty(false),
-	_bPrecise(false)
+	_bPrecise(false),
+	_bNoPedal(false),
+	_bNoControl(false)
 {
 	_timer.setInterval(TIMER_PERIOD);
 	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
@@ -253,6 +257,8 @@ void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMa
 	_state = FINISHED;
 	_take.force = _force;
 	_take.bPrecise = _bPrecise;
+	_take.bNoPedal = _bNoPedal;
+	_take.bNoControl = _bNoControl;
 	_report = _take.compare(_hits);
 	if (!bSameScore)
 	{
@@ -447,6 +453,8 @@ void ExercisePlayer::finish()
 		}
 		_take.force = _force;
 		_take.bPrecise = _bPrecise;
+		_take.bNoPedal = _bNoPedal;
+		_take.bNoControl = _bNoControl;
 		_report = _take.compare(_hits);
 	}
 	else
@@ -526,6 +534,8 @@ void ExercisePlayer::updateReport()
 		ScoreMatcher::Options options;
 		options.force = _force;
 		options.bPrecise = _bPrecise;
+		options.bNoPedal = _bNoPedal;
+		options.bNoControl = _bNoControl;
 		options.begin = _measures.empty() ? options.begin : getMeasureTime(1);
 		options.end = _measures.empty() || _passCount==0 ? options.end : getMeasureTime(1+_passCount*getPassLength());
 		_report = ScoreMatcher::compare(_take.expected, _hits, getNow(), options);
@@ -562,6 +572,28 @@ void ExercisePlayer::setPreciseTime(bool state)
 	if (_state==FINISHED)
 	{
 		_take.bPrecise = _bPrecise;
+		_report = _take.compare(_hits);
+		emit signalStateChanged();
+		emit signalReportChanged();
+	}
+	else
+	{
+		_bReportDirty = true;
+	}
+}
+
+void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl)
+{
+	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl)
+	{
+		return;
+	}
+	_bNoPedal = bNoPedal;
+	_bNoControl = bNoControl;
+	if (_state==FINISHED)
+	{
+		_take.bNoPedal = _bNoPedal;
+		_take.bNoControl = _bNoControl;
 		_report = _take.compare(_hits);
 		emit signalStateChanged();
 		emit signalReportChanged();

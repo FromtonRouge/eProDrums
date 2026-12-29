@@ -44,6 +44,7 @@ namespace
 	const int MIN_RANGE(30);	// ms
 	const int GOLD_STARS(6);
 	const int STAR_COUNT(5);
+	const char* const GOLD_COLOR("#ffb300");
 	const int COVER_SIZE(84);
 
 	const QColor COLOR_EARLY(255, 165, 60);
@@ -268,6 +269,24 @@ void SongCurveView::paintEvent(QPaintEvent*)
 	painter.setPen(QColor(200, 200, 200));
 	painter.drawLine(QPointF(curve.left(), center), QPointF(curve.right(), center));
 
+	// Average of the whole song: a dashed line, with its value at the top
+	const QString averageText = getAverageText();
+	if (!averageText.isEmpty())
+	{
+		const double average = _report.timing.average;
+		const QColor color = std::abs(average)<=ON_THE_BEAT ? COLOR_GOOD : average<0 ? COLOR_EARLY : COLOR_LATE;
+		const double y = center-std::max(-double(_range), std::min(double(_range), average))*scale;
+		painter.setPen(QPen(color, 1, Qt::DashLine));
+		painter.drawLine(QPointF(curve.left(), y), QPointF(curve.right(), y));
+		const double margin = fontMetrics().horizontalAdvance(tr("+%1 ms").arg(_range)+"  ");
+		const QRectF textRect = curve.adjusted(margin, 0, -margin, 0);
+		if (fontMetrics().horizontalAdvance(averageText)<=textRect.width())
+		{
+			painter.setPen(color);
+			painter.drawText(textRect, Qt::AlignHCenter|Qt::AlignTop, averageText);
+		}
+	}
+
 	// Late at the top
 	QPolygonF line;
 	for (const SongReport::Point& point : _report.points)
@@ -312,6 +331,11 @@ void SongCurveView::paintEvent(QPaintEvent*)
 	painter.drawText(bottom, Qt::AlignRight|Qt::AlignVCenter, getTimeText(_report.length));
 }
 
+QString SongCurveView::getAverageText() const
+{
+	return _report.bDetailed && _report.timing.count>0 ? tr("Average: %1").arg(getTimingText(_report.timing.average).toLower()) : QString();
+}
+
 QString SongCurveView::getText(const QPoint& position) const
 {
 	const int DISTANCE = 4; // Pixels
@@ -328,6 +352,11 @@ QString SongCurveView::getText(const QPoint& position) const
 		name = part.start<=time ? part.name : name;
 	}
 	lines << (name.isEmpty() ? getTimeText(time) : tr("%1, %2").arg(getTimeText(time), name));
+	const QString averageText = getAverageText();
+	if (!averageText.isEmpty())
+	{
+		lines << tr("%1 for the whole song").arg(averageText);
+	}
 
 	const int MAX_LINES = 8;
 	for (const SongReport::Error& error : _report.errors)
@@ -654,8 +683,10 @@ void SongWidget::updateReport()
 	_pLabelMode->setText(mode.join(", "));
 	_pLabelPercent->setText(getPercentText(result.percent));
 	const int stars = std::max(0, std::min(STAR_COUNT, result.stars));
-	_pLabelStars->setText(QString("<span style=\"color:%1\">%2</span><span style=\"color:gray\">%3</span>").arg(result.stars>=GOLD_STARS ? "#ffb300" : "#e8c547")
-		.arg(QString(stars, QChar(0x2605)), QString(STAR_COUNT-stars, QChar(0x2606))));
+	// As in YARG, the stars are gold only for the gold stars: the others have the colour of the text
+	const QString filled(stars, QChar(0x2605));
+	_pLabelStars->setText((result.stars>=GOLD_STARS ? QString("<span style=\"color:%1\">%2</span>").arg(GOLD_COLOR, filled) : filled)
+		+QString("<span style=\"color:gray\">%1</span>").arg(QString(STAR_COUNT-stars, QChar(0x2606))));
 	_pLabelStars->setToolTip(result.stars>=GOLD_STARS ? tr("Gold stars") : QString());
 
 	const double difference = result.percent-result.previousBest;

@@ -140,6 +140,8 @@ namespace
 		ScoreMatcher::Options options;
 		options.force = take.force;
 		options.bPrecise = take.bPrecise;
+		options.bNoPedal = take.bNoPedal;
+		options.bNoControl = take.bNoControl;
 		options.begin = take.begin+shift;
 		options.end = take.end+shift;
 		return ScoreMatcher::compare(expected, hits, take.end+shift+10*ScoreMatcher::WINDOW, options);

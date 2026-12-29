@@ -70,6 +70,9 @@ public:
 	/// @return Text of the tooltip, empty if there is nothing here
 	QString getText(const QPoint& position) const;
 
+	/// @return "Average: 9 ms late" for the whole song, empty if no hit was compared with its note
+	QString getAverageText() const;
+
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 

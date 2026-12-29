@@ -100,12 +100,14 @@ public:
 
 	struct Options
 	{
-		Options(): begin(-1e12), end(1e12), bPrecise(false) {}
+		Options(): begin(-1e12), end(1e12), bPrecise(false), bNoPedal(false), bNoControl(false) {}
 
 		ForceCheck	force;
 		double		begin;	///< Of the exercise, in ms: the user can play what they want before and after
 		double		end;
 		bool		bPrecise;	///< The window of each note is the one of the profile "Precision" of YARG, see getWindows()
+		bool		bNoPedal;	///< No trigger of the drum kit is the hi-hat pedal: its notes are not counted
+		bool		bNoControl;	///< The controller of the hi-hat pedal was never received: the state of the hi-hat is not known, so it is not checked
 	};
 
 	struct Result

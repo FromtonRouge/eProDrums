@@ -63,6 +63,7 @@ set(EPRODRUMS_HEADERS
     ExportDlg.h
     FlamLearner.h
     ForceLearner.h
+    SoundDelayLearner.h
     HiHatLearnDlg.h
     HiHatLearner.h
     LearnMetronome.h
@@ -75,6 +76,7 @@ set(EPRODRUMS_HEADERS
     PadLabel.h
     FlamLearnDlg.h
     ForceLearnDlg.h
+    SoundDelayLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
@@ -236,12 +238,14 @@ set(EPRODRUMS_SOURCES
     ExportDlg.cpp
     FlamLearner.cpp
     ForceLearner.cpp
+    SoundDelayLearner.cpp
     HiHatLearnDlg.cpp
     HiHatLearner.cpp
     LearnMetronome.cpp
     LearnScore.cpp
     FlamLearnDlg.cpp
     ForceLearnDlg.cpp
+    SoundDelayLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp

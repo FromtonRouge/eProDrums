@@ -286,6 +286,18 @@ TEST(triggers, "file of the triggers")
 	CHECK_EQUAL(loaded.triggers[1].minimumVelocity, 33);
 	CHECK_EQUAL(int(loaded.hiHatControlCC), 7);
 
+	// A hi-hat without a pedal which sends its position
+	TriggerConfig noControl(DrumKitMidiMap::NO_HIHAT_CONTROL, createCrashKit().getTriggers());
+	const QString noControlPath = dir.filePath("no-control.triggers");
+	CHECK(noControl.save(noControlPath).isEmpty());
+	TriggerConfig loadedNoControl;
+	CHECK(loadedNoControl.load(noControlPath).isEmpty());
+	CHECK_EQUAL(int(loadedNoControl.hiHatControlCC), int(DrumKitMidiMap::NO_HIHAT_CONTROL));
+	DrumKitMidiMap kit = createCrashKit();
+	CHECK(kit.hasHiHatControl());
+	loadedNoControl.applyTo(kit);
+	CHECK(!kit.hasHiHatControl());
+
 	// Nothing changes if the file can't be read
 	CHECK(!loaded.load(dir.filePath("missing.triggers")).isEmpty());
 	const QString damagedPath = dir.filePath("damaged.triggers");

@@ -83,6 +83,16 @@ public:
 			return std::any_of(pads.begin(), pads.end(), [](const Pad::MidiDescription& pad) {return pad.inputNotes.size()>0;});
 		}
 
+		/// The drum kit has a hi-hat, but nothing for its pedal: no trigger, or a trigger without a note
+		bool isWithoutHiHatPedal() const
+		{
+			const auto hasNotes = [this](Pad::Type type)
+			{
+				return std::any_of(pads.begin(), pads.end(), [type](const Pad::MidiDescription& pad) {return pad.type==type && pad.inputNotes.size()>0;});
+			};
+			return hasNotes(Pad::HIHAT) && !hasNotes(Pad::HIHAT_PEDAL);
+		}
+
 		/**
 		 * Update the input notes of the pads from the triggers. If several triggers have the same note the first one wins.
 		 */
@@ -154,6 +164,10 @@ public:
 	const Description& getDescription() const {return _descriptions[_selectedId];}
 	Description& getDescription() {return _descriptions[_selectedId];}
 
+	/// Value of the controller when the hi-hat has no pedal which sends its position: it is not a midi controller, nothing is ever received
+	static const unsigned short NO_HIHAT_CONTROL = 128;
+	static const unsigned short DEFAULT_HIHAT_CONTROL = 4; ///< On most drum kits
+	bool hasHiHatControl() const {return _hiHatControlCC<NO_HIHAT_CONTROL;}
 	unsigned short getHiHatControlCC() const {return _hiHatControlCC;}
 	void setHiHatControlCC(unsigned short note) {_hiHatControlCC = note;}
 	void select(size_t i) {_selectedId = i;}
