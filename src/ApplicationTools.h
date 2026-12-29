@@ -46,6 +46,8 @@ class MainWindow;
  */
 class ApplicationTools : public QObject
 {
+	friend class MainWindow; ///< The analysis of the session changes the triggers in the same way
+
 	Q_OBJECT
 
 public:

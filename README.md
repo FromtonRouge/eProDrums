@@ -28,6 +28,10 @@ Features
 
   ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
+- **Analysis**: one click after some songs or some exercises, and eProDrums proposes the settings to change: double hits, very weak false hits, hits which are all late, hi-hat closed when the song asked for an open one. Each value is tried with your own hits before it is proposed, and you see the result that your exercises and your songs would have had.
+
+  ![Tab Analysis: the sound delay of the metronome and the retrig of the bass drum, checked with the same hits](src/doc/images/readme-analysis.png)
+
 - **Exercises**: play a score with the metronome, and see each note that was not right, also the accents and the ghost notes. A report shows the bars and the pads to work on, and the color of each exercise shows your progress. It is too easy? Play faster than the goal. Between two exercises, hit a pad instead of a button. eProDrums can then look for better hi-hat settings with your own hits. 120 exercises are included in three packs: drum lessons from the first note to read, with a folder of fills, rock and metal, double pedal. You can also open your own LilyPond drum scores: they are in their own tab, My Scores, with the scores of your songs and of your patterns, and the pack does not change when you add them. Any score can be exported as a LilyPond file or as a PDF document. LilyPond is a free program that draws all these scores: eProDrums can download it for you. Sort them in folders, search them, and share the pack with its description and its scores in one file. The score can take the full screen, with a legend of its pads.
 
   ![Verse and chorus of a study after it was played: the right notes are green, the missing ones are orange, with the report under the score](src/doc/images/readme-exercises.png)

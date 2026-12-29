@@ -277,6 +277,42 @@
 <p>The lines of the metronome move in the graph and the result changes at once, also with the sessions already recorded. The sound itself does not change. The hits of the silent measures are not used.</p>
 <p>Do it only once for each sound card, when you play well: afterwards, the average shows your real progress. If you use the button after each exercise, it hides your own delay.</p>
 
+<h2><a name="analysis"></a>Which settings should you change? The tab Analysis</h2>
+<p>The dock <b>Analysis</b>, behind the exercises, looks at what you have just played and proposes the settings to change. Play some songs or some exercises, then click on <b>Analyze</b>.</p>
+<p align="center"><img src="images/screen-analysis.png" alt="Tab Analysis with two suggestions: the sound delay of the metronome and the double hits of the bass drum" /></p>
+<ul>
+<li>Each card says <b>what was seen</b>, then the setting with its value before and after.</li>
+<li>The green line is the check: before a value is proposed, eProDrums plays <b>the same hits</b> again with it. A value which removes real notes, or which gives a worse result in your exercises and your songs, is not proposed.</li>
+<li><b>Apply</b> changes the setting, and <b>Revert</b> puts the previous value back. Only the settings of the slot are also in the list of Undo: for the triggers, the sound delay and the offset of the beats, use Revert.</li>
+<li><b>Show</b> displays one of the hits in the graph, and the next one at each click.</li>
+<li><b>Ignore</b> moves the card to the bottom: it is not counted anymore, also in the next analyses. <b>Restore</b> brings it back.</li>
+<li><b>Apply All</b> applies all the settings at once. They were also tried all together: a card which makes the result worse with the others says it, and is left out.</li>
+</ul>
+<p>What is looked for:</p>
+<ul>
+<li><b>Double hits</b>: one or two weak hits less than 40 ms after a stronger one on the same pad. The mask time, the retrig window and the retrig level of the <a href="triggers.html">trigger</a> are proposed. If no value removes them without removing real notes, the card only tells you to look at the drum module.</li>
+<li><b>Very weak hits</b> at the same time as a much stronger hit on another pad: the vibrations go from one pad to the other. The minimum velocity of the trigger is proposed.</li>
+<li><b>All your hits early or late</b> by the same time. With the metronome it is the <a href="#sound-delay">sound delay</a>; with a song of YARG it is the <a href="#beat-offset">offset of the beats</a>, which only moves the beats in eProDrums.</li>
+<li><b>Wrong state of the hi-hat</b>: closed when the score or the song asks for an open one, or the opposite. The settings of the <a href="hi-hat.html">hi-hat</a> of the slot are searched with your hits. If no setting gives more right notes, the card says that it comes from the foot.</li>
+<li><b>Pads often at the maximum</b> (127): the accents can't be told from the other hits. There is no setting for it in eProDrums: lower the gain or the sensitivity of these pads on the drum module.</li>
+</ul>
+<h3><a name="analysis-parts"></a>One part of the session at a time</h3>
+<p>Each click on Analyze looks at what was played <b>since the previous analysis</b>. A dashed line with its name and its time is added in the graph, and the part of the analysis which is displayed has a lighter background:</p>
+<p align="center"><img src="images/screen-analysis-graph.png" alt="End of the first analysis in the graph" /></p>
+<ul>
+<li>Apply the settings, play again, then click on Analyze again: the lines <b>Compared with Analysis 1</b> say if each problem is gone, better or still there.</li>
+<li><b>Analyze Whole Session</b> looks at everything from the first hit.</li>
+<li>The list at the top displays a previous analysis again.</li>
+<li>It also works with a <a href="#sessions">session</a> that you replay or open. The analyses are forgotten when another session begins.</li>
+</ul>
+<h3><a name="analysis-results"></a>What you would have had</h3>
+<p>For an <a href="exercises.html">exercise</a> or a song, eProDrums knows the notes that you had to play. The green box <b>With these settings</b> then gives the result with all the changes:</p>
+<ul>
+<li><b>Exercises</b> played during the session: the result is exact, it is computed as during the exercise.</li>
+<li><b>Songs of YARG</b>: for example "91.2 % in YARG, about 96.4 %". It is an estimate: the hits are converted again with the new settings, then counted with the rules of YARG. It is displayed only if the same computation with your current settings gives exactly the result of YARG.</li>
+</ul>
+<p>For the songs, eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the song must have ended while eProDrums was running: a session opened later has no song. A song played at another speed is not counted. All of this was tested with written sessions: compare the estimate with your next result in YARG before you trust it.</p>
+
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>
 <ol>

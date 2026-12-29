@@ -95,6 +95,9 @@ set(EPRODRUMS_HEADERS
     ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
+    SessionAdvisor.h
+    SongEstimate.h
+    AnalysisWidget.h
     SlotParameter.h
     Statistics.h
     TimeIndex.h
@@ -258,6 +261,10 @@ set(EPRODRUMS_SOURCES
     ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
+    SessionAdvisor.cpp
+    SongEstimate.cpp
+    AnalysisWidget.cpp
+    MainWindowAnalysis.cpp
     SlotParameter.cpp
     Statistics.cpp
     TimeIndex.cpp

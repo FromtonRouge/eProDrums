@@ -25,6 +25,7 @@
 #include "Bench.h"
 #include "DialogFunction.h"
 #include "AddMidiNote.h"
+#include "AnalysisWidget.h"
 #include "BeatCurve.h"
 #include "EProPlot.h"
 #include "ExerciseList.h"
@@ -103,6 +104,7 @@
 
 #include <qwt_scale_map.h>
 #include <qwt_plot_curve.h>
+#include <qwt_plot_marker.h>
 #include <qwt_text.h>
 
 #include <algorithm>
@@ -269,6 +271,27 @@ namespace
 			exercise.hit(time+(beat%2 ? delay(17+early, 9) : delay(-5+early, 8)), beat%2 ? SNARE : KICK, 108);
 		}
 		return exercise;
+	}
+
+	/// 16 bars with the metronome: all the hits are late by the same time, and some hits of the bass drum are followed by a false one
+	Performance createAnalysisSession()
+	{
+		Performance session;
+		std::mt19937 random(5); // Always the same hits
+		session.movePedal(0, 40, 12, 4);
+		for (int beat=0; beat<64; ++beat)
+		{
+			const int time = 400+beat*500;
+			const int late = 26+int(random()%7);
+			session.beat(time, (beat%4 ? int(MidiSession::BEAT_STRONG) : int(MidiSession::BEAT_MEASURE))+(beat==0 ? MidiSession::BEAT_START : 0), MidiSession::SOURCE_METRONOME);
+			session.hit(time+late, HIHAT_BOW, 84).hit(time+250+late, HIHAT_BOW, 62);
+			session.hit(time+late+1, beat%2 ? SNARE : KICK, 108);
+			if (beat%2==0 && beat%6!=0)
+			{
+				session.hit(time+late+13+int(random()%5), KICK, 24+int(random()%9));
+			}
+		}
+		return session;
 	}
 
 	/// Two bars with the beats of the song, the hits are played a bit early or late
@@ -1234,6 +1257,59 @@ namespace
 			};
 			writer.save("screen-timing.png", grab());
 			writer.saveDark("readme-timing.png", grab);
+		}
+
+		// Analysis of a session: the clicks are heard late, and the bass drum sends double hits
+		{
+			QDockWidget* pAnalysis = bench.pWindow->findChild<QDockWidget*>("dockWidgetAnalysis");
+			pAnalysis->raise();
+			bench.replay(createAnalysisSession());
+			wait(100);
+			bench.pWindow->findChild<QPushButton*>("buttonAnalyze")->click();
+			wait(200);
+			QWidget* pWidget = bench.pWindow->findChild<AnalysisWidget*>();
+			const QWidget* pCards = pWidget->findChild<QWidget*>("analysisCards");
+			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "two suggestions in the analysis");
+			const auto grab = [pWidget, pCards]()
+			{
+				const QImage image = pWidget->grab().toImage();
+				return image.copy(0, 0, image.width(), std::min(image.height(), int((pCards->geometry().bottom()+10)*image.devicePixelRatio())));
+			};
+			writer.save("screen-analysis.png", grab());
+			writer.saveDark("readme-analysis.png", grab);
+			for (QwtPlotItem* pItem : pPlot->itemList(QwtPlotItem::Rtti_PlotMarker))
+			{
+				// Always the same time in the image
+				QwtPlotMarker* pMarker = static_cast<QwtPlotMarker*>(pItem);
+				QwtText label = pMarker->label();
+				if (label.text().contains("Analysis 1"))
+				{
+					label.setText(label.text().replace(QRegularExpression("\\d\\d:\\d\\d"), "21:30"));
+					pMarker->setLabel(label);
+				}
+			}
+			bench.setTimeRange(28500, 33500);
+			writer.save("screen-analysis-graph.png", pPlot->grab().toImage());
+			if (QPushButton* pApplyAll = bench.pWindow->findChild<QPushButton*>("buttonApplyAll"))
+			{
+				pApplyAll->click();
+				wait(200);
+				writer.check(pAnalysis->windowTitle()=="Analysis", "the suggestions of the analysis are applied");
+			}
+
+			// The settings of the other images do not change
+			for (int i=0; i<2; ++i)
+			{
+				// The cards are made again after each click
+				const QList<QPushButton*> buttons = pWidget->findChildren<QPushButton*>("buttonRevert");
+				const auto it = std::find_if(buttons.begin(), buttons.end(), [](const QPushButton* pButton) {return pButton->isVisible();});
+				if (it!=buttons.end())
+				{
+					(*it)->click();
+					wait(100);
+				}
+			}
+			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "the suggestions of the analysis are reverted");
 		}
 		pPadSettings->show();
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();

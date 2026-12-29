@@ -107,6 +107,7 @@ namespace
 	const int DEFAULT_TEMPO(90);
 	const int MAX_NAMES(5);				// Of the scores which are not drawn
 	const int MAX_FILE_NAME(120);
+	const size_t MAX_PLAYED_TAKES(40);	// For the analysis of the session
 
 	/// @return Name which can be the one of a file or of a folder, on any computer
 	QString toFileName(const QString& name)
@@ -3206,6 +3207,15 @@ void Exercises::useCommand(DrumCommand command)
 	}
 }
 
+void Exercises::addPlayedTake(const QString& name, const ExerciseTake& take)
+{
+	_playedTakes.push_back(std::make_pair(name, take));
+	if (_playedTakes.size()>MAX_PLAYED_TAKES)
+	{
+		_playedTakes.erase(_playedTakes.begin());
+	}
+}
+
 void Exercises::onStateChanged()
 {
 	updateProposal();
@@ -3224,6 +3234,10 @@ void Exercises::onStateChanged()
 		{
 			pNode->take = _player.getTake();
 			pNode->attemptId = bFinished ? 0 : pNode->attemptId;
+		}
+		if (bFinished && report.bHits && report.played.count>0)
+		{
+			addPlayedTake(_player.getScore().title, _player.getTake());
 		}
 		if (bFinished)
 		{

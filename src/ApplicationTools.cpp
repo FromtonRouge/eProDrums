@@ -932,6 +932,7 @@ void ApplicationTools::addPrompts()
 			const QString session = arguments["session"].toString().simplified();
 			return finish({
 				(session.isEmpty() ? QString("Analyze my latest session in eProDrums (list_sessions gives it first).") : QString("Analyze my session \"%1\" in eProDrums.").arg(session)),
+				"0. If the session is the one which is in eProDrums, begin with get_advice: it finds the usual problems and settings which are already checked. Go on with the next steps for what it does not explain.",
 				"1. read_session: look at the hits removed and why, the shortest interval between two hits of each pad, the notes which are not in the drum kit, the states of the hi-hat and the timing.",
 				"2. For each suspect thing, look at the real hits (content \"hits\", with max_interval_ms for the double ones) before you conclude: fast notes and flams that I played look like double hits.",
 				"3. If a setting is the cause, find a better value with try_on_session and scan_values. Check that it does not remove or change the good hits.",
@@ -2097,6 +2098,96 @@ void ApplicationTools::addSessionTools()
 			{"from_ms", integer("Begin after this time")},
 			{"to_ms", integer("End before this time")}
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {readSession(arguments, reply);});
+
+	add("get_advice", "Same as the button Analyze of the tab Analysis: looks at what was played since the last analysis, or in the whole session, and finds double hits, very weak false hits, wrong states of the hi-hat "
+		"in the exercises, hits which are all late, pads at the maximum. Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
+		"with a mark in the graph. It can take a few seconds: not while the user is playing. Then apply_advice.",
+		Exercises::createSchema(QJsonObject{{"whole_session", boolean("The whole session, otherwise only what was played since the last analysis")}}), false,
+		[this](const QJsonObject& arguments, const Reply& reply)
+		{
+			MainWindow& w = *_pWindow;
+			const QString& error = w.analyzeSession(arguments["whole_session"].toBool());
+			const SessionAnalysis* pAnalysis = w.getAnalysis();
+			if (!error.isEmpty() || !pAnalysis)
+			{
+				reply(QJsonObject(), error.isEmpty() ? QString("There is no analysis.") : error);
+				return;
+			}
+			QJsonObject result = pAnalysis->result.toJson();
+			result["analysis"] = pAnalysis->getName();
+			result["help"] = "apply_advice changes the settings of the suggestions of kind \"setting\", after the agreement of the user. The other kinds are advice to give to the user. show_view with from_ms and to_ms shows a hit.";
+			reply(result, QString());
+		});
+
+	add("apply_advice", "Applies suggestions of the analysis which is displayed in the tab Analysis (see get_advice), after the agreement of the user: same as Apply and Apply All.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"ids", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Ids of the suggestions. By default all the ones which are neither ignored by the user nor left aside"}}},
+			{"reason", text("Why, in a few words: the user reads it before they answer")}
+		}, {"reason"}), false,
+		[this](const QJsonObject& arguments, const Reply& reply)
+		{
+			MainWindow& w = *_pWindow;
+			const SessionAnalysis* pAnalysis = w.getAnalysis();
+			if (!pAnalysis)
+			{
+				reply(QJsonObject(), "There is no analysis: use get_advice first.");
+				return;
+			}
+			std::vector<const SessionAdvisor::Suggestion*> suggestions = pAnalysis->getWaiting();
+			if (arguments.contains("ids"))
+			{
+				suggestions.clear();
+				for (const QJsonValue& id : arguments["ids"].toArray())
+				{
+					const SessionAdvisor::Suggestion* pSuggestion = pAnalysis->result.find(id.toString());
+					if (!pSuggestion || pSuggestion->changes.empty() || pAnalysis->isApplied(id.toString()))
+					{
+						reply(QJsonObject(), QString("\"%1\" is not a suggestion with settings which is waiting in %2: see get_advice.").arg(id.toString(), pAnalysis->getName()));
+						return;
+					}
+					suggestions.push_back(pSuggestion);
+				}
+			}
+			if (suggestions.empty())
+			{
+				reply(QJsonObject(), "No suggestion is waiting in this analysis.");
+				return;
+			}
+			QStringList lines, ids;
+			bool bKit = false;
+			for (const SessionAdvisor::Suggestion* pSuggestion : suggestions)
+			{
+				ids << pSuggestion->id;
+				lines << QString("<b>%1</b>").arg(pSuggestion->title.toHtmlEscaped());
+				for (const SessionAdvisor::Change& change : pSuggestion->changes)
+				{
+					lines << QString("%1: %2 &rarr; <b>%3</b>").arg(change.label.toHtmlEscaped(), change.beforeText.toHtmlEscaped(), change.afterText.toHtmlEscaped());
+					bKit = bKit || change.target==SessionAdvisor::Change::TRIGGER;
+				}
+			}
+			// Not the number: the whole session analyzed again, or the first analysis of a new session, has the same one
+			const int serial = pAnalysis->serial;
+			reply(_pExercises->ask(tr("The assistant wants to apply the suggestions of the analysis"), getReason(arguments)+toRichText(lines), bKit, [this, ids, serial]()
+			{
+				MainWindow& w = *_pWindow;
+				const SessionAnalysis* pNow = w.getAnalysis();
+				if (!pNow || pNow->serial!=serial)
+				{
+					return tr("Another analysis is displayed now.");
+				}
+				QStringList errors;
+				for (const QString& id : ids)
+				{
+					const QString& error = w.applyAdvice(id);
+					if (!error.isEmpty())
+					{
+						errors << error;
+					}
+				}
+				return errors.join('\n');
+			}), QString());
+		});
 
 	add("open_session", "Shows a session in the graph, as Open Session. The drum kit is stopped: do not use it while the user is playing. Without a file: replays what was played last.",
 		Exercises::createSchema(QJsonObject{{"file", text("Name in list_sessions, or complete path of a file .csv")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openSession(arguments, reply);});
@@ -3408,7 +3499,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 
 void ApplicationTools::addViewTools()
 {
-	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "undo", "logs"});
+	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "analysis", "undo", "logs"});
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -3453,7 +3544,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 {
 	MainWindow& w = *_pWindow;
 	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
-			{"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
+			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
 	const QString hiddenTab = arguments["hide_tab"].toString();
@@ -3554,7 +3645,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
 			{"open_window", QApplication::activeModalWidget()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
-			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
+			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
 	if (it==parts.end() || !it->second || it->second->isHidden())
 	{

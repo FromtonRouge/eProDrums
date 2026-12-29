@@ -547,6 +547,7 @@ MainWindow::MainWindow():
 	connect(&_midiEngine, &MidiEngine::signalMidiOut, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
 	connect(&_midiEngine, &MidiEngine::signalHitIgnored, &_pExercises->getPlayer(), &ExercisePlayer::onMessage);
 	connect(dockWidgetExercises, &QDockWidget::visibilityChanged, _pExercises, &Exercises::setTabVisible); // Also if another tab is in front of it
+	createAnalysisTab();
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
 	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
 	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
@@ -791,6 +792,7 @@ void MainWindow::onMidiEngineStarted()
 	_pGrapSubWindow->clearPlots();
 	_pGrapSubWindow->replot();
 	_pTimingWidget->clear();
+	forgetAnalyses(true);
 }
 
 void MainWindow::onMidiEngineStopped()
@@ -1156,6 +1158,7 @@ void MainWindow::showSession(const QString& szName)
 	_szSessionName = szName;
 	updateSessionLabel();
 	showScore(false);
+	forgetAnalyses(false);
 
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
@@ -1818,7 +1821,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -1829,7 +1832,8 @@ void MainWindow::resetLayout()
 	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
 	tabifyDockWidget(dockWidgetTiming, dockWidgetSong);
 	tabifyDockWidget(dockWidgetSong, dockWidgetExercises);
-	tabifyDockWidget(dockWidgetExercises, dockWidgetUndo);
+	tabifyDockWidget(dockWidgetExercises, dockWidgetAnalysis);
+	tabifyDockWidget(dockWidgetAnalysis, dockWidgetUndo);
 	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
 	addToolBar(Qt::TopToolBarArea, toolBar);
 
@@ -1839,6 +1843,7 @@ void MainWindow::resetLayout()
 	dockWidgetTiming->show();
 	dockWidgetSong->show();
 	dockWidgetExercises->show();
+	dockWidgetAnalysis->show();
 	dockWidgetPadSettings->show();
 	dockWidgetUndo->hide();
 	dockWidgetLogs->hide();
@@ -1856,7 +1861,7 @@ void MainWindow::restoreLayout()
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
 	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
-	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises})
+	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis})
 	{
 		if (!savedDocks.contains(pDock->objectName()))
 		{

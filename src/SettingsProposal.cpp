@@ -124,9 +124,16 @@ void SettingsProposal::compare(const ExerciseTake& take, DrumKitMidiMap& rKit, i
 
 SettingsProposal SettingsProposal::findHiHat(const ExerciseTake& take, DrumKitMidiMap& rKit, const Slot::Ptr& pSlot, int buffer)
 {
+	SettingsProposal proposal = findHiHat(pSlot, [&](const Slot& slot) {return take.compare(take.play(rKit, slot, buffer)).all.right;});
+	proposal.count = take.compare(take.play(rKit, *pSlot, buffer)).all.count;
+	return proposal;
+}
+
+SettingsProposal SettingsProposal::findHiHat(const Slot::Ptr& pSlot, const std::function<int(const Slot&)>& getSlotRight)
+{
 	const Slot::Ptr pCopy(new Slot(*pSlot));
 	const SlotParameter::List& parameters = SlotParameter::getAll(*pCopy);
-	const auto getRight = [&]() {return take.compare(take.play(rKit, *pCopy, buffer)).all.right;};
+	const auto getRight = [&]() {return getSlotRight(*pCopy);};
 	const auto isUsed = [&parameters](const Range& range)
 	{
 		return *range.enabledKey=='\0' || SlotParameter::find(parameters, range.enabledKey)->getValue().toBool();
@@ -191,7 +198,6 @@ SettingsProposal SettingsProposal::findHiHat(const ExerciseTake& take, DrumKitMi
 	}
 	QString error;
 	SettingsProposal proposal = create(pSlot, values, error);
-	proposal.count = take.compare(take.play(rKit, *pSlot, buffer)).all.count;
 	proposal.rightBefore = start;
 	proposal.rightAfter = best;
 	return proposal;

@@ -28,6 +28,7 @@
 #include "Export.h"
 #include "UserSettings.h"
 #include "SlotItemModel.h"
+#include "AnalysisWidget.h"
 
 #include "ui_MainWindow.h"
 
@@ -37,6 +38,7 @@
 #include <boost/iostreams/stream_buffer.hpp>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -175,6 +177,26 @@ private:
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
+	// Analysis of the session, see MainWindowAnalysis.cpp
+	void		createAnalysisTab();
+	/// @return Why there is no new analysis, empty if it is displayed
+	QString		analyzeSession(bool bWhole);
+	SessionAdvisor::Result runAdvisor(const SessionAnalysis& analysis, int begin, int end);
+	/// The songs of YARG of a part of the session which have a replay and their notes
+	std::vector<SessionAdvisor::Song> findAnalysisSongs(int begin, int end);
+	/// @param id Empty: all the suggestions which are waiting. @return Error message, empty if the settings are changed
+	QString		applyAdvice(const QString& id);
+	QString		revertAdvice(const QString& id);
+	void		ignoreAdvice(const QString& id, bool bIgnored);
+	void		showAdvice(const QString& id);
+	void		selectAnalysis(int index);
+	void		updateAnalyses();
+	QString		applyChanges(const SessionAdvisor::Changes& changes, const Slot::Ptr& pSlot);
+	SessionAnalysis* getAnalysis();	///< The one which is displayed, nullptr if there is none
+	QString		getSessionId() const;	///< Empty if there is no session
+	/// @param bNew A new session begins. Otherwise the analyses are kept if the session is still the same one
+	void		forgetAnalyses(bool bNew);
+
 private:
 	boost::iostreams::stream_buffer<StreamSink> _streamBuffer;
 	std::streambuf*			_pOldStreambuf;
@@ -215,4 +237,15 @@ private:
 	QToolButton*			_pButtonMetronomePlay;
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
+
+	AnalysisWidget*			_pAnalysisWidget;
+	std::vector<SessionAnalysis> _analyses;		///< Of the session
+	int						_currentAnalysis;	///< Displayed, -1 if there is none
+	int						_analysisCount;		///< Number of the last one
+	int						_analysisSerial;	///< See SessionAnalysis::serial
+	QString					_analysisSession;	///< First message of the session of the analyses: another session has its own ones
+	QStringList				_ignoredAdvice;		///< Suggestions that the user does not want, see SessionAdvisor::Suggestion::id
+	std::map<QString, int>	_shownAdvice;		///< Next hit to show for each suggestion
+	std::vector<SongReport>	_songReports;		///< The last songs played in YARG: their replays say what YARG has received
+	std::map<QString, SessionAdvisor::Song> _analysisSongs;	///< Already read, by replay
 };

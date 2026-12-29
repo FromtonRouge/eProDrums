@@ -335,6 +335,10 @@ public:
 	/// @return Changes for the slot, empty if nothing is better with the hits of the last result
 	SettingsProposal findHiHatSettings();
 
+	/// The last exercises played with the drum kit, with their names: what should have been played is known, for the analysis of the session
+	const std::vector<std::pair<QString, ExerciseTake>>& getPlayedTakes() const {return _playedTakes;}
+	void addPlayedTake(const QString& name, const ExerciseTake& take);
+
 	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
 	void setTabVisible(bool state);
 
@@ -545,6 +549,7 @@ private:
 	std::function<void()> _messageAction;
 	std::function<void()> _otherAction;
 	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
+	std::vector<std::pair<QString, ExerciseTake>> _playedTakes;	///< See getPlayedTakes()
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;
 	bool				_bOpening;

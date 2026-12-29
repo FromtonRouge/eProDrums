@@ -91,6 +91,7 @@
 #include "ZipWriter.h"
 
 #include <QtCore/QDir>
+#include <QtGui/QTextDocumentFragment>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
 #include <QtCore/QUrl>
@@ -144,6 +145,7 @@
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
 
+#include <qwt_plot_marker.h>
 #include <qwt_scale_draw.h>
 #include <qwt_scale_widget.h>
 #include <qwt_plot_curve.h>
@@ -4477,7 +4479,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 46);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 48);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -5603,6 +5605,462 @@ TEST(mcp, "a screenshot shows the timing of the hits played while the window is 
 	window.showNormal();
 }
 
+namespace
+{
+	/// A session in a file: the lines of the messages
+	struct SessionFile
+	{
+		void add(int time, int status, int data1, int data2) {lines << QString("%1,%2,%3,%4").arg(time).arg(status).arg(data1).arg(data2);}
+		void hit(int time, int padType, int velocity=100) {add(time, 0x99, inputNote(padType), velocity);}
+
+		/// Clicks of the metronome with hits which are all late, then double hits of the snare
+		void play(int begin, int late, int doubleCount)
+		{
+			for (int beat=0; beat<40; ++beat)
+			{
+				const int time = begin+beat*500;
+				add(time, MidiSession::STATUS_BEAT, (beat%4 ? MidiSession::BEAT_WEAK : MidiSession::BEAT_MEASURE)+(beat==0 ? MidiSession::BEAT_START : 0), MidiSession::SOURCE_METRONOME);
+				hit(time+late, beat%2 ? Pad::TOM1 : Pad::BASS_DRUM);
+			}
+			for (int i=0; i<doubleCount; ++i)
+			{
+				hit(begin+21000+i*400, Pad::SNARE, 100);
+				hit(begin+21000+i*400+18, Pad::SNARE, 30);
+			}
+			hit(begin+26000, Pad::BASS_DRUM);
+		}
+
+		void load(MainWindow& rWindow)
+		{
+			const QString path = dir.filePath("session.csv");
+			QFile file(path);
+			CHECK(file.open(QIODevice::WriteOnly));
+			file.write(("time_ms,status,data1,data2\n"+lines.join('\n')+'\n').toLatin1());
+			file.close();
+			CHECK_EQUAL(rWindow.findChild<MidiSession*>()->load(path).toStdString(), std::string());
+			rWindow.findChild<QAction*>("actionReplay_Session")->trigger();
+		}
+
+		QTemporaryDir	dir;
+		QStringList		lines;
+	};
+
+	/// Without the tags, and with the characters that a test can write
+	QString getPlainText(const QString& html)
+	{
+		return QTextDocumentFragment::fromHtml(html).toPlainText().replace(QChar(0xB7), '-').replace(QChar(0x2192), "->").replace(QChar(0x2713), "ok").replace(QChar(0xA0), ' ').simplified();
+	}
+
+	/// The widgets of the previous display are hidden, and deleted later
+	QPushButton* findShownButton(const MainWindow& rWindow, const char* pName)
+	{
+		for (QPushButton* pButton : rWindow.findChildren<QPushButton*>(pName))
+		{
+			if (pButton->isVisible())
+			{
+				return pButton;
+			}
+		}
+		return nullptr;
+	}
+
+	QStringList getCards(const MainWindow& rWindow)
+	{
+		QStringList ids;
+		for (const QFrame* pCard : rWindow.findChildren<QFrame*>("analysisCard"))
+		{
+			if (!pCard->isHidden())
+			{
+				ids << pCard->property("suggestion").toString();
+			}
+		}
+		return ids;
+	}
+
+	QPushButton* getCardButton(const MainWindow& rWindow, const QString& id, const char* pName)
+	{
+		for (const QFrame* pCard : rWindow.findChildren<QFrame*>("analysisCard"))
+		{
+			if (!pCard->isHidden() && pCard->property("suggestion").toString()==id)
+			{
+				return pCard->findChild<QPushButton*>(pName);
+			}
+		}
+		return nullptr;
+	}
+
+	QString getCardText(const MainWindow& rWindow, const QString& id)
+	{
+		QStringList texts;
+		for (const QFrame* pCard : rWindow.findChildren<QFrame*>("analysisCard"))
+		{
+			for (const QLabel* pLabel : pCard->isHidden() || pCard->property("suggestion").toString()!=id ? QList<QLabel*>() : pCard->findChildren<QLabel*>())
+			{
+				texts << getPlainText(pLabel->text());
+			}
+		}
+		return texts.join(" | ");
+	}
+
+	/// Lines of the analyses in the graph
+	QStringList getAnalysisMarks(const MainWindow& rWindow)
+	{
+		QStringList marks;
+		for (const QwtPlotItem* pItem : rWindow.findChild<EProPlot*>()->itemList(QwtPlotItem::Rtti_PlotMarker))
+		{
+			const QString text = static_cast<const QwtPlotMarker*>(pItem)->label().text().trimmed();
+			if (text.startsWith("Analysis"))
+			{
+				marks << QString("%1 at %2").arg(text.section(' ', 0, 1)).arg(int(static_cast<const QwtPlotMarker*>(pItem)->xValue()));
+			}
+		}
+		return marks;
+	}
+}
+
+TEST(analysis, "the tab proposes the settings of a part of the session, and applies them")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetAnalysis");
+	QLabel* pMessage = window.findChild<QLabel*>("labelAnalysisMessage");
+	QLabel* pRange = window.findChild<QLabel*>("labelAnalysisRange");
+	QPushButton* pAnalyze = window.findChild<QPushButton*>("buttonAnalyze");
+	QComboBox* pCombo = window.findChild<QComboBox*>("comboAnalyses");
+	const auto getTrigger = [&]()
+	{
+		QJsonObject trigger;
+		for (const QJsonValue& value : bench.use("get_kit")["triggers"].toArray())
+		{
+			trigger = value["pad"].toString()==Pad::getName(Pad::SNARE) ? value.toObject() : trigger;
+		}
+		return trigger;
+	};
+	const QString snare = getTrigger()["trigger"].toString();
+	CHECK(!snare.isEmpty());
+	const QString doubles = "double_hits:"+snare;
+	bench.use("show_view", QJsonObject{{"tab", "analysis"}});
+	CHECK(pDock->isVisible() && pDock->windowTitle()=="Analysis" && pMessage->isVisible() && pMessage->text().startsWith("Play some songs"));
+
+	// Nothing yet
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK(pMessage->text().startsWith("There is nothing to analyze yet"));
+	CHECK(getAnalysisMarks(window).isEmpty());
+
+	SessionFile file;
+	file.play(1000, 30, 8);
+	file.load(window);
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK_EQUAL(getCards(window).join(' ').toStdString(), ("late_hits "+doubles).toStdString());
+	CHECK_EQUAL(pDock->windowTitle().toStdString(), "Analysis (2)");
+	CHECK_EQUAL(getPlainText(pRange->text()).toStdString(), "Since the beginning of the session - 26 s - 57 hits");
+	CHECK_EQUAL(getAnalysisMarks(window).join(", ").toStdString(), "Analysis 1 at 27000");
+	CHECK(!pMessage->isVisible() && !pCombo->isVisible());
+	const QString card = getCardText(window, doubles);
+	CHECK(card.contains("Double hits on "+snare) && card.contains("8 hits follow another one") && card.contains("Checked with the same hits: 8 removed, no other hit changed"));
+	CHECK(getCardText(window, "late_hits").contains("All your hits are 30 ms late") && getCardText(window, "late_hits").contains("Metronome, sound delay: 0 ms -> 30 ms"));
+
+	// A hit of the suggestion in the graph, the next one at the next click
+	EProPlot* pPlot = window.findChild<EProPlot*>();
+	getCardButton(window, doubles, "buttonShow")->click();
+	CHECK(pPlot->isVisible());
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()), 22018-1000);
+	getCardButton(window, doubles, "buttonShow")->click();
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().maxValue()), 22418+1000);
+
+	// Nothing more was played
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK(pMessage->isVisible() && pMessage->text()=="Nothing was played since the last analysis." && getCards(window).size()==2);
+
+	// A suggestion that the user does not want is not in Apply All
+	CHECK(findShownButton(window, "buttonApplyAll") && findShownButton(window, "buttonApplyAll")->text()=="Apply All (2)");
+	getCardButton(window, "late_hits", "buttonIgnore")->click();
+	bench.wait(20);
+	CHECK(!findShownButton(window, "buttonApplyAll") && pDock->windowTitle()=="Analysis (1)");
+	CHECK(getCardButton(window, "late_hits", "buttonRestore") && !getCardButton(window, "late_hits", "buttonApply"));
+	getCardButton(window, "late_hits", "buttonRestore")->click();
+	bench.wait(20);
+	CHECK_EQUAL(pDock->windowTitle().toStdString(), "Analysis (2)");
+
+	// Apply All: the trigger of the drum kit and the delay of the metronome
+	const QJsonObject before = getTrigger();
+	CHECK_EQUAL(bench.getValue("metronome.sound_delay_ms").toInt(), 0);
+	findShownButton(window, "buttonApplyAll")->click();
+	bench.wait(20);
+	const QJsonObject after = getTrigger();
+	CHECK(after!=before && bench.getValue("metronome.sound_delay_ms").toInt()==30);
+	CHECK_EQUAL(pDock->windowTitle().toStdString(), "Analysis");
+	CHECK(getCardText(window, doubles).contains("Applied") && getCardButton(window, doubles, "buttonRevert") && !getCardButton(window, doubles, "buttonApply"));
+	CHECK(getCardButton(window, doubles, "buttonShow") && !getCardButton(window, doubles, "buttonIgnore"));
+
+	// The same hits with the new settings: the eight double hits are removed
+	CHECK_EQUAL(bench.use("read_session", QJsonObject{{"content", "hits"}, {"only_removed", true}})["hits"].toArray().size(), 8);
+
+	// Revert puts the previous values back, for this suggestion only
+	getCardButton(window, doubles, "buttonRevert")->click();
+	bench.wait(20);
+	CHECK(getTrigger()==before && bench.getValue("metronome.sound_delay_ms").toInt()==30);
+	CHECK(getCardButton(window, doubles, "buttonApply") && pDock->windowTitle()=="Analysis (1)");
+	getCardButton(window, doubles, "buttonApply")->click();
+	bench.wait(20);
+	CHECK(getTrigger()==after);
+
+	// The session goes on: only what was played since Analysis 1 is analyzed, and compared with it
+	file.play(31000, 30, 0); // The click is heard 30 ms after its time: the hits are still 30 ms after it
+	file.load(window);
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK_EQUAL(getAnalysisMarks(window).join(", ").toStdString(), "Analysis 1 at 27000, Analysis 2 at 57000");
+	CHECK_EQUAL(getPlainText(pRange->text()).toStdString(), "Since Analysis 1 - 30 s - 41 hits");
+	CHECK(getCards(window).isEmpty() && pMessage->isVisible() && pMessage->text().startsWith("Nothing to change"));
+	const QLabel* pComparisons = window.findChild<QLabel*>("labelAnalysisComparisons");
+	const QString comparisons = pComparisons ? getPlainText(pComparisons->text()) : QString();
+	CHECK(comparisons.contains("Double hits on "+snare+": 8 -> 0. The setting applied after the previous analysis works."));
+	CHECK(comparisons.contains("All your hits are 30 ms late. The setting applied after the previous analysis works."));
+	CHECK(pCombo->isVisible() && pCombo->count()==2 && pCombo->itemText(1).startsWith("Analysis 2 ("));
+
+	// A previous analysis can be seen again
+	pCombo->setCurrentIndex(0);
+	emit pCombo->activated(0);
+	bench.wait(20);
+	CHECK_EQUAL(getCards(window).size(), 2);
+	CHECK(getPlainText(pRange->text()).startsWith("Since the beginning of the session"));
+
+	// The whole session, with the settings of now: there is only one, and it adds no mark
+	QPushButton* pWhole = window.findChild<QPushButton*>("buttonAnalyzeWhole");
+	pWhole->click();
+	pWhole->click();
+	bench.wait(20);
+	CHECK_EQUAL(pCombo->count(), 3);
+	CHECK(pCombo->currentText().startsWith("Whole session (") && getPlainText(pRange->text()).startsWith("Whole session - 56 s"));
+	CHECK_EQUAL(getAnalysisMarks(window).size(), 2);
+	CHECK(getCards(window).isEmpty());
+
+	// Another session has its own analyses
+	SessionFile other;
+	other.play(500, 30, 6);
+	other.load(window);
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK_EQUAL(getAnalysisMarks(window).join(", ").toStdString(), "Analysis 1 at 26500");
+	CHECK(!pCombo->isVisible() && getCards(window).isEmpty()); // The trigger is corrected now
+
+	// A suggestion which is ignored in an analysis is ignored in the other ones too
+	SessionFile late;
+	late.play(700, 60, 0); // 30 ms after the click, which is heard 30 ms after its time
+	late.load(window);
+	pAnalyze->click();
+	bench.wait(20);
+	pWhole->click();
+	bench.wait(20);
+	CHECK(pCombo->count()==2 && pCombo->currentIndex()==1 && getCards(window).join(' ')=="late_hits");
+	CHECK(getCardButton(window, "late_hits", "buttonApply"));
+	getCardButton(window, "late_hits", "buttonIgnore")->click();
+	bench.wait(20);
+	pCombo->setCurrentIndex(0);
+	emit pCombo->activated(0);
+	bench.wait(20);
+	CHECK(getPlainText(pRange->text()).startsWith("Since the beginning of the session"));
+	CHECK(getCardButton(window, "late_hits", "buttonRestore") && !getCardButton(window, "late_hits", "buttonApply"));
+	CHECK_EQUAL(pDock->windowTitle().toStdString(), "Analysis");
+	if (!getCardButton(window, "late_hits", "buttonRestore"))
+	{
+		return;
+	}
+	getCardButton(window, "late_hits", "buttonRestore")->click();
+	bench.wait(20);
+	pCombo->setCurrentIndex(1);
+	emit pCombo->activated(1);
+	bench.wait(20);
+	CHECK(getCardButton(window, "late_hits", "buttonApply") && pDock->windowTitle()=="Analysis (1)");
+}
+
+TEST(analysis, "an exercise of the session says what the hi-hat should have been, and an assistant applies the advice")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	const Slot::Ptr pSlot = bench.getSlot(0);
+	const HiHatPedalElement::Ptr pPedal = boost::dynamic_pointer_cast<HiHatPedalElement>(pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	pPedal->isBlueDetectionByPosition->set(true);
+	pPedal->isBlueDetectionBySpeed->set(false);
+	pPedal->isBlueDetectionByAcceleration->set(false);
+	pPedal->isBlueDetectionByAccent->set(false);
+	pPedal->isHalfOpenModeEnabled->set(false);
+	pPedal->securityPosition->set(5);
+	pPedal->controlPosThreshold->set(100);
+
+	// Sixteen notes of the hi-hat, the open ones with the pedal at 60: the threshold is too high
+	SessionFile file;
+	ExerciseTake take;
+	take.tempo = 120;
+	take.begin = 2000;
+	take.end = 18000;
+	for (int time=2000; time<18000; time+=1000)
+	{
+		const bool bOpen = time%2000==0;
+		take.expected.push_back(ScoreMatcher::Expected{double(time), Pad::HIHAT, bOpen ? Score::HIHAT_OPEN : Score::HIHAT_CLOSED, false, Score::FORCE_ANY, 0});
+		take.messages.push_back(MidiSession::Message{time-300, 0xB9, 4, bOpen ? 127-60 : 127, QString()});
+		take.messages.push_back(MidiSession::Message{time+10, 0x99, NOTE_HIHAT_EDGE, 100, QString()});
+		file.add(time-300, 0xB9, 4, bOpen ? 127-60 : 127);
+		file.add(time+10, 0x99, NOTE_HIHAT_EDGE, 100);
+	}
+	file.load(window);
+	bench.rExercises.addPlayedTake("Open and closed", take);
+
+	const QJsonObject advice = bench.use("get_advice");
+	bench.wait(20);
+	CHECK_EQUAL(advice["analysis"].toString().toStdString(), "Analysis 1");
+	CHECK_EQUAL(advice["suggestions"].toArray().size(), 1);
+	const QJsonObject suggestion = advice["suggestions"][0].toObject();
+	CHECK(suggestion["id"]=="hihat" && suggestion["kind"]=="setting" && suggestion["right_notes_won"]==8 && suggestion["seen_in"][0]=="Open and closed");
+	CHECK_EQUAL(advice["exercises"][0]["right"].toInt(), 8);
+	CHECK_EQUAL(advice["exercises"][0]["right_with_all_the_changes"].toInt(), 16);
+
+	// The user sees the same thing
+	CHECK_EQUAL(getCards(window).join(' ').toStdString(), "hihat");
+	const QString results = getPlainText(window.findChild<QLabel*>("labelAnalysisResults")->text());
+	CHECK(results.contains("Open and closed: 50 % -> 100 % +8 notes"));
+	CHECK(getCardText(window, "hihat").contains("in Open and closed") && getCardText(window, "hihat").contains("+8 notes"));
+
+	// The assistant applies it with the agreement of the user
+	CHECK(bench.refuse("apply_advice", QJsonObject{{"ids", QJsonArray({"unknown"})}, {"reason", "Test"}}).contains("\"unknown\" is not a suggestion"));
+	bench.use("apply_advice", QJsonObject{{"reason", "The open notes are read as closed"}});
+	CHECK(window.findChild<QLabel*>("labelProposal")->text().contains("Hi-hat"));
+	bench.answer(false);
+	bench.wait(20);
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	CHECK(getCardButton(window, "hihat", "buttonApply"));
+
+	// The whole session is analyzed again before the answer: the banner does not show this analysis
+	bench.use("get_advice", QJsonObject{{"whole_session", true}});
+	bench.use("apply_advice", QJsonObject{{"reason", "The open notes are read as closed"}});
+	bench.use("get_advice", QJsonObject{{"whole_session", true}});
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog)->text().contains("Another analysis is displayed now."));});
+	Test::isDialogExpected() = true;
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	bench.wait(20);
+	CHECK_EQUAL(pPedal->controlPosThreshold->get(), 100);
+	CHECK(bench.getLastChange().startsWith("accepted, but not done"));
+	CHECK(getCardButton(window, "hihat", "buttonApply"));
+
+	bench.use("apply_advice", QJsonObject{{"ids", QJsonArray({"hihat"})}, {"reason", "The open notes are read as closed"}});
+	bench.answer(true);
+	bench.wait(20);
+	CHECK(pPedal->controlPosThreshold->get()<67);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK(getCardButton(window, "hihat", "buttonRevert") && getCardText(window, "hihat").contains("Applied"));
+	CHECK(bench.refuse("apply_advice", QJsonObject{{"reason", "Again"}}).contains("No suggestion is waiting"));
+
+	// The settings of the slot are undone as the other ones
+	const int applied = pPedal->controlPosThreshold->get();
+	window.findChild<QUndoStack*>()->undo();
+	CHECK(pPedal->controlPosThreshold->get()!=applied);
+}
+
+TEST(analysis, "a song played in YARG is counted again with the suggestions")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	const QString songPath = QString(TEST_SONGS_DIR)+"/chart";
+	const QString replayPath = songPath+"/prodrums-expertplus-1.replay";
+	YargReplay replay;
+	CHECK(YargReplay::read(replayPath, replay) && replay.players.size()==1);
+	const YargReplay::Player& player = replay.players[0];
+	SongResult result;
+	result.song = replay.song;
+	result.score = player.score;
+	result.rightCount = player.rightCount;
+	result.noteCount = player.noteCount;
+	result.extraHitCount = player.extraHitCount;
+	result.instrument = player.instrument;
+	result.difficulty = player.difficulty;
+	result.percent = 100.*player.rightCount/player.noteCount;
+	result.replayPath = replayPath;
+	const SongReport report = SongReport::create(result, songPath);
+	CHECK(report.bDetailed);
+
+	// The session of this play: each hit that YARG has received was sent by eProDrums, and a pad has double hits that YARG has not received
+	const std::map<int, int> pads = {{SongChart::KICK, Pad::BASS_DRUM}, {SongChart::RED, Pad::SNARE}, {SongChart::YELLOW, Pad::TOM1}, {SongChart::BLUE, Pad::TOM2}, {SongChart::GREEN, Pad::TOM3},
+		{SongChart::YELLOW_CYMBAL, Pad::HIHAT}, {SongChart::BLUE_CYMBAL, Pad::RIDE}, {SongChart::GREEN_CYMBAL, Pad::RIGHT_CRASH}};
+	std::vector<std::pair<int, QString>> lines;
+	const auto add = [&lines](int time, int status, int data1, int data2, const QString& text=QString())
+	{
+		lines.push_back(std::make_pair(time, QString("%1,%2,%3,%4").arg(time).arg(status).arg(data1).arg(data2)+(text.isEmpty() ? QString() : ','+text)));
+	};
+	const int songBegin = 8000;
+	int doubles = 0, last = 0;
+	std::map<int, int> counts;
+	for (const YargReplay::Hit& hit : player.hits)
+	{
+		counts[hit.pad] += hit.pad!=SongChart::KICK;
+	}
+	const int doublePad = std::max_element(counts.begin(), counts.end(), [](const std::pair<const int, int>& a, const std::pair<const int, int>& b) {return a.second<b.second;})->first;
+	std::vector<int> padTimes; // A false hit only after a hit which is alone
+	for (const YargReplay::Hit& hit : player.hits)
+	{
+		if (hit.pad==doublePad)
+		{
+			padTimes.push_back(songBegin+int(std::lround(1000*hit.time)));
+		}
+	}
+	const auto isAlone = [&padTimes](int time)
+	{
+		return std::count_if(padTimes.begin(), padTimes.end(), [time](int other) {return std::abs(other-time)<300;})==1;
+	};
+	add(5000, MidiSession::STATUS_SONG, 0, 0, replay.song);
+	for (const YargReplay::Hit& hit : player.hits)
+	{
+		const auto it = pads.find(hit.pad);
+		CHECK(it!=pads.end());
+		const int time = songBegin+int(std::lround(1000*hit.time));
+		const int velocity = std::max(1, int(std::lround(127*hit.velocity)));
+		add(time, 0x99, inputNote(it->second), velocity);
+		if (hit.pad==doublePad && doubles<8 && isAlone(time))
+		{
+			add(time+18, 0x99, inputNote(it->second), std::max(1, velocity/4));
+			++doubles;
+		}
+		last = time;
+	}
+	CHECK_EQUAL(doubles, 8);
+	add(last+4000, MidiSession::STATUS_SONG, MidiSession::SONG_RESULT, 0, result.toString());
+	std::stable_sort(lines.begin(), lines.end(), [](const std::pair<int, QString>& a, const std::pair<int, QString>& b) {return a.first<b.first;});
+	SessionFile file;
+	for (const auto& line : lines)
+	{
+		file.lines << line.second;
+	}
+	file.load(window);
+
+	// Without the replay of the song, only the hits are looked at
+	QPushButton* pAnalyze = window.findChild<QPushButton*>("buttonAnalyze");
+	QLabel* pRange = window.findChild<QLabel*>("labelAnalysisRange");
+	pAnalyze->click();
+	bench.wait(20);
+	CHECK(!getPlainText(pRange->text()).contains("song"));
+	CHECK_EQUAL(getCards(window).size(), 1);
+	CHECK(!window.findChild<QLabel*>("labelAnalysisResults")->isVisible());
+
+	// YARG has given the result of the song: its replay says what YARG has received
+	emit window.findChild<YargListener*>()->signalReport(report, -1);
+	window.findChild<QPushButton*>("buttonAnalyzeWhole")->click();
+	bench.wait(20);
+	CHECK(getPlainText(pRange->text()).contains(" - 1 song - "));
+	CHECK_EQUAL(getCards(window).size(), 1);
+	const QString card = getCardText(window, getCards(window).value(0));
+	CHECK(card.contains("Double hits on") && card.contains("in "+replay.song) && card.contains("8 removed, no other hit changed"));
+	const QString results = getPlainText(window.findChild<QLabel*>("labelAnalysisResults")->text());
+	CHECK_EQUAL(results.toStdString(), "WITH THESE SETTINGS 1 song: the same result.");
+	const QJsonObject advice = bench.use("get_advice", QJsonObject{{"whole_session", true}});
+	CHECK_EQUAL(advice["songs"][0]["song"].toString().toStdString(), replay.song.toStdString());
+	CHECK(advice["songs"][0]["right_in_yarg"].toInt()==player.rightCount && advice["songs"][0]["right_with_all_the_changes_estimate"].toInt()==player.rightCount);
+	CHECK(advice["suggestions"][0]["right_notes_won"].toInt(-1)==0);
+}
+
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
 {
 	ToolBench bench;
@@ -6154,7 +6612,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 46);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 48);
 	}
 }
 
