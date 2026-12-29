@@ -87,6 +87,12 @@ namespace
 		bool event(QEvent* pEvent) override
 		{
 			const QHelpEvent* pHelp = pEvent->type()==QEvent::ToolTip ? static_cast<QHelpEvent*>(pEvent) : nullptr;
+			const QRect eliteRect = pHelp ? getEliteRect() : QRect();
+			if (eliteRect.isValid() && eliteRect.adjusted(-2, -3, 2, 3).contains(pHelp->pos()))
+			{
+				QToolTip::showText(pHelp->globalPos(), SongTags::getEliteToolTip(), this, eliteRect);
+				return true;
+			}
 			const int technique = pHelp ? getTags().find(pHelp->pos()) : -1;
 			if (technique>=0)
 			{
@@ -125,7 +131,12 @@ namespace
 				painter.drawText(QRect(x, area.top()+line*step, std::max(0, maxWidth), step), Qt::AlignLeft|Qt::AlignVCenter, elided);
 				return x+metrics.horizontalAdvance(elided);
 			};
-			draw(area.left(), 0, nameWidth, _song.title, bold, color);
+			const QRect eliteRect = getEliteRect();
+			draw(area.left(), 0, nameWidth-(eliteRect.isValid() ? SongTags::getEliteWidth(font()) : 0), _song.title, bold, color);
+			if (eliteRect.isValid())
+			{
+				SongTags::drawElite(painter, eliteRect, font(), color);
+			}
 			draw(area.left(), 1, nameWidth, _song.artist, font(), lightColor);
 			const int right = area.left()+width;
 			int x = area.left()+titleWidth;
@@ -149,8 +160,23 @@ namespace
 			QFont bold = font();
 			bold.setBold(true);
 			const QRect area = getArea();
-			const int textWidth = std::max(QFontMetrics(bold).horizontalAdvance(_song.title), fontMetrics().horizontalAdvance(_song.artist));
-			return SongTags::Layout(_pSongs->getTags(_song.id), QRect(area.left(), area.top(), getTitleWidth()-12, area.height()), textWidth);
+			const int titleWidth = QFontMetrics(bold).horizontalAdvance(_song.title)+(_song.eliteNotes>0 ? SongTags::getEliteWidth(font()) : 0);
+			return SongTags::Layout(_pSongs->getTags(_song.id), QRect(area.left(), area.top(), getTitleWidth()-12, area.height()), std::max(titleWidth, fontMetrics().horizontalAdvance(_song.artist)));
+		}
+
+		/// Mark after the title of a song which has a track for the Elite Drums. @return Empty without this track
+		QRect getEliteRect() const
+		{
+			if (_song.eliteNotes<=0)
+			{
+				return QRect();
+			}
+			QFont bold = font();
+			bold.setBold(true);
+			const QRect area = getArea();
+			const QFontMetrics metrics(bold);
+			const int nameWidth = getTitleWidth()-12-getTags().getWidth()-SongTags::getEliteWidth(font());
+			return SongTags::getEliteRect(QRect(area.left(), area.top(), nameWidth, area.height()/2), metrics.horizontalAdvance(metrics.elidedText(_song.title, Qt::ElideRight, std::max(0, nameWidth))), font());
 		}
 
 	private:

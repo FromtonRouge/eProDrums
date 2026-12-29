@@ -48,7 +48,8 @@ public:
 	{
 		FOUR_LANES,
 		PRO,
-		FIVE_LANES
+		FIVE_LANES,
+		ELITE			///< The drums of a real kit: the pads are the ones of ElitePad
 	};
 
 	/// As in YARG: also the order from the left to the right to choose the note which activates the star power
@@ -70,6 +71,22 @@ public:
 		FIVE_GREEN = 5
 	};
 
+	/// Pads of a track of the Elite Drums. The bass drum and the snare have the same numbers as in Pad
+	enum ElitePad
+	{
+		ELITE_KICK,
+		ELITE_SNARE,
+		ELITE_HI_HAT,
+		ELITE_LEFT_CRASH,
+		ELITE_TOM_1,
+		ELITE_TOM_2,
+		ELITE_TOM_3,
+		ELITE_RIDE,
+		ELITE_RIGHT_CRASH,
+		ELITE_HAT_PEDAL,
+		ELITE_PAD_COUNT
+	};
+
 	struct Note
 	{
 		int		pad = KICK;
@@ -83,6 +100,9 @@ public:
 		bool	bKickLane = false;
 		bool	bKickLaneStart = false;
 		bool	bKickLaneEnd = false;
+		bool	bFlam = false;		///< Elite Drums only, as the next ones
+		bool	bOpen = false;		///< Open hi-hat, or splash with the pedal
+		bool	bAnyHiHat = false;	///< Open or closed: the author lets the drummer choose
 
 		bool isLane() const {return bTremolo || bTrill;}
 	};
@@ -110,8 +130,12 @@ public:
 		std::vector<Range>	endings;
 		int					lastFree = -1;		///< Last chord of the first free ending
 		bool				bFiveLanes = false;
+		bool				bElite = false;		///< The pads are the ones of ElitePad
 
 		int getNoteCount() const;
+
+		/// Played with a foot
+		bool isFoot(const Note& note) const {return note.pad==KICK || (bElite && note.pad==ELITE_HAT_PEDAL);}
 	};
 
 	struct Measure
@@ -134,7 +158,7 @@ public:
 
 		std::vector<quint32>	hiHatHits;		///< The hand is on the hi-hat, whatever the pad of the note
 		std::vector<Part>		hiHatOpen;
-		std::vector<Part>		disco;			///< Marked by the author, in Expert
+		std::vector<Part>		disco;			///< Marked by the author, in Expert: in the usual track or in the one of the Elite Drums
 		std::vector<Part>		solos;
 		bool					bDynamics = false;	///< The ghost notes and the accents are written
 	};
@@ -168,9 +192,18 @@ public:
 	/**
 	 * @param bAllActivators All the notes of the last chord of a fill start the star power, otherwise the one on the right
 	 * @param bKicks False for the option of YARG without the bass drum
-	 * @return Empty if this difficulty does not exist
+	 * @return Empty if this difficulty does not exist. With ELITE: without star power, and only if the song has a track for the Elite Drums
 	 */
 	Track getTrack(Mode mode, int difficulty, bool bAllActivators=false, bool bKicks=true) const;
+
+	/// To write a score: the track of the Elite Drums if the song has one, because it is the nearest one to what a drummer plays. Never for the five lanes
+	Track getScoreTrack(Mode mode, int difficulty, bool bKicks=true) const;
+
+	/// To analyze a song which has only a track for the Elite Drums: nearly what YARG gives to a player of the Pro Drums. Not exact enough to check what was played
+	static Track toPro(const Track& elite);
+
+	/// Notes of the track of the Elite Drums in Expert, 0 if the song has none
+	int getEliteNoteCount() const {return int(_elite[DIFFICULTY_COUNT-1].notes.size());}
 
 	/// Number of the measure from 0, with decimals
 	double getMeasure(double time) const;
@@ -233,6 +266,24 @@ private:
 		std::vector<Flip>		flips;
 	};
 
+	struct EliteNote
+	{
+		quint32	tick;
+		quint32	end;		///< The hi-hat is closed while the note of the pedal lasts
+		int		pad;
+		bool	bPlus;		///< Second bass drum pedal
+		bool	bAccent;	///< A splash for the pedal
+		bool	bGhost;		///< For the pedal: it only closes the hi-hat, there is nothing to play
+	};
+
+	struct EliteTrack
+	{
+		std::vector<EliteNote>		notes;
+		std::vector<Hints::Part>	flams;
+		std::vector<Hints::Part>	anyHiHat;
+		std::vector<Hints::Part>	disco;
+	};
+
 	struct Tempo
 	{
 		quint32	tick;
@@ -258,6 +309,7 @@ private:
 	void addText(quint32 tick, const QString& text);	///< Text of the drums: disco flip
 	void addEvent(quint32 tick, const QString& text);	///< Sections and endings
 	void finish();
+	Track getEliteTrack(int difficulty, bool bKicks) const;
 
 	quint32 toMeasureTick(quint32 tick) const;
 
@@ -266,6 +318,9 @@ private:
 	Drums							_drums = DRUMS_UNKNOWN;
 	quint32							_snap = 0;			///< Greatest distance between the notes of a chord, in ticks
 	std::array<RawTrack, DIFFICULTY_COUNT>	_tracks;
+	std::array<EliteTrack, DIFFICULTY_COUNT>	_elite;
+	std::vector<Phrase>				_eliteLanes;		///< Rolls of all the difficulties, the type is the pad
+	std::vector<Hints::Part>		_eliteFills;		///< Only the ones of a free ending after finish()
 	std::vector<Tempo>				_tempos;
 	std::vector<Signature>			_signatures;
 	std::vector<Section>			_sections;

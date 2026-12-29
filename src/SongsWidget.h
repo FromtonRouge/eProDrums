@@ -140,6 +140,7 @@ private:
 	QComboBox*		_pComboLength;
 	QPushButton*	_pButtonContains;
 	std::vector<QButtonGroup*>	_contains;	///< One for each technique, see SongAnalysis::Contains
+	QButtonGroup*				_pElite;	///< Songs with a track for the Elite Drums or without it
 	QComboBox*		_pComboDays;
 	QComboBox*		_pComboKit;
 	QLabel*			_pLabelCount;

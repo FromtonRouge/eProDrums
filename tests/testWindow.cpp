@@ -4703,6 +4703,7 @@ TEST(window, "songs, patterns and setlists")
 	history.data.songs["New 2"].techniques.set(SongTechniques::DOUBLE_PEDAL, 120);
 	history.data.songs["New 2"].techniques.set(SongTechniques::FILLS, 7);
 	history.data.songs["New 2"].path = QString(TEST_SONGS_DIR)+"/chart";
+	history.data.songs["New 3"].eliteNotes = 500; // It has a track for the Elite Drums
 	history.data.songs["Song 1"].beats = history.data.songs["New 8"].beats;
 	rSongs.getHistory().setData(history.data);
 	bench.wait(20);
@@ -4756,6 +4757,20 @@ TEST(window, "songs, patterns and setlists")
 	pButtonContains->menu()->findChild<QPushButton*>("buttonClearContains")->click();
 	CHECK_EQUAL(pTree->topLevelItemCount(), 15);
 	CHECK(pTree->isColumnHidden(SongsWidget::COLUMN_CONTAINS));
+
+	// Only the songs with a track for the Elite Drums, or without it: there is no number to display
+	pButtonContains->menu()->findChild<QPushButton*>(QString("contains_elite_%1").arg(SongAnalysis::WITH))->click();
+	CHECK_EQUAL(pButtonContains->text().toStdString(), std::string("Contains: 1"));
+	CHECK_EQUAL(pTree->topLevelItemCount(), 1);
+	CHECK_EQUAL(pTree->topLevelItem(0)->text(SongsWidget::COLUMN_SONG).toStdString(), std::string("New 3"));
+	CHECK(pTree->isColumnHidden(SongsWidget::COLUMN_CONTAINS));
+	CHECK(!pTree->isColumnHidden(SongsWidget::COLUMN_WEAK));
+	pButtonContains->menu()->findChild<QPushButton*>(QString("contains_elite_%1").arg(SongAnalysis::WITHOUT))->click();
+	CHECK_EQUAL(pTree->topLevelItemCount(), 14);
+	pButtonContains->menu()->findChild<QPushButton*>("buttonClearContains")->click();
+	CHECK_EQUAL(pTree->topLevelItemCount(), 15);
+	CHECK_EQUAL(rSongs.getFilter().elite, int(SongAnalysis::ANY));
+	CHECK_EQUAL(pButtonContains->text().toStdString(), std::string("Contains"));
 	const size_t setlistCount = rSongs.getHistory().getSetlists().size();
 	for (QAction* pAction : pWidget->findChild<QMenu*>("menuTechniques")->actions())
 	{
@@ -4924,6 +4939,13 @@ TEST(window, "songs, patterns and setlists")
 	CHECK_EQUAL(bench.use("list_songs", QJsonObject{{"which", "all"}, {"without", QJsonArray{"double_pedal"}}})["count"].toInt(), 0); // Not known in the other ones
 	CHECK(bench.refuse("list_songs", QJsonObject{{"contains", QJsonArray{"cowbell"}}}).contains("snare_rolls"));
 	CHECK(bench.refuse("list_songs", QJsonObject{{"length", "long"}}).contains("over_5_min"));
+	const QJsonObject elite = bench.use("list_songs", QJsonObject{{"which", "all"}, {"elite_drums", "with"}});
+	CHECK_EQUAL(elite["count"].toInt(), 1);
+	CHECK_EQUAL(elite["songs"].toArray()[0].toObject()["song"].toString().toStdString(), std::string("New 3"));
+	CHECK(elite["songs"].toArray()[0].toObject()["elite_drums"].toBool());
+	CHECK_EQUAL(bench.use("list_songs", QJsonObject{{"which", "all"}, {"elite_drums", "without"}})["count"].toInt(), pedal["count"].toInt()+13);
+	CHECK(!pedal["songs"].toArray()[0].toObject().contains("elite_drums"));
+	CHECK(bench.refuse("list_songs", QJsonObject{{"elite_drums", "maybe"}}).contains("elite_drums"));
 	CHECK(bench.refuse("suggest_songs", QJsonObject{{"a_lot_of", QJsonArray{"cowbell"}}}).contains("fills"));
 	CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "create"}, {"name", "Rolls"}, {"proposal", "technique"}}).contains("snare_rolls"));
 	const QJsonArray like = bench.use("suggest_songs", QJsonObject{{"like", QJsonArray{"Song 1"}}, {"limit", 2}})["songs"].toArray();

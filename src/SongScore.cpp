@@ -84,7 +84,9 @@ std::vector<SongPassage::Exercise> SongScore::createExercises(const SongReport& 
 		return {};
 	}
 	const SongScore score(chart, track, SongPassage::getBarCount(chart, track));
-	const QString mode = report.result.getModeText().section(',', 0, 0); // Not the speed
+	SongResult written = report.result;
+	written.instrument = track.bElite ? int(SongResult::ELITE_DRUMS) : written.instrument; // The score has the drums of this track, whatever the pads of the player
+	const QString mode = written.getModeText().section(',', 0, 0); // Not the speed
 	QStringList texts;
 	if (!report.info.year.isEmpty())
 	{

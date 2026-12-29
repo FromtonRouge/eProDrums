@@ -78,6 +78,69 @@ namespace
 		}
 	}
 
+	/// Elite Drums: the drums of a real kit
+	const char* getEliteDrum(const SongChart::Note& note)
+	{
+		switch (note.pad)
+		{
+			case SongChart::ELITE_SNARE: return "sn";
+			case SongChart::ELITE_HI_HAT: return note.bAnyHiHat ? "hh" : note.bOpen ? "hho" : "hhc";
+			case SongChart::ELITE_LEFT_CRASH: return "cymca";
+			case SongChart::ELITE_TOM_1: return "tomh";
+			case SongChart::ELITE_TOM_2: return "tomml";
+			case SongChart::ELITE_TOM_3: return "tomfl";
+			case SongChart::ELITE_RIDE: return "cymr";
+			case SongChart::ELITE_RIGHT_CRASH: return "cymc";
+			case SongChart::ELITE_HAT_PEDAL: return note.bOpen ? "hhp\\open" : "hhp"; // A splash
+			default: return "bd";
+		}
+	}
+
+	enum Family {FAMILY_KICK, FAMILY_SNARE, FAMILY_TOM, FAMILY_CYMBAL, FAMILY_NONE};
+
+	int getFamily(int pad)
+	{
+		return pad==SongChart::KICK ? FAMILY_KICK : pad==SongChart::RED ? FAMILY_SNARE : pad<=SongChart::GREEN ? FAMILY_TOM : FAMILY_CYMBAL;
+	}
+
+	int getEliteFamily(int pad)
+	{
+		switch (pad)
+		{
+			case SongChart::ELITE_KICK: return FAMILY_KICK;
+			case SongChart::ELITE_SNARE: return FAMILY_SNARE;
+			case SongChart::ELITE_TOM_1: case SongChart::ELITE_TOM_2: case SongChart::ELITE_TOM_3: return FAMILY_TOM;
+			case SongChart::ELITE_HAT_PEDAL: return FAMILY_NONE;
+			default: return FAMILY_CYMBAL;
+		}
+	}
+
+	/**
+	 * The notes were missed on the pads of the game, and the score has the drums of a real kit: a missed tom is a tom of the score at the same time, and a cymbal is a cymbal.
+	 * Without one of them, it is the other kind of colored pad: with four lanes, the game does not know if a pad is a tom or a cymbal.
+	 * And without any of them, it is the snare: a flam is two pads in the game.
+	 * @param missed Pads of the game, missed at the time of this chord
+	 */
+	bool isEliteMissed(const SongChart::Chord& chord, const SongChart::Note& note, const std::vector<int>& missed)
+	{
+		const int family = getEliteFamily(note.pad);
+		const auto has = [&chord](int other) {return std::any_of(chord.notes.begin(), chord.notes.end(), [other](const SongChart::Note& n) {return getEliteFamily(n.pad)==other;});};
+		return std::any_of(missed.begin(), missed.end(), [&](int pad)
+		{
+			const int expected = getFamily(pad);
+			if (family==expected)
+			{
+				return true;
+			}
+			if (family==FAMILY_KICK || family==FAMILY_NONE || expected==FAMILY_KICK || has(expected))
+			{
+				return false;
+			}
+			const int other = expected==FAMILY_TOM ? FAMILY_CYMBAL : expected==FAMILY_CYMBAL ? FAMILY_TOM : FAMILY_NONE;
+			return other==FAMILY_NONE || !has(other) || family==other;
+		});
+	}
+
 	/// In ticks
 	double getTolerance(const SongChart& chart) {return TOLERANCE*chart.getResolution()/QUARTER;}
 
@@ -176,17 +239,36 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 					continue;
 				}
 				const double position = std::max(0., (chord.tick-start)/unit);
-				Hit hand = {position, QStringList(), false};
-				Hit foot = {position, QStringList(), false};
+				Hit hand = {position, QStringList(), QStringList(), false};
+				Hit foot = {position, QStringList(), QStringList(), false};
+				std::vector<int> missedPads; // At this time
+				for (const std::pair<double, int>& other : missed)
+				{
+					if (std::abs(other.first-chord.time)<SAME_TIME)
+					{
+						missedPads.push_back(other.second);
+					}
+				}
+				const bool bHiHat = track.bElite && std::any_of(chord.notes.begin(), chord.notes.end(), [](const SongChart::Note& note) {return note.pad==SongChart::ELITE_HI_HAT;});
 				for (const SongChart::Note& note : chord.notes)
 				{
-					const bool bMissed = std::any_of(missed.begin(), missed.end(), [&](const std::pair<double, int>& other)
+					if (track.bElite && note.pad==SongChart::ELITE_HAT_PEDAL && bHiHat && !note.bOpen)
 					{
-						return std::abs(other.first-chord.time)<SAME_TIME && toPlain(other.second, track.bFiveLanes)==toPlain(note.pad, track.bFiveLanes);
+						continue; // The foot closes the hi-hat under the stick: the closed note says it
+					}
+					const bool bMissed = track.bElite ? isEliteMissed(chord, note, missedPads) : std::any_of(missedPads.begin(), missedPads.end(), [&](int pad)
+					{
+						return toPlain(pad, track.bFiveLanes)==toPlain(note.pad, track.bFiveLanes);
 					});
-					Hit& rHit = note.pad==SongChart::KICK ? foot : hand;
-					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && note.pad!=SongChart::KICK ? "\\ghost " : "")+getDrum(note.pad, track.bFiveLanes);
+					const bool bFoot = track.isFoot(note);
+					const QString drum = track.bElite ? getEliteDrum(note) : getDrum(note.pad, track.bFiveLanes);
+					Hit& rHit = bFoot ? foot : hand;
+					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && !bFoot ? "\\ghost " : "")+drum;
 					rHit.bAccent = rHit.bAccent || note.bAccent;
+					if (note.bFlam && !bFoot)
+					{
+						rHit.graces << drum;
+					}
 				}
 				if (!hand.drums.isEmpty())
 				{
@@ -231,7 +313,7 @@ SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
 		std::map<int, Hit> feet;
 		for (const PatternNote& note : bars[i])
 		{
-			Hit& rHit = (note.pad==SongChart::KICK ? feet : hands).insert({note.position, Hit{double(note.position), QStringList(), false}}).first->second;
+			Hit& rHit = (note.pad==SongChart::KICK ? feet : hands).insert({note.position, Hit{double(note.position), QStringList(), QStringList(), false}}).first->second;
 			rHit.drums << QString(note.bMissed ? MISSED_MARK : "")+getDrum(note.pad, false);
 		}
 		const auto toHits = [](const std::map<int, Hit>& items)
@@ -308,12 +390,19 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 		{
 			const int index = std::min(bestCount-1, std::max(0, int(std::nearbyint((hit.position-start)*bestCount/bar.beatLength))));
 			const int position = start+index*bar.beatLength/bestCount;
-			Hit& rHit = result.insert({position, Hit{double(position), QStringList(), false}}).first->second;
+			Hit& rHit = result.insert({position, Hit{double(position), QStringList(), QStringList(), false}}).first->second;
 			for (const QString& drum : hit.drums)
 			{
 				if (!rHit.drums.contains(drum))
 				{
 					rHit.drums << drum;
+				}
+			}
+			for (const QString& drum : hit.graces)
+			{
+				if (!rHit.graces.contains(drum))
+				{
+					rHit.graces << drum;
 				}
 			}
 			rHit.bAccent = rHit.bAccent || hit.bAccent;
@@ -330,7 +419,9 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 
 QString SongPassage::Hit::write(const QString& length) const
 {
-	return (drums.size()>1 ? "<"+drums.join(' ')+">" : drums.join(' '))+length+(bAccent ? "->" : "")+" ";
+	// The length is written after the name of the drum, before a sign
+	const auto join = [](const QStringList& names) {return names.size()>1 || names.join(' ').endsWith("open") ? "<"+names.join(' ')+">" : names.join(' ');};
+	return (graces.isEmpty() ? QString() : "\\acciaccatura "+join(graces)+"8 ")+join(drums)+length+(bAccent ? "->" : "")+" ";
 }
 
 QString SongPassage::write(const Bar& bar, const Hits& hits, char rest)
@@ -485,7 +576,7 @@ bool SongPassage::readSong(const SongReport& report, SongChart& rChart, SongChar
 	{
 		// The cymbals are also in the songs played with four lanes
 		const SongChart::Mode mode = report.mode==SongChart::FIVE_LANES ? SongChart::FIVE_LANES : SongChart::PRO;
-		rTrack = rChart.getTrack(mode, report.result.difficulty, false, report.bKicks);
+		rTrack = rChart.getScoreTrack(mode, report.result.difficulty, report.bKicks);
 		error = rTrack.chords.empty() ? tr("There is nothing to play in this song.") : QString();
 	}
 	if (pError)
@@ -546,6 +637,10 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 		if (!score.isExact())
 		{
 			texts << tr("The rhythm of the song is irregular here: some notes are written on the nearest usual division of the beat.");
+		}
+		if (track.bElite)
+		{
+			texts << tr("Written with the track of the Elite Drums of the song: the drums of a real kit.");
 		}
 		texts << tr("Orange: the notes that you missed in the song.") << tr("Goal: 90 % at %1 bpm.").arg(songTempo);
 		const QString title = QString("%1: %2").arg(SongReport::getBarsText(firstBar, lastBar, QString()), name.toLower());

@@ -54,17 +54,17 @@ using namespace Sqlite;
 
 namespace
 {
-	const int VERSION(3);			// PRAGMA user_version
+	const int VERSION(4);			// PRAGMA user_version
 	const int BEATS_VERSION(1);		// To change with SongBeats::compute(): the replays and the songs are read again
-	const int LIBRARY_VERSION(100*BEATS_VERSION+3);	// To change with SongTechniques::compute(): only the songs are read again
+	const int LIBRARY_VERSION(100*BEATS_VERSION+4);	// To change with SongTechniques::compute(): only the songs are read again
 	const int BUSY_TIMEOUT(5000);	// ms, the other thread writes for a short time
 
 	/// Each file with songs, or without any: it is only read again when it changes
 	const char* const LIBRARY_TABLES(
 		"CREATE TABLE library_files (path TEXT PRIMARY KEY, size INTEGER NOT NULL, time INTEGER NOT NULL, version INTEGER NOT NULL);"
-		"CREATE TABLE library (path TEXT PRIMARY KEY, file TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, style TEXT NOT NULL, year TEXT NOT NULL, charter TEXT NOT NULL, drums INTEGER NOT NULL, tempo REAL NOT NULL, length REAL NOT NULL, beats TEXT NOT NULL, techniques TEXT NOT NULL);"
+		"CREATE TABLE library (path TEXT PRIMARY KEY, file TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, style TEXT NOT NULL, year TEXT NOT NULL, charter TEXT NOT NULL, drums INTEGER NOT NULL, tempo REAL NOT NULL, length REAL NOT NULL, beats TEXT NOT NULL, techniques TEXT NOT NULL, elite INTEGER NOT NULL);"
 		"CREATE INDEX library_file ON library (file);"
-		"PRAGMA user_version=3;");
+		"PRAGMA user_version=4;");
 	const char* const TABLES(
 		"CREATE TABLE plays (key TEXT PRIMARY KEY, version INTEGER NOT NULL, problem TEXT NOT NULL, song_path TEXT NOT NULL, beats TEXT NOT NULL);"
 		"CREATE TABLE kits (play TEXT PRIMARY KEY, kit TEXT NOT NULL);"
@@ -193,7 +193,7 @@ namespace
 				rFile.time = files.toInt64(2);
 			}
 			QHash<QString, QString> patterns;
-			Statement songs(_pDatabase, "SELECT file, path, id, title, artist, style, year, charter, drums, tempo, length, beats, techniques FROM library ORDER BY path");
+			Statement songs(_pDatabase, "SELECT file, path, id, title, artist, style, year, charter, drums, tempo, length, beats, techniques, elite FROM library ORDER BY path");
 			while (songs.next())
 			{
 				const auto it = _files.find(songs.toText(0));
@@ -215,6 +215,7 @@ namespace
 				song.length = songs.toDouble(10);
 				song.beats = toNotes(songs.toText(11), patterns);
 				song.techniques = SongTechniques::fromString(songs.toText(12));
+				song.eliteNotes = songs.toInt(13);
 				it->second.songs.push_back(song);
 			}
 		}
@@ -404,7 +405,12 @@ namespace
 				SongChart chart;
 				if (SongChart::read(path, chart))
 				{
-					const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+					SongChart::Track track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+					if (track.chords.empty())
+					{
+						track = SongChart::toPro(chart.getTrack(SongChart::ELITE, SongChart::EXPERT)); // A song for the Elite Drums only
+					}
+					song.eliteNotes = chart.getEliteNoteCount();
 					if (!track.chords.empty())
 					{
 						song.length = track.chords.back().time;
@@ -430,8 +436,8 @@ namespace
 			(Statement(_pDatabase, "INSERT OR REPLACE INTO library_files (path, size, time, version) VALUES (?, ?, ?, ?)") << file.path << file.size << file.time << LIBRARY_VERSION).execute();
 			for (const SongHistory::Song& song : file.songs)
 			{
-				(Statement(_pDatabase, "INSERT OR REPLACE INTO library (path, file, id, title, artist, style, year, charter, drums, tempo, length, beats, techniques) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-					<< song.path << file.path << song.id << song.title << song.artist << song.style << song.year << song.charter << song.drums << song.tempo << song.length << toNotesText(song.beats) << song.techniques.toString()).execute();
+				(Statement(_pDatabase, "INSERT OR REPLACE INTO library (path, file, id, title, artist, style, year, charter, drums, tempo, length, beats, techniques, elite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+					<< song.path << file.path << song.id << song.title << song.artist << song.style << song.year << song.charter << song.drums << song.tempo << song.length << toNotesText(song.beats) << song.techniques.toString() << song.eliteNotes).execute();
 			}
 		}
 

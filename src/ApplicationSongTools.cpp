@@ -50,6 +50,7 @@ namespace
 	const QStringList PROPOSALS({"to_work_on", "one_pattern", "nearly_perfect", "forgotten", "session", "new_songs", "technique"});
 	const QStringList LENGTHS({"under_3_min", "3_to_5_min", "over_5_min"});
 	const QStringList KINDS({"played", "not_played", "all"});
+	const QStringList ELITE({"with", "without"});
 	const QStringList CAUSES({"missed_at_any_speed", "too_fast", "early_or_late", "missed_when_it_begins", "another_pad_is_hit"});
 
 	QJsonObject text(const QString& description) {return QJsonObject{{"type", "string"}, {"description", description}};}
@@ -84,7 +85,7 @@ namespace
 
 	QJsonObject techniques(const QString& description) {return QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}, {"enum", QJsonArray::fromStringList(getTechniques())}}}, {"description", description}};}
 
-	/// The arguments contains, a_lot_of, without and length. @return Error message
+	/// The arguments contains, a_lot_of, without, length and elite_drums. @return Error message
 	QString readContains(const QJsonObject& arguments, SongAnalysis::Filter& rFilter)
 	{
 		const std::initializer_list<std::pair<const char*, int>> KEYS = {{"contains", SongAnalysis::WITH}, {"a_lot_of", SongAnalysis::A_LOT}, {"without", SongAnalysis::WITHOUT}};
@@ -100,6 +101,12 @@ namespace
 				rFilter.contains[size_t(technique)] = key.second;
 			}
 		}
+		const int elite = int(ELITE.indexOf(arguments["elite_drums"].toString()));
+		if (arguments.contains("elite_drums") && elite<0)
+		{
+			return "elite_drums must be "+ELITE.join(", ")+".";
+		}
+		rFilter.elite = elite==0 ? SongAnalysis::WITH : elite==1 ? SongAnalysis::WITHOUT : SongAnalysis::ANY;
 		rFilter.length = int(LENGTHS.indexOf(arguments["length"].toString()));
 		return arguments.contains("length") && rFilter.length<0 ? "length must be "+LENGTHS.join(", ")+"." : QString();
 	}
@@ -142,6 +149,10 @@ namespace
 		if (song.pSong->drums>=0)
 		{
 			result["drums_difficulty"] = song.pSong->drums;
+		}
+		if (song.pSong->eliteNotes>0)
+		{
+			result["elite_drums"] = true;
 		}
 		if (song.pSong->tempo>0)
 		{
@@ -268,11 +279,13 @@ void ApplicationTools::addSongTools()
 	const QJsonObject aLotOf = techniques("More often than in three quarters of the songs which have it");
 	const QJsonObject without = techniques("Only the songs without any of them");
 	const QJsonObject length = choice(LENGTHS, "Length of the songs");
+	const QJsonObject elite = choice(ELITE, "Only the songs with a track for the Elite Drums, or without it");
 
 	add("list_songs", "The songs of YARG. played (by default): the ones that the user has played with the drums; not_played: the other ones of the folders of YARG; all. Best result, difficulty of the drums (0 to 6), tempo, style, and the pattern which is missed the most in each one. "
 		"compared_with_your_level: best percentage compared with the other songs of the same difficulty, negative for the songs to work on. Also the averages by style and by tempo. "
 		"For a song that was never played: probable_percent in Expert, computed with what the user misses in the other songs, and how many times a pattern that they miss is in it. Same thing as the button Songs under the graph. "
 		"contains: how many times each technique is in the song, in beats for tom_grooves, fast_hi_hat_or_ride, disco_beats, triplets and hard_to_read, in bars for not_in_4_4. stands_out_for: the icons of the song. "
+		"elite_drums: the song has a track for the Elite Drums, the drums of a real kit, and its scores are written with it. "
 		"play_id is the last play, for get_song_report and practice_song. The first call can take one minute.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -285,6 +298,7 @@ void ApplicationTools::addSongTools()
 			{"a_lot_of", aLotOf},
 			{"without", without},
 			{"length", length},
+			{"elite_drums", elite},
 			{"days", days},
 			{"kit", kit},
 			{"sort", choice({"last", "best", "level", "drums_difficulty", "bpm", "plays"}, "last by default: the last ones first. level and best: the worst ones first. The other ones: the greatest first")},
@@ -305,6 +319,7 @@ void ApplicationTools::addSongTools()
 			{"a_lot_of", techniques("Same thing")},
 			{"without", techniques("Same thing")},
 			{"length", length},
+			{"elite_drums", elite},
 			{"limit", integer(QString("%1 by default, %2 at most").arg(DEFAULT_SUGGESTIONS).arg(MAX_SUGGESTIONS))}
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {suggestSongs(arguments, reply);});});
 

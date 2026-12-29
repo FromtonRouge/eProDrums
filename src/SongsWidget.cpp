@@ -174,7 +174,12 @@ namespace
 			pPainter->setPen(color);
 			const QRect top(area.left(), area.top(), area.width(), area.height()/2);
 			const QRect bottom(area.left(), top.bottom()+1, area.width(), area.height()/2);
-			pPainter->drawText(top, Qt::AlignLeft|Qt::AlignVCenter, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, top.width()));
+			const QRect eliteRect = getEliteRect(option, index);
+			pPainter->drawText(top, Qt::AlignLeft|Qt::AlignVCenter, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, top.width()-(eliteRect.isValid() ? SongTags::getEliteWidth(option.font) : 0)));
+			if (eliteRect.isValid())
+			{
+				SongTags::drawElite(*pPainter, eliteRect, option.font, color);
+			}
 			pPainter->setFont(option.font);
 			const QString note = index.data(ROLE_NOTE).toString();
 			const int noteWidth = getNoteWidth(option, index);
@@ -192,6 +197,12 @@ namespace
 
 		bool helpEvent(QHelpEvent* pEvent, QAbstractItemView* pView, const QStyleOptionViewItem& option, const QModelIndex& index) override
 		{
+			const QRect eliteRect = index.column()==_songColumn ? getEliteRect(option, index) : QRect();
+			if (eliteRect.isValid() && eliteRect.adjusted(-2, -3, 2, 3).contains(pEvent->pos()))
+			{
+				QToolTip::showText(pEvent->globalPos(), SongTags::getEliteToolTip(), pView->viewport(), eliteRect);
+				return true;
+			}
 			const int technique = index.column()==_songColumn ? getTags(option, index).find(pEvent->pos()) : -1;
 			const SongHistory::Song* pSong = technique>=0 ? _pSongs->getHistory().getData().find(index.data(ROLE_ID).toString()) : nullptr;
 			if (!pSong)
@@ -206,12 +217,32 @@ namespace
 		SongTags::Layout getTags(const QStyleOptionViewItem& option, const QModelIndex& index) const
 		{
 			const int artistWidth = option.fontMetrics.horizontalAdvance(index.data(ROLE_ARTIST).toString())+getNoteWidth(option, index);
-			const int titleWidth = QFontMetrics(getTitleFont(option, index)).horizontalAdvance(index.data().toString());
+			const int titleWidth = QFontMetrics(getTitleFont(option, index)).horizontalAdvance(index.data().toString())+(isElite(index) ? SongTags::getEliteWidth(option.font) : 0);
 			return SongTags::Layout(_pSongs->getTags(index.data(ROLE_ID).toString()), getTextArea(option.rect), std::max(titleWidth, artistWidth));
+		}
+
+		/// Mark after the title of a song which has a track for the Elite Drums. @return Empty without this track
+		QRect getEliteRect(const QStyleOptionViewItem& option, const QModelIndex& index) const
+		{
+			if (!isElite(index))
+			{
+				return QRect();
+			}
+			const QRect area = getTextArea(option.rect).adjusted(0, 0, -getTags(option, index).getWidth(), 0);
+			const QRect top(area.left(), area.top(), area.width(), area.height()/2);
+			const QFontMetrics metrics(getTitleFont(option, index));
+			const QString title = metrics.elidedText(index.data().toString(), Qt::ElideRight, top.width()-SongTags::getEliteWidth(option.font));
+			return SongTags::getEliteRect(top, metrics.horizontalAdvance(title), option.font);
 		}
 
 	private:
 		static QRect getTextArea(const QRect& rect) {return rect.adjusted(rect.height()-6+12, 4, -4, -4);}
+
+		bool isElite(const QModelIndex& index) const
+		{
+			const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(index.data(ROLE_ID).toString());
+			return pSong && pSong->eliteNotes>0;
+		}
 
 		QFont getTitleFont(const QStyleOptionViewItem& option, const QModelIndex& index) const
 		{
@@ -560,6 +591,26 @@ QWidget* SongsWidget::createContains(QWidget* pParent)
 		connect(pGroup, &QButtonGroup::idClicked, this, [this]() {onFilterChanged();});
 		_contains.push_back(pGroup);
 	}
+
+	// The track of the song: no icon, and a song has it or not
+	const int eliteRow = pColumns[1]->rowCount();
+	QLabel* pLabelElite = new QLabel(tr("Track for the Elite Drums"), pContent);
+	pLabelElite->setToolTip(tr("The songs written for the drums of a real kit: open hi-hat, flams, ghost notes, two crashes. Their scores are written with this track"));
+	QHBoxLayout* pLayoutElite = new QHBoxLayout();
+	pLayoutElite->setContentsMargins(SongTags::ICON_SIZE+8, 0, 0, 0); // Under the names of the techniques
+	pLayoutElite->addWidget(pLabelElite, 1);
+	pColumns[1]->addLayout(pLayoutElite, eliteRow, 0);
+	_pElite = new QButtonGroup(this);
+	for (int contains : {SongAnalysis::ANY, SongAnalysis::WITH, SongAnalysis::WITHOUT})
+	{
+		QPushButton* pButton = new QPushButton(TEXTS[contains], pContent);
+		pButton->setObjectName(QString("contains_elite_%1").arg(contains));
+		pButton->setCheckable(true);
+		pButton->setChecked(contains==SongAnalysis::ANY);
+		_pElite->addButton(pButton, contains);
+		pColumns[1]->addWidget(pButton, eliteRow, 2+contains);
+	}
+	connect(_pElite, &QButtonGroup::idClicked, this, [this]() {onFilterChanged();});
 	QPushButton* pButtonClear = new QPushButton(tr("Clear"), pContent);
 	pButtonClear->setObjectName("buttonClearContains");
 	connect(pButtonClear, &QPushButton::clicked, this, [this]()
@@ -568,6 +619,7 @@ QWidget* SongsWidget::createContains(QWidget* pParent)
 		{
 			pGroup->button(SongAnalysis::ANY)->setChecked(true);
 		}
+		_pElite->button(SongAnalysis::ANY)->setChecked(true);
 		onFilterChanged();
 	});
 	pColumns[1]->addWidget(pButtonClear, pColumns[1]->rowCount(), 2, 1, -1, Qt::AlignRight);
@@ -834,6 +886,7 @@ void SongsWidget::onFilterChanged()
 	{
 		filter.contains[i] = _contains[i]->checkedId();
 	}
+	filter.elite = _pElite->checkedId();
 	filter.days = _pComboDays->currentData().toInt();
 	filter.kit = _pComboKit->currentIndex()>0 ? _pComboKit->currentText() : QString();
 	_pSongs->setFilter(filter);
@@ -937,6 +990,10 @@ void SongsWidget::updateCombos()
 	{
 		_contains[i]->button(filter.contains[i])->setChecked(true);
 	}
+	if (QAbstractButton* pButton = _pElite->button(filter.elite))
+	{
+		pButton->setChecked(true);
+	}
 	const int containsCount = filter.getContainsCount();
 	_pButtonContains->setText(containsCount>0 ? tr("Contains: %1").arg(containsCount) : tr("Contains"));
 	_pComboDays->setCurrentIndex(std::max(0, _pComboDays->findData(filter.days)));
@@ -966,7 +1023,7 @@ void SongsWidget::updateSongs()
 	int playCount = 0;
 	int playedCount = 0;
 	const QColor newColor = SongCards::getNewColor(palette());
-	const bool bContains = filter.getContainsCount()>0;
+	const bool bContains = filter.getContainsCount()>int(filter.elite!=SongAnalysis::ANY); // The track of the song has no number to display
 	QList<QTreeWidgetItem*> items;
 	for (const SongAnalysis::Song& song : songs)
 	{

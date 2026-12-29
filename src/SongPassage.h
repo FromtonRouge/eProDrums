@@ -64,8 +64,9 @@ public:
 	};
 	typedef std::vector<PatternNote> PatternBar;
 
+	/// @param track Also the one of the Elite Drums: open hi-hat, pedal, flams, two crashes
 	/// @param firstBar From 0
-	/// @param missed Notes written with another color
+	/// @param missed Notes written with another color, with the pads of the game
 	SongPassage(const SongChart& chart, const SongChart::Track& track, int firstBar, int lastBar, const Notes& missed=Notes());
 
 	/// Bars of 4/4 without a song. @param tempo Quarter notes per minute
@@ -79,7 +80,7 @@ public:
 	 */
 	static std::vector<Exercise> createExercises(const SongReport& report, int firstBar, int lastBar, QString* pError=nullptr);
 
-	/// The song is read again, with the notes of this difficulty. @return false if it is not possible
+	/// The song is read again, with the notes of this difficulty: the ones of the Elite Drums if the song has them. @return false if it is not possible
 	static bool readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError=nullptr);
 
 	/// "Bars 20 to 23 (Chorus 1)", the name of the part is only known for the hardest bars of the report
@@ -125,6 +126,7 @@ private:
 	{
 		double		position;		///< In units, from the beginning of the bar
 		QStringList	drums;			///< For LilyPond
+		QStringList	graces;			///< Drums of a flam: a small note before this one
 		bool		bAccent;
 
 		QString write(const QString& length) const;

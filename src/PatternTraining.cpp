@@ -229,7 +229,7 @@ std::vector<SongPassage::Exercise> PatternTraining::createExercises(const SongAn
 		{
 			continue;
 		}
-		const SongChart::Track& track = chart.getTrack(SongChart::PRO, place.difficulty);
+		const SongChart::Track& track = chart.getScoreTrack(SongChart::PRO, place.difficulty);
 		const int barCount = SongPassage::getBarCount(chart, track);
 		if (place.bar<0 || place.bar>=barCount)
 		{

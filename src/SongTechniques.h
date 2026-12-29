@@ -74,7 +74,7 @@ public:
 public:
 	SongTechniques() {_counts.fill(UNKNOWN);}
 
-	/// With the notes of the Expert difficulty
+	/// With the notes of the Expert difficulty. If the song has a track for the Elite Drums, the flams, the hi-hat and the force of the hits come from it
 	static SongTechniques compute(const SongChart& chart);
 
 	/// @return UNKNOWN, or how many times. The unit depends on the technique: see getText()
@@ -109,5 +109,7 @@ public:
 	static SongTechniques fromString(const QString& text);
 
 private:
+	static void readElite(const SongChart::Track& elite, quint32 resolution, SongTechniques& rResult);
+
 	std::array<int, COUNT> _counts;
 };

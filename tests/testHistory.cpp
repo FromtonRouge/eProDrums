@@ -20,7 +20,9 @@
 // ============================================================ 
 
 #include "SongHistory.h"
+#include "SongPassage.h"
 #include "SongReport.h"
+#include "SongScore.h"
 #include "Test.h"
 #include "YargScores.h"
 
@@ -177,8 +179,8 @@ TEST(patterns, "names of the patterns")
 	CHECK_EQUAL(SongPattern::toPosition(47.2), 48);
 }
 
-/// Only what SongChart needs. @param events Tick, then the bytes
-static QByteArray createMidi(std::vector<std::pair<int, QByteArray>> events)
+/// Only what SongChart needs. @param events Tick, then the bytes. @param elite Track of the Elite Drums, if it is not empty
+static QByteArray createMidi(std::vector<std::pair<int, QByteArray>> events, std::vector<std::pair<int, QByteArray>> elite={}, bool bDrums=true)
 {
 	const auto toNumber = [](quint32 value, int size)
 	{
@@ -205,10 +207,204 @@ static QByteArray createMidi(std::vector<std::pair<int, QByteArray>> events)
 		data += QByteArray("\x00\xFF\x2F\x00", 4);
 		return "MTrk"+toNumber(quint32(data.size()), 4)+data;
 	};
-	std::stable_sort(events.begin(), events.end(), [](const std::pair<int, QByteArray>& a, const std::pair<int, QByteArray>& b) {return a.first<b.first;});
+	const auto byTick = [](const std::pair<int, QByteArray>& a, const std::pair<int, QByteArray>& b) {return a.first<b.first;};
+	std::stable_sort(events.begin(), events.end(), byTick);
+	std::stable_sort(elite.begin(), elite.end(), byTick);
 	events.insert(events.begin(), {0, QByteArray("\xFF\x03\x0APART DRUMS", 13)});
-	return "MThd"+toNumber(6, 4)+toNumber(1, 2)+toNumber(2, 2)+toNumber(480, 2)
-		+toTrack({{0, QByteArray("\xFF\x51\x03\x07\xA1\x20", 6)}, {0, QByteArray("\xFF\x58\x04\x04\x02\x18\x08", 7)}})+toTrack(events);
+	elite.insert(elite.begin(), {0, QByteArray("\xFF\x03\x10PART ELITE_DRUMS", 19)});
+	return "MThd"+toNumber(6, 4)+toNumber(1, 2)+toNumber(1+bDrums+(elite.size()>1), 2)+toNumber(480, 2)
+		+toTrack({{0, QByteArray("\xFF\x51\x03\x07\xA1\x20", 6)}, {0, QByteArray("\xFF\x58\x04\x04\x02\x18\x08", 7)}})+(bDrums ? toTrack(events) : QByteArray())+(elite.size()>1 ? toTrack(elite) : QByteArray());
+}
+
+namespace
+{
+	typedef std::vector<std::pair<int, QByteArray>> MidiEvents;
+
+	void addMidiNote(MidiEvents& rEvents, int tick, int pitch, int length=60, int velocity=100)
+	{
+		const char on[] = {char(0x90), char(pitch), char(velocity)};
+		const char off[] = {char(0x80), char(pitch), 0};
+		rEvents.push_back({tick, QByteArray(on, 3)});
+		rEvents.push_back({tick+length, QByteArray(off, 3)});
+	}
+
+	/**
+	 * Four bars for the Elite Drums, in Expert: 72 is the pedal of the hi-hat, then the second pedal of the bass drum, the bass drum (74), the snare, the hi-hat, the left crash, the three toms, the ride and the right crash (82).
+	 */
+	MidiEvents createEliteEvents()
+	{
+		MidiEvents events;
+		const auto add = [&events](int tick, int pitch, int length=60, int velocity=100) {addMidiNote(events, tick, pitch, length, velocity);};
+
+		// Bar 1: the foot leaves the pedal for the two last eighth notes of the hi-hat. A ghost note and an accent on the snare
+		for (int i=0; i<8; ++i)
+		{
+			add(240*i, 76);
+		}
+		add(0, 72, 1440);
+		add(0, 74);
+		add(960, 74);
+		add(480, 75, 60, 1);
+		add(1440, 75, 60, 127);
+
+		// Bar 2: the foot closes the hi-hat without a stroke, a flam, the toms, two cymbals together, and a note of the hi-hat which can be open or closed
+		add(1920, 77);
+		add(1920, 74);
+		add(1920, 72, 1920);
+		add(2400, 75);
+		add(2400, 87);
+		add(2880, 78);
+		add(3000, 79);
+		add(3120, 80);
+		add(3240, 80);
+		add(3360, 81);
+		add(3360, 82);
+		add(3360, 74);
+		add(3600, 76);
+		add(3600, 88);
+
+		// Bar 3: the second pedal of the bass drum, a roll on the snare where the flam is an ordinary note, a splash, and a pedal which only closes the hi-hat
+		add(3840, 74);
+		add(3960, 73);
+		add(4320, 111, 480);
+		add(4320, 87);
+		for (int i=0; i<4; ++i)
+		{
+			add(4320+120*i, 75);
+		}
+		add(5280, 72, 60, 127);
+		add(5400, 76);
+		add(5520, 72, 200, 1);
+		add(5640, 76);
+
+		// Bar 4: disco
+		add(5760, 90, 1920);
+		return events;
+	}
+
+	const SongChart::Note* findNote(const SongChart::Track& track, quint32 tick, int pad)
+	{
+		for (const SongChart::Chord& chord : track.chords)
+		{
+			for (const SongChart::Note& note : chord.notes)
+			{
+				if (chord.tick==tick && note.pad==pad)
+				{
+					return &note;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	SongChart readMidi(const QByteArray& data)
+	{
+		const QTemporaryDir dir;
+		QFile file(dir.filePath("notes.mid"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(data);
+		file.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		return chart;
+	}
+}
+
+TEST(song, "track of the Elite Drums: the drums of a real kit")
+{
+	// The usual track: a note on each beat
+	MidiEvents drums;
+	for (int beat=0; beat<16; ++beat)
+	{
+		addMidiNote(drums, 480*beat, beat%2 ? 97 : 96);
+		addMidiNote(drums, 480*beat, 98);
+	}
+	const SongChart& chart = readMidi(createMidi(drums, createEliteEvents()));
+	const SongChart::Track& track = chart.getTrack(SongChart::ELITE, SongChart::EXPERT);
+	CHECK(track.bElite);
+	CHECK(chart.getEliteNoteCount()>0);
+	CHECK(chart.getTrack(SongChart::ELITE, SongChart::HARD).chords.empty());
+	CHECK(!chart.getTrack(SongChart::PRO, SongChart::EXPERT).bElite);
+	CHECK_EQUAL(chart.getTrack(SongChart::PRO, SongChart::EXPERT).getNoteCount(), 32);
+
+	// Hi-hat: closed while the note of the pedal lasts
+	const auto find = [&track](quint32 tick, int pad) {return findNote(track, tick, pad);};
+	for (int i=0; i<8; ++i)
+	{
+		const SongChart::Note* pNote = find(240*i, SongChart::ELITE_HI_HAT);
+		CHECK(pNote && pNote->bOpen==(i>=6) && !pNote->bAnyHiHat);
+	}
+	CHECK(find(3600, SongChart::ELITE_HI_HAT) && find(3600, SongChart::ELITE_HI_HAT)->bAnyHiHat && !find(3600, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(find(5400, SongChart::ELITE_HI_HAT) && find(5400, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(find(5640, SongChart::ELITE_HI_HAT) && !find(5640, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(find(0, SongChart::ELITE_HAT_PEDAL) && !find(0, SongChart::ELITE_HAT_PEDAL)->bOpen);
+	CHECK(find(5280, SongChart::ELITE_HAT_PEDAL) && find(5280, SongChart::ELITE_HAT_PEDAL)->bOpen && !find(5280, SongChart::ELITE_HAT_PEDAL)->bAccent);
+	CHECK(!find(5520, SongChart::ELITE_HAT_PEDAL));
+
+	// Force of the hits, flams and rolls
+	CHECK(find(480, SongChart::ELITE_SNARE) && find(480, SongChart::ELITE_SNARE)->bGhost);
+	CHECK(find(1440, SongChart::ELITE_SNARE) && find(1440, SongChart::ELITE_SNARE)->bAccent);
+	CHECK(find(2400, SongChart::ELITE_SNARE) && find(2400, SongChart::ELITE_SNARE)->bFlam && !find(2400, SongChart::ELITE_SNARE)->bTremolo);
+	CHECK(find(4320, SongChart::ELITE_SNARE) && !find(4320, SongChart::ELITE_SNARE)->bFlam && find(4320, SongChart::ELITE_SNARE)->bLaneStart);
+	CHECK(find(4680, SongChart::ELITE_SNARE) && find(4680, SongChart::ELITE_SNARE)->bTremolo && find(4680, SongChart::ELITE_SNARE)->bLaneEnd);
+	CHECK(!find(3960, SongChart::ELITE_KICK));
+	CHECK(findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS), 3960, SongChart::ELITE_KICK));
+	CHECK(!findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT, false, false), 0, SongChart::ELITE_KICK));
+	CHECK(findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT, false, false), 0, SongChart::ELITE_HAT_PEDAL));
+
+	// The score is written with it. The notes were missed on the pads of the game: a cymbal, a yellow pad of the four lanes which is the hi-hat, then the yellow tom of a flam
+	CHECK(chart.getScoreTrack(SongChart::PRO, SongChart::EXPERT).bElite);
+	CHECK(!chart.getScoreTrack(SongChart::FIVE_LANES, SongChart::EXPERT).bElite);
+	CHECK(!chart.getScoreTrack(SongChart::PRO, SongChart::HARD).bElite);
+	const QString text = SongPassage(chart, track, 0, 3, {{0.5, SongChart::YELLOW_CYMBAL}, {1.5, SongChart::YELLOW}, {2.5, SongChart::YELLOW}}).getText("", "", 100);
+	const QString orange = "\\tweak color \"#f07800\" ";
+	CHECK(text.contains("hhc8 hhc8 <"+orange+"hhc \\ghost sn>8 hhc8 hhc8 hhc8 <"+orange+"hho sn>8-> hho8 |"));
+	CHECK(text.contains("cymca4 \\acciaccatura sn8 "+orange+"sn4 tomh16 tomml16 tomfl16 tomfl16 <cymr cymc>8 hh8 |"));
+	CHECK(text.contains("sn16 sn16 sn16 sn16"));
+	CHECK(text.contains("hho8 hhc16"));
+	CHECK(text.contains("<bd hhp>4"));
+	CHECK(text.contains("<hhp\\open>"));
+	CHECK_EQUAL(int(text.count("hhp")), 2);		// Not when the foot closes the hi-hat under the stick
+	CHECK_EQUAL(int(text.count("acciaccatura")), 1);
+
+	// The score of the whole song has the name of this track, with the difficulty of the player
+	const QTemporaryDir dir;
+	QFile file(dir.filePath("notes.mid"));
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write(createMidi(drums, createEliteEvents()));
+	file.close();
+	SongReport report;
+	report.bDetailed = true;
+	report.songPath = dir.path();
+	report.mode = SongChart::PRO;
+	report.bKicks = true;
+	report.result.instrument = 21;
+	report.result.difficulty = SongChart::EXPERT;
+	const std::vector<SongPassage::Exercise>& exercises = SongScore::createExercises(report);
+	CHECK_EQUAL(int(exercises.size()), 1);
+	CHECK(!exercises.empty() && exercises[0].name=="Full score (Elite Drums Expert)" && exercises[0].text.contains("cymca4 \\acciaccatura sn8 sn4"));
+
+	// What it tells about the song, without any guess
+	const SongTechniques techniques = SongTechniques::compute(chart);
+	CHECK_EQUAL(techniques.get(SongTechniques::DYNAMICS), 2);
+	CHECK_EQUAL(techniques.get(SongTechniques::FLAMS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::HI_HAT_OPENINGS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::SNARE_ROLLS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::DOUBLE_PEDAL), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::DISCO), 4);
+
+	// Without the usual track: the song is still analyzed, with nearly the pads of the game
+	const SongChart& alone = readMidi(createMidi({}, createEliteEvents(), false));
+	CHECK(alone.getTrack(SongChart::PRO, SongChart::EXPERT).chords.empty());
+	const SongChart::Track& pro = SongChart::toPro(alone.getTrack(SongChart::ELITE, SongChart::EXPERT));
+	CHECK(!pro.bElite);
+	CHECK(findNote(pro, 1920, SongChart::GREEN_CYMBAL) && findNote(pro, 1920, SongChart::KICK));
+	CHECK(findNote(pro, 3360, SongChart::BLUE_CYMBAL) && findNote(pro, 3360, SongChart::GREEN_CYMBAL));
+	CHECK(findNote(pro, 3000, SongChart::BLUE) && findNote(pro, 240, SongChart::YELLOW_CYMBAL));
+	CHECK(std::none_of(pro.chords.begin(), pro.chords.end(), [](const SongChart::Chord& chord) {return chord.tick==5280 || chord.notes.empty();}));
+	const SongTechniques aloneTechniques = SongTechniques::compute(alone);
+	CHECK_EQUAL(aloneTechniques.get(SongTechniques::FLAMS), 1);
+	CHECK(aloneTechniques.get(SongTechniques::READING)>0);
 }
 
 TEST(patterns, "techniques of a song: hands")
@@ -657,6 +853,43 @@ TEST(history, "one name for each style, and songs without drums")
 	}
 	const std::map<std::string, int> expected = {{"Pop Rock", 4}, {"Metal", 1}, {"Nu Metal", 3}, {"???", 1}};
 	CHECK(counts==expected);
+}
+
+TEST(history, "songs with a track for the Elite Drums")
+{
+	const QTemporaryDir dir;
+	const QString edition = dir.filePath("yarg/release");
+	const Scores scores(edition, true);
+	setSongFolder(edition, dir.filePath("songs"));
+	for (int i=0; i<3; ++i)
+	{
+		// The usual track only, the two tracks, then the Elite Drums only
+		const QDir song(dir.filePath(QString("songs/%1").arg(i)));
+		CHECK(song.mkpath("."));
+		MidiEvents drums;
+		addMidiNote(drums, 480*(i+1), 96);
+		QFile notes(song.filePath("notes.mid"));
+		CHECK(notes.open(QIODevice::WriteOnly));
+		notes.write(createMidi(drums, i>0 ? createEliteEvents() : MidiEvents(), i<2));
+		QFile ini(song.filePath("song.ini"));
+		CHECK(ini.open(QIODevice::WriteOnly));
+		ini.write(QString("[song]\nname = Song %1\nartist = Someone\ndiff_drums = 2\n").arg(i).toUtf8());
+	}
+	const auto check = [&]()
+	{
+		const SongHistory::Data& data = SongHistory::read(dir.filePath("songs.db"), {edition});
+		CHECK_EQUAL(int(data.songs.size()), 3);
+		for (const auto& song : data.songs)
+		{
+			const bool bElite = song.second.title!="Song 0";
+			CHECK_EQUAL(song.second.eliteNotes>0, bElite);
+			CHECK(song.second.hasNotes());
+			CHECK_EQUAL(song.second.techniques.get(SongTechniques::FLAMS), bElite ? 1 : 0);
+			CHECK_EQUAL(song.second.beats.rows.empty(), false);
+		}
+	};
+	check();
+	check(); // From the database
 }
 
 TEST(history, "nothing is forgotten when a file can not be read")

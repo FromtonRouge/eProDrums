@@ -1906,6 +1906,11 @@ namespace
 			set(SongTechniques::READING, 40+drums*18+index*11%30);
 			++index;
 		}
+		// Some songs also have a track for the Elite Drums
+		for (const char* szTitle : {"Paper Engines", "Falling Upstairs", "Winter Radio"})
+		{
+			history.data.songs[szTitle].eliteNotes = 1200;
+		}
 		return history.data;
 	}
 

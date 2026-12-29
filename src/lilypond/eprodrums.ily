@@ -186,6 +186,22 @@ ghost = #(define-music-function (music) (ly:music?)
            ((or (memq drum '(closedhihat pedalhihat)) (string=? sign "stopped")) 'closed)
            (else #f))))
 
+%% A ghost note of the hi-hat: the parentheses are around the note, not around the sign that the notation gives to it. The parentheses written around a sign are kept.
+%% Also for the legend
+#(define (epd-parentheses-engraver context)
+   (make-engraver
+    (acknowledgers
+     ((parentheses-interface engraver grob source)
+      (let ((elements (ly:grob-object grob 'elements)))
+        (if (and (ly:grob-array? elements)
+                 (any (lambda (element)
+                        (let ((event (ly:grob-property element 'cause)))
+                          (and (grob::has-interface element 'script-interface)
+                               (ly:stream-event? event)
+                               (ly:in-event-class? event 'note-event))))
+                      (ly:grob-array->list elements)))
+            (ly:grob-suicide! grob)))))))
+
 #(define (epd-engraver context)
    (let ((first #t)
          (hihat-state 'closed) ; Before this moment
@@ -294,6 +310,7 @@ ghost = #(define-music-function (music) (ly:music?)
   \context {
     \Score
     \consists #epd-engraver
+    \consists #epd-parentheses-engraver
     timeSignatureSettings = #epd-time-settings
     \override StemTremolo.slope = #0.5
     \override StemTremolo.beam-width = #1.5
@@ -379,6 +396,7 @@ ghost = #(define-music-function (music) (ly:music?)
                  \context {
                    \Score
                    \remove #epd-engraver
+                   \remove "Bar_number_engraver" % A long legend has two lines
                  }
                }
              }

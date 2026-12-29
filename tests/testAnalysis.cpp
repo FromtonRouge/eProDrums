@@ -440,6 +440,17 @@ TEST(patterns, "songs without drums and spelling of the styles")
 	CHECK_EQUAL(find(SongAnalysis::NOT_PLAYED, SongAnalysis::WITHOUT_DRUMS), std::string("C D"));
 	CHECK_EQUAL(find(SongAnalysis::ALL, -1, QString(), {"A", "D"}), std::string("A D")); // In a setlist
 	CHECK_EQUAL(find(SongAnalysis::ALL, -1, "pop-rock"), std::string("B A"));
+
+	// The songs which have a track for the Elite Drums
+	history.data.songs["A"].eliteNotes = 800;
+	SongAnalysis::Filter filter = getFilter();
+	filter.kind = SongAnalysis::ALL;
+	CHECK_EQUAL(filter.getContainsCount(), 0);
+	filter.elite = SongAnalysis::WITH;
+	CHECK_EQUAL(filter.getContainsCount(), 1);
+	CHECK_EQUAL(getTitles(SongAnalysis::getSongs(history.data, filter)), std::string("A"));
+	filter.elite = SongAnalysis::WITHOUT;
+	CHECK_EQUAL(getTitles(SongAnalysis::getSongs(history.data, filter)), std::string("B E"));
 }
 
 TEST(patterns, "songs with or without a technique")

@@ -265,10 +265,54 @@ namespace
 	}
 }
 
+/**
+ * The track of the Elite Drums has the drums of a real kit: its author has written the flams, the open hi-hat and the force of the hits. Nothing to guess.
+ */
+void SongTechniques::readElite(const SongChart::Track& elite, quint32 resolution, SongTechniques& rResult)
+{
+	int dynamics = 0;
+	int flams = 0;
+	int openings = 0;
+	int rolls = 0;
+	bool bPreviousOpen = true;
+	quint32 previous = 0;
+	for (const SongChart::Chord& chord : elite.chords)
+	{
+		if (chord.bFreeEnding)
+		{
+			continue;
+		}
+		bool bFlam = false;
+		for (const SongChart::Note& note : chord.notes)
+		{
+			dynamics += note.bGhost || note.bAccent;
+			bFlam = bFlam || note.bFlam;
+			rolls += note.pad==SongChart::ELITE_SNARE && note.bTremolo && note.bLaneStart;
+			if (note.pad==SongChart::ELITE_HI_HAT)
+			{
+				// From closed to open, in the same rhythm. The drummer chooses for some notes: they change nothing
+				openings += note.bOpen && !bPreviousOpen && chord.tick-previous<=2*resolution;
+				bPreviousOpen = note.bAnyHiHat ? bPreviousOpen : note.bOpen;
+				previous = chord.tick;
+			}
+		}
+		flams += bFlam;
+	}
+	rResult._counts[DYNAMICS] = dynamics;
+	rResult._counts[FLAMS] = flams;
+	rResult._counts[HI_HAT_OPENINGS] = openings;
+	rResult._counts[SNARE_ROLLS] = std::max(rResult._counts[SNARE_ROLLS], rolls);
+}
+
 SongTechniques SongTechniques::compute(const SongChart& chart)
 {
 	SongTechniques result;
-	const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+	const SongChart::Track& elite = chart.getTrack(SongChart::ELITE, SongChart::EXPERT);
+	SongChart::Track track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+	if (track.chords.empty())
+	{
+		track = SongChart::toPro(elite); // A song for the Elite Drums only: nearly the same notes
+	}
 	std::vector<const SongChart::Chord*> chords;
 	for (const SongChart::Chord& chord : track.chords)
 	{
@@ -376,6 +420,11 @@ SongTechniques SongTechniques::compute(const SongChart& chart)
 		result._counts[OTHER_METERS] += std::abs(double(measure.end)-measure.start-4.*resolution)>resolution/10.;
 	}
 	result._counts[READING] = countReading(beats);
+	if (!elite.chords.empty())
+	{
+		readElite(elite, resolution, result);
+		result._counts[DOUBLE_PEDAL] = std::max(result._counts[DOUBLE_PEDAL], chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS).getNoteCount()-elite.getNoteCount());
+	}
 	return result;
 }
 
@@ -453,12 +502,12 @@ QString SongTechniques::getToolTip(int technique)
 		case FILLS: return tr("Short parts on the snare and the toms. They are not marked in the songs: eProDrums finds them with the notes");
 		case SNARE_ROLLS: return tr("The special lanes of the snare in YARG: double strokes or buzz rolls, the extra hits are free");
 		case FAST_SNARE: return tr("4 fast hits or more on the snare, or 3 very fast ones, outside the lanes: each one counts");
-		case FLAMS: return tr("The snare and the first tom at the same time: the usual way to write a flam. Not when the other hand plays the rhythm on the toms");
+		case FLAMS: return tr("The snare and the first tom at the same time: the usual way to write a flam. Not when the other hand plays the rhythm on the toms.\nWith a track for the Elite Drums: the flams written by its author");
 		case TOM_GROOVES: return tr("At least 8 beats on the toms");
 		case FAST_CYMBALS: return tr("Long parts with fast notes on the hi-hat or on the ride, with one hand");
-		case DYNAMICS: return tr("Only the songs which have them: a few authors write them");
+		case DYNAMICS: return tr("Only the songs which have them: a few authors write them. The tracks for the Elite Drums always have them");
 		case SOLOS: return tr("Only the ones marked by the author of the song");
-		case HI_HAT_OPENINGS: return tr("Probable ones: when the drummer on the screen opens the hi-hat. Not known in all the songs");
+		case HI_HAT_OPENINGS: return tr("Probable ones: when the drummer on the screen opens the hi-hat. Not known in all the songs.\nWith a track for the Elite Drums: the real ones");
 		case DISCO: return tr("The hi-hat in sixteenth notes with the two hands: only the parts marked as disco by the author of the song");
 		case FAST_KICK: return tr("Two fast notes of the bass drum or more, in Expert");
 		case DOUBLE_PEDAL: return tr("The songs with an Expert+ mode. In Expert, they are still played with one pedal");

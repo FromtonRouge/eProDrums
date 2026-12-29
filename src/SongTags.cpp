@@ -32,7 +32,7 @@
 
 namespace
 {
-	const int SIZE = 22;
+	const int SIZE = SongTags::ICON_SIZE;
 	const int SMALL_SIZE = 20;
 	const int SMALL_WIDTH = 220;	// Of the area
 	const int MIN_COUNT = 3;		// Displayed even if the text is a little cut
@@ -41,8 +41,21 @@ namespace
 	const int NUMBER_SPACE = 5;
 	const int COLUMN_SPACE = 14;
 	const int LINE_SPACE = 4;
+	const int ELITE_SPACE = 8;		// After the title
+	const int ELITE_PADDING = 5;
 
 	QString tr(const char* szText) {return QCoreApplication::translate("SongTags", szText);}
+
+	QFont getEliteFont(QFont font)
+	{
+		const double RATIO = 0.74;
+		font.setBold(true);
+		font.pixelSize()>0 ? font.setPixelSize(qRound(RATIO*font.pixelSize())) : font.setPointSizeF(RATIO*font.pointSizeF());
+		font.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
+		return font;
+	}
+
+	QString getEliteText() {return tr("ELITE");}
 
 	/// An icon is a drawing: it is slow to make for each line of a list
 	void drawIcon(QPainter& rPainter, const QRect& rect, int technique)
@@ -104,6 +117,40 @@ QString SongTags::getToolTip(const SongTechniques& techniques, int technique, bo
 {
 	const QString text = techniques.getText(technique);
 	return QString("%1%2\n%3").arg(text.left(1).toUpper(), text.mid(1), bActive ? tr("Click to see the other songs again") : tr("Click to see only the songs with this icon"));
+}
+
+QSize SongTags::getEliteSize(const QFont& font)
+{
+	const QFontMetrics metrics(getEliteFont(font));
+	return QSize(metrics.horizontalAdvance(getEliteText())+2*ELITE_PADDING, metrics.height()+2);
+}
+
+int SongTags::getEliteWidth(const QFont& font) {return getEliteSize(font).width()+ELITE_SPACE;}
+
+QRect SongTags::getEliteRect(const QRect& line, int titleWidth, const QFont& font)
+{
+	const QSize size = getEliteSize(font);
+	return QRect(QPoint(line.left()+titleWidth+ELITE_SPACE, line.top()+(line.height()-size.height()+1)/2), size);
+}
+
+void SongTags::drawElite(QPainter& rPainter, const QRect& rect, const QFont& font, const QColor& color)
+{
+	QColor fill = color;
+	fill.setAlphaF(0.66f);
+	rPainter.save();
+	rPainter.setRenderHint(QPainter::Antialiasing);
+	rPainter.setPen(Qt::NoPen);
+	rPainter.setBrush(fill);
+	rPainter.drawRoundedRect(rect, 3, 3);
+	rPainter.setFont(getEliteFont(font));
+	rPainter.setPen(color.lightness()<128 ? Qt::white : Qt::black); // The color behind the title can be transparent in some styles
+	rPainter.drawText(rect, Qt::AlignCenter, getEliteText());
+	rPainter.restore();
+}
+
+QString SongTags::getEliteToolTip()
+{
+	return tr("Track for the Elite Drums\nThe scores of this song have the drums of a real kit: open hi-hat, flams, ghost notes, two crashes");
 }
 
 SongTagIcon::SongTagIcon(int technique, QWidget* pParent):QWidget(pParent),

@@ -76,6 +76,7 @@ public:
 		double		length = 0;	///< In s, time of the last note
 		SongBeats	beats;		///< Its patterns, without any missed note. Empty if they can not be read
 		SongTechniques	techniques;	///< Fills, rolls, double pedal...
+		int			eliteNotes = 0;	///< Notes of its track for the Elite Drums in Expert, 0 without this track
 
 		QString getName() const {return artist.isEmpty() ? title : title+" - "+artist;}
 

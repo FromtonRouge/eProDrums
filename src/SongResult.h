@@ -91,6 +91,7 @@ struct SongResult
 	int			score;
 	int			stars;			///< As in YARG: 1 to 5, 6 for the gold ones
 	int			instrument;		///< As in YARG, -1 if it is not known
+	static const int ELITE_DRUMS = 23;	///< Value of instrument
 	int			difficulty;		///< As in YARG, -1 if it is not known
 	double		speed;			///< 1 for the normal speed
 	bool		bFullCombo;

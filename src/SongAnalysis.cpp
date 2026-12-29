@@ -331,6 +331,7 @@ namespace
 			&& (filter.drums<0 || (filter.drums==SongAnalysis::WITHOUT_DRUMS ? !song.hasNotes() : song.drums==filter.drums))
 			&& (filter.tempo<0 || SongAnalysis::getTempoGroup(song.tempo)==filter.tempo)
 			&& (filter.length<0 || SongAnalysis::getLengthGroup(song.length)==filter.length)
+			&& (filter.elite==SongAnalysis::ANY || (filter.elite==SongAnalysis::WITHOUT)==(song.eliteNotes<=0))
 			&& std::all_of(words.begin(), words.end(), [&text](const QString& word) {return text.contains(word);});
 	}
 

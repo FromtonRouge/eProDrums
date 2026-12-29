@@ -276,11 +276,11 @@ public:
 			}
 			position += size;
 		}
-		if (!bFound)
+		if (!bFound && !_bElite)
 		{
 			rError = tr("it has no track PART DRUMS");
 		}
-		return bFound;
+		return bFound || _bElite;
 	}
 
 private:
@@ -301,6 +301,7 @@ private:
 		int status = 0;
 		QString name;
 		bool bDrums = false;
+		bool bElite = false;
 		bool bDynamics = false;
 		bool bToms = false;
 		std::map<int, std::pair<quint32, int>> notes; // Pitch and channel: start and velocity
@@ -356,6 +357,8 @@ private:
 					name = QString::fromLatin1(data).trimmed();
 					bDrums = !rbFound && (name=="PART DRUMS" || name=="PART DRUM");
 					rbFound = rbFound || bDrums;
+					bElite = !_bElite && name=="PART ELITE_DRUMS";
+					_bElite = _bElite || bElite;
 				}
 				else if (type==0x51 && bTempo && length==3)
 				{
@@ -393,7 +396,7 @@ private:
 				const int type = status&0xF0;
 				const int pitch = get8(position++);
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
-				if (!bDrums || (type!=0x80 && type!=0x90))
+				if ((!bDrums && !bElite) || (type!=0x80 && type!=0x90))
 				{
 					continue;
 				}
@@ -405,6 +408,11 @@ private:
 					{
 						notes[key] = {quint32(tick), velocity};
 					}
+				}
+				else if (it!=notes.end() && bElite)
+				{
+					addEliteNote(pitch, it->second.first, quint32(tick), it->second.second);
+					notes.erase(it);
 				}
 				else if (it!=notes.end())
 				{
@@ -498,9 +506,47 @@ private:
 		}
 	}
 
+	/// Track of the Elite Drums, as in YARG: 24 notes for each difficulty, from the pedal of the hi-hat. The force of the hits is always written
+	void addEliteNote(int pitch, quint32 tick, quint32 end, int velocity)
+	{
+		const int GROUP = 24;
+		const int PADS[] = {ELITE_HAT_PEDAL, ELITE_KICK, ELITE_KICK, ELITE_SNARE, ELITE_HI_HAT, ELITE_LEFT_CRASH, ELITE_TOM_1, ELITE_TOM_2, ELITE_TOM_3, ELITE_RIDE, ELITE_RIGHT_CRASH}; // The second one is the second pedal
+		const int SECOND_PEDAL = 1;
+		const int FLAM = 15;
+		const int ANY_HI_HAT = 16;
+		const int DISCO = 18;
+		const int FIRST_LANE = 108;
+		const int LANES[] = {ELITE_HAT_PEDAL, -1, ELITE_KICK, ELITE_SNARE, ELITE_HI_HAT, ELITE_LEFT_CRASH, ELITE_TOM_1, ELITE_TOM_2, ELITE_TOM_3, ELITE_RIDE, ELITE_RIGHT_CRASH};
+		const int FILL = 120;
+		const int ACCENT = 127;
+		const int GHOST = 1;
+		if (pitch<GROUP*DIFFICULTY_COUNT)
+		{
+			EliteTrack& rTrack = _rChart._elite[pitch/GROUP];
+			const int index = pitch%GROUP;
+			if (index<int(std::size(PADS)))
+			{
+				rTrack.notes.push_back({tick, end, PADS[index], index==SECOND_PEDAL, velocity==ACCENT, velocity==GHOST});
+			}
+			else if (index==FLAM || index==ANY_HI_HAT || index==DISCO)
+			{
+				(index==FLAM ? rTrack.flams : index==ANY_HI_HAT ? rTrack.anyHiHat : rTrack.disco).push_back({tick, end});
+			}
+		}
+		else if (pitch>=FIRST_LANE && pitch<FIRST_LANE+int(std::size(LANES)) && LANES[pitch-FIRST_LANE]>=0)
+		{
+			_rChart._eliteLanes.push_back({tick, end, LANES[pitch-FIRST_LANE]});
+		}
+		else if (pitch==FILL)
+		{
+			_rChart._eliteFills.push_back({tick, end});
+		}
+	}
+
 	SongChart&			_rChart;
 	const QByteArray&	_data;
 	bool				_bGreen = false;
+	bool				_bElite = false;	///< The track of the Elite Drums is found
 };
 
 /**
@@ -965,6 +1011,16 @@ void SongChart::finish()
 		}
 	}
 
+	for (EliteTrack& rTrack : _elite)
+	{
+		std::stable_sort(rTrack.notes.begin(), rTrack.notes.end(), byTick);
+	}
+	_eliteFills.erase(std::remove_if(_eliteFills.begin(), _eliteFills.end(), [&endings](const Hints::Part& fill)
+	{
+		return std::none_of(endings.begin(), endings.end(), [&fill](const auto& ending) {return fill.start>=ending.first && fill.start<=ending.second;});
+	}), _eliteFills.end());
+	_hints.disco = _elite[DIFFICULTY_COUNT-1].disco;
+
 	std::sort(_hints.hiHatHits.begin(), _hints.hiHatHits.end());
 	const std::vector<Flip>& flips = _tracks[DIFFICULTY_COUNT-1].flips;
 	for (size_t i=0; i<flips.size(); ++i)
@@ -1050,6 +1106,10 @@ double SongChart::getTempo(quint32 tick) const
 
 SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivators, bool bKicks) const
 {
+	if (mode==ELITE)
+	{
+		return getEliteTrack(difficulty, bKicks);
+	}
 	Track track;
 	track.bFiveLanes = mode==FIVE_LANES;
 	const int index = std::min(difficulty, int(EXPERT))-EASY;
@@ -1269,5 +1329,148 @@ SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivat
 	}
 	const auto end = std::lower_bound(track.chords.begin(), track.chords.end(), _endingEnd, [](const Chord& chord, quint32 tick) {return chord.tick<tick;});
 	track.lastFree = int(end-track.chords.begin())-1;
+	return track;
+}
+
+SongChart::Track SongChart::getEliteTrack(int difficulty, bool bKicks) const
+{
+	Track track;
+	track.bElite = true;
+	const int index = std::min(difficulty, int(EXPERT))-EASY;
+	if (index<0 || difficulty>EXPERT_PLUS)
+	{
+		return track;
+	}
+	const EliteTrack& raw = _elite[index];
+
+	// A mark does not have its last tick, and it also takes a note which is a little before it, as in YARG
+	const auto countMarks = [this](const std::vector<Hints::Part>& parts, quint32 tick)
+	{
+		return std::count_if(parts.begin(), parts.end(), [&](const Hints::Part& part)
+		{
+			return tick>=(part.start>=_snap ? part.start-_snap : part.start) && (tick<part.end || tick==part.start);
+		});
+	};
+	std::vector<Hints::Part> closed; // The foot is on the pedal
+	for (const EliteNote& note : raw.notes)
+	{
+		if (note.pad==ELITE_HAT_PEDAL)
+		{
+			closed.push_back({note.tick, note.end});
+		}
+	}
+
+	for (const EliteNote& rawNote : raw.notes)
+	{
+		const bool bPedal = rawNote.pad==ELITE_HAT_PEDAL;
+		if ((rawNote.bPlus && difficulty!=EXPERT_PLUS) || (bPedal && rawNote.bGhost) || (!bKicks && rawNote.pad==ELITE_KICK))
+		{
+			continue;
+		}
+		if (track.chords.empty() || track.chords.back().tick!=rawNote.tick)
+		{
+			Chord chord;
+			chord.tick = rawNote.tick;
+			chord.time = toTime(chord.tick);
+			chord.bFreeEnding = std::any_of(_eliteFills.begin(), _eliteFills.end(), [&chord](const Hints::Part& fill) {return chord.tick>=fill.start && chord.tick<=fill.end;});
+			track.chords.push_back(chord);
+		}
+		Chord& rChord = track.chords.back();
+		if (std::any_of(rChord.notes.begin(), rChord.notes.end(), [&rawNote](const Note& note) {return note.pad==rawNote.pad;}))
+		{
+			continue; // The two pedals of the bass drum at the same time: one note
+		}
+		Note note;
+		note.pad = rawNote.pad;
+		if (bPedal)
+		{
+			note.bOpen = rawNote.bAccent;
+		}
+		else
+		{
+			note.bAccent = rawNote.bAccent;
+			note.bGhost = rawNote.bGhost;
+		}
+		if (rawNote.pad==ELITE_HI_HAT)
+		{
+			note.bAnyHiHat = countMarks(raw.anyHiHat, rawNote.tick)>0;
+			note.bOpen = !note.bAnyHiHat && std::none_of(closed.begin(), closed.end(), [&rawNote](const Hints::Part& part) {return rawNote.tick>=part.start && rawNote.tick<part.end;});
+		}
+		note.bFlam = !bPedal && rawNote.pad!=ELITE_KICK && countMarks(raw.flams, rawNote.tick)%2==1; // A second mark removes the flam
+		rChord.notes.push_back(note);
+	}
+
+	// Rolls: a flam is an ordinary note in the roll of its pad
+	for (const Phrase& lane : _eliteLanes)
+	{
+		std::vector<Note*> notes;
+		for (Chord& rChord : track.chords)
+		{
+			for (Note& rNote : rChord.notes)
+			{
+				if (rNote.pad==lane.type && rChord.tick>=lane.tick && rChord.tick<=lane.end)
+				{
+					notes.push_back(&rNote);
+				}
+			}
+		}
+		if (notes.empty())
+		{
+			continue;
+		}
+		const bool bKick = lane.type==ELITE_KICK;
+		for (Note* pNote : notes)
+		{
+			(bKick ? pNote->bKickLane : pNote->bTremolo) = true;
+			pNote->bFlam = false;
+		}
+		(bKick ? notes.front()->bKickLaneStart : notes.front()->bLaneStart) = true;
+		(bKick ? notes.back()->bKickLaneEnd : notes.back()->bLaneEnd) = true;
+	}
+	const auto end = std::lower_bound(track.chords.begin(), track.chords.end(), _endingEnd, [](const Chord& chord, quint32 tick) {return chord.tick<tick;});
+	track.lastFree = int(end-track.chords.begin())-1;
+	return track;
+}
+
+SongChart::Track SongChart::getScoreTrack(Mode mode, int difficulty, bool bKicks) const
+{
+	if (mode!=FIVE_LANES)
+	{
+		const Track& elite = getTrack(ELITE, difficulty, false, bKicks);
+		if (!elite.chords.empty())
+		{
+			return elite;
+		}
+	}
+	return getTrack(mode, difficulty, false, bKicks);
+}
+
+SongChart::Track SongChart::toPro(const Track& elite)
+{
+	const int PADS[] = {KICK, RED, YELLOW_CYMBAL, GREEN_CYMBAL, YELLOW, BLUE, GREEN, BLUE_CYMBAL, GREEN_CYMBAL};
+	Track track = elite;
+	track.bElite = false;
+	for (Chord& rChord : track.chords)
+	{
+		const bool bRightCrash = std::any_of(rChord.notes.begin(), rChord.notes.end(), [](const Note& note) {return note.pad==ELITE_RIGHT_CRASH;});
+		std::vector<Note> notes;
+		for (Note note : rChord.notes)
+		{
+			if (note.pad<0 || note.pad>=int(std::size(PADS)))
+			{
+				continue; // The pedal of the hi-hat is not played
+			}
+			note.pad = note.pad==ELITE_LEFT_CRASH && bRightCrash ? int(YELLOW_CYMBAL) : PADS[note.pad]; // The two crashes together are on two pads
+			note.bFlam = false;
+			note.bOpen = false;
+			note.bAnyHiHat = false;
+			if (std::none_of(notes.begin(), notes.end(), [&note](const Note& other) {return other.pad==note.pad;}))
+			{
+				notes.push_back(note);
+			}
+		}
+		rChord.notes = notes;
+	}
+	track.chords.erase(std::remove_if(track.chords.begin(), track.chords.end(), [](const Chord& chord) {return chord.notes.empty();}), track.chords.end());
 	return track;
 }

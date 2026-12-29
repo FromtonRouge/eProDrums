@@ -35,6 +35,8 @@ class QPainter;
  */
 namespace SongTags
 {
+	const int ICON_SIZE = 22;	///< In the lists, and in front of the name of a technique
+
 	QIcon getIcon(int technique);
 
 	/// Icons on the right of an area
@@ -63,6 +65,20 @@ namespace SongTags
 
 	/// "Snare rolls: 12"
 	QString getToolTip(const SongTechniques& techniques, int technique, bool bActive);
+
+	/// Mark "ELITE" after the title of a song which has a track for the Elite Drums. @param font The one of the list
+	QSize getEliteSize(const QFont& font);
+
+	/// Room that the mark takes after the title
+	int getEliteWidth(const QFont& font);
+
+	/// @param line Where the title is written. @param titleWidth Of the text which is drawn
+	QRect getEliteRect(const QRect& line, int titleWidth, const QFont& font);
+
+	/// @param color The one of the title
+	void drawElite(QPainter& rPainter, const QRect& rect, const QFont& font, const QColor& color);
+
+	QString getEliteToolTip();
 }
 
 /**

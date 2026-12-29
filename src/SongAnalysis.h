@@ -70,12 +70,14 @@ namespace SongAnalysis
 		int			tempo = -1;		///< See getTempoGroup()
 		int			length = -1;	///< See getLengthGroup()
 		std::array<int, SongTechniques::COUNT>	contains = {};	///< See Contains. The songs where it is not known are only in ANY
+		int			elite = ANY;	///< ANY, WITH or WITHOUT: the songs which have a track for the Elite Drums
 		int			days = 0;		///< 0 for all the plays
 		QString		kit;			///< Empty for all the drum kits
 		QStringList	songIds;		///< Empty for all the songs
 		QDate		today = QDate::currentDate();
 
-		int getContainsCount() const {return int(contains.size()-size_t(std::count(contains.begin(), contains.end(), int(ANY))));}
+		/// Choices made in the box Contains
+		int getContainsCount() const {return int(contains.size()-size_t(std::count(contains.begin(), contains.end(), int(ANY))))+(elite!=ANY);}
 	};
 
 	typedef std::vector<const SongHistory::Play*> Plays;
