@@ -49,7 +49,7 @@ public:
 
 		// Feet and hi-hat
 		HI_HAT_OPENINGS,	///< Probable ones: from the drummer on the screen
-		DISCO,				///< Beats
+		DISCO,				///< Beats of the marked parts
 		FAST_KICK,			///< Pairs of fast notes in Expert, with one foot
 		DOUBLE_PEDAL,		///< Notes which are only in Expert+
 

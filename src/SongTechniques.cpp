@@ -44,7 +44,6 @@ namespace
 	const int MIN_CYMBAL_HITS = 8;
 	const int MIN_FILL_HITS = 3;			// In a beat
 	const int LONG_PART = 8;				// Beats: it is a groove, not a fill any more
-	const int MIN_DISCO_BEATS = 4;
 	const int READING_BARS = 4;				// The eyes know what was in the last bars
 
 	struct Beat
@@ -69,9 +68,6 @@ namespace
 			}
 			return int(positions.size());
 		}
-
-		bool has(int position, int pad) const {return std::find(notes.begin(), notes.end(), SongPattern::Note{position, pad})!=notes.end();}
-		bool hasCymbal(int position) const {return std::any_of(notes.begin(), notes.end(), [position](const SongPattern::Note& note) {return note.position==position && SongPattern::isCymbal(note.pad);});}
 	};
 
 	std::vector<Beat> getBeats(const SongChart& chart, const std::vector<const SongChart::Chord*>& chords)
@@ -182,33 +178,13 @@ namespace
 		return count;
 	}
 
-	/// The bass drum on each beat, and the open hi-hat between them. Or the two hands on the hi-hat: these parts are marked in the songs
-	int countDisco(const std::vector<Beat>& beats, const SongChart::Hints& hints, quint32 resolution)
+	/// Only the parts which are marked by the author: the same rhythm without this mark is usually something else
+	int countDisco(const std::vector<Beat>& beats, const SongChart::Hints& hints)
 	{
-		const auto isIn = [](const std::vector<SongChart::Hints::Part>& parts, quint32 tick, quint32 margin)
+		return int(std::count_if(beats.begin(), beats.end(), [&hints](const Beat& beat)
 		{
-			return std::any_of(parts.begin(), parts.end(), [&](const SongChart::Hints::Part& part) {return tick+margin>=part.start && tick+margin<part.end;});
-		};
-		const int HALF = SongPattern::BEAT/2;
-		std::vector<bool> selected;
-		std::vector<bool> marked;
-		for (const Beat& beat : beats)
-		{
-			marked.push_back(isIn(hints.disco, beat.tick, 0));
-			const bool bOpen = beat.has(HALF, SongChart::BLUE_CYMBAL) && !beat.has(0, SongChart::BLUE_CYMBAL);
-			const bool bAlone = beat.has(HALF, SongChart::YELLOW_CYMBAL) && !beat.hasCymbal(0) && !beat.hasCymbal(HALF/2) && !beat.hasCymbal(HALF+HALF/2);
-			const bool bHint = beat.has(HALF, SongChart::YELLOW_CYMBAL) && isIn(hints.hiHatOpen, beat.tick+resolution/2, resolution/32) && !isIn(hints.hiHatOpen, beat.tick, resolution/32);
-			selected.push_back(beat.has(0, SongChart::KICK) && (bOpen || bAlone || bHint));
-		}
-		std::vector<bool> disco = marked;
-		for (const auto& part : getParts(beats, selected, 1))
-		{
-			for (size_t i=part.first; i<=part.second && getLength(beats, part)>=MIN_DISCO_BEATS; ++i)
-			{
-				disco[i] = true;
-			}
-		}
-		return int(std::count(disco.begin(), disco.end(), true));
+			return std::any_of(hints.disco.begin(), hints.disco.end(), [&beat](const SongChart::Hints::Part& part) {return beat.tick>=part.start && beat.tick<part.end;});
+		}));
 	}
 
 	int countReading(const std::vector<Beat>& beats)
@@ -388,7 +364,7 @@ SongTechniques SongTechniques::compute(const SongChart& chart)
 	result._counts[DYNAMICS] = hints.bDynamics ? result._counts[DYNAMICS] : int(UNKNOWN);
 	result._counts[SOLOS] = int(hints.solos.size());
 	result._counts[HI_HAT_OPENINGS] = countOpenings(hints, chords, resolution);
-	result._counts[DISCO] = countDisco(beats, hints, resolution);
+	result._counts[DISCO] = countDisco(beats, hints);
 	result._counts[DOUBLE_PEDAL] = std::max(0, chart.getTrack(SongChart::PRO, SongChart::EXPERT_PLUS).getNoteCount()-track.getNoteCount());
 	result._counts[TRIPLETS] = int(std::count_if(beats.begin(), beats.end(), [](const Beat& beat)
 	{
@@ -483,7 +459,7 @@ QString SongTechniques::getToolTip(int technique)
 		case DYNAMICS: return tr("Only the songs which have them: a few authors write them");
 		case SOLOS: return tr("Only the ones marked by the author of the song");
 		case HI_HAT_OPENINGS: return tr("Probable ones: when the drummer on the screen opens the hi-hat. Not known in all the songs");
-		case DISCO: return tr("The kick on each beat and the open hi-hat between them, or the two hands on the hi-hat");
+		case DISCO: return tr("The hi-hat in sixteenth notes with the two hands: only the parts marked as disco by the author of the song");
 		case FAST_KICK: return tr("Two fast notes of the bass drum or more, in Expert");
 		case DOUBLE_PEDAL: return tr("The songs with an Expert+ mode. In Expert, they are still played with one pedal");
 		case TRIPLETS: return tr("Beats divided in three");

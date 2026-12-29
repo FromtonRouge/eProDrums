@@ -834,7 +834,7 @@ void SongChart::addText(quint32 tick, const QString& text)
 	const QRegularExpressionMatch match = MIX.match(text);
 	if (match.hasMatch())
 	{
-		_tracks[match.captured(1).toInt()].flips.push_back({tick, match.captured(2)=="d"});
+		_tracks[match.captured(1).toInt()].flips.push_back({tick, match.captured(2)=="d", match.captured(2)=="dnoflip"});
 	}
 }
 
@@ -969,7 +969,7 @@ void SongChart::finish()
 	const std::vector<Flip>& flips = _tracks[DIFFICULTY_COUNT-1].flips;
 	for (size_t i=0; i<flips.size(); ++i)
 	{
-		if (flips[i].bDisco)
+		if (flips[i].bDisco || flips[i].bNoFlip)
 		{
 			_hints.disco.push_back({flips[i].tick, i+1<flips.size() ? flips[i+1].tick : NO_END});
 		}

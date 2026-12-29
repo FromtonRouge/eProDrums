@@ -134,7 +134,7 @@ public:
 
 		std::vector<quint32>	hiHatHits;		///< The hand is on the hi-hat, whatever the pad of the note
 		std::vector<Part>		hiHatOpen;
-		std::vector<Part>		disco;			///< The snare and the hi-hat are exchanged in the file, in Expert
+		std::vector<Part>		disco;			///< Marked by the author, in Expert
 		std::vector<Part>		solos;
 		bool					bDynamics = false;	///< The ghost notes and the accents are written
 	};
@@ -223,6 +223,7 @@ private:
 	{
 		quint32	tick;
 		bool	bDisco;
+		bool	bNoFlip;	///< Disco too, but the notes are already on the right pads
 	};
 
 	struct RawTrack

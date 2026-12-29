@@ -56,7 +56,7 @@ namespace
 {
 	const int VERSION(3);			// PRAGMA user_version
 	const int BEATS_VERSION(1);		// To change with SongBeats::compute(): the replays and the songs are read again
-	const int LIBRARY_VERSION(100*BEATS_VERSION+2);	// To change with SongTechniques::compute(): only the songs are read again
+	const int LIBRARY_VERSION(100*BEATS_VERSION+3);	// To change with SongTechniques::compute(): only the songs are read again
 	const int BUSY_TIMEOUT(5000);	// ms, the other thread writes for a short time
 
 	/// Each file with songs, or without any: it is only read again when it changes

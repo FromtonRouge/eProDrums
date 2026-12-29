@@ -337,7 +337,7 @@ TEST(patterns, "techniques of a song: feet and rhythm")
 {
 	const int BAR = 1920;
 	std::vector<std::pair<int, int>> notes;
-	for (int i=0; i<16; ++i) // Disco, then fast bass drum and ride, then triplets
+	for (int i=0; i<16; ++i) // Kick then ride, without the mark of the disco parts, then fast bass drum and ride, then triplets
 	{
 		notes.push_back({480*i, SongChart::KICK});
 		notes.push_back({480*i+240, SongChart::BLUE_CYMBAL});
@@ -356,13 +356,13 @@ TEST(patterns, "techniques of a song: feet and rhythm")
 	std::sort(notes.begin(), notes.end());
 	const QTemporaryDir dir;
 	const SongTechniques techniques = SongTechniques::compute(createChart(dir, notes));
-	CHECK_EQUAL(techniques.get(SongTechniques::DISCO), 16);
+	CHECK_EQUAL(techniques.get(SongTechniques::DISCO), 0);
 	CHECK_EQUAL(techniques.get(SongTechniques::FAST_CYMBALS), 8);
 	CHECK_EQUAL(techniques.get(SongTechniques::FAST_KICK), 4);
 	CHECK_EQUAL(techniques.get(SongTechniques::TRIPLETS), 5);
 	CHECK(!techniques.has(SongTechniques::TRIPLETS)); // Too few to be a shuffle
 	CHECK_EQUAL(techniques.getRate(SongTechniques::TRIPLETS, 60), 0.);
-	CHECK_EQUAL(techniques.getRate(SongTechniques::DISCO, 120), 8.);
+	CHECK_EQUAL(techniques.getRate(SongTechniques::FAST_CYMBALS, 120), 4.);
 }
 
 TEST(patterns, "techniques of a song: marks of a midi file")
@@ -391,6 +391,9 @@ TEST(patterns, "techniques of a song: marks of a midi file")
 		add(480*8+60*i, 97, 30, i==0 ? 127 : i==1 ? 1 : 100);
 	}
 	add(480*12, 103, 480);
+	events.push_back({480*13, QByteArray("\xFF\x01\x0F", 3)+"[mix 3 drums0d]"});
+	events.push_back({480*14, QByteArray("\xFF\x01\x15", 3)+"[mix 3 drums0dnoflip]"});
+	events.push_back({480*15, QByteArray("\xFF\x01\x0E", 3)+"[mix 3 drums0]"});
 	const QTemporaryDir dir;
 	QFile file(dir.filePath("notes.mid"));
 	CHECK(file.open(QIODevice::WriteOnly));
@@ -405,6 +408,7 @@ TEST(patterns, "techniques of a song: marks of a midi file")
 	CHECK_EQUAL(techniques.get(SongTechniques::FAST_SNARE), 0); // The extra hits are free in the lane
 	CHECK_EQUAL(techniques.get(SongTechniques::DYNAMICS), 2);
 	CHECK_EQUAL(techniques.get(SongTechniques::SOLOS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::DISCO), 2);
 }
 
 TEST(patterns, "what is missed in each pattern")
