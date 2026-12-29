@@ -57,13 +57,16 @@ namespace SongAnalysis
 		CONTAINS_COUNT
 	};
 
+	/// The songs without any drum note can not be played: they are hidden if this difficulty is not chosen
+	const int WITHOUT_DRUMS(7);
+
 	/// All the plays if nothing is changed
 	struct Filter
 	{
 		int			kind = PLAYED;
 		QString		search;			///< Words of the title and the artist, without the accents
 		QString		style;			///< Empty for all of them
-		int			drums = -1;		///< Difficulty from 0 to 6
+		int			drums = -1;		///< Difficulty from 0 to 6, or WITHOUT_DRUMS
 		int			tempo = -1;		///< See getTempoGroup()
 		int			length = -1;	///< See getLengthGroup()
 		std::array<int, SongTechniques::COUNT>	contains = {};	///< See Contains. The songs where it is not known are only in ANY

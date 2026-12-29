@@ -4565,6 +4565,11 @@ TEST(window, "songs, patterns and setlists")
 	pComboStyle->setCurrentIndex(pComboStyle->findText("Metal"));
 	CHECK_EQUAL(pTree->topLevelItemCount(), 2);
 	pComboStyle->setCurrentIndex(0);
+	QComboBox* pComboDrums = pWidget->findChild<QComboBox*>("comboSongDrums");
+	pComboDrums->setCurrentIndex(pComboDrums->findText("No drums"));
+	CHECK_EQUAL(rSongs.getFilter().drums, SongAnalysis::WITHOUT_DRUMS);
+	CHECK_EQUAL(pTree->topLevelItemCount(), 0);
+	pComboDrums->setCurrentIndex(0);
 	pWidget->findChild<QLineEdit*>("editSongSearch")->setText("g 3");
 	CHECK_EQUAL(pTree->topLevelItemCount(), 1);
 	pWidget->findChild<QLineEdit*>("editSongSearch")->clear();

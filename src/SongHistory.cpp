@@ -47,6 +47,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 using namespace Sqlite;
@@ -55,7 +56,7 @@ namespace
 {
 	const int VERSION(3);			// PRAGMA user_version
 	const int BEATS_VERSION(1);		// To change with SongBeats::compute(): the replays and the songs are read again
-	const int LIBRARY_VERSION(100*BEATS_VERSION+1);	// To change with SongTechniques::compute(): only the songs are read again
+	const int LIBRARY_VERSION(100*BEATS_VERSION+2);	// To change with SongTechniques::compute(): only the songs are read again
 	const int BUSY_TIMEOUT(5000);	// ms, the other thread writes for a short time
 
 	/// Each file with songs, or without any: it is only read again when it changes
@@ -338,7 +339,8 @@ namespace
 		{
 			// Any file without a usual extension can be a package for Rock Band
 			static const QSet<QString> KNOWN = {"ini", "mid", "midi", "chart", "ogg", "opus", "mp3", "wav", "flac", "aiff", "png", "jpg", "jpeg", "bmp", "gif", "webp", "mp4", "webm", "avi", "mkv", "mpeg", "ogv", "txt", "json", "dta", "mogg",
-				"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll"};
+				"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll",
+				"dat", "eof", "reapeaks", "rpp-bak", "yargup", "ds_store", "xml", "log", "bak", "tmp", "pdf", "html", "url", "lnk"};
 			if (!bFolder && KNOWN.contains(QFileInfo(place).suffix().toLower()))
 			{
 				return;
@@ -438,6 +440,25 @@ namespace
 		SongHistory::Progress	_progress;
 		std::map<QString, File>	_files;	///< By path
 	};
+
+	/// "Pop Rock", "Pop-Rock" and "Pop/Rock" are the same style: the usual name in these songs is kept
+	void mergeStyles(std::map<QString, SongHistory::Song>& rSongs)
+	{
+		std::map<QString, std::map<QString, int>> names;
+		for (const auto& item : rSongs)
+		{
+			++names[SongInfo::getStyleKey(item.second.style)][item.second.style];
+		}
+		std::map<QString, QString> usual;
+		for (const auto& item : names)
+		{
+			usual[item.first] = std::max_element(item.second.begin(), item.second.end(), [](const std::pair<const QString, int>& a, const std::pair<const QString, int>& b) {return a.second<b.second;})->first;
+		}
+		for (auto& rItem : rSongs)
+		{
+			rItem.second.style = usual[SongInfo::getStyleKey(rItem.second.style)];
+		}
+	}
 
 	sqlite3* openDatabase(const QString& path, QString& rError)
 	{
@@ -634,6 +655,7 @@ SongHistory::Data SongHistory::read(const QString& path, const QStringList& dire
 			rSong.artist = known.artist.isEmpty() ? rSong.artist : known.artist;
 		}
 	}
+	mergeStyles(data.songs);
 	for (const QString& id : played)
 	{
 		if (isLost(data.songs[id]))

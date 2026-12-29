@@ -415,6 +415,33 @@ TEST(patterns, "songs to try: close to other ones, or to progress")
 	CHECK(newCount>=1);
 }
 
+TEST(patterns, "songs without drums and spelling of the styles")
+{
+	FakeHistory history;
+	history.addSong("A", "Pop Rock", 3, 120);
+	history.addSong("B", "Pop Rock", 3, 120);
+	history.addPlay("B", 1, 90);
+	history.addSong("C", "Pop Rock", 3, 0, 0); // Its notes can not be read
+	history.addSong("D", "Pop Rock", -1, 0, 0);
+	history.addSong("E", "Rock", -1, 0, 0);
+	history.addPlay("E", 2, 90); // Played, then deleted from the disk
+	const auto find = [&history](int kind, int drums, const QString& style=QString(), const QStringList& songIds=QStringList())
+	{
+		SongAnalysis::Filter filter = getFilter();
+		filter.kind = kind;
+		filter.drums = drums;
+		filter.style = style;
+		filter.songIds = songIds;
+		return getTitles(SongAnalysis::getSongs(history.data, filter));
+	};
+	CHECK_EQUAL(find(SongAnalysis::ALL, -1), std::string("B E A"));
+	CHECK_EQUAL(find(SongAnalysis::NOT_PLAYED, -1), std::string("A"));
+	CHECK_EQUAL(find(SongAnalysis::NOT_PLAYED, 3), std::string("A"));
+	CHECK_EQUAL(find(SongAnalysis::NOT_PLAYED, SongAnalysis::WITHOUT_DRUMS), std::string("C D"));
+	CHECK_EQUAL(find(SongAnalysis::ALL, -1, QString(), {"A", "D"}), std::string("A D")); // In a setlist
+	CHECK_EQUAL(find(SongAnalysis::ALL, -1, "pop-rock"), std::string("B A"));
+}
+
 TEST(patterns, "songs with or without a technique")
 {
 	FakeHistory history;

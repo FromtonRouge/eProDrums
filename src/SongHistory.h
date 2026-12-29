@@ -79,6 +79,9 @@ public:
 
 		QString getName() const {return artist.isEmpty() ? title : title+" - "+artist;}
 
+		/// false if the song has no drums, or if they can not be read
+		bool hasNotes() const {return length>0;}
+
 		/// Made by eProDrums: it does not count in the averages
 		bool isTraining() const;
 	};

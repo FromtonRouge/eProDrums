@@ -261,6 +261,45 @@ TEST(patterns, "techniques of a song: hands")
 	CHECK_EQUAL(techniques.get(SongTechniques::FLAMS), 1);
 	CHECK_EQUAL(techniques.get(SongTechniques::TOM_GROOVES), 0);
 
+	// Not flams: the other hand plays the eighth notes on the first tom. But the ones in a fast fill, and two of them one after the other, are flams
+	{
+		const std::vector<std::pair<int, int>> song = notes;
+		for (int i=0; i<16; ++i)
+		{
+			notes.push_back({20*BAR+240*i, SongChart::YELLOW});
+			if (i%4==2)
+			{
+				notes.push_back({20*BAR+240*i, SongChart::RED});
+			}
+		}
+		CHECK_EQUAL(compute().get(SongTechniques::FLAMS), 1);
+		for (int i=0; i<4; ++i)
+		{
+			notes.push_back({24*BAR+120*i, SongChart::YELLOW});
+		}
+		notes.push_back({24*BAR+120, SongChart::RED});
+		CHECK_EQUAL(compute().get(SongTechniques::FLAMS), 2);
+		for (int tick : {26*BAR, 26*BAR+240})
+		{
+			notes.push_back({tick, SongChart::RED});
+			notes.push_back({tick, SongChart::YELLOW});
+		}
+		CHECK_EQUAL(compute().get(SongTechniques::FLAMS), 4);
+
+		// The same rhythm in a shuffle, on two toms
+		for (int beat=0; beat<8; ++beat)
+		{
+			notes.push_back({28*BAR+480*beat, beat%2 ? SongChart::YELLOW : SongChart::BLUE});
+			notes.push_back({28*BAR+480*beat+320, SongChart::BLUE});
+			if (beat%2)
+			{
+				notes.push_back({28*BAR+480*beat, SongChart::RED});
+			}
+		}
+		CHECK_EQUAL(compute().get(SongTechniques::FLAMS), 4);
+		notes = song;
+	}
+
 	// Usual fast parts of the snare: a ruff, then four sixteenth notes. Not two fast hits, nor three sixteenth notes
 	for (int tick : {11*BAR, 11*BAR+60, 11*BAR+120, 12*BAR, 12*BAR+120, 12*BAR+240, 12*BAR+360, 13*BAR, 13*BAR+60, 14*BAR, 14*BAR+120, 14*BAR+240})
 	{
@@ -528,7 +567,18 @@ TEST(history, "all the songs played, with their beats")
 		CHECK(QDir().mkpath(dir.filePath("songs/empty")));
 		QFile text(dir.filePath("songs/empty/package"));
 		CHECK(text.open(QIODevice::WriteOnly) && text.write("not a package")>0);
+		QFile useless(dir.filePath("songs/empty/guitar.opus.reapeaks"));
+		CHECK(useless.open(QIODevice::WriteOnly) && useless.write("not a package")>0);
 	}
+	const auto countFiles = [&database]()
+	{
+		sqlite3* pDatabase = nullptr;
+		CHECK_EQUAL(sqlite3_open(database.toUtf8().constData(), &pDatabase), SQLITE_OK);
+		int count = 0;
+		sqlite3_exec(pDatabase, "SELECT 1 FROM library_files WHERE path LIKE '%/empty/%'", [](void* pCount, int, char**, char**) {++*static_cast<int*>(pCount); return 0;}, &count, nullptr);
+		sqlite3_close(pDatabase);
+		return count;
+	};
 	const auto findNew = [](const SongHistory::Data& songs)
 	{
 		const auto it = std::find_if(songs.songs.begin(), songs.songs.end(), [](const std::pair<const QString, SongHistory::Song>& song) {return song.second.title=="Never";});
@@ -541,6 +591,7 @@ TEST(history, "all the songs played, with their beats")
 	const SongHistory::Data& library = SongHistory::read(database, {edition}, watch);
 	CHECK(steps.join(' ').contains("Reading your songs"));
 	CHECK_EQUAL(int(library.songs.size()), 4); // The copy is the same song
+	CHECK_EQUAL(countFiles(), 1); // The peaks of Reaper are not looked at
 	CHECK_EQUAL(int(library.plays.size()), 4);
 	const SongHistory::Song* pNew = findNew(library);
 	CHECK(pNew);
@@ -571,6 +622,37 @@ TEST(history, "all the songs played, with their beats")
 	// Stopped, or without YARG
 	CHECK_EQUAL(int(SongHistory::read(dir.filePath("app/other.db"), {edition}, [](const QString&) {return false;}).plays.size()), 4);
 	CHECK(SongHistory::read(database, {dir.filePath("nothing")}).plays.empty());
+}
+
+TEST(history, "one name for each style, and songs without drums")
+{
+	const QTemporaryDir dir;
+	const QString edition = dir.filePath("yarg/release");
+	const Scores scores(edition, true);
+	setSongFolder(edition, dir.filePath("songs"));
+	const QStringList styles = {"Pop Rock", "Pop-Rock", "Pop/Rock", "Pop Rock", "Metal", "Nu Metal", "nu-metal", "Nu Metal", "???"};
+	for (int i=0; i<styles.size(); ++i)
+	{
+		const QDir song(dir.filePath(QString("songs/%1").arg(i)));
+		CHECK(song.mkpath("."));
+		QFile chart(song.filePath("notes.chart"));
+		CHECK(chart.open(QIODevice::WriteOnly));
+		const QString track = styles[i]=="Metal" ? "ExpertSingle" : "ExpertDrums";
+		chart.write(QString("[Song]\n{\n  Resolution = 480\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 120000\n}\n[%1]\n{\n  1920 = N 1 0\n  %2 = N 0 0\n}\n").arg(track).arg(2400+480*i).toUtf8());
+		QFile ini(song.filePath("song.ini"));
+		CHECK(ini.open(QIODevice::WriteOnly));
+		ini.write(QString("[song]\nname = Song %1\nartist = Someone\ngenre = %2\ndiff_drums = 2\n").arg(QString::number(i), styles[i]).toUtf8());
+	}
+	const SongHistory::Data& data = SongHistory::read(dir.filePath("songs.db"), {edition});
+	CHECK_EQUAL(int(data.songs.size()), int(styles.size()));
+	std::map<std::string, int> counts;
+	for (const auto& song : data.songs)
+	{
+		++counts[song.second.style.toStdString()];
+		CHECK_EQUAL(song.second.hasNotes(), song.second.style!="Metal");
+	}
+	const std::map<std::string, int> expected = {{"Pop Rock", 4}, {"Metal", 1}, {"Nu Metal", 3}, {"???", 1}};
+	CHECK(counts==expected);
 }
 
 TEST(history, "nothing is forgotten when a file can not be read")

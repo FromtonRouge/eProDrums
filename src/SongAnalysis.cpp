@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "SongAnalysis.h"
+#include "SongInfo.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QSet>
@@ -326,8 +327,8 @@ namespace
 		}
 		return !song.isTraining()
 			&& (songIds.isEmpty() || songIds.contains(song.id))
-			&& (filter.style.isEmpty() || song.style.compare(filter.style, Qt::CaseInsensitive)==0)
-			&& (filter.drums<0 || song.drums==filter.drums)
+			&& (filter.style.isEmpty() || SongInfo::getStyleKey(song.style)==SongInfo::getStyleKey(filter.style))
+			&& (filter.drums<0 || (filter.drums==SongAnalysis::WITHOUT_DRUMS ? !song.hasNotes() : song.drums==filter.drums))
 			&& (filter.tempo<0 || SongAnalysis::getTempoGroup(song.tempo)==filter.tempo)
 			&& (filter.length<0 || SongAnalysis::getLengthGroup(song.length)==filter.length)
 			&& std::all_of(words.begin(), words.end(), [&text](const QString& word) {return text.contains(word);});
@@ -565,7 +566,8 @@ std::vector<SongAnalysis::Song> SongAnalysis::getSongs(const SongHistory::Data& 
 		const size_t first = result.size();
 		for (const auto& item : data.songs)
 		{
-			if (!played.count(item.first) && isSelected(item.second, filter, words, songIds, levels))
+			const bool bVisible = item.second.hasNotes() || filter.drums==WITHOUT_DRUMS || !songIds.isEmpty();
+			if (bVisible && !played.count(item.first) && isSelected(item.second, filter, words, songIds, levels))
 			{
 				Song song;
 				song.pSong = &item.second;
@@ -580,12 +582,12 @@ std::vector<SongAnalysis::Song> SongAnalysis::getSongs(const SongHistory::Data& 
 
 std::vector<SongAnalysis::Group> SongAnalysis::getStyles(const std::vector<Song>& songs)
 {
-	std::map<QString, Group> groups; // The songs do not always write a style with the same capital letters
+	std::map<QString, Group> groups;
 	for (const Song& song : songs)
 	{
 		if (!song.pSong->style.isEmpty() && song.isPlayed())
 		{
-			Group& rGroup = groups[song.pSong->style.toCaseFolded()];
+			Group& rGroup = groups[SongInfo::getStyleKey(song.pSong->style)];
 			rGroup.name = rGroup.name.isEmpty() ? song.pSong->style : rGroup.name;
 			++rGroup.songCount;
 			rGroup.percent += song.best.percent;

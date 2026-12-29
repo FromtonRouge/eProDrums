@@ -392,7 +392,8 @@ QWidget* SongsWidget::createSongsPage()
 	{
 		drums << getDotsText(i);
 	}
-	_pComboDrums = createCombo("comboSongDrums", drums, tr("Difficulty of the drums, written in the song"));
+	drums << tr("No drums");
+	_pComboDrums = createCombo("comboSongDrums", drums, tr("Difficulty of the drums, written in the song. The songs without any drum note are hidden: No drums displays them"));
 	QStringList tempos(tr("Any tempo"));
 	for (int i=0; i<SongAnalysis::TEMPO_COUNT; ++i)
 	{
@@ -917,7 +918,7 @@ void SongsWidget::updateCombos()
 	std::map<QString, QString> styles;
 	for (const auto& song : _pSongs->getHistory().getData().songs)
 	{
-		if (!song.second.style.isEmpty() && !song.second.isTraining())
+		if (!song.second.style.isEmpty() && !song.second.isTraining() && (song.second.hasNotes() || filter.drums==SongAnalysis::WITHOUT_DRUMS))
 		{
 			styles.insert({song.second.style.toCaseFolded(), song.second.style});
 		}

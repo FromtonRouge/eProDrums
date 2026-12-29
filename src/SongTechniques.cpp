@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -225,6 +226,36 @@ namespace
 		return count;
 	}
 
+	/// The snare and the first tom together. But not when the other hand plays the rhythm on the toms, before and after the snare
+	int countFlams(const std::vector<const SongChart::Chord*>& chords, quint32 resolution)
+	{
+		struct Hit
+		{
+			quint32 tick;
+			bool bSnare;
+			bool bFlam;
+		};
+		std::vector<Hit> hits; // With a tom
+		for (const SongChart::Chord* pChord : chords)
+		{
+			const auto has = [pChord](const std::function<bool(int)>& isPad) {return std::any_of(pChord->notes.begin(), pChord->notes.end(), [&isPad](const SongChart::Note& note) {return isPad(note.pad);});};
+			if (has(SongPattern::isTom))
+			{
+				const bool bSnare = has([](int pad) {return pad==SongChart::RED;});
+				hits.push_back({pChord->tick, bSnare, bSnare && has([](int pad) {return pad==SongChart::YELLOW;})});
+			}
+		}
+		// Slower than the sixteenth notes: a flam can also be in a fast fill on the toms
+		const auto isRhythm = [resolution](const Hit& hit, quint32 distance) {return !hit.bSnare && distance>resolution*3/10 && distance<=resolution*11/10;};
+		int count = 0;
+		for (size_t i=0; i<hits.size(); ++i)
+		{
+			const bool bRhythm = i>0 && i+1<hits.size() && isRhythm(hits[i-1], hits[i].tick-hits[i-1].tick) && isRhythm(hits[i+1], hits[i+1].tick-hits[i].tick);
+			count += hits[i].bFlam && !bRhythm;
+		}
+		return count;
+	}
+
 	/// From closed to open, in the same rhythm
 	int countOpenings(const SongChart::Hints& hints, const std::vector<const SongChart::Chord*>& chords, quint32 resolution)
 	{
@@ -310,7 +341,6 @@ SongTechniques SongTechniques::compute(const SongChart& chart)
 		};
 		const SongChart::Note* pSnare = find(SongChart::RED);
 		result._counts[SNARE_ROLLS] += pSnare && pSnare->bTremolo && pSnare->bLaneStart;
-		result._counts[FLAMS] += pSnare && find(SongChart::YELLOW);
 		result._counts[DYNAMICS] += int(std::count_if(pChord->notes.begin(), pChord->notes.end(), [](const SongChart::Note& note) {return note.bGhost || note.bAccent;}));
 
 		// The bass drum can be played at the same time
@@ -352,6 +382,7 @@ SongTechniques SongTechniques::compute(const SongChart& chart)
 	}
 
 	result._counts[FILLS] = countFills(beats);
+	result._counts[FLAMS] = countFlams(chords, resolution);
 	result._counts[TOM_GROOVES] = countTomGrooves(beats);
 	result._counts[FAST_CYMBALS] = int(std::lround(cymbalBeats));
 	result._counts[DYNAMICS] = hints.bDynamics ? result._counts[DYNAMICS] : int(UNKNOWN);
@@ -446,7 +477,7 @@ QString SongTechniques::getToolTip(int technique)
 		case FILLS: return tr("Short parts on the snare and the toms. They are not marked in the songs: eProDrums finds them with the notes");
 		case SNARE_ROLLS: return tr("The special lanes of the snare in YARG: double strokes or buzz rolls, the extra hits are free");
 		case FAST_SNARE: return tr("4 fast hits or more on the snare, or 3 very fast ones, outside the lanes: each one counts");
-		case FLAMS: return tr("The snare and the first tom at the same time: the usual way to write a flam");
+		case FLAMS: return tr("The snare and the first tom at the same time: the usual way to write a flam. Not when the other hand plays the rhythm on the toms");
 		case TOM_GROOVES: return tr("At least 8 beats on the toms");
 		case FAST_CYMBALS: return tr("Long parts with fast notes on the hi-hat or on the ride, with one hand");
 		case DYNAMICS: return tr("Only the songs which have them: a few authors write them");

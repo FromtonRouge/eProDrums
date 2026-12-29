@@ -279,7 +279,7 @@ void ApplicationTools::addSongTools()
 			{"which", choice(KINDS, "played by default")},
 			{"search", text("Words of the title and the artist")},
 			{"style", text("For example Metal")},
-			{"drums_difficulty", integer("0 to 6")},
+			{"drums_difficulty", integer(QString("0 to 6. %1: the songs without any drum note, which are hidden otherwise").arg(SongAnalysis::WITHOUT_DRUMS))},
 			{"tempo", choice(TEMPOS, "bpm")},
 			{"contains", contains},
 			{"a_lot_of", aLotOf},

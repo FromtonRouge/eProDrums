@@ -34,6 +34,9 @@ struct SongInfo
 	/// @param bCover false if the cover is not needed: it is much faster
 	static SongInfo read(const QString& songPath, bool bCover=true);
 
+	/// Same key for "Pop Rock", "Pop-Rock" and "pop/rock"
+	static QString getStyleKey(const QString& style);
+
 	/// @param data Content of a file .png_xbox: it is not a PNG image. @return Null if it can not be read
 	static QImage readXboxImage(const QByteArray& data);
 

@@ -235,6 +235,19 @@ namespace
 	}
 }
 
+QString SongInfo::getStyleKey(const QString& style)
+{
+	QString key;
+	for (const QChar& c : style.toCaseFolded())
+	{
+		if (c.isLetterOrNumber())
+		{
+			key += c;
+		}
+	}
+	return key.isEmpty() ? style : key;
+}
+
 SongInfo SongInfo::read(const QString& songPath, bool bCover)
 {
 	SongInfo info;
