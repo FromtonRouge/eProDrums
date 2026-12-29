@@ -229,6 +229,13 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pForce->addStretch(1);
 	pLayout->addLayout(pForce);
 	connect(_pCheckBoxForce, &QCheckBox::toggled, this, &ExercisesWidget::updateForce);
+	_pCheckBoxPrecise = new QCheckBox(tr("Precise timing, as the Precision profile of YARG"), this);
+	_pCheckBoxPrecise->setObjectName("checkBoxPreciseTime");
+	_pCheckBoxPrecise->setToolTip(tr("Not checked: a hit is right at most %1 ms before or after its note, as in the default profile of YARG.\n"
+			"Checked: at most %2 ms when the notes are far from each other, down to %3 ms when they are near")
+			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2));
+	connect(_pCheckBoxPrecise, &QCheckBox::toggled, this, &ExercisesWidget::signalPreciseTime);
+	pLayout->addWidget(_pCheckBoxPrecise);
 	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
 	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
 	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, choose what to do next in the report with your pads.\n"
@@ -885,6 +892,16 @@ void ExercisesWidget::updateForce()
 	_pSpinBoxAccents->setEnabled(bChecked);
 	_pButtonLearnForce->setEnabled(bChecked && !_pPlayer->isPlaying());
 	emit signalForceCheck();
+}
+
+void ExercisesWidget::setPreciseTime(bool state)
+{
+	_pCheckBoxPrecise->setChecked(state);
+}
+
+bool ExercisesWidget::isPreciseTime() const
+{
+	return _pCheckBoxPrecise->isChecked();
 }
 
 void ExercisesWidget::setLiveColors(bool state)

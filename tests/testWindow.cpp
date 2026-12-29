@@ -8062,6 +8062,57 @@ TEST(reportsettings, "the check of the force is kept")
 	CHECK(!bench.pWindow->findChild<QPushButton*>("buttonLearnForce")->isEnabled());
 }
 
+TEST(reportsettings, "the precise timing of YARG is an option which is kept, and the last result follows it")
+{
+	{
+		ToolBench bench;
+		ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+		QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxPreciseTime");
+		CHECK(pCheckBox && !pCheckBox->isChecked() && !rPlayer.isPreciseTime());
+		CHECK(pCheckBox->toolTip().contains("70 ms") && pCheckBox->toolTip().contains("65 ms") && pCheckBox->toolTip().contains("25 ms"));
+		CHECK(!bench.getValue("exercises.precise_timing").toBool());
+
+		// An exercise where the first hit is 67 ms late
+		ExerciseTake take;
+		const Score original = FakeLilypond::read(FakeLilypond::getFiles()[4]);
+		CHECK_EQUAL(take.score.load(original.getSvg(), original.toJson()["notes"].toString().toUtf8()).toStdString(), "");
+		take.tempo = 40;
+		take.begin = 1000;
+		const double WHOLE = 6000;
+		std::vector<ScoreMatcher::Hit> hits;
+		for (const Score::Note& note : take.score.getNotes())
+		{
+			take.expected.push_back(ScoreMatcher::Expected{1000+(note.moment+take.score.getOffset())*WHOLE, note.padType, note.hiHat, note.bGrace, note.force, 0});
+			if (note.padType>=0)
+			{
+				hits.push_back(ScoreMatcher::Hit());
+				hits.back().time = int(take.expected.back().time)+(hits.size()==1 ? 67 : 0);
+				hits.back().padType = note.padType;
+				hits.back().hiHat = note.hiHat;
+				hits.back().velocity = 100;
+			}
+		}
+		take.end = int(1000+take.score.getDuration(40)*1000);
+		rPlayer.setTake(take, hits);
+		const int right = rPlayer.getReport().all.right;
+		CHECK(rPlayer.getReport().notes[0].hit==0 && rPlayer.getReport().notes[0].difference==67);
+
+		pCheckBox->click();
+		CHECK(rPlayer.isPreciseTime() && rPlayer.getTake().bPrecise);
+		CHECK(rPlayer.getReport().notes[0].status==ScoreMatcher::MISSING);
+		CHECK_EQUAL(rPlayer.getReport().all.right, right-1);
+		CHECK(bench.getValue("exercises.precise_timing").toBool());
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.precise_timing", false}}}, {"reason", "Test"}});
+		CHECK(!pCheckBox->isChecked() && !rPlayer.isPreciseTime());
+		CHECK_EQUAL(rPlayer.getReport().all.right, right);
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.precise_timing", true}}}, {"reason", "Test"}});
+		CHECK(pCheckBox->isChecked());
+	}
+	WindowBench bench(QKeySequence(), false, false, true);
+	CHECK(bench.pWindow->findChild<Exercises*>()->getPlayer().isPreciseTime());
+	CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxPreciseTime")->isChecked());
+}
+
 TEST(reportsettings, "the assistants have a small score")
 {
 	for (const LearnScore::Drawing& drawing : LearnScore::getDrawings())

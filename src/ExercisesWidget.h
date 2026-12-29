@@ -96,6 +96,7 @@ signals:
 	void signalLiveColors(bool);
 	void signalForceCheck();	///< Changed by the user, see getForceCheck()
 	void signalLearnForce();
+	void signalPreciseTime(bool);
 	void signalDrumCommands(bool);
 	void signalCommandPads();
 
@@ -169,6 +170,10 @@ public:
 	/// The accents and the ghost notes must have the right force
 	void setForceCheck(const ScoreMatcher::ForceCheck& check);
 	ScoreMatcher::ForceCheck getForceCheck() const;
+
+	/// The time allowed around each note is the one of the profile "Precision" of YARG
+	void setPreciseTime(bool state);
+	bool isPreciseTime() const;
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
@@ -267,6 +272,7 @@ private:
 	QSpinBox*		_pSpinBoxRepeat;
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
+	QCheckBox*		_pCheckBoxPrecise;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;
 	QPushButton*	_pButtonLearnForce;

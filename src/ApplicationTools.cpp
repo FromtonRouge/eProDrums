@@ -826,6 +826,10 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->getForceCheck().ghostLimit;}, [changeForce](int value) {changeForce([value](ScoreMatcher::ForceCheck& rCheck) {rCheck.ghostLimit = value;});});
 	addNumber("exercises.accent_percent", "An accent must be louder than the notes around on the same pad, at least by this percentage. A good value is halfway between the normal hits and the accents of the user", ScoreMatcher::ForceCheck::MIN_ACCENT_PERCENT, ScoreMatcher::ForceCheck::MAX_ACCENT_PERCENT, true,
 		[this]() {return _pExercises->getWidget()->getForceCheck().accentPercent;}, [changeForce](int value) {changeForce([value](ScoreMatcher::ForceCheck& rCheck) {rCheck.accentPercent = value;});});
+	addSwitch("exercises.precise_timing", QString("Time allowed around each note of an exercise. false: %1 ms before or after the note, as in the default profile of YARG. "
+			"true: as in its Precision profile, from %2 ms when the notes are far from each other to %3 ms when they are near. The last result is computed again with the same hits")
+			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2), true,
+		[this]() {return _pExercises->getWidget()->isPreciseTime();}, [this](bool value) {_pExercises->getWidget()->setPreciseTime(value);});
 	addSwitch("exercises.colors_while_playing", "Color of each note just after the hit", true, [this]() {return _pExercises->getWidget()->isLiveColors();}, [this](bool value) {_pExercises->getWidget()->setLiveColors(value);});
 	return list;
 }

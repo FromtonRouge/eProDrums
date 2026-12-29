@@ -35,8 +35,12 @@ class MidiMessage;
 class ScoreMatcher
 {
 public:
-	/// A hit is compared with a note if it is nearer than this time, in ms
-	static const int WINDOW = 100;
+	/// A hit is compared with a note if it is nearer than this time, in ms. As the default profile of YARG for the drums: a window of 140 ms, half of it before the note
+	static const int WINDOW = 70;
+
+	/// The profile "Precision" of YARG for the drums: the whole window is from 130 ms, when the notes are far from each other, to 50 ms when they are near
+	static const int PRECISE_MAX_WINDOW = 130;
+	static const int PRECISE_MIN_WINDOW = 50;
 
 	/// The first hit of a flam is this time before the second one, in ms
 	static const int GRACE_TIME = 35;
@@ -96,11 +100,12 @@ public:
 
 	struct Options
 	{
-		Options(): begin(-1e12), end(1e12) {}
+		Options(): begin(-1e12), end(1e12), bPrecise(false) {}
 
 		ForceCheck	force;
 		double		begin;	///< Of the exercise, in ms: the user can play what they want before and after
 		double		end;
+		bool		bPrecise;	///< The window of each note is the one of the profile "Precision" of YARG, see getWindows()
 	};
 
 	struct Result
@@ -150,6 +155,12 @@ public:
 	 * @param now The notes after this time are pending if they are not played
 	 */
 	static Report compare(const std::vector<Expected>& expected, const std::vector<Hit>& hits, double now, const Options& options=Options());
+
+	/**
+	 * Time before and after each note where a hit is compared with it, in ms.
+	 * @param bPrecise As the profile "Precision" of YARG: smaller when the notes around are near. false: WINDOW for all the notes
+	 */
+	static std::vector<double> getWindows(const std::vector<Expected>& expected, bool bPrecise);
 
 	static QString getStatusKey(Status status);
 	static QString getRestKey();	///< For a hit on a rest

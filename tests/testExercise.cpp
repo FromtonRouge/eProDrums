@@ -408,6 +408,65 @@ TEST(exercise, "force of the accents and of the ghost notes")
 	CHECK_EQUAL(getStatuses(play({{ACCENT, 40}, {GHOST, 20}, {ACCENT, 64}})), {SOFT, RIGHT, RIGHT});
 }
 
+TEST(exercise, "a hit is right at most 70 ms before or after its note, as in YARG")
+{
+	CHECK_EQUAL(int(ScoreMatcher::WINDOW), 70);
+	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(3000, Pad::SNARE), note(4000, Pad::SNARE)};
+	const std::vector<ScoreMatcher::Hit> hits = {hit(930, Pad::SNARE), hit(2070, Pad::SNARE), hit(2929, Pad::SNARE), hit(4071, Pad::SNARE)};
+	const ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, 10000);
+	CHECK(report.notes.size()==4);
+	CHECK(report.notes[0].status==ScoreMatcher::RIGHT && report.notes[0].difference==-70);
+	CHECK(report.notes[1].status==ScoreMatcher::RIGHT && report.notes[1].difference==70);
+	CHECK(report.notes[2].status==ScoreMatcher::MISSING);
+	CHECK(report.notes[3].status==ScoreMatcher::MISSING);
+	CHECK_EQUAL(report.all.right, 2);
+}
+
+TEST(exercise, "precise timing: the window of each note is the one of the Precision profile of YARG")
+{
+	// Far from each other, then every 75 ms, then every 50 ms. The last note has nothing after it
+	std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(2000, Pad::BASS_DRUM), note(3000, Pad::SNARE)};
+	for (int i=1; i<=4; ++i) {expected.push_back(note(3000+75*i, Pad::SNARE));}
+	for (int i=1; i<=4; ++i) {expected.push_back(note(3300+50*i, Pad::HIHAT));}
+	const auto isNear = [](double a, double b) {return std::abs(a-b)<0.01;};
+	const std::vector<double> usual = ScoreMatcher::getWindows(expected, false);
+	CHECK(usual.size()==expected.size() && std::all_of(usual.begin(), usual.end(), [](double window) {return window==ScoreMatcher::WINDOW;}));
+	const std::vector<double> windows = ScoreMatcher::getWindows(expected, true);
+	CHECK(windows.size()==expected.size());
+	CHECK(isNear(windows[0], 65) && isNear(windows[1], 65) && isNear(windows[2], 65));
+	CHECK(isNear(windows[5], (std::pow(75./130, 2)*(130-50*0.60615)+50*0.60615)/2));	// 31.74 ms
+	CHECK(isNear(windows[9], 25) && isNear(windows[10], 25));
+	CHECK(isNear(windows[11], (std::pow(90./130, 2)*(130-50*0.60615)+50*0.60615)/2));	// 25 ms before it, half of the largest window after it: 39.04 ms
+
+	// The first hit of a flam has the window of its note
+	const std::vector<ScoreMatcher::Expected> flam = {note(1925, Pad::SNARE), note(2000-ScoreMatcher::GRACE_TIME, Pad::SNARE, Score::HIHAT_ANY, true), note(2000, Pad::SNARE), note(2075, Pad::SNARE)};
+	const std::vector<double> flamWindows = ScoreMatcher::getWindows(flam, true);
+	CHECK(isNear(flamWindows[1], flamWindows[2]) && isNear(flamWindows[2], windows[5]) && isNear(flamWindows[0], windows[5]));
+
+	// 66 ms late: right with the default profile, not with this one. 64 ms: right with both
+	const std::vector<ScoreMatcher::Expected> slow = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(3000, Pad::SNARE)};
+	const std::vector<ScoreMatcher::Hit> hits = {hit(1066, Pad::SNARE), hit(2064, Pad::SNARE), hit(2935, Pad::SNARE)};
+	ScoreMatcher::Options options;
+	CHECK_EQUAL(ScoreMatcher::compare(slow, hits, 10000, options).all.right, 3);
+	options.bPrecise = true;
+	const ScoreMatcher::Report report = ScoreMatcher::compare(slow, hits, 10000, options);
+	CHECK(report.notes[0].status==ScoreMatcher::MISSING && report.notes[1].status==ScoreMatcher::RIGHT && report.notes[2].status==ScoreMatcher::RIGHT);
+	CHECK(report.restHits.empty()); // Too late: it is already an error
+
+	// Fast notes: 40 ms late is too much
+	std::vector<ScoreMatcher::Expected> fast;
+	std::vector<ScoreMatcher::Hit> late, good;
+	for (int i=0; i<8; ++i)
+	{
+		fast.push_back(note(1000+75*i, Pad::SNARE));
+		late.push_back(hit(1040+75*i, Pad::SNARE));
+		good.push_back(hit(1025+75*i, Pad::SNARE));
+	}
+	CHECK_EQUAL(ScoreMatcher::compare(fast, good, 10000, options).all.right, 8);
+	CHECK(ScoreMatcher::compare(fast, late, 10000, options).all.right<=1);
+	CHECK_EQUAL(ScoreMatcher::compare(fast, late, 10000).all.right, 8);
+}
+
 TEST(exercise, "hits on the rests")
 {
 	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(2000, Pad::HIHAT), note(3000, Pad::SNARE), note(4000, Pad::UNKNOWN)};
@@ -439,7 +498,7 @@ TEST(exercise, "hits on the rests")
 	CHECK_EQUAL(play({hit(500, Pad::SNARE), hit(4950, Pad::SNARE), hit(6000, Pad::SNARE)}), none); // Before and after the exercise
 	CHECK_EQUAL(play({hit(1500, Pad::HIHAT_PEDAL), hit(1500, Pad::SNARE, Score::HIHAT_ANY, MidiMessage::IGNORED_BECAUSE_GHOST)}), none);
 	CHECK_EQUAL(play({hit(4000, Pad::TOM1)}), none); // Instead of the pad which is not on the drum kit
-	CHECK_EQUAL(play({hit(1150, Pad::SNARE), hit(2000, Pad::SNARE), hit(2000, Pad::HIHAT), hit(3000, Pad::SNARE)}, false), none); // Too late: already an error
+	CHECK_EQUAL(play({hit(1130, Pad::SNARE), hit(2000, Pad::SNARE), hit(2000, Pad::HIHAT), hit(3000, Pad::SNARE)}, false), none); // Too late: already an error
 
 	// A roll: the user chooses the number of hits
 	std::vector<ScoreMatcher::Expected> roll = {note(1000, Pad::SNARE), note(3000, Pad::SNARE)};

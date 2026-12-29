@@ -122,6 +122,7 @@ ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>&
 {
 	ScoreMatcher::Options options;
 	options.force = force;
+	options.bPrecise = bPrecise;
 	options.begin = begin;
 	options.end = end;
 	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW, options);
@@ -193,7 +194,8 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_passTimes(2, 0),
 	_passCount(0),
 	_startedPasses(0),
-	_bReportDirty(false)
+	_bReportDirty(false),
+	_bPrecise(false)
 {
 	_timer.setInterval(TIMER_PERIOD);
 	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
@@ -250,6 +252,7 @@ void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMa
 	_bEngine = true;
 	_state = FINISHED;
 	_take.force = _force;
+	_take.bPrecise = _bPrecise;
 	_report = _take.compare(_hits);
 	if (!bSameScore)
 	{
@@ -443,6 +446,7 @@ void ExercisePlayer::finish()
 			_state = READY;
 		}
 		_take.force = _force;
+		_take.bPrecise = _bPrecise;
 		_report = _take.compare(_hits);
 	}
 	else
@@ -521,6 +525,7 @@ void ExercisePlayer::updateReport()
 	{
 		ScoreMatcher::Options options;
 		options.force = _force;
+		options.bPrecise = _bPrecise;
 		options.begin = _measures.empty() ? options.begin : getMeasureTime(1);
 		options.end = _measures.empty() || _passCount==0 ? options.end : getMeasureTime(1+_passCount*getPassLength());
 		_report = ScoreMatcher::compare(_take.expected, _hits, getNow(), options);
@@ -537,6 +542,26 @@ void ExercisePlayer::setForceCheck(const ScoreMatcher::ForceCheck& check)
 	if (_state==FINISHED)
 	{
 		_take.force = _force;
+		_report = _take.compare(_hits);
+		emit signalStateChanged();
+		emit signalReportChanged();
+	}
+	else
+	{
+		_bReportDirty = true;
+	}
+}
+
+void ExercisePlayer::setPreciseTime(bool state)
+{
+	if (state==_bPrecise)
+	{
+		return;
+	}
+	_bPrecise = state;
+	if (_state==FINISHED)
+	{
+		_take.bPrecise = _bPrecise;
 		_report = _take.compare(_hits);
 		emit signalStateChanged();
 		emit signalReportChanged();

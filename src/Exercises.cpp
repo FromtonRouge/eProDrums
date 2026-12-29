@@ -76,6 +76,7 @@ namespace
 	const char* const KEY_FORCE("ExerciseCheckForce");
 	const char* const KEY_GHOSTS("ExerciseGhostLimit");
 	const char* const KEY_ACCENTS("ExerciseAccentPercent");
+	const char* const KEY_PRECISE("ExercisePreciseTime");
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
 	const char* const KEY_FOLDED("ExerciseDescriptionFolded");
 	const char* const KEY_COMMAND_PADS("ExerciseCommandPads");
@@ -589,6 +590,15 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_player.setForceCheck(_pWidget->getForceCheck());
 	connect(_pWidget, &ExercisesWidget::signalForceCheck, this, &Exercises::onForceCheck);
 	connect(_pWidget, &ExercisesWidget::signalLearnForce, this, &Exercises::learnForce);
+	_pWidget->setPreciseTime(_environment.pSettings->value(KEY_PRECISE, false).toBool());
+	_player.setPreciseTime(_pWidget->isPreciseTime());
+	connect(_pWidget, &ExercisesWidget::signalPreciseTime, this, [this](bool state)
+	{
+		_environment.pSettings->setValue(KEY_PRECISE, state);
+		_bRecordBetter = false; // As in onForceCheck()
+		_player.setPreciseTime(state);
+		_bRecordBetter = true;
+	});
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
 	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
@@ -3607,7 +3617,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	const ScoreMatcher::Report& report = take.compare(hits);
 	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"percent", qRound(report.getPercent())},
 		{"extra_hits", int(report.extraHits.size())}, {"on_a_rest", int(report.restHits.size())}, {"force_checked", take.force.bChecked},
-		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}};
+		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}};
 	if (report.saturatedCount>0)
 	{
 		object["accents_not_checked"] = report.saturatedCount; // See the help of get_result

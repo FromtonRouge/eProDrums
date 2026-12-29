@@ -45,7 +45,7 @@ class MidiMessage;
  */
 struct ExerciseTake
 {
-	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1) {}
+	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false) {}
 
 	Score								score;
 	double								tempo;		///< Quarter notes per minute
@@ -56,6 +56,7 @@ struct ExerciseTake
 	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions of all the notes. The ones which were not played have no pad
 	MidiSession::List					messages;	///< Received from the drum kit
 	ScoreMatcher::ForceCheck			force;		///< Check of the accents and the ghost notes. Not saved: it is a choice of the user
+	bool								bPrecise;	///< Time allowed around each note, see ScoreMatcher::Options. Not saved either
 
 	bool isEmpty() const {return expected.empty();}
 
@@ -150,6 +151,10 @@ public:
 	void setForceCheck(const ScoreMatcher::ForceCheck& check);
 	const ScoreMatcher::ForceCheck& getForceCheck() const {return _force;}
 
+	/// The time allowed around each note is the one of the profile "Precision" of YARG, and not its default one. The result is computed again
+	void setPreciseTime(bool state);
+	bool isPreciseTime() const {return _bPrecise;}
+
 	/// Hit at a moment when nothing is written
 	struct RestHit
 	{
@@ -232,6 +237,7 @@ private:
 	ScoreMatcher::Report _report;
 	bool				_bReportDirty;
 	ScoreMatcher::ForceCheck _force;
+	bool				_bPrecise;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
 };

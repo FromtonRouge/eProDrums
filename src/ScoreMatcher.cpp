@@ -47,7 +47,7 @@ namespace
 	/**
 	 * Best pairs without crossing: a missing note or an extra hit costs more than any pair in the window.
 	 */
-	void match(const std::vector<ScoreMatcher::Expected>& expected, const std::vector<ScoreMatcher::Hit>& hits, const int* pNotes, int noteCount,
+	void match(const std::vector<ScoreMatcher::Expected>& expected, const std::vector<double>& windows, const std::vector<ScoreMatcher::Hit>& hits, const int* pNotes, int noteCount,
 			const int* pHits, int hitCount, std::vector<ScoreMatcher::Result>& rResults, std::vector<char>& rUsed)
 	{
 		enum Step {STEP_NOTE, STEP_HIT, STEP_PAIR};
@@ -69,7 +69,7 @@ namespace
 					cost = current[j-1]+1;
 					step = STEP_HIT;
 				}
-				const float difference = float(std::abs(hits[pHits[j-1]].time-note.time)/ScoreMatcher::WINDOW);
+				const float difference = float(std::abs(hits[pHits[j-1]].time-note.time)/windows[pNotes[i-1]]);
 				if (difference<=1 && previous[j-1]+difference<=cost)
 				{
 					cost = previous[j-1]+difference;
@@ -304,6 +304,43 @@ void ScoreMatcher::findRestHits(const std::vector<Expected>& expected, const std
 	}
 }
 
+/**
+ * As in YARG: the window comes from the time between the notes before and after, where the notes at the same time are one note, and a flam too.
+ */
+std::vector<double> ScoreMatcher::getWindows(const std::vector<Expected>& expected, bool bPrecise)
+{
+	const double SLOPE = 0.60615;
+	const double GAMMA = 2;
+	const double SAME_TIME = 1; // ms
+	std::vector<double> windows(expected.size(), WINDOW);
+	std::vector<double> times;
+	for (const Expected& note : expected)
+	{
+		if (!note.bGrace)
+		{
+			times.push_back(note.time);
+		}
+	}
+	std::sort(times.begin(), times.end());
+	times.erase(std::unique(times.begin(), times.end(), [SAME_TIME](double a, double b) {return b-a<SAME_TIME;}), times.end());
+	if (!bPrecise || times.empty())
+	{
+		return windows;
+	}
+	for (size_t i=0; i<expected.size(); ++i)
+	{
+		const double time = expected[i].time+(expected[i].bGrace ? GRACE_TIME : 0);
+		const auto it = std::lower_bound(times.begin(), times.end(), time);
+		const size_t index = it==times.end() || (it!=times.begin() && time-*(it-1)<*it-time) ? size_t(it-times.begin())-1 : size_t(it-times.begin());
+		const double next = index+1<times.size() ? (times[index+1]-times[index])/2 : PRECISE_MAX_WINDOW/2.;
+		const double previous = index>0 ? (times[index]-times[index-1])/2 : next;
+		const double smallest = PRECISE_MIN_WINDOW*SLOPE;
+		const double size = std::pow((previous+next)/PRECISE_MAX_WINDOW, GAMMA)*(PRECISE_MAX_WINDOW-smallest)+smallest;
+		windows[i] = std::clamp(size, double(PRECISE_MIN_WINDOW), double(PRECISE_MAX_WINDOW))/2;
+	}
+	return windows;
+}
+
 ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected, const std::vector<Hit>& allHits, double now, const Options& options)
 {
 	Report report;
@@ -330,6 +367,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 		}
 	}
 
+	const std::vector<double> windows = getWindows(expected, options.bPrecise);
 	std::vector<char> used(allHits.size(), 0);
 	for (auto& rLane : lanes)
 	{
@@ -359,7 +397,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& expected
 					break;
 				}
 			}
-			match(expected, allHits, rNotes.data()+note, int(noteEnd-note), hits.data()+hit, int(hitEnd-hit), report.notes, used);
+			match(expected, windows, allHits, rNotes.data()+note, int(noteEnd-note), hits.data()+hit, int(hitEnd-hit), report.notes, used);
 			note = noteEnd;
 			hit = hitEnd;
 		}
