@@ -718,8 +718,8 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 		QMenu* pExport = menu.addMenu(Icons::get(Icons::SAVE_AS), selection.count>1 ? tr("Export the %1 Scores").arg(selection.count) : tr("Export the Score"));
 		pExport->setObjectName("menuExportScores");
 		pExport->setEnabled(selection.count>0);
-		pExport->addAction(tr("LilyPond Text (.ly)..."), this, [this, ids]() {emit signalExport(ids, false);})->setObjectName("actionExportLilypond");
-		pExport->addAction(tr("PDF Document..."), this, [this, ids]() {emit signalExport(ids, true);})->setObjectName("actionExportPdf");
+		pExport->addAction(Icons::get(Icons::SCORE_TEXT), tr("LilyPond Text (.ly)..."), this, [this, ids]() {emit signalExport(ids, false);})->setObjectName("actionExportLilypond");
+		pExport->addAction(Icons::get(Icons::SCORE_PDF), tr("PDF Document..."), this, [this, ids]() {emit signalExport(ids, true);})->setObjectName("actionExportPdf");
 		menu.addSeparator();
 		menu.addAction(_pActionRename);
 		menu.addAction(_pActionRemove);

@@ -51,6 +51,10 @@ namespace
 		"}\n"
 		"\nautoBreaksOff = \\autoLineBreaksOff\n");
 
+	/// Around the settings in a score written for another program, see getDocument()
+	const char* const SETTINGS_BEGIN("%% eProDrums: beginning of the settings");
+	const char* const SETTINGS_END("%% eProDrums: end of the settings");
+
 	bool write(const QString& path, const QByteArray& data)
 	{
 		QFile file(path);
@@ -116,6 +120,13 @@ namespace
 			}
 		}
 		return errors.join('\n');
+	}
+
+	/// What LilyPond reads before a score: the notation of eProDrums, the texts above the score and the paper
+	/// @param bPages Pages to print, not one page as high as the score
+	QByteArray getSettings(const QString& title, const QString& instructions, bool bPages)
+	{
+		return read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()+(bPages ? PDF_PAPER : "");
 	}
 }
 
@@ -198,6 +209,21 @@ void Lilypond::writePdf(const QString& source, const QString& title, const QStri
 	run(source, title, instructions, includeDir, path, [callback](const Score&, const QString& error) {callback(error);});
 }
 
+QString Lilypond::getDocument(const QString& source, const QString& title, const QString& instructions)
+{
+	const QString settings = QString::fromUtf8(getSettings(title, instructions, true));
+	return QString("%1. eProDrums writes them in each score that it exports, so that LilyPond can read this file alone:\n"
+			"%% the score is after them, at the end of the file. They are removed when eProDrums opens the file again.\n"
+			"#(define epd-standalone #t)\n\\pointAndClickOff %% No link to this file in the document\n\n%2%3%4\n\n%5").arg(SETTINGS_BEGIN, settings, settings.endsWith('\n') ? "" : "\n", SETTINGS_END, removeSettings(source));
+}
+
+QString Lilypond::removeSettings(const QString& source)
+{
+	static const QRegularExpression SETTINGS(QString("^%1.*?^%2[^\n]*(\r?\n)*").arg(QRegularExpression::escape(SETTINGS_BEGIN), QRegularExpression::escape(SETTINGS_END)),
+			QRegularExpression::MultilineOption | QRegularExpression::DotMatchesEverythingOption);
+	return QString(source).remove(SETTINGS);
+}
+
 void Lilypond::run(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& pdfPath, const Callback& callback)
 {
 	cancel();
@@ -216,7 +242,7 @@ void Lilypond::run(const QString& source, const QString& title, const QString& i
 		callback(Score(), tr("This version of LilyPond is too old: eProDrums needs LilyPond %1 or newer.").arg(QString(OLDEST_VERSION).section('.', 0, 1)));
 		return;
 	}
-	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()+(pdfPath.isEmpty() ? "" : PDF_PAPER)))
+	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), getSettings(title, instructions, !pdfPath.isEmpty())))
 	{
 		callback(Score(), tr("The temporary files can't be written."));
 		return;

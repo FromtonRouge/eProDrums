@@ -71,6 +71,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QProcess>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QJsonObject>
@@ -1786,6 +1787,36 @@ namespace
 		for (const Exercises::ExportedScore& file : files)
 		{
 			writer.check(QFileInfo(file.path).size()>10000, "PDF document");
+		}
+
+		// LilyPond reads their texts alone, without eProDrums: title, legend and notation are in each file
+		const QString lyDir = pdfDir+"/ly";
+		const std::vector<Exercises::ExportedScore> texts = rExercises.getExportedScores({ExerciseList::SCORES}, lyDir, Exercises::LILYPOND_FORMAT);
+		int lyCount = -1;
+		rExercises.exportScores(texts, Exercises::LILYPOND_FORMAT, [&lyCount](const QString&, int count) {lyCount = count;});
+		writer.check(texts.size()==5 && lyCount==5, "LilyPond texts of the scores");
+		for (const Exercises::ExportedScore& file : texts)
+		{
+			const QFileInfo info(file.path);
+			QProcess lilypond;
+			lilypond.setWorkingDirectory(info.path());
+			lilypond.setProcessChannelMode(QProcess::MergedChannels);
+			QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+			environment.insert("LANG", "C"); // Messages in English
+			lilypond.setProcessEnvironment(environment);
+			lilypond.start(Lilypond().getProgram(), {"--pdf", info.fileName()});
+			const bool bFinished = lilypond.waitForFinished(60000);
+			const QString output = QString::fromLocal8Bit(lilypond.readAll());
+			writer.check(bFinished && lilypond.exitCode()==0 && output.contains("Success") && !output.contains("error", Qt::CaseInsensitive), "LilyPond text read alone");
+			writer.check(QFileInfo(info.path()+'/'+info.completeBaseName()+".pdf").size()>10000 && !QFileInfo::exists(info.path()+"/eprodrums.notes"), "document of a LilyPond text");
+			if (!qEnvironmentVariableIsEmpty("EPRODRUMS_KEEP_PDF"))
+			{
+				QFile log(file.path+".log");
+				if (log.open(QIODevice::WriteOnly))
+				{
+					log.write(output.toUtf8());
+				}
+			}
 		}
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetSong")->raise();
 		wait(100);

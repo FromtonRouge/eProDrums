@@ -262,8 +262,15 @@ public:
 	};
 
 	/**
+	 * A score of a song has the name of the song first, then its folders: "Song - Artist - Bars 5 to 8 - 1. Hands only". Its name alone
+	 * ("Full score") does not tell what it is when the file is out of its folder.
+	 * @return Name of the file of an exercise without its suffix, empty if it does not exist
+	 */
+	QString getExportName(int id) const;
+
+	/**
 	 * @param ids Exercises, and folders with everything in them
-	 * @return Files to write in this folder of the computer: they have the names of the exercises, and each folder of the list is a sub-folder
+	 * @return Files to write in this folder of the computer: they have the names of getExportName(), and each folder of the list is a sub-folder
 	 */
 	std::vector<ExportedScore> getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const;
 

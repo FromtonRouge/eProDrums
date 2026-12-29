@@ -8098,7 +8098,7 @@ TEST(exercisepack, "the scores are exported as LilyPond texts or as PDF document
 		CHECK(score.source.contains("\\drummode") && !score.title.isEmpty() && !score.instructions.isEmpty());
 		QFile own(dir.filePath("ly/Dropped scores/_CON.ly"));
 		CHECK(own.open(QIODevice::ReadOnly));
-		CHECK(own.readAll().startsWith("%% title: My result\n")); // Its title is not in its text
+		CHECK(own.readAll().startsWith("%% title: My result\n%% eProDrums: beginning of the settings")); // Its title is not in its text
 
 		// An existing file is never replaced by an assistant, and the folder is a real one
 		CHECK(bench.refuse("export_scores", {{"ids", QJsonArray{first.id}}, {"folder", dir.filePath("ly/Level 1- first steps")}, {"format", "ly"}}).contains("already exist"));
@@ -8175,7 +8175,8 @@ TEST(exercisepack, "the scores are exported as LilyPond texts or as PDF document
 		{
 			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
 			QMenu* pExport = pMenu ? pMenu->findChild<QMenu*>("menuExportScores") : nullptr;
-			bMenu = pExport && pExport->isEnabled() && pExport->title()=="Export the 12 Scores" && pExport->findChild<QAction*>("actionExportLilypond") && pExport->findChild<QAction*>("actionExportPdf");
+			bMenu = pExport && pExport->isEnabled() && pExport->title()=="Export the 12 Scores" && pExport->findChild<QAction*>("actionExportLilypond") && pExport->findChild<QAction*>("actionExportPdf")
+					&& !pExport->findChild<QAction*>("actionExportLilypond")->icon().isNull() && !pExport->findChild<QAction*>("actionExportPdf")->icon().isNull();
 			if (pMenu)
 			{
 				pMenu->close();
@@ -8233,6 +8234,94 @@ TEST(exercisepack, "the scores are exported as LilyPond texts or as PDF document
 		CHECK(rExercises.exportScores(asked, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
 		CHECK(wait() && count==2 && error.isEmpty());
 		CHECK_EQUAL(getFiles(dir.filePath("asked")).join(", ").toStdString(), "Plain.pdf, Program.pdf");
+	}
+	QSettings().setValue("ExerciseList/Cache", oldCache);
+}
+
+TEST(exercisepack, "an exported LilyPond text is complete, and it is opened again without its settings")
+{
+	QTemporaryDir dir;
+	QTemporaryDir cache; // LilyPond draws
+	const QVariant oldCache = QSettings().value("ExerciseList/Cache");
+	QSettings().setValue("ExerciseList/Cache", cache.path());
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		const ExerciseList& list = rExercises.getList();
+		const auto waitFor = [&](const std::function<bool()>& isReady) {for (int i=0; i<300 && !isReady(); ++i) {bench.wait(20);} return isReady();};
+		const auto getSources = [&list]()
+		{
+			QStringList sources;
+			for (const ExerciseList::Node* pNode : list.getExercises())
+			{
+				if (ExerciseList::isScore(*pNode))
+				{
+					sources << pNode->getTexts().source;
+				}
+			}
+			return sources;
+		};
+
+		// A score of an assistant, with a ghost note: its title and its instructions are not in its text
+		const QJsonObject shown = bench.use("show_exercise", {{"title", "Ghosts"}, {"instructions", "Softly"}, {"lilypond", "sn4 \\ghost sn sn sn"}, {"tempo", 90}});
+		CHECK(!shown.contains("error"));
+		const QStringList before = getSources();
+		CHECK_EQUAL(int(before.size()), 1);
+		const QJsonObject exported = bench.use("export_scores", {{"ids", QJsonArray{int(ExerciseList::SCORES)}}, {"folder", dir.filePath("out")}, {"format", "ly"}});
+		CHECK_EQUAL(exported["written"].toInt(), 1);
+		const QString path = dir.filePath("out/Assistant/Ghosts.ly");
+		QFile file(path);
+		CHECK(file.open(QIODevice::ReadOnly));
+		const QString text = QString::fromUtf8(file.readAll());
+		file.close();
+
+		// LilyPond reads it alone: the notation, the legend, the title and the instructions are before the score
+		CHECK(text.startsWith("%% title: Ghosts\n%% instructions: Softly\n%% eProDrums: beginning of the settings"));
+		CHECK(text.endsWith("%% eProDrums: end of the settings\n\n"+before[0]));
+		CHECK(text.contains("\nghost = #(define-music-function") && text.contains("(define (epd-create-legend)") && text.contains("\\header { title = \"Ghosts\" }") && text.contains("#(set! epd-instructions \"Softly\")"));
+
+		// Opened again by the user: nothing is asked for the program of the settings, which are not kept
+		rExercises.open({path});
+		CHECK(waitFor([&]() {return !rExercises.isDrawing() && getSources().size()==2;}));
+		const QStringList after = getSources();
+		CHECK_EQUAL(int(after.size()), 2);
+		for (const QString& source : after)
+		{
+			CHECK(!source.contains("epd-") && source.contains("\\ghost sn"));
+		}
+		CHECK(after.contains("%% title: Ghosts\n%% instructions: Softly\n"+before[0]));
+
+		// The file of a score of a song begins with the name of the song, then its folders: its name alone does not tell what it is
+		int songs = ExerciseList::ROOT;
+		int song = ExerciseList::ROOT;
+		int bars = ExerciseList::ROOT;
+		CHECK(rExercises.addFolder("My Songs", ExerciseList::SCORES, ExerciseList::END, &songs).isEmpty());
+		CHECK(rExercises.addFolder("Loud: The Band", songs, ExerciseList::END, &song).isEmpty());
+		CHECK(rExercises.addFolder("Bars 5 to 8 (Verse 1)", song, ExerciseList::END, &bars).isEmpty());
+		CHECK(!bench.use("show_exercise", {{"title", "Full score (Expert)"}, {"instructions", "Play"}, {"lilypond", "sn4 sn sn bd"}, {"tempo", 90}, {"folder", song}}).contains("error"));
+		CHECK(!bench.use("show_exercise", {{"title", "1. Hands only"}, {"instructions", "Play"}, {"lilypond", "sn4 sn bd bd"}, {"tempo", 90}, {"folder", bars}}).contains("error"));
+		CHECK(!bench.use("show_exercise", {{"title", "Alone"}, {"instructions", "Play"}, {"lilypond", "sn4 bd bd bd"}, {"tempo", 90}, {"folder", songs}}).contains("error"));
+		const int full = findId(list, "Full score (Expert)");
+		const int hands = findId(list, "1. Hands only");
+		CHECK_EQUAL(rExercises.getExportName(full).toStdString(), "Loud- The Band - Full score (Expert)");
+		CHECK_EQUAL(rExercises.getExportName(hands).toStdString(), "Loud- The Band - Bars 5 to 8 (Verse 1) - 1. Hands only");
+		CHECK_EQUAL(rExercises.getExportName(findId(list, "Alone")).toStdString(), "Alone"); // No song
+		CHECK_EQUAL(rExercises.getExportName(findId(list, "Ghosts")).toStdString(), "Ghosts"); // Only the songs
+		CHECK_EQUAL(rExercises.getExportName(list.getExercises().front()->id).toStdString(), list.getExercises().front()->name.toStdString()); // And not the pack
+		CHECK(rExercises.getExportName(song).isEmpty() && rExercises.getExportName(999999).isEmpty() && rExercises.getExportName(ExerciseList::SCORES).isEmpty());
+		const std::vector<Exercises::ExportedScore> ofSong = rExercises.getExportedScores({song}, dir.filePath("song"), Exercises::PDF_FORMAT);
+		CHECK_EQUAL(int(ofSong.size()), 2);
+		CHECK_EQUAL(ofSong[0].path.toStdString(), dir.filePath("song/Loud- The Band/Bars 5 to 8 (Verse 1)/Loud- The Band - Bars 5 to 8 (Verse 1) - 1. Hands only.pdf").toStdString());
+		CHECK_EQUAL(ofSong[1].path.toStdString(), dir.filePath("song/Loud- The Band/Loud- The Band - Full score (Expert).pdf").toStdString());
+		CHECK_EQUAL(rExercises.getExportedScores({full}, dir.filePath("one"), Exercises::LILYPOND_FORMAT)[0].path.toStdString(), dir.filePath("one/Loud- The Band - Full score (Expert).ly").toStdString());
+
+		// The two formats have their icon in the menu
+		CHECK(Icons::get(Icons::SCORE_TEXT).pixmap(16, 16).toImage()!=Icons::get(Icons::SCORE_PDF).pixmap(16, 16).toImage());
+
+		// And given again by an assistant
+		const QJsonObject again = bench.use("show_score", {{"lilypond", text}});
+		CHECK(!again.contains("error") && rExercises.isTemporary());
+		CHECK(!rExercises.getPlayer().getScore().source.contains("epd-"));
 	}
 	QSettings().setValue("ExerciseList/Cache", oldCache);
 }

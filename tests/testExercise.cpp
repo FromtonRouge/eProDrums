@@ -291,6 +291,36 @@ TEST(exercise, "only music is accepted from an assistant")
 	}
 }
 
+TEST(exercise, "a score written for LilyPond alone has the settings of eProDrums, which are removed when it is read again")
+{
+	const QString source = "%% title: Mine\n\\version \"2.26.0\"\n\\score { \\new DrumStaff \\drummode { sn4 \\ghost sn sn sn } }\n";
+	const QString document = Lilypond::getDocument(source, "Mine \"quoted\"", "Play it");
+	CHECK(document.startsWith("%% eProDrums: beginning of the settings"));
+	CHECK(document.endsWith("%% eProDrums: end of the settings\n\n"+source));
+	for (const char* pText : {"#(define epd-standalone #t)\n", "\\pointAndClickOff", "\nghost = #(define-music-function", "(define (epd-create-legend)", "\\header { title = \"Mine \\\"quoted\\\"\" }",
+		"#(set! epd-instructions \"Play it\")", "paper-width = 210\\mm", "(%make-void-port"})
+	{
+		CHECK(document.contains(pText));
+	}
+	CHECK(!Score::findProgram(document).isEmpty()); // Nothing of it is read by eProDrums
+	CHECK_EQUAL(Lilypond::removeSettings(document).toStdString(), source.toStdString());
+	CHECK_EQUAL(Lilypond::removeSettings(source).toStdString(), source.toStdString());
+	CHECK_EQUAL(Lilypond::getDocument(document, "Mine \"quoted\"", "Play it").toStdString(), document.toStdString()); // Only once
+
+	// After the lines of the title, with the line ends of Windows, and twice
+	const QString windows = QString("%% title: A\n"+document+document).replace("\n", "\r\n");
+	CHECK_EQUAL(Lilypond::removeSettings(windows).toStdString(), QString("%% title: A\n"+source+source).replace("\n", "\r\n").toStdString());
+
+	// Without the last line nothing is removed, and the lines are only the ones which begin like them: the program is seen
+	const QString cut = document.left(document.indexOf("%% eProDrums: end"));
+	CHECK_EQUAL(Lilypond::removeSettings(cut).toStdString(), cut.toStdString());
+	const QString inside = "sn4 %% eProDrums: beginning of the settings\n#(system \"dir\")\n%% eProDrums: end of the settings\nsn4";
+	CHECK_EQUAL(Lilypond::removeSettings(inside).toStdString(), inside.toStdString());
+	CHECK(Score::findProgram(inside).contains("system"));
+	const QString after = "%% eProDrums: beginning of the settings\n#(x)\n%% eProDrums: end of the settings\n#(system \"dir\")\n";
+	CHECK(Score::findProgram(Lilypond::removeSettings(after)).contains("system"));
+}
+
 TEST(exercise, "hits compared with the score")
 {
 	const std::vector<ScoreMatcher::Expected> expected =

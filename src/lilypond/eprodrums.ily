@@ -22,7 +22,8 @@
 %%   repeat <moment> segno | coda | fine
 %%   repeat <moment> dal-segno <count of returns>
 
-#(define epd-port (open-output-file "eprodrums.notes"))
+%% Nothing is written for a score read without eProDrums: see Lilypond::getDocument()
+#(define epd-port (if (defined? 'epd-standalone) (%make-void-port "w") (open-output-file "eprodrums.notes")))
 #(define epd-count 0)
 #(define (epd-print . values)
    (for-each (lambda (value) (display value epd-port) (display " " epd-port)) values)

@@ -157,6 +157,19 @@ namespace
 		return QString();
 	}
 
+	/// See Exercises::getExportName()
+	QString getFileName(const ExerciseList::Node& node)
+	{
+		QStringList names;
+		const ExerciseList::Node* pTop = &node; // Folder of the first level
+		for (; pTop->pParent && pTop->pParent->pParent; pTop = pTop->pParent)
+		{
+			names.prepend(pTop->name);
+		}
+		const bool bSong = !node.bFolder && names.size()>1 && ExerciseList::isScore(node) && pTop->name==Exercises::tr(SONG_FOLDER);
+		return toFileName(bSong ? names.join(" - ") : node.name);
+	}
+
 	/// @param[in,out] rUsed Paths which are already taken, in lower case: two exercises can have the same name
 	void addExported(const ExerciseList::Node& node, const QString& directory, const QString& suffix, std::set<QString>& rUsed, std::vector<Exercises::ExportedScore>& rFiles)
 	{
@@ -166,7 +179,7 @@ namespace
 			int number = 1;
 			do
 			{
-				path = QDir(directory).filePath(toFileName(node.name)+(number>1 ? QString(" (%1)").arg(number) : QString())+(node.bFolder ? QString() : "."+suffix));
+				path = QDir(directory).filePath(getFileName(node)+(number>1 ? QString(" (%1)").arg(number) : QString())+(node.bFolder ? QString() : "."+suffix));
 				++number;
 			}
 			while (rUsed.count(path.toLower())>0);
@@ -183,7 +196,7 @@ namespace
 		}
 	}
 
-	/// Text of a score with its title and its instructions, which are not always in it
+	/// Text of a score that LilyPond can read alone, with its title and its instructions, which are not always in it
 	QString writeLilypond(const ExerciseList::Node& node, const QString& path)
 	{
 		const Score texts = node.getTexts();
@@ -203,7 +216,7 @@ namespace
 		{
 			header += "%% instructions: "+texts.instructions.simplified()+"\n";
 		}
-		const QByteArray data = (header+texts.source).toUtf8();
+		const QByteArray data = (header+Lilypond::getDocument(texts.source, texts.title, texts.instructions)).toUtf8();
 		QDir().mkpath(QFileInfo(path).path());
 		QSaveFile file(path);
 		return file.open(QIODevice::WriteOnly) && file.write(data)==data.size() && file.commit() ? QString() : file.errorString();
@@ -2221,6 +2234,7 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 	{
 		source = QString::fromLatin1(data);
 	}
+	source = Lilypond::removeSettings(source); // A score exported by eProDrums
 	const QString& program = Score::findProgram(source);
 	bool bAccepted = false;
 	if (!program.isEmpty() && !_environment.pSettings->value(KEY_TRUST, false).toBool())
@@ -2310,6 +2324,12 @@ void Exercises::print()
 const char* Exercises::getSuffix(ScoreFormat format)
 {
 	return format==PDF_FORMAT ? "pdf" : "ly";
+}
+
+QString Exercises::getExportName(int id) const
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	return pNode && pNode->pParent && !pNode->bFolder ? getFileName(*pNode) : QString();
 }
 
 std::vector<Exercises::ExportedScore> Exercises::getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const
@@ -2452,7 +2472,7 @@ void Exercises::exportDialog(const std::vector<int>& ids, ScoreFormat format)
 	QString directory;
 	if (ids.size()==1 && nodes.front()->id==ids.front())
 	{
-		const QString& path = QFileDialog::getSaveFileName(_pParent, TITLE, QDir(last).filePath(toFileName(nodes.front()->name)+"."+getSuffix(format)),
+		const QString& path = QFileDialog::getSaveFileName(_pParent, TITLE, QDir(last).filePath(getFileName(*nodes.front())+"."+getSuffix(format)),
 				format==PDF_FORMAT ? tr("PDF documents (*.pdf)") : tr("LilyPond scores (*.ly)"));
 		if (path.isEmpty())
 		{
@@ -3777,7 +3797,7 @@ void Exercises::addTools()
 void Exercises::drawForAssistant(const QJsonObject& arguments, bool bTemporary, const McpServer::Reply& reply)
 {
 	const auto refuse = [&reply](const QString& error) {reply(QJsonObject(), error);};
-	const QString source = arguments["lilypond"].toString().trimmed();
+	const QString source = Lilypond::removeSettings(arguments["lilypond"].toString()).trimmed();
 	const QString program = Score::findProgram(source);
 	const int tempo = arguments["tempo"].toInt();
 	const int repeatCount = arguments["times"].toInt(1);

@@ -2916,8 +2916,8 @@ void ApplicationTools::addPlayTools()
 		Exercises::createSchema(QJsonObject{{"name", text("Name in list_exercises")}, {"id", integer("Instead of the name, if several exercises have the same one")}, {"path", text("Complete path of a file")},
 			{"folder", integer("With a path: id of the folder in list_exercises. 1 by default: the first level of My Scores. 0 is the first level of the pack")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openExercise(arguments, reply);});
 
-	add("export_scores", "Writes the scores of some exercises in a folder of this computer: their LilyPond text (ly), which can be changed and opened again in eProDrums, or a document to print, made by LilyPond with pages of the A4 size (pdf). "
-		"ids are exercises, and folders with everything in them (0: the whole pack, 1: all My Scores). The files have the names of the exercises, and a folder of the list is a sub-folder. An existing file is never replaced: choose another folder. "
+	add("export_scores", "Writes the scores of some exercises in a folder of this computer: their LilyPond text (ly), which LilyPond reads alone (the notation of eProDrums, the legend, the title and the instructions are written before the score) and which can be changed and opened again in eProDrums, or a document to print, made by LilyPond with pages of the A4 size (pdf). "
+		"ids are exercises, and folders with everything in them (0: the whole pack, 1: all My Scores). The files have the names of the exercises, and a folder of the list is a sub-folder. The file of a score of a song begins with the name of the song (Song - Artist - Full score.pdf). An existing file is never replaced: choose another folder. "
 		"For a pdf, LilyPond writes the documents one after the other, about two seconds for each one, and not while the user plays: the answer is then exporting. export_in_progress is in get_state until it is finished, then last_export gives the result.",
 		Exercises::createSchema(QJsonObject
 		{

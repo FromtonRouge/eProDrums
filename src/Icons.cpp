@@ -113,6 +113,8 @@ namespace
 		case Icons::NEXT: return {"", NONE, "M18 5.5v13", BLUE, "M5.5 5v14l10-7z", BLUE};
 		case Icons::WAIT: return {"M7.5 4v3.5l4.5 4.5l4.5-4.5v-3.5z M7.5 20v-3.5l4.5-4.5l4.5 4.5v3.5z", ORANGE, "M6 4h12 M6 20h12", ORANGE, "M8.5 19.5h7v-1.5l-3.5-2.5l-3.5 2.5z", ORANGE};
 		case Icons::PACK: return {"M4.5 8.5h15v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z", ORANGE, "M3.5 4h17v4.5h-17z", ORANGE, "M12.2 10.6h1.3c.2 1.4 2.2 1.7 2.2 3.8-.6-.9-1.4-1.2-2.2-1.3v3.6a2.3 1.8 0 1 1-1.3-1.6z", PURPLE};
+		case Icons::SCORE_TEXT: return {"M6 3.5h8l4.5 4.5v12.5h-12.5z", PURPLE, "", NONE, "M11.7 9.6h1.3c.2 1.4 2.2 1.7 2.2 3.8-.6-.9-1.4-1.2-2.2-1.3v3.9a2.3 1.8 0 1 1-1.3-1.6z", PURPLE};
+		case Icons::SCORE_PDF: return {"M6 3.5h8l4.5 4.5v12.5h-12.5z", RED, "M9 10.5h4", RED, "M8.5 13h7.5v4.5h-7.5z", RED};
 		case Icons::FILLS: return {"M2.5 6a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0 -5.6 0z M7.6 11.3a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0 -6.8 0z M13.4 17a4.2 4.2 0 1 0 8.4 0 4.2 4.2 0 1 0 -8.4 0z", RED, "", NONE, "", NONE};
 		case Icons::SNARE_ROLLS: return {"", NONE, "M14.6 18V3 M10.6 8.6l8-3 M10.6 12.2l8-3 M10.6 15.8l8-3", RED, "M7.1 18.6a3.9 2.9 0 1 0 7.8 0 3.9 2.9 0 1 0 -7.8 0z", RED};
 		case Icons::FAST_SNARE: return {"", NONE, "M5.6 18v-13.5 M11 18v-13.5 M16.4 18v-13.5 M21.8 18v-13.5 M5.6 5h16.2 M5.6 8.6h16.2", RED, "M1.6 18.4a2.2 1.9 0 1 0 4.4 0 2.2 1.9 0 1 0 -4.4 0z M7 18.4a2.2 1.9 0 1 0 4.4 0 2.2 1.9 0 1 0 -4.4 0z M12.4 18.4a2.2 1.9 0 1 0 4.4 0 2.2 1.9 0 1 0 -4.4 0z M17.8 18.4a2.2 1.9 0 1 0 4.4 0 2.2 1.9 0 1 0 -4.4 0z", RED};

@@ -85,6 +85,15 @@ public:
 	 */
 	void writePdf(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& path, const FileCallback& callback);
 
+	/**
+	 * Text of a score for another program: LilyPond reads it alone, and draws it as writePdf() does. The settings of eProDrums
+	 * (notation, legend, title and instructions, pages) are written before the score, between two lines that removeSettings() knows.
+	 */
+	static QString getDocument(const QString& source, const QString& title, const QString& instructions);
+
+	/// @return The text without the settings of getDocument(): eProDrums gives its own ones to LilyPond, and they are never read from a file
+	static QString removeSettings(const QString& source);
+
 	/// Error message of a cancelled drawing
 	static QString getCancelText();
 

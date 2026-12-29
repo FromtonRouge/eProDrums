@@ -69,6 +69,8 @@ namespace Icons
 		NEXT,
 		WAIT,
 		PACK,
+		SCORE_TEXT,		///< LilyPond text of a score
+		SCORE_PDF,
 
 		// In the order of SongTechniques::Technique: red for the hands, teal for the feet, purple for the rhythm
 		FIRST_TECHNIQUE,
