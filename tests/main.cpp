@@ -35,7 +35,7 @@ int main(int argc, char** argv)
 {
 	if (FakeLilypond::isStarted(argc, argv))
 	{
-		return FakeLilypond::run();
+		return FakeLilypond::run(std::string(argv[1])=="--pdf");
 	}
 
 	// No window on the screen. The "offscreen" platform has no font on Windows.

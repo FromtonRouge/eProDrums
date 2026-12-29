@@ -456,6 +456,7 @@ namespace
 			QSettings().setValue("RecordingDir", QFileInfo(QSettings().fileName()).dir().filePath("Sessions"));
 			QSettings().setValue("ExerciseList/Copy", QFileInfo(QSettings().fileName()).dir().filePath("last.exercisepack"));
 			QSettings().remove("ExerciseList/Modified");
+			QFile::remove(QFileInfo(QSettings().fileName()).dir().filePath("my-scores.exercisepack")); // "My Scores" of the last time
 			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
 			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
 			QSettings().setValue("SongHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("songs.db"));
@@ -1711,6 +1712,7 @@ namespace
 		writer.check(report.bDetailed, "report of the song");
 		report.songPath = dir.path();
 		report.info.year = "1987";
+		report.info.album = "Rehearsal Room";
 		report.info.charter = "The Drummer";
 		report.info.cover = createCover();
 
@@ -1761,6 +1763,32 @@ namespace
 		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "score of the song");
 		wait(300);
 		writer.save("screen-song-score.png", bench.pWindow->grab().toImage());
+
+		// They are in the scores of the user, not in the pack
+		ExercisesWidget* pExercises = bench.pWindow->findChild<ExercisesWidget*>();
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		wait(200);
+		writer.check(pExercises->isScores() && !rExercises.isListModified(), "tab of the scores");
+		const QWidget* pLast = pExercises->findChild<QPushButton*>("buttonOpenExercise");
+		writer.save("screen-my-scores.png", pExercises->grab(QRect(0, 0, pExercises->width(), pLast->geometry().bottom()+6)).toImage());
+
+		// The real drawings of LilyPond can be written as PDF documents: all "My Scores", with its folders
+		QTemporaryDir exported;
+		const QString pdfDir = qEnvironmentVariable("EPRODRUMS_KEEP_PDF", exported.path()); // To look at them
+		const std::vector<Exercises::ExportedScore> files = rExercises.getExportedScores({ExerciseList::SCORES}, pdfDir, Exercises::PDF_FORMAT);
+		int pdfCount = -1;
+		const QString& pdfError = rExercises.exportScores(files, Exercises::PDF_FORMAT, [&pdfCount](const QString&, int count) {pdfCount = count;});
+		for (int i=0; i<600 && pdfCount<0; ++i)
+		{
+			wait(50); // LilyPond draws the other ones
+		}
+		writer.check(pdfError.isEmpty() && files.size()==5 && pdfCount==5, "PDF of the scores");
+		for (const Exercises::ExportedScore& file : files)
+		{
+			writer.check(QFileInfo(file.path).size()>10000, "PDF document");
+		}
+		bench.pWindow->findChild<QDockWidget*>("dockWidgetSong")->raise();
+		wait(100);
 	}
 
 	/// Several months of invented songs, with three patterns which are often missed

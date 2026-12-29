@@ -2145,7 +2145,7 @@ void ApplicationTools::addSessionTools()
 		});
 
 	add("practice_song", "Makes exercises with some bars of a song played in YARG, as the buttons Practice of the tab Song: the hands only, all the notes slowly, then these bars with the ones around them at the tempo of the song. "
-		"They are added to the exercise pack in the folder My Songs, and the first one is shown. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
+		"They are added to My Scores (my_scores in list_exercises) in the folder My Songs, the exercise pack does not change, and the first one is shown. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
 		"With full_score, there is only one exercise: the score of the whole song, with the names of its parts, its tempo, the repeats, the endings and the D.S. al Coda. LilyPond needs about 20 seconds to draw it. "
 		"Then play_exercise when the user is ready, and open_exercise for the next one.",
 		Exercises::createSchema(QJsonObject
@@ -2234,7 +2234,7 @@ void ApplicationTools::showSong(const SongReport& report, bool bFull, int firstB
 	{
 		if (!drawError.isEmpty())
 		{
-			reply(QJsonObject(), "The exercises are in the pack, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
+			reply(QJsonObject(), "The exercises are in My Scores, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
 			return;
 		}
 		QJsonObject result = _pExercises->getScoreSummary();
@@ -2873,18 +2873,21 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();
 			const ExerciseList::Node* pSelected = _pExercises->getCurrentNode();
 			int count = 0, doneCount = 0;
 			const QJsonArray& tree = toTree(*_pExercises, list.getRoot(), count, doneCount);
-			reply(QJsonObject{{"exercises", QJsonArray::fromStringList(_pExercises->getNames())}, {"selected", pSelected ? pSelected->name : QString()}, {"selected_id", pSelected ? pSelected->id : 0},
+			int scoreCount = 0, scoreDoneCount = 0;
+			const QJsonArray& scores = toTree(*_pExercises, list.getScores(), scoreCount, scoreDoneCount);
+			reply(QJsonObject{{"my_scores", QJsonObject{{"id", int(ExerciseList::SCORES)}, {"items", scores}, {"exercises", scoreCount}, {"exercises_done", scoreDoneCount}}},
+				{"exercises", QJsonArray::fromStringList(_pExercises->getNames())}, {"selected", pSelected ? pSelected->name : QString()}, {"selected_id", pSelected ? pSelected->id : 0},
 				{"tree", tree}, {"exercise_count", count}, {"done_count", doneCount}, {"title", list.title}, {"description", list.description}, {"provided_packs", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
 		});
 
-	add("edit_exercise_pack", "Changes the exercise pack. add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed) "
+	add("edit_exercise_pack", "Changes the exercise pack, or My Scores in the same way (only the changes of the pack are to save in its file). add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed) "
 		"and add_shown (adds the score of show_score) are done at once. mark_done makes an exercise or a folder green without playing it, for what the user already knows; remove_mark cancels it. undo and redo work on all these changes, as Ctrl+Z in the list. "
 		"draw_folder draws in advance the scores of a folder, or of the whole pack by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
 		"remove, reset_result (the exercises are shown as not played), and describe when it replaces a text, always wait for the agreement of the user. The file of the pack does not change: see exercise_pack_file.",
@@ -2892,7 +2895,7 @@ void ApplicationTools::addPlayTools()
 		{
 			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "draw_folder", "cancel_drawing"})},
 			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result and draw_again")},
-			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level, which is the default")},
+			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level of the pack, which is the default; 1 for the first level of My Scores")},
 			{"position", integer("From 1 in this folder, at the end by default")},
 			{"name", text("For add_folder, rename and add_provided")},
 			{"description", text("For describe")},
@@ -2909,9 +2912,19 @@ void ApplicationTools::addPlayTools()
 			{"reason", reason()}
 		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply) {useExerciseListFile(arguments, reply);}, true);
 
-	add("open_exercise", "Shows an exercise of the pack, or adds a file to the pack: a LilyPond drum score (.ly) or a saved result (.exercise). To write a new one, use show_exercise.",
+	add("open_exercise", "Shows an exercise of the pack or of My Scores, or adds a file: a LilyPond drum score (.ly) or a saved result (.exercise). The file goes to My Scores, the list of the user which is in no pack, unless folder is one of the pack. To write a new one, use show_exercise.",
 		Exercises::createSchema(QJsonObject{{"name", text("Name in list_exercises")}, {"id", integer("Instead of the name, if several exercises have the same one")}, {"path", text("Complete path of a file")},
-			{"folder", integer("With a path: id of the folder in list_exercises, the first level by default")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openExercise(arguments, reply);});
+			{"folder", integer("With a path: id of the folder in list_exercises. 1 by default: the first level of My Scores. 0 is the first level of the pack")}}), false, [this](const QJsonObject& arguments, const Reply& reply) {openExercise(arguments, reply);});
+
+	add("export_scores", "Writes the scores of some exercises in a folder of this computer: their LilyPond text (ly), which can be changed and opened again in eProDrums, or a document to print, made by LilyPond with pages of the A4 size (pdf). "
+		"ids are exercises, and folders with everything in them (0: the whole pack, 1: all My Scores). The files have the names of the exercises, and a folder of the list is a sub-folder. An existing file is never replaced: choose another folder. "
+		"For a pdf, LilyPond writes the documents one after the other, about two seconds for each one, and not while the user plays: the answer is then exporting. export_in_progress is in get_state until it is finished, then last_export gives the result.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"ids", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "Ids of list_exercises"}}},
+			{"folder", text("Complete path of a folder of this computer, created if it does not exist")},
+			{"format", choice({"ly", "pdf"})}
+		}, {"ids", "folder", "format"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportScores(arguments, reply);});
 
 	add("play_exercise", "Starts the current exercise, as the button Play the Exercise: one measure of count, then the user plays. Only when the user has said that they are ready. If some bars are marked on the score (marked_bars in get_state, see show_view), only these bars are played. "
 		"Without the drum kit, only the score moves with the metronome.",
@@ -3106,7 +3119,7 @@ void ApplicationTools::openExercise(const QJsonObject& arguments, const Reply& r
 		reply(QJsonObject(), error);
 		return;
 	}
-	const int folder = arguments["folder"].toInt(ExerciseList::ROOT);
+	const int folder = arguments["folder"].toInt(ExerciseList::SCORES);
 	if (!_pExercises->isFolder(folder) || _pExercises->isDrawing())
 	{
 		reply(QJsonObject(), _pExercises->isDrawing() ? "Another score is being drawn: try again in a few seconds." : "This folder does not exist: see list_exercises.");
@@ -3114,7 +3127,70 @@ void ApplicationTools::openExercise(const QJsonObject& arguments, const Reply& r
 	}
 	// The user can have to answer: a score can contain a program, and LilyPond can be missing
 	later(0, [this, path, folder]() {_pExercises->open({path}, folder);});
-	reply(QJsonObject{{"state", "opening"}, {"next", "The exercise is in the pack at once, then LilyPond draws its score: some seconds, a minute for a long song. Call get_state: exercise_state tells if it is ready, or open_window tells that the user must answer a question."}}, QString());
+	reply(QJsonObject{{"state", "opening"}, {"next", "The exercise is in the list at once, then LilyPond draws its score: some seconds, a minute for a long song. Call get_state: exercise_state tells if it is ready, or open_window tells that the user must answer a question."}}, QString());
+}
+
+void ApplicationTools::exportScores(const QJsonObject& arguments, const Reply& reply)
+{
+	const QString folder = arguments["folder"].toString();
+	const QString formatName = arguments["format"].toString();
+	const Exercises::ScoreFormat format = formatName=="pdf" ? Exercises::PDF_FORMAT : Exercises::LILYPOND_FORMAT;
+	std::vector<int> ids;
+	for (const QJsonValue& value : arguments["ids"].toArray())
+	{
+		ids.push_back(value.toInt(-1));
+	}
+	std::vector<Exercises::ExportedScore> files;
+	QStringList existing;
+	QString error;
+	if (!ExerciseList::isLocalPath(folder) || QFileInfo(folder).isFile())
+	{
+		error = "A complete path of a folder of this computer is expected.";
+	}
+	else if (formatName!="ly" && formatName!="pdf")
+	{
+		error = "format must be ly, pdf.";
+	}
+	else
+	{
+		files = _pExercises->getExportedScores(ids, folder, format);
+		for (const Exercises::ExportedScore& file : files)
+		{
+			if (QFileInfo::exists(file.path))
+			{
+				existing << QDir::toNativeSeparators(file.path);
+			}
+		}
+		error = files.empty() ? QString("There is no exercise with these ids: see list_exercises.")
+				: existing.isEmpty() ? QString() : QString("Nothing is written, %1 files already exist: %2. Choose another folder.").arg(existing.size()).arg(existing.mid(0, 5).join(", ")+(existing.size()>5 ? "..." : ""));
+	}
+	if (!error.isEmpty())
+	{
+		reply(QJsonObject(), error);
+		return;
+	}
+
+	// The answer does not wait for LilyPond
+	const std::shared_ptr<bool> pWaiting(new bool(true));
+	const std::shared_ptr<bool> pFinished(new bool(false));
+	error = _pExercises->exportScores(files, format, [reply, pWaiting, pFinished, folder](const QString& notWritten, int count)
+	{
+		*pFinished = true;
+		if (*pWaiting)
+		{
+			QJsonObject object{{"state", "done"}, {"written", count}, {"folder", QDir::toNativeSeparators(folder)}};
+			if (!notWritten.isEmpty())
+			{
+				object["not_written"] = notWritten;
+			}
+			reply(object, QString());
+		}
+	});
+	*pWaiting = false;
+	if (!error.isEmpty() || !*pFinished)
+	{
+		reply(error.isEmpty() ? QJsonObject{{"state", "exporting"}, {"files", int(files.size())}, {"next", "LilyPond writes the documents. Call get_state until export_in_progress is not there anymore: last_export then gives the result."}} : QJsonObject(), error);
+	}
 }
 
 void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Reply& reply)
@@ -3126,7 +3202,8 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	const QString name = arguments["name"].toString().simplified();
 	const QString description = arguments["description"].toString().left(MAX_DESCRIPTION);
 	const ExerciseList& list = _pExercises->getList();
-	const ExerciseList::Node* pNode = id==ExerciseList::ROOT ? nullptr : list.find(id);
+	const ExerciseList::Node* pFound = list.find(id);
+	const ExerciseList::Node* pNode = pFound && pFound->pParent ? pFound : nullptr; // The first level of a list is not one of its folders
 	const QString TITLE = tr("The assistant wants to change the exercise pack");
 	QString error;
 	if (_pExercises->isDrawing())
@@ -3256,8 +3333,9 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	}
 	else if (action=="remove")
 	{
-		const QString text = pNode->bFolder ? tr("Remove the folder <b>%1</b> and everything in it from the pack").arg(pNode->name.toHtmlEscaped())
-				: tr("Remove <b>%1</b> from the pack").arg(pNode->name.toHtmlEscaped());
+		const bool bScores = ExerciseList::isScore(*pNode);
+		const QString text = (pNode->bFolder ? (bScores ? tr("Remove the folder <b>%1</b> and everything in it from My Scores") : tr("Remove the folder <b>%1</b> and everything in it from the pack"))
+				: bScores ? tr("Remove <b>%1</b> from My Scores") : tr("Remove <b>%1</b> from the pack")).arg(pNode->name.toHtmlEscaped());
 		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id]() {return _pExercises->remove({id});}), QString());
 		return;
 	}

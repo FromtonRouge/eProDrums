@@ -329,7 +329,7 @@ void ApplicationTools::addSongTools()
 		Exercises::createSchema(QJsonObject{{"songs", texts("Only these songs, at least two: names or id of list_songs")}, {"days", days}, {"kit", kit}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {findPatterns(arguments, reply);});});
 
-	add("practice_pattern", "Shows the next exercise of a pattern of find_patterns: the pattern alone, in a groove, then the real bars of the songs. The exercises are written the first time, in the folder My Patterns of the exercise pack. "
+	add("practice_pattern", "Shows the next exercise of a pattern of find_patterns: the pattern alone, in a groove, then the real bars of the songs. The exercises are written the first time, in the folder My Patterns of My Scores (my_scores in list_exercises): the exercise pack does not change. "
 		"Then play_exercise when the user is ready. A few minutes each day are better than one long session: find_patterns gives the days of the reviews.",
 		Exercises::createSchema(QJsonObject{{"family", text("In find_patterns")}}, {"family"}), false,
 		[this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {practicePattern(arguments, reply);});});
@@ -582,7 +582,7 @@ void ApplicationTools::practicePattern(const QJsonObject& arguments, const Reply
 	{
 		if (!drawError.isEmpty())
 		{
-			reply(QJsonObject(), "The exercises are in the pack, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
+			reply(QJsonObject(), "The exercises are in My Scores, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
 			return;
 		}
 		QJsonObject result = _pExercises->getScoreSummary();

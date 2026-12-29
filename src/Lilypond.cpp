@@ -39,6 +39,18 @@ namespace
 #endif
 	const int MAX_ERRORS(6);
 
+	/// After the settings of the drawings: pages of the usual size, to print. The lines have the same width, so the same measures.
+	/// A score which chooses its lines (\autoBreaksOff) would be on only one page: the pages stay free
+	const char* const PDF_PAPER(
+		"\n\\paper {\n"
+		"  paper-width = 210\\mm\n"
+		"  left-margin = 12\\mm\n"
+		"  top-margin = 10\\mm\n"
+		"  bottom-margin = 10\\mm\n"
+		"  page-breaking = #ly:optimal-breaking\n"
+		"}\n"
+		"\nautoBreaksOff = \\autoLineBreaksOff\n");
+
 	bool write(const QString& path, const QByteArray& data)
 	{
 		QFile file(path);
@@ -178,6 +190,16 @@ void Lilypond::cancel()
 
 void Lilypond::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback)
 {
+	run(source, title, instructions, includeDir, QString(), callback);
+}
+
+void Lilypond::writePdf(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& path, const FileCallback& callback)
+{
+	run(source, title, instructions, includeDir, path, [callback](const Score&, const QString& error) {callback(error);});
+}
+
+void Lilypond::run(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& pdfPath, const Callback& callback)
+{
 	cancel();
 
 	const QString& program = getProgram();
@@ -194,7 +216,7 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 		callback(Score(), tr("This version of LilyPond is too old: eProDrums needs LilyPond %1 or newer.").arg(QString(OLDEST_VERSION).section('.', 0, 1)));
 		return;
 	}
-	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()))
+	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()+(pdfPath.isEmpty() ? "" : PDF_PAPER)))
 	{
 		callback(Score(), tr("The temporary files can't be written."));
 		return;
@@ -204,6 +226,7 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	_title = title;
 	_instructions = instructions;
 	_fontDir = SvgText::findFontDir(program);
+	_pdfPath = pdfPath;
 	_callback = callback;
 	_pProcess = new QProcess(this);
 	_pProcess->setWorkingDirectory(dir.path());
@@ -215,7 +238,7 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	}
 	_pProcess->setProcessEnvironment(environment);
 
-	QStringList arguments = {"--svg", "-dno-point-and-click", "-dinclude-settings=eprodrums.ily", "-I", QDir::fromNativeSeparators(dir.path())};
+	QStringList arguments = {pdfPath.isEmpty() ? "--svg" : "--pdf", "-dno-point-and-click", "-dinclude-settings=eprodrums.ily", "-I", QDir::fromNativeSeparators(dir.path())};
 	if (!includeDir.isEmpty())
 	{
 		arguments << "-I" << QDir::fromNativeSeparators(includeDir);
@@ -254,6 +277,14 @@ void Lilypond::onFinished(int exitCode)
 			return;
 		}
 		finish(Score(), errors.isEmpty() ? tr("LilyPond has failed (%1).").arg(exitCode) : errors);
+		return;
+	}
+
+	if (!_pdfPath.isEmpty())
+	{
+		QDir().mkpath(QFileInfo(_pdfPath).absolutePath());
+		QFile::remove(_pdfPath);
+		finish(Score(), QFile::copy(dir.filePath("score.pdf"), _pdfPath) ? QString() : tr("This file can't be written: %1").arg(QDir::toNativeSeparators(_pdfPath)));
 		return;
 	}
 

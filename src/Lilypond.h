@@ -76,10 +76,20 @@ public:
 	void draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback);
 	void cancel();
 
+	/// @param error Empty if the file is written
+	typedef std::function<void(const QString& error)> FileCallback;
+
+	/**
+	 * Writes the score as a PDF document, with pages to print. As draw(), only one at a time.
+	 * @param path File to write, replaced if it exists
+	 */
+	void writePdf(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& path, const FileCallback& callback);
+
 	/// Error message of a cancelled drawing
 	static QString getCancelText();
 
 private:
+	void run(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& pdfPath, const Callback& callback);
 	void start();
 	void onFinished(int exitCode);
 	void finish(const Score& score, const QString& error);
@@ -92,6 +102,7 @@ private:
 	QString							_title;
 	QString							_instructions;
 	QString							_fontDir;
+	QString							_pdfPath;	///< Empty for a drawing
 	Callback						_callback;
 	std::unique_ptr<QTemporaryDir>	_pDir;
 	QProcess*						_pProcess;

@@ -66,7 +66,7 @@ SongPreview::SongPreview(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pLabelInfo = createLabel("labelPreviewInfo", pLayoutTexts);
 	QPushButton* pButtonScore = new QPushButton(tr("Full Score"), this);
 	pButtonScore->setObjectName("buttonPreviewScore");
-	pButtonScore->setToolTip(tr("Writes all the drums of the song: its parts, its tempo, and the repeats. The score is added to your exercises, in the folder My Songs"));
+	pButtonScore->setToolTip(tr("Writes all the drums of the song: its parts, its tempo, and the repeats. The score is added to My Scores, in the folder My Songs"));
 	connect(pButtonScore, &QPushButton::clicked, this, [this]() {emit _pSongs->signalScore(_songId);});
 	pLayoutTexts->addWidget(pButtonScore, 0, Qt::AlignLeft);
 	pLayoutTexts->addStretch(1);

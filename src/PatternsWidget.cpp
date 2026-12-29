@@ -220,7 +220,7 @@ QPushButton* PatternsWidget::createPracticeButton(const QString& family, QWidget
 	QPushButton* pButton = new QPushButton(tr("Practice"), pParent);
 	pButton->setObjectName("buttonPatternPractice");
 	pButton->setProperty("family", family);
-	pButton->setToolTip(tr("Displays the next exercise of this pattern: alone, in a groove, then in your songs. They are in your exercises, in the folder My Patterns"));
+	pButton->setToolTip(tr("Displays the next exercise of this pattern: alone, in a groove, then in your songs. They are in My Scores, in the folder My Patterns"));
 	connect(pButton, &QPushButton::clicked, this, [this, family]() {practice(family);});
 	return pButton;
 }

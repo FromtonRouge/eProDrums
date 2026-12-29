@@ -149,10 +149,23 @@
 <p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a pack to improve the hi-hat, or one folder for each band. You can change the packs of eProDrums too: the original ones are always in the menu.</p>
 <ul>
 <li>Right-click on a folder, then <b>New Folder</b>, to add a folder in it. To add it at the first level, choose <b>New Root Folder</b> on a folder of the first level, or right-click on the empty part of the list.</li>
-<li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift. The files of your scores can be dropped from the file explorer directly into a folder.</li>
+<li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift.</li>
 <li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the pack (<b>Del</b>). Your files are never deleted.</li>
 <li>A mistake? <b>Ctrl+Z</b> cancels the last change in the folders, <b>Ctrl+Y</b> does it again: an exercise which was removed comes back at its place.</li>
 </ul>
+<h3><a name="my-scores"></a>Your own scores: the tab My Scores</h3>
+<p>Two tabs are above the list. <b>Exercise Pack</b> is the pack which is open: lessons in a file, which you can share. <b>My Scores</b> is yours: it is in no pack, it has no file to save, and it stays when you open another pack. The number in its name is the number of scores in it. eProDrums puts there:</p>
+<ul>
+<li>the folder <b>My Songs</b>: the bars to practice and the <a href="graph-sessions.html#song-score">full scores</a> of your songs of YARG;</li>
+<li>the folder <b>My Patterns</b>: the exercises of the <a href="songs.html#patterns">patterns</a> that you miss in several songs;</li>
+<li>the folder <b>Dropped scores</b>: the files that you drop on the main window. Drop them on a folder of My Scores to choose where they go;</li>
+<li>the folder <b>Assistant</b>: the scores written by an <a href="#assistant">assistant</a>.</li>
+</ul>
+<p align="center"><img src="images/screen-my-scores.png" alt="The tab My Scores, with the bars and the full score of a song" /></p>
+<p>So the pack never changes by itself: its name gets a star only when you change the pack. To add a score to the pack on purpose, display the pack, then click on <b>Add Scores...</b> or right-click on a folder and choose <b>Add Scores Here...</b></p>
+<p>Folders, search, results and Ctrl+Z work in the same way in the two tabs. Next and Previous stay in the list of the exercise which is displayed. The first time, the folders My Songs, My Patterns and Assistant that the previous versions had put in your pack go to My Scores, with their results.</p>
+<h3><a name="export-scores"></a>Get a score as a file</h3>
+<p>Right-click on an exercise, then <b>Export the Score</b>: <b>LilyPond Text (.ly)</b> to change it or to use it in another program, or <b>PDF Document</b> to print it or to send it. With several exercises selected, or with a folder, you choose a folder of your computer: there is one file for each exercise, with its name, and each folder of the list is a sub-folder. The PDF documents are made by LilyPond, with pages of the A4 size: it takes about two seconds for each score, and you can do something else meanwhile. If a score contains a program that you have not accepted yet, eProDrums asks you before LilyPond reads it.</p>
 <h3><a name="search"></a>Find an exercise</h3>
 <p>Press <b>Ctrl+F</b> and write some words of its name, of its folder or of its instructions, in any order. <b>Esc</b> shows everything again. The box beside it shows only the exercises <b>to work on</b> (red or orange), <b>not played yet</b> or <b>done</b>. Next and Previous then use only the exercises that you see.</p>
 <h3><a name="description"></a>Describe your pack</h3>
@@ -175,18 +188,18 @@
 </ul>
 
 <h2><a name="lilypond"></a>Use your own scores</h2>
-<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Add Scores...</b>, or drop one or several files on the main window. They are added to the <a href="#list">pack</a>. The repeats, the D.S. and the codas are played in the right order.</p>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Add Scores...</b>, or drop one or several files on the main window. Dropped files go to <a href="#my-scores">My Scores</a>, and Add Scores... adds them to the list which is displayed. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
 <li>eProDrums needs LilyPond 2.26 or newer. If yours is older, the button <b>Use Another LilyPond...</b> is in the place of the score: download the right version, or choose another one. Yours stays on your computer.</li>
-<li>A score is drawn the first time that you open it: it takes about two seconds, and up to one minute for a whole song. The exercise is in the pack at once, with an hourglass. You can open another one meanwhile: the drawing goes on. It is then kept on your computer.</li>
+<li>A score is drawn the first time that you open it: it takes about two seconds, and up to one minute for a whole song. The exercise is in the list at once, with an hourglass. You can open another one meanwhile: the drawing goes on. It is then kept on your computer.</li>
 <li>To never wait, draw them in advance: right-click on the folders, <b>Draw the Scores of This Folder</b> or <b>Draw All the Scores</b>. A progress bar shows where it is. You can do something else meanwhile, and nothing is drawn while you play.</li>
 <li>The time signature and the tempo can change in the score: the metronome follows them. The tempo that you choose is the one of the beginning, the other ones change in the same proportion.</li>
 <li>If there are several scores in the file, only the longest one is used.</li>
 <li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the pack of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
 <li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
 <li>eProDrums adds a <b>legend</b> above the score, with the pads that are used. If your file already has one, nothing is added.</li>
-<li><b>Print...</b> prints the score, or saves it as a PDF file.</li>
+<li><b>Print...</b> prints the score. To get it as a PDF file or as a LilyPond file, see <a href="#export-scores">Get a score as a file</a>.</li>
 </ul>
 <p>A small exercise is easy to write. The notes alone are enough, eProDrums adds the rest:</p>
 <pre>hhc8 hhc hhc hhc hhc hhc hhc hho</pre>
@@ -223,7 +236,8 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <li>"Make a metronome exercise at 95, with one silent measure out of four."</li>
 <li>"Copy my slot, and set the copy for brushes."</li>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
-<li>"Show me how a flam is written." It shows a score without changing your pack. <b>Add to the Pack</b>, above the score, keeps it.</li>
+<li>"Show me how a flam is written." It shows a score without keeping it. <b>Add to My Scores</b>, above the score, keeps it.</li>
+<li>"Give me the PDF of all the fills of the level 2." It <a href="#export-scores">exports</a> the scores of a folder in a folder of your computer.</li>
 <li>"Prepare a pack of exercises to improve my ghost notes, with the slow ones first." It makes the folders, writes the scores and the description.</li>
 <li>"Make exercises with the bars that I missed in the last song." It does the same thing as the button <a href="graph-sessions.html#song-practice">Practice</a> of the tab Song, also with other bars.</li>
 <li>"Write the score of the last song." It does the same thing as the button <a href="graph-sessions.html#song-score">Full Score</a>.</li>

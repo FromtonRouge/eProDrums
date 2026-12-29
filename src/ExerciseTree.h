@@ -48,7 +48,14 @@ public:
 	virtual ~ExerciseTree();
 
 	/// The selection does not change if it is still in the list
-	void setList(const ExerciseList& list);
+	/// @param root First level of the pack or of "My Scores"
+	void setList(const ExerciseList::Node& root);
+
+	/// @return Id of the first level which is displayed
+	int getRoot() const {return _root;}
+
+	/// @return Id of this folder, the first level if there is no item
+	int getFolderId(const QTreeWidgetItem* pItem) const {return pItem ? getId(pItem) : _root;}
 
 	/// Best attempt of an exercise
 	struct Result
@@ -129,6 +136,7 @@ private:
 	std::pair<int, int> updateFolder(QTreeWidgetItem* pFolder);
 
 private:
+	int						_root;
 	int						_current;
 	std::map<int, Result>	_results;
 	QStringList				_words;			///< Of the filter

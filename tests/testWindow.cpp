@@ -184,12 +184,19 @@ public:
 	 * @param bKeepCurves Curves displayed in the previous window
 	 * @param bKeepExercises List of the previous window
 	 */
+	/// File of "My Scores", beside the copy of the pack
+	static QString getScoresPath()
+	{
+		return QFileInfo(QSettings().value("ExerciseList/Copy").toString()).dir().filePath("my-scores.exercisepack");
+	}
+
 	explicit WindowBench(const QKeySequence& nextSlotShortcut=QKeySequence(), bool bKeepMetronome=false, bool bKeepCurves=false, bool bKeepExercises=false)
 	{
 		if (!bKeepExercises)
 		{
 			QSettings().remove("ExerciseList/Modified");
 			QFile::remove(QSettings().value("StatisticsFile").toString());
+			QFile::remove(getScoresPath());
 		}
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -3665,9 +3672,10 @@ namespace
 		return text;
 	}
 
+	/// In the pack, then in "My Scores"
 	int findId(const ExerciseList& list, const QString& name)
 	{
-		std::vector<const ExerciseList::Node*> nodes = {&list.getRoot()};
+		std::vector<const ExerciseList::Node*> nodes = {&list.getScores(), &list.getRoot()};
 		while (!nodes.empty())
 		{
 			const ExerciseList::Node* pNode = nodes.back();
@@ -3783,8 +3791,8 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 		const int songs = findId(list, "Songs");
 		const int hard = findId(list, "Hard <b>");
 
-		// Files dropped on a folder, then moved
-		emit pTree->signalFilesDropped(paths, songs, 0);
+		// Files added to a folder ("Add Scores Here..."), then moved
+		rExercises.open(paths, songs, 0);
 		CHECK_EQUAL(toText(*list.find(songs)), "Song 1, Song 2, Hard <b>[]");
 		CHECK_EQUAL(rExercises.getCurrent(), findId(list, "Song 2"));
 		CHECK(pTree->findItem(rExercises.getCurrent())->font(0).bold());
@@ -3794,7 +3802,7 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 		CHECK_EQUAL(toText(*list.find(songs)), "Hard <b>[Song 1], Song 2");
 		CHECK_EQUAL(rExercises.move({songs}, hard).toStdString(), "A folder can't be moved into itself.");
 
-		// A real drop: the mouse is on the folder
+		// A real drop on a folder of the pack: the files do not go into the pack, but to "My Scores"
 		QMimeData mime;
 		mime.setUrls({QUrl::fromLocalFile(paths[0]), QUrl::fromLocalFile(dir.filePath("other.txt"))});
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->raise();
@@ -3807,7 +3815,10 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 		QApplication::sendEvent(pTree->viewport(), &drop);
 		CHECK(drop.isAccepted() && drop.dropAction()==Qt::CopyAction);
 		bench.wait(30);
-		CHECK_EQUAL(int(list.getRoot().children[0]->children.size()), 10);
+		CHECK_EQUAL(int(list.getRoot().children[0]->children.size()), 9);
+		CHECK_EQUAL(toText(list.getScores()), "Dropped scores[Song 1]");
+		CHECK(pWidget->isScores() && bench.pWindow->findChild<QTabBar*>("tabsLists")->tabText(1)=="My Scores (1)");
+		CHECK(bench.pWindow->findChild<ExerciseTree*>("treeScores")->findItem(rExercises.getCurrent()));
 		CHECK(rExercises.remove({rExercises.getCurrent()}).isEmpty());
 		CHECK_EQUAL(rExercises.getCurrent(), int(ExerciseList::ROOT));
 		CHECK_EQUAL(int(rExercises.getResults().size()), 3); // Export Everything still needs it
@@ -4303,7 +4314,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 45);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 46);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -5093,10 +5104,11 @@ TEST(window, "the exercises of a pattern stay the same in another pack")
 	CHECK_EQUAL(int(tasks.size()), 1);
 	CHECK(tasks[0].family!=family);
 
-	// Another pack, and other songs since: the results are not lost
+	// Another pack, and other songs since: the exercises are in "My Scores", they stay
 	rSongs.getHistory().setData(createData(131));
+	CHECK(!rExercises.isListModified());
 	CHECK_EQUAL(rExercises.newList().toStdString(), std::string());
-	CHECK(!rExercises.find(keys[0]));
+	CHECK(rExercises.find(keys[0]) && ExerciseList::isScore(*rExercises.find(keys[0])));
 	std::vector<int> ids;
 	CHECK_EQUAL(rSongs.practice(family, std::function<void(const QString&)>(), &ids).toStdString(), std::string());
 	CHECK_EQUAL(int(ids.size()), 2);
@@ -5276,6 +5288,16 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.refuse("practice_song", QJsonObject{{"full_score", true}, {"first_bar", 2}}).contains("whole song"));
+
+	// Written by another version, with other words under the title: the score is not there twice, and it gets the new words
+	ExerciseList::Node* pOldScore = bench.rExercises.getList().find(scoreId);
+	const QString newSource = pOldScore->score.source;
+	CHECK(newSource.contains("%% instructions: Charter: me. Pro Drums Expert+"));
+	pOldScore->score.source.replace("%% instructions: ", "%% instructions: 1997. ");
+	CHECK(pOldScore->score.source!=newSource);
+	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
+	CHECK_EQUAL(getCount(), practiceCount+1);
+	CHECK(bench.rExercises.getList().find(scoreId)->score.source==newSource);
 	bench.use("show_view", QJsonObject{{"tab", "song"}});
 	CHECK(pDetails->isHidden());
 	const QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
@@ -5934,7 +5956,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 45);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 46);
 	}
 }
 
@@ -7775,6 +7797,428 @@ TEST(exercisepack, "next and previous exercise")
 	CHECK(!pNext->isEnabled() && pPrevious->isEnabled());
 }
 
+TEST(exercisepack, "the scores of the user have their own tab, and the pack does not change")
+{
+	QTemporaryDir dir;
+	QStringList paths;
+	for (int i=0; i<2; ++i)
+	{
+		paths << dir.filePath(QString("Song %1.exercise").arg(i+1));
+		QFile file(paths.back());
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(createResult(i));
+	}
+	const char* const SCORES = "Dropped scores[Song 1, Song 2]";
+	{
+		WindowBench bench;
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		const ExerciseList& list = rExercises.getList();
+		ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+		QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabsLists");
+		ExerciseTree* pPack = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+		ExerciseTree* pScores = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+		QWidget* pTitle = bench.pWindow->findChild<QWidget*>("widgetPack");
+		QAction* pRemove = bench.pWindow->findChild<QAction*>("actionRemoveExercise");
+		const auto getTitle = [&bench]() {return bench.pWindow->findChild<QLabel*>("labelList")->text().toStdString();};
+		CHECK_EQUAL(pTabs->count(), 2);
+		CHECK(!pWidget->isScores() && pTabs->tabText(1)=="My Scores" && !pTabs->tabIcon(1).isNull() && !pTitle->isHidden() && list.getScores().children.empty());
+		CHECK_EQUAL(pRemove->text().toStdString(), "Remove from the Pack");
+		CHECK_EQUAL(pScores->topLevelItemCount(), 0);
+
+		// A file dropped on the window: in "My Scores", which is displayed
+		rExercises.open({paths[0]});
+		CHECK_EQUAL(toText(list.getScores()), "Dropped scores[Song 1]");
+		CHECK(pWidget->isScores() && pTabs->tabText(1)=="My Scores (1)" && pTitle->isHidden());
+		CHECK_EQUAL(pRemove->text().toStdString(), "Remove from My Scores");
+		CHECK(pScores->findItem(rExercises.getCurrent()) && !pPack->findItem(rExercises.getCurrent()));
+		CHECK(pScores->findItem(rExercises.getCurrent())->font(0).bold());
+		CHECK(!rExercises.isListModified());
+		CHECK_EQUAL(getTitle(), "Drum lessons");
+		CHECK_EQUAL(pPack->topLevelItemCount(), 6);
+		CHECK(rExercises.getState()["in_my_scores"].toBool());
+
+		// The next exercise is never in the other list
+		rExercises.open({paths[1]});
+		CHECK_EQUAL(toText(list.getScores()), SCORES);
+		const int song1 = findId(list, "Song 1");
+		const int song2 = findId(list, "Song 2");
+		CHECK(rExercises.getCurrent()==song2 && rExercises.getPrevious()==song1 && rExercises.getNext()==ExerciseList::ROOT);
+		const int last = list.getExercises()[list.getExercises().size()-3]->id;
+		CHECK(pPack->findItem(last) && rExercises.select(last).isEmpty());
+		CHECK(!pWidget->isScores() && rExercises.getNext()==ExerciseList::ROOT && rExercises.getPrevious()!=ExerciseList::ROOT);
+		CHECK(!rExercises.getState().contains("in_my_scores"));
+
+		// A folder in the list which is displayed, and Undo shows what it changes
+		pTabs->setCurrentIndex(1);
+		pScores->setCurrentItem(nullptr);
+		CHECK_EQUAL(pWidget->getSelectedFolder(), int(ExerciseList::SCORES));
+		emit pWidget->signalAddFolder(pWidget->getSelectedFolder());
+		CHECK_EQUAL(toText(list.getScores()), std::string(SCORES)+", New folder[]");
+		CHECK(!rExercises.isListModified());
+		CHECK(rExercises.getCurrent()==last && pWidget->isScores()); // The user looks at the other list: it stays
+		pTabs->setCurrentIndex(0);
+		CHECK(rExercises.undo().isEmpty());
+		CHECK_EQUAL(toText(list.getScores()), SCORES);
+		CHECK(pWidget->isScores() && !rExercises.isListModified());
+
+		// Only a change of the pack is to save in its file
+		CHECK(rExercises.addFolder("Mine", ExerciseList::ROOT).isEmpty());
+		CHECK_EQUAL(getTitle(), "Drum lessons *");
+		CHECK(rExercises.undo().isEmpty());
+		CHECK(!pWidget->isScores() && !rExercises.isListModified());
+		CHECK(rExercises.move({song2}, ExerciseList::SCORES, 0).isEmpty());
+		CHECK_EQUAL(toText(list.getScores()), "Song 2, Dropped scores[Song 1]");
+		CHECK(!rExercises.isListModified());
+		CHECK(rExercises.undo().isEmpty());
+
+		// The first level is not an item
+		CHECK(!rExercises.rename(ExerciseList::SCORES, "Other").isEmpty() && !rExercises.remove({ExerciseList::SCORES}).isEmpty());
+
+		// Another pack: the scores stay, even the one which is displayed
+		CHECK(rExercises.select(song2).isEmpty());
+		CHECK(rExercises.newList().isEmpty());
+		CHECK_EQUAL(toText(list.getScores()), SCORES);
+		CHECK(rExercises.getCurrent()==song2 && list.getRoot().children.empty());
+		CHECK(rExercises.getPlayer().getScore().title=="My result");
+		CHECK(rExercises.openProvidedList("Rock and metal").isEmpty());
+		CHECK_EQUAL(toText(list.getScores()), SCORES);
+		CHECK(rExercises.getCurrent()==song2 && !rExercises.isListModified());
+	}
+
+	// Closed, then opened again: they are in their own file
+	CHECK(QFileInfo::exists(WindowBench::getScoresPath()));
+	{
+		WindowBench bench(QKeySequence(), false, false, true);
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		const ExerciseList& list = rExercises.getList();
+		CHECK_EQUAL(toText(list.getScores()), SCORES);
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelList")->text().toStdString(), "Rock and metal");
+		CHECK_EQUAL(bench.pWindow->findChild<QTabBar*>("tabsLists")->tabText(1).toStdString(), "My Scores (2)");
+		CHECK(rExercises.select(findId(list, "Song 1")).isEmpty());
+		CHECK(rExercises.getPlayer().getScore().title=="My result" && bench.pWindow->findChild<ExercisesWidget*>()->isScores());
+	}
+}
+
+TEST(exercisepack, "the songs added to the pack by the previous versions go to the scores of the user")
+{
+	const QString copyPath = QSettings().value("ExerciseList/Copy").toString();
+	const auto add = [](ExerciseList& rList, const char* pName, bool bFolder, int folder)
+	{
+		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+		pNode->bFolder = bFolder;
+		pNode->name = pName;
+		pNode->score.title = pName;
+		pNode->score.source = bFolder ? QString() : QString("sn4 sn sn sn");
+		const int id = pNode->id;
+		CHECK(rList.add(std::move(pNode), folder).isEmpty());
+		return id;
+	};
+	for (const bool bOwnFolder : {false, true})
+	{
+		{
+			WindowBench bench; // Nothing from the other tests
+		}
+		ExerciseList old;
+		CHECK(old.readProvidedList("Drum lessons").isEmpty());
+		add(old, "Full score", false, add(old, "Song A", true, add(old, "My Songs", true, ExerciseList::ROOT)));
+		add(old, "Shown", false, add(old, "Assistant", true, ExerciseList::ROOT));
+		if (bOwnFolder)
+		{
+			add(old, "Mine", true, ExerciseList::ROOT);
+		}
+		CHECK(old.write(copyPath).isEmpty());
+		QFile::remove(WindowBench::getScoresPath());
+		QSettings().setValue("ExerciseList/File", QString());
+		QSettings().setValue("ExerciseList/Modified", true);
+		{
+			WindowBench bench(QKeySequence(), false, false, true);
+			Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+			const ExerciseList& list = rExercises.getList();
+			CHECK_EQUAL(toText(list.getScores()), "My Songs[Song A[Full score]], Assistant[Shown]");
+			CHECK_EQUAL(int(list.getRoot().children.size()), bOwnFolder ? 7 : 6);
+			CHECK_EQUAL(rExercises.isListModified(), bOwnFolder); // The pack is as eProDrums gives it, except if the user has changed something else
+			CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelList")->text().toStdString(), bOwnFolder ? "Drum lessons *" : "Drum lessons");
+			CHECK_EQUAL(bench.pWindow->findChild<QTabBar*>("tabsLists")->tabText(1).toStdString(), "My Scores (2)");
+
+			// Only the first time: a folder with this name can be in a pack
+			CHECK(rExercises.addFolder("My Songs", ExerciseList::ROOT).isEmpty());
+		}
+		CHECK(QFileInfo::exists(WindowBench::getScoresPath()));
+		WindowBench bench(QKeySequence(), false, false, true);
+		const ExerciseList& list = bench.pWindow->findChild<Exercises*>()->getList();
+		CHECK_EQUAL(toText(list.getScores()), "My Songs[Song A[Full score]], Assistant[Shown]");
+		CHECK_EQUAL(list.getRoot().children.back()->name.toStdString(), "My Songs");
+	}
+}
+
+TEST(exercisepack, "the scores are exported as LilyPond texts or as PDF documents")
+{
+	QTemporaryDir dir;
+	QTemporaryDir cache; // Nothing is drawn
+	const QVariant oldCache = QSettings().value("ExerciseList/Cache");
+	QSettings().setValue("ExerciseList/Cache", cache.path());
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		const ExerciseList& list = rExercises.getList();
+		const int folder = findId(list, "Level 1: first steps");
+		const ExerciseList::Node& first = *list.find(folder)->children[0];
+		const auto isBusy = [&rExercises]() {return rExercises.isExporting() || rExercises.getState().contains("scores_being_drawn");};
+		const auto wait = [&]() {for (int i=0; i<500 && isBusy(); ++i) {bench.wait(20);} return !isBusy();};
+		const auto getFiles = [](const QString& path) {return QDir(path).entryList(QDir::Files, QDir::Name);};
+
+		// The files have the names of the exercises, a folder is a sub-folder, and an exercise is never written twice
+		const std::vector<Exercises::ExportedScore> files = rExercises.getExportedScores({folder, first.id, folder}, dir.filePath("out"), Exercises::LILYPOND_FORMAT);
+		CHECK_EQUAL(int(files.size()), 12);
+		CHECK(files[0].id==first.id && files[0].path.startsWith(dir.filePath("out/Level 1- first steps/")) && files[0].path.endsWith(".ly"));
+		CHECK_EQUAL(int(rExercises.getExportedScores({first.id, list.find(folder)->children[1]->id}, dir.path(), Exercises::PDF_FORMAT).size()), 2);
+		CHECK_EQUAL(QFileInfo(rExercises.getExportedScores({first.id}, dir.path(), Exercises::PDF_FORMAT)[0].path).dir().path().toStdString(), QDir(dir.path()).path().toStdString());
+		CHECK(rExercises.getExportedScores({-5, 999999}, dir.path(), Exercises::PDF_FORMAT).empty());
+
+		// Two scores of the user with the same name, and a name which can't be the one of a file
+		const QString result = dir.filePath("CON.exercise");
+		QFile file(result);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(createResult(0));
+		file.close();
+		rExercises.open({result, result});
+		const int dropped = findId(list, "Dropped scores");
+		const std::vector<Exercises::ExportedScore> same = rExercises.getExportedScores({ExerciseList::SCORES}, dir.filePath("mine"), Exercises::LILYPOND_FORMAT);
+		CHECK_EQUAL(int(same.size()), 2);
+		CHECK_EQUAL(same[0].path.toStdString(), dir.filePath("mine/Dropped scores/_CON.ly").toStdString());
+		CHECK_EQUAL(same[1].path.toStdString(), dir.filePath("mine/Dropped scores/_CON (2).ly").toStdString());
+
+		// The first level of "My Scores" is not a folder that an assistant marks, removes or resets
+		for (const char* pAction : {"mark_done", "remove_mark", "remove", "reset_result", "rename", "draw_again"})
+		{
+			CHECK(bench.refuse("edit_exercise_pack", {{"action", pAction}, {"id", int(ExerciseList::SCORES)}, {"name", "x"}}).contains("does not exist"));
+		}
+		CHECK_EQUAL(bench.use("list_exercises")["my_scores"].toObject()["exercises_done"].toInt(), 0);
+
+		// LilyPond texts: at once, and they can be opened again
+		const QJsonObject lilypond = bench.use("export_scores", {{"ids", QJsonArray{folder, dropped}}, {"folder", dir.filePath("ly")}, {"format", "ly"}});
+		CHECK_EQUAL(lilypond["state"].toString().toStdString(), "done");
+		CHECK_EQUAL(lilypond["written"].toInt(), 14);
+		CHECK(!lilypond.contains("not_written"));
+		CHECK_EQUAL(int(getFiles(dir.filePath("ly/Level 1- first steps")).size()), 12);
+		CHECK_EQUAL(getFiles(dir.filePath("ly/Dropped scores")).join(", ").toStdString(), "_CON (2).ly, _CON.ly");
+		QFile written(dir.filePath("ly/Level 1- first steps/"+getFiles(dir.filePath("ly/Level 1- first steps"))[0]));
+		CHECK(written.open(QIODevice::ReadOnly));
+		Score score;
+		score.source = QString::fromUtf8(written.readAll());
+		score.readTexts();
+		CHECK(score.source.contains("\\drummode") && !score.title.isEmpty() && !score.instructions.isEmpty());
+		QFile own(dir.filePath("ly/Dropped scores/_CON.ly"));
+		CHECK(own.open(QIODevice::ReadOnly));
+		CHECK(own.readAll().startsWith("%% title: My result\n")); // Its title is not in its text
+
+		// An existing file is never replaced by an assistant, and the folder is a real one
+		CHECK(bench.refuse("export_scores", {{"ids", QJsonArray{first.id}}, {"folder", dir.filePath("ly/Level 1- first steps")}, {"format", "ly"}}).contains("already exist"));
+		CHECK(bench.refuse("export_scores", {{"ids", QJsonArray{first.id}}, {"folder", "relative"}, {"format", "ly"}}).contains("complete path"));
+		CHECK(bench.refuse("export_scores", {{"ids", QJsonArray{first.id}}, {"folder", dir.filePath("x")}, {"format", "doc"}}).contains("format"));
+		CHECK(bench.refuse("export_scores", {{"ids", QJsonArray{999999}}, {"folder", dir.filePath("x")}, {"format", "ly"}}).contains("no exercise"));
+		CHECK(!QFileInfo::exists(dir.filePath("x")));
+
+		// PDF documents: LilyPond writes them, one after the other
+		const QJsonObject pdf = bench.use("export_scores", {{"ids", QJsonArray{folder}}, {"folder", dir.filePath("pdf")}, {"format", "pdf"}});
+		CHECK_EQUAL(pdf["state"].toString().toStdString(), "exporting");
+		CHECK_EQUAL(pdf["files"].toInt(), 12);
+		CHECK(rExercises.isExporting() && rExercises.getState()["export_in_progress"].toBool());
+		CHECK(!rExercises.exportScores(files, Exercises::PDF_FORMAT, Exercises::ExportCallback()).isEmpty()); // One at a time
+		CHECK(wait());
+		const QString pdfDir = dir.filePath("pdf/Level 1- first steps");
+		CHECK_EQUAL(int(getFiles(pdfDir).size()), 12);
+		for (const QString& name : getFiles(pdfDir))
+		{
+			QFile document(QDir(pdfDir).filePath(name));
+			CHECK(name.endsWith(".pdf") && document.open(QIODevice::ReadOnly) && document.size()>2000 && document.read(5)=="%PDF-");
+		}
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelDrawing")->text().toStdString(), "PDF documents written: 12.");
+		CHECK_EQUAL(rExercises.getState()["last_export"].toObject()["written"].toInt(), 12);
+		CHECK(!rExercises.getState()["last_export"].toObject().contains("not_written") && !rExercises.getState().contains("export_in_progress"));
+
+		// A file chosen by the user: LilyPond receives the title, the instructions, and pages to print
+		QString error = "?";
+		int count = -1;
+		CHECK(rExercises.exportScores({Exercises::ExportedScore{first.id, dir.filePath("one.pdf")}}, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(count==-1 && wait());
+		CHECK(error.isEmpty() && count==1);
+		QFile one(dir.filePath("one.pdf"));
+		CHECK(one.open(QIODevice::ReadOnly));
+		const QByteArray document = one.readAll();
+		CHECK(document.contains("\\drummode") && document.contains("title = \""+first.getTexts().title.toUtf8()+"\"") && document.contains("paper-width = 210"));
+		CHECK(document.contains("page-breaking = #ly:one-page-breaking") && document.indexOf("#ly:optimal-breaking")>document.indexOf("#ly:one-page-breaking") && document.contains("autoBreaksOff = \\autoLineBreaksOff"));
+
+		// A file which can't be replaced is in the answer, with the name of the exercise
+		CHECK(rExercises.exportScores({Exercises::ExportedScore{first.id, dir.filePath("one.pdf")}}, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(wait());
+#ifdef Q_OS_WIN
+		CHECK(count==0 && error.startsWith(first.name+": ") && rExercises.getState()["last_export"].toObject()["not_written"].toString()==error);
+#endif
+		one.close();
+
+		// The file is replaced
+		CHECK(rExercises.exportScores({Exercises::ExportedScore{first.id, dir.filePath("one.pdf")}, Exercises::ExportedScore{findId(list, "_CON"), dir.filePath("two.pdf")}}, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(wait());
+		CHECK_EQUAL(count, int(QFileInfo::exists(dir.filePath("two.pdf")))+1);
+		CHECK_EQUAL(error.isEmpty(), QFileInfo::exists(dir.filePath("two.pdf")));
+
+		// Cancelled: nothing is written
+		const int next = findId(list, "Level 2: beginner");
+		CHECK(rExercises.exportScores(rExercises.getExportedScores({next}, dir.filePath("cancelled"), Exercises::PDF_FORMAT), Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(rExercises.isExporting());
+		bench.pWindow->findChild<QPushButton*>("buttonCancelDrawing")->click();
+		CHECK(!rExercises.isExporting() && count==0 && !error.isEmpty() && !QFileInfo::exists(dir.filePath("cancelled")));
+
+		// Nothing to write: the answer comes at once, and the next documents are not refused
+		error = "?";
+		count = -1;
+		CHECK(rExercises.exportScores({Exercises::ExportedScore{999999, dir.filePath("none.pdf")}}, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(!rExercises.isExporting() && count==0 && error.contains("does not exist") && !rExercises.getState().contains("export_in_progress"));
+		CHECK(rExercises.exportScores({Exercises::ExportedScore{first.id, dir.filePath("after.pdf")}}, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(wait() && count==1 && error.isEmpty());
+
+		// The menu of the list
+		ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+		bench.pWindow->findChild<QTabBar*>("tabsLists")->setCurrentIndex(0);
+		pTree->setCurrentItem(pTree->findItem(folder));
+		bool bMenu = false;
+		QTimer::singleShot(50, [&bMenu]()
+		{
+			QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			QMenu* pExport = pMenu ? pMenu->findChild<QMenu*>("menuExportScores") : nullptr;
+			bMenu = pExport && pExport->isEnabled() && pExport->title()=="Export the 12 Scores" && pExport->findChild<QAction*>("actionExportLilypond") && pExport->findChild<QAction*>("actionExportPdf");
+			if (pMenu)
+			{
+				pMenu->close();
+			}
+		});
+		emit pTree->customContextMenuRequested(pTree->visualItemRect(pTree->findItem(folder)).center());
+		CHECK(bMenu);
+
+		// The pack of someone else, with a program in a score: LilyPond does not read it for an assistant
+		{
+			ExerciseList other;
+			for (const char* pName : {"Program", "Plain"})
+			{
+				ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+				pNode->name = pName;
+				pNode->score.title = pName;
+				pNode->score.source = QString(pName)=="Program" ? "sn4 #(system \"dir\")" : "sn4 sn sn";
+				CHECK(other.add(std::move(pNode)).isEmpty());
+			}
+			CHECK(other.write(dir.filePath("friend.exercisepack")).isEmpty());
+		}
+		CHECK(rExercises.openList(dir.filePath("friend.exercisepack")).isEmpty());
+		const QJsonObject both = bench.use("export_scores", {{"ids", QJsonArray{int(ExerciseList::ROOT)}}, {"folder", dir.filePath("friend")}, {"format", "pdf"}});
+		CHECK_EQUAL(both["state"].toString().toStdString(), "exporting");
+		CHECK(wait());
+		CHECK_EQUAL(getFiles(dir.filePath("friend")).join(", ").toStdString(), "Plain.pdf");
+		CHECK_EQUAL(rExercises.getState()["last_export"].toObject()["written"].toInt(), 1);
+		CHECK(rExercises.getState()["last_export"].toObject()["not_written"].toString().startsWith("Program: its score contains a program"));
+		const QJsonObject alone = bench.use("export_scores", {{"ids", QJsonArray{findId(list, "Program")}}, {"folder", dir.filePath("alone")}, {"format", "pdf"}});
+		CHECK(alone["state"].toString()=="done" && alone["written"].toInt()==0 && alone["not_written"].toString().contains("only the user can accept it") && !rExercises.isExporting());
+
+		// The user is asked, as when the score is drawn
+		const std::vector<Exercises::ExportedScore> asked = rExercises.getExportedScores({ExerciseList::ROOT}, dir.filePath("asked"), Exercises::PDF_FORMAT);
+		CHECK(rExercises.acceptPrograms({asked[1]})); // No question for the other score
+		Test::isDialogExpected() = true;
+		onNextWindow([](QWidget* pDialog)
+		{
+			QMessageBox* pBox = static_cast<QMessageBox*>(pDialog);
+			CHECK(pBox->text().contains("\n\nProgram\n\n") && pBox->text().contains("someone you trust") && !pBox->text().contains("Plain"));
+			pBox->button(QMessageBox::Cancel)->click();
+		});
+		CHECK(!rExercises.acceptPrograms(asked));
+		onNextWindow([](QWidget* pDialog)
+		{
+			for (QAbstractButton* pButton : static_cast<QMessageBox*>(pDialog)->buttons())
+			{
+				if (pButton->text()=="Export")
+				{
+					pButton->click();
+				}
+			}
+		});
+		CHECK(rExercises.acceptPrograms(asked));
+		Test::isDialogExpected() = false;
+		CHECK(rExercises.exportScores(asked, Exercises::PDF_FORMAT, [&](const QString& e, int c) {error = e; count = c;}).isEmpty());
+		CHECK(wait() && count==2 && error.isEmpty());
+		CHECK_EQUAL(getFiles(dir.filePath("asked")).join(", ").toStdString(), "Plain.pdf, Program.pdf");
+	}
+	QSettings().setValue("ExerciseList/Cache", oldCache);
+}
+
+TEST(exercisepack, "a score whose folder was removed meanwhile does not go to the pack")
+{
+	QTemporaryDir cache; // LilyPond draws
+	const QVariant oldCache = QSettings().value("ExerciseList/Cache");
+	QSettings().setValue("ExerciseList/Cache", cache.path());
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		const ExerciseList& list = rExercises.getList();
+		const size_t packCount = list.getRoot().children.size();
+		int folder = ExerciseList::ROOT;
+		CHECK(rExercises.addFolder("Gone", ExerciseList::SCORES, ExerciseList::END, &folder).isEmpty());
+		bool bRemoved = false;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&]()
+		{
+			if (rExercises.isDrawing()) // The folder exists when the assistant asks
+			{
+				timer.stop();
+				bRemoved = rExercises.remove({folder}).isEmpty();
+			}
+		});
+		timer.start(2);
+		const QJsonObject shown = bench.use("show_exercise", {{"title", "Kept"}, {"instructions", "Play"}, {"lilypond", "sn4 sn sn sn"}, {"tempo", 90}, {"folder", folder}});
+		timer.stop();
+		CHECK(bRemoved && !shown.contains("error"));
+		CHECK_EQUAL(toText(list.getScores()), "Kept");
+		CHECK(list.getRoot().children.size()==packCount && !rExercises.isListModified());
+	}
+	QSettings().setValue("ExerciseList/Cache", oldCache);
+}
+
+TEST(exercisepack, "a file of the scores of the user which can't be read is kept")
+{
+	{
+		WindowBench bench; // Nothing from the other tests
+	}
+	const QString path = WindowBench::getScoresPath();
+	const QDir dir = QFileInfo(path).dir();
+	const QStringList kept = {"my-scores.unreadable.exercisepack", "my-scores.unreadable-2.exercisepack"};
+	const auto read = [&dir](const QString& name)
+	{
+		QFile file(dir.filePath(name));
+		return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string("no file");
+	};
+	for (const QString& name : kept) {QFile::remove(dir.filePath(name));}
+
+	// Damaged, or written by a newer version: the empty list of this time does not replace it
+	for (const char* pContent : {"first", "second"})
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(pContent);
+		file.close();
+		WindowBench bench(QKeySequence(), false, false, true);
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		CHECK(rExercises.getList().getScores().children.empty());
+		CHECK(rExercises.addFolder(pContent, ExerciseList::SCORES).isEmpty());
+	}
+	CHECK_EQUAL(read(kept[0]), "first");
+	CHECK_EQUAL(read(kept[1]), "second");
+
+	// The scores of this time are written as usual
+	{
+		WindowBench bench(QKeySequence(), false, false, true);
+		CHECK_EQUAL(toText(bench.pWindow->findChild<Exercises*>()->getList().getScores()), "second[]");
+	}
+	for (const QString& name : kept) {QFile::remove(dir.filePath(name));}
+}
+
 TEST(exercisepack, "the description is written in Markdown")
 {
 	WindowBench bench;
@@ -7817,9 +8261,10 @@ TEST(exercisepack, "an assistant shows a score without changing the pack")
 
 	bench.use("show_score", {{"lilypond", "sn4 sn sn sn"}, {"title", "Shown"}, {"tempo", 120}});
 	bench.pWindow->findChild<QPushButton*>("buttonAddToPack")->click();
-	CHECK(!bench.rExercises.isTemporary() && pBanner->isHidden() && bench.rExercises.isListModified());
+	CHECK(!bench.rExercises.isTemporary() && pBanner->isHidden() && !bench.rExercises.isListModified()); // In "My Scores": the pack has no change
 	CHECK_EQUAL(int(list.getExercises().size()), int(count)+1);
 	CHECK_EQUAL(bench.rExercises.getCurrentNode()->name.toStdString(), "Shown");
+	CHECK_EQUAL(toText(list.getScores()), "Assistant[Shown]");
 	bench.refuse("edit_exercise_pack", {{"action", "add_shown"}});
 	bench.use("show_score", {{"lilypond", "sn4 sn sn sn"}, {"title", "Again"}});
 	bench.use("edit_exercise_pack", {{"action", "add_shown"}});

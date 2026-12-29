@@ -104,8 +104,8 @@ ScoreView::ScoreView(ExercisePlayer* pPlayer, QWidget* pParent): QAbstractScroll
 	_pAdd->setObjectName("frameAddToPack");
 	_pAdd->setAutoFillBackground(true);
 	QHBoxLayout* pAddLayout = new QHBoxLayout(_pAdd);
-	pAddLayout->addWidget(new QLabel(tr("This score is not in the pack: its results are not recorded."), _pAdd), 1);
-	QPushButton* pButtonAdd = new QPushButton(Icons::get(Icons::ADD), tr("Add to the Pack"), _pAdd);
+	pAddLayout->addWidget(new QLabel(tr("This score is not in your scores: its results are not recorded."), _pAdd), 1);
+	QPushButton* pButtonAdd = new QPushButton(Icons::get(Icons::ADD), tr("Add to My Scores"), _pAdd);
 	pButtonAdd->setObjectName("buttonAddToPack");
 	pButtonAdd->setFocusPolicy(Qt::NoFocus);
 	connect(pButtonAdd, &QPushButton::clicked, this, &ScoreView::signalAdd);

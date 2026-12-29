@@ -104,14 +104,16 @@ public:
 	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
 	void startServer(int port);
 
-	/// The scores are added to the list, or the list is opened. The errors are shown to the user
-	/// @param folder See ExerciseList
-	void open(const QStringList& paths, int folder=ExerciseList::ROOT, int position=ExerciseList::END);
+	static const int DROPPED = -3;		///< Folder "Dropped scores" of "My Scores", created when it is needed
+
+	/// The scores are added to a list, or the pack is opened. The errors are shown to the user
+	/// @param folder See ExerciseList. The pack is only changed if it is one of its folders
+	void open(const QStringList& paths, int folder=DROPPED, int position=ExerciseList::END);
 
 	/// LilyPond draws a new score: the list must not be replaced. The score of the selected exercise does not count
 	bool isDrawing() const {return (_lilypond.isRunning() && _drawnId==ExerciseList::ROOT) || _bOpening;}
 
-	const ExerciseList& getList() const {return _list;}
+	const ExerciseList& getList() const {return _list;}		///< The pack and "My Scores"
 	const QString& getListPath() const {return _listPath;}	///< Empty if the list has no file
 	bool isListModified() const {return _bListModified;}	///< The last changes are not in the file
 
@@ -139,7 +141,7 @@ public:
 	QString addTemporary();									///< See isTemporary()
 
 	/**
-	 * In the folder "My Songs", with one folder for the song and another one for the bars. The exercises which are already there are not added again.
+	 * In the folder "My Songs" of "My Scores", with one folder for the song and another one for the bars. The exercises which are already there are not added again.
 	 * The first one is shown.
 	 * @param pIds Exercises of these bars
 	 */
@@ -245,6 +247,47 @@ public:
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
 
+	enum ScoreFormat
+	{
+		LILYPOND_FORMAT,	///< Text of the score (.ly)
+		PDF_FORMAT			///< Document to print, made by LilyPond
+	};
+	static const char* getSuffix(ScoreFormat format);	///< Without the dot
+
+	/// File of the score of an exercise
+	struct ExportedScore
+	{
+		int		id;
+		QString	path;
+	};
+
+	/**
+	 * @param ids Exercises, and folders with everything in them
+	 * @return Files to write in this folder of the computer: they have the names of the exercises, and each folder of the list is a sub-folder
+	 */
+	std::vector<ExportedScore> getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const;
+
+	/// @param error Empty if all the files are written. @param count Files which are written
+	typedef std::function<void(const QString& error, int count)> ExportCallback;
+
+	/**
+	 * Writes the scores of some exercises. The PDF documents are made by LilyPond, one after the other, in the background.
+	 * The existing files are replaced.
+	 * @param callback Everything is finished: at once for the LilyPond texts
+	 * @return Error message, empty if it is started
+	 */
+	QString exportScores(const std::vector<ExportedScore>& files, ScoreFormat format, const ExportCallback& callback);
+
+	/**
+	 * LilyPond reads a score to write its PDF document: the user is asked before, if some scores contain a program that they have not accepted yet.
+	 * Without it, these scores are not written.
+	 * @return false if the user does not want to export them
+	 */
+	bool acceptPrograms(const std::vector<ExportedScore>& files);
+
+	/// @return true if LilyPond writes the documents of exportScores()
+	bool isExporting() const {return bool(_pExport);}
+
 	/// @return Title and content of the last result of each exercise, same content as the files of save()
 	std::vector<std::pair<QString, QByteArray>> getResults() const;
 
@@ -317,6 +360,7 @@ private:
 		bool	bTrusted;
 		int		id;
 		bool	bOpened;	///< The user has opened this file, and looks at another exercise meanwhile
+		QString	pdfPath;	///< Document to write in the place of the drawing, see exportScores()
 	};
 
 	/// Asked to the user, who has accepted it or not
@@ -340,7 +384,8 @@ private:
 	/// What Undo restores
 	struct ListState
 	{
-		ExerciseList::Shape	shape;
+		ExerciseList::Shape	shape;		///< Of the pack
+		ExerciseList::Shape	scores;		///< Of "My Scores"
 		QString				description;
 		int					current;
 		int					revision;	///< Another one after each change
@@ -414,6 +459,11 @@ private:
 	void keepResult(const ExerciseTake& take);
 	void keepResults(const ExerciseList::Node& node);
 	void restoreList();
+	void restorePack();
+	void exportDialog(const std::vector<int>& ids, ScoreFormat format);
+	void finishExport(bool bCancelled);
+	QString getScoresPath() const;
+	void setModified(const ExerciseList::Node& node);
 	void saveCopy();
 	QString getCopyPath() const;
 	void addRecentList(const QString& path);
@@ -448,6 +498,16 @@ private:
 	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
 	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
 	size_t				_drawingIndex;
+
+	/// PDF documents that LilyPond writes, they are in _drawings
+	struct Export
+	{
+		ExportCallback	callback;
+		int				written;
+		QStringList		errors;
+	};
+	std::unique_ptr<Export>	_pExport;
+	QJsonObject			_lastExport;			///< Result of the last documents, for an assistant which has not waited
 	QStringList			_notDrawn;
 	bool				_bSkipped;				///< The current one of these scores is cancelled
 	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
@@ -469,6 +529,7 @@ private:
 	QString				_listPath;
 	bool				_bListModified;
 	bool				_bCopyNeeded;	///< The copy of the list is older than the list
+	bool				_bScoresFileKept;	///< The file of "My Scores" can't be read, and it can't be put aside: it is never replaced
 	QTimer				_timerCopy;
 	int					_current;
 	int					_drawnId;		///< Selected exercise which is being drawn, ExerciseList::ROOT if there is none

@@ -181,14 +181,15 @@ std::vector<int> ExerciseTree::getSelectedIds() const
 	return ids;
 }
 
-void ExerciseTree::setList(const ExerciseList& list)
+void ExerciseTree::setList(const ExerciseList::Node& root)
 {
+	_root = root.id;
 	const QSignalBlocker blocker(this);
 	const int current = getId(currentItem());
 	const std::vector<int> selection = getSelectedIds();
 	const int scroll = verticalScrollBar()->value();
 	clear();
-	addItems(invisibleRootItem(), list.getRoot());
+	addItems(invisibleRootItem(), root);
 	if (QTreeWidgetItem* pItem = findItem(current))
 	{
 		setCurrentItem(pItem, 0, QItemSelectionModel::NoUpdate);
@@ -526,7 +527,7 @@ void ExerciseTree::dropEvent(QDropEvent* pEvent)
 		position = (pFolder ? pFolder : invisibleRootItem())->indexOfChild(pItem)+(indicator==AboveItem ? 0 : 1);
 	}
 
-	const int folder = getId(pFolder);
+	const int folder = getFolderId(pFolder);
 	const std::vector<int> ids = bInside ? getSelectedIds() : std::vector<int>();
 	const QStringList paths = bInside ? QStringList() : getFiles(pEvent->mimeData());
 	pEvent->setDropAction(Qt::CopyAction); // Qt must not remove the items: the owner changes the list

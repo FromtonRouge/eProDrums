@@ -41,6 +41,9 @@ class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QStackedWidget;
+class QTabBar;
+class QVBoxLayout;
 class QTableWidget;
 class QToolButton;
 
@@ -55,7 +58,8 @@ signals:
 	void signalExerciseChosen(int id);
 	void signalOpen();
 	void signalAddFiles(int folder);
-	void signalFilesDropped(const QStringList& paths, int folder, int position);
+	void signalFilesDropped(const QStringList& paths, int folder, int position);	///< In "My Scores"
+	void signalDropped(const QStringList& paths);	///< On the pack: they go to "My Scores"
 	void signalAddFolder(int folder);
 	void signalRenamed(int id, const QString& name);
 	void signalMoved(const std::vector<int>& ids, int folder, int position);
@@ -76,6 +80,7 @@ signals:
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
+	void signalExport(const std::vector<int>& ids, bool bPdf);	///< Scores of these exercises and folders, as LilyPond files or as PDF files
 	void signalNewList();
 	void signalOpenList();
 	void signalOpenRecentList(const QString& path);
@@ -127,10 +132,14 @@ public:
 	void setGoal(const QString& text);
 
 	/// Exercises whose score is being drawn, or waits for it
-	void setDrawnExercises(const std::set<int>& ids) {_pTree->setDrawnExercises(ids);}
+	void setDrawnExercises(const std::set<int>& ids);
 
 	/// @return false if the search hides this exercise
-	bool isListed(int id) const {return _pTree->isListed(id);}
+	bool isListed(int id) const;
+
+	/// The tab of "My Scores" is displayed, or the one of the pack
+	void showScores(bool state);
+	bool isScores() const;
 	void clearFilter();
 
 	/// @param id ExerciseList::ROOT if there is none
@@ -143,7 +152,7 @@ public:
 	void setListFile(const QString& path, const QString& title, bool bModified);
 	void setRecentLists(const QStringList& paths);
 
-	/// @return Folder which is selected, or the first level
+	/// @return Folder which is selected in the list which is displayed, or its first level
 	int getSelectedFolder() const;
 
 	/// The file of the current exercise has changed since it was drawn
@@ -190,7 +199,11 @@ public slots:
 
 private:
 	void createList();
-	void createDescription();
+	ExerciseTree* createTree(const char* pName);
+	ExerciseTree* getTree() const;		///< The one which is displayed
+	ExerciseTree* findTree(int id) const;
+	void updateTab();
+	void createDescription(QVBoxLayout* pParentLayout);
 	void createFilter();
 	void updateFilter();
 	void editDescription(bool state);
@@ -207,7 +220,12 @@ private:
 
 private:
 	ExercisePlayer*	_pPlayer;
-	ExerciseTree*	_pTree;
+	QTabBar*		_pTabs;
+	QWidget*		_pPack;				///< Name, menu and description of the pack
+	QStackedWidget*	_pStack;
+	ExerciseTree*	_pTree;				///< Pack
+	ExerciseTree*	_pTreeScores;		///< "My Scores"
+	QLabel*			_pLabelScores;		///< What "My Scores" is
 	QLabel*			_pLabelList;
 	QPushButton*	_pButtonList;
 	QToolButton*	_pButtonFold;

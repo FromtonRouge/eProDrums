@@ -412,7 +412,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	pLayoutTexts->addWidget(_pLabelMode);
 	_pButtonScore = new QPushButton(tr("Full Score"), this);
 	_pButtonScore->setObjectName("buttonSongScore");
-	_pButtonScore->setToolTip(tr("Writes all the drums of the song: its parts, its tempo, and the repeats. The score is added to your exercises, in the folder My Songs"));
+	_pButtonScore->setToolTip(tr("Writes all the drums of the song: its parts, its tempo, and the repeats. The score is added to My Scores, in the folder My Songs"));
 	connect(_pButtonScore, &QPushButton::clicked, this, [this]() {emit signalScore();});
 	pLayoutTexts->addWidget(_pButtonScore, 0, Qt::AlignLeft);
 	pLayoutTexts->addStretch(1);
@@ -594,7 +594,7 @@ void SongWidget::updatePassages()
 		pLabel->setWordWrap(true);
 		QPushButton* pButton = new QPushButton(tr("Practice"), _pAdvice);
 		pButton->setObjectName("buttonSongPractice");
-		pButton->setToolTip(tr("Adds the score of these bars to your exercises: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
+		pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
 		connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
 		_pLayoutPassages->addWidget(pLabel, row, 0);
 		_pLayoutPassages->addWidget(pButton, row, 1);

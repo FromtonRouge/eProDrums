@@ -451,6 +451,95 @@ TEST(exercise, "the lists of eProDrums")
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
 }
 
+TEST(exercise, "the scores of the user are in a second list, which is in no pack")
+{
+	QTemporaryDir dir;
+	const std::function<std::string(const ExerciseList::Node&)> toText = [&toText](const ExerciseList::Node& folder)
+	{
+		std::string text;
+		for (const ExerciseList::Node::Ptr& pNode : folder.children)
+		{
+			text += (text.empty() ? "" : ", ")+pNode->name.toStdString()+(pNode->bFolder ? "["+toText(*pNode)+"]" : "");
+		}
+		return text;
+	};
+	ExerciseList list;
+	const auto add = [&list](const char* pName, bool bFolder, int folder)
+	{
+		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+		pNode->bFolder = bFolder;
+		pNode->name = pName;
+		pNode->score.title = pName;
+		pNode->score.source = bFolder ? QString() : QString("sn4 sn %% %1").arg(pName);
+		const int id = pNode->id;
+		CHECK(id>ExerciseList::SCORES && list.add(std::move(pNode), folder).isEmpty());
+		return id;
+	};
+	const QStringList LESSONS = ExerciseList::getProvidedLists();
+	CHECK(list.readProvidedList(LESSONS[0]).isEmpty());
+	const size_t count = list.getExercises().size();
+	ExerciseList provided;
+	CHECK(provided.readProvidedList(LESSONS[0]).isEmpty() && list.isSamePack(provided));
+
+	// As the previous versions did: the songs are in the pack
+	const int songs = add("My Songs", true, ExerciseList::ROOT);
+	const int score = add("Full score", false, add("Song A", true, songs));
+	const int mine = add("Mine", true, ExerciseList::ROOT);
+	CHECK(!ExerciseList::isScore(*list.find(score)) && !list.isSamePack(provided));
+	CHECK(list.moveToScores({"My Songs", "My Patterns"}) && !list.moveToScores({"My Songs", "Song A"}));
+	CHECK(ExerciseList::isScore(*list.find(score)) && list.find(songs)->pParent==&list.getScores());
+	CHECK_EQUAL(toText(list.getScores()), "My Songs[Song A[Full score]]");
+	CHECK(list.getExercises().size()==count+1 && list.getExercises().back()->id==score); // After the ones of the pack
+	CHECK(!list.isSamePack(provided)); // A folder of the user is still there
+	ExerciseList::Nodes removed;
+	list.remove(mine, removed);
+	CHECK(list.isSamePack(provided));
+	list.description += " and more";
+	CHECK(!list.isSamePack(provided));
+	list.description = provided.description;
+
+	// Its first level has its own id, and it can't be moved or removed
+	const int dropped = add("Dropped", false, ExerciseList::SCORES);
+	CHECK_EQUAL(toText(list.getScores()), "My Songs[Song A[Full score]], Dropped");
+	CHECK(list.find(ExerciseList::SCORES)==&list.getScores() && list.find(ExerciseList::ROOT)==&list.getRoot());
+	CHECK(!list.move({ExerciseList::SCORES}, mine).isEmpty() && !list.move({ExerciseList::ROOT}, songs).isEmpty());
+	list.remove(ExerciseList::SCORES, removed);
+	CHECK_EQUAL(int(list.getScores().children.size()), 2);
+
+	// It is not in the file of the pack, it has its own file
+	const QString packPath = dir.filePath("pack.exercisepack");
+	const QString scoresPath = dir.filePath("my-scores.exercisepack");
+	CHECK(list.write(packPath).isEmpty() && list.writeScores(scoresPath).isEmpty());
+	ExerciseList other;
+	CHECK(other.read(packPath).isEmpty());
+	CHECK(other.getScores().children.empty() && other.getExercises().size()==count);
+	CHECK(other.readScores(scoresPath).isEmpty());
+	CHECK_EQUAL(toText(other.getScores()), "My Songs[Song A[Full score]], Dropped");
+	CHECK(other.getExercises().size()==count+2 && ExerciseList::isScore(*other.getExercises().back()));
+	CHECK_EQUAL(other.getExercises().back()->score.source.toStdString(), "sn4 sn %% Dropped");
+	CHECK(!other.readScores(dir.filePath("nothing")).isEmpty());
+	CHECK_EQUAL(int(other.getScores().children.size()), 2);
+
+	// Another pack is read: the scores stay
+	ExerciseList next;
+	CHECK(next.readProvidedList(LESSONS[1]).isEmpty());
+	const size_t nextCount = next.getExercises().size();
+	list.takePack(next);
+	CHECK(list.title==LESSONS[1] && list.getExercises().size()==nextCount+2 && list.find(score) && list.find(dropped));
+	CHECK(list.read(packPath).isEmpty());
+	CHECK(list.title==LESSONS[0] && list.find(score) && list.getExercises().size()==count+2);
+
+	// Undo: a node can come back from the other list
+	const ExerciseList::Shape pack = list.getShape();
+	const ExerciseList::Shape scores = list.getScoresShape();
+	CHECK(list.move({dropped}, ExerciseList::ROOT, 0).isEmpty());
+	CHECK(!ExerciseList::isScore(*list.find(dropped)) && !(list.getShape()==pack) && !(list.getScoresShape()==scores));
+	ExerciseList::Nodes others;
+	list.setShape(pack, scores, others);
+	CHECK(ExerciseList::isScore(*list.find(dropped)) && others.empty());
+	CHECK(list.getShape()==pack && list.getScoresShape()==scores);
+}
+
 TEST(exercise, "the drawn scores are kept on the computer")
 {
 	const Score drawn = FakeLilypond::read(FakeLilypond::getFiles().front());
