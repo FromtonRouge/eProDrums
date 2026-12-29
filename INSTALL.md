@@ -20,7 +20,7 @@ $env:VCPKG_ROOT = "D:\Dev\vcpkg"
 Build
 -----
 
-Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio, SQLite) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
+Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio, SQLite, Ogg, Opus) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
 
 ```powershell
 cd D:\Dev\eProDrums
@@ -108,7 +108,8 @@ Install system packages:
 
 ```bash
 sudo apt-get install cmake g++ libportmidi-dev libboost-all-dev \
-    qt6-base-dev qt6-svg-dev libqwt-qt6-dev libminiaudio-dev
+    qt6-base-dev qt6-svg-dev libqwt-qt6-dev libminiaudio-dev \
+    libsqlite3-dev libogg-dev libopus-dev
 ```
 
 If your distribution has no `libminiaudio-dev`, copy `miniaudio.h` from https://github.com/mackron/miniaudio to `/usr/local/include`: it is the only file needed. It uses PulseAudio, PipeWire (through PulseAudio), ALSA or JACK, nothing else has to be installed.

@@ -375,6 +375,7 @@ private:
 					else if (withoutBrackets(text)=="ENABLE_CHART_DYNAMICS")
 					{
 						bDynamics = true;
+						_rChart._hints.bDynamics = true;
 					}
 					else
 					{
@@ -453,9 +454,25 @@ private:
 		const int LANES[] = {LANE_KICK, LANE_KICK, LANE_RED, LANE_YELLOW, LANE_BLUE, LANE_ORANGE, LANE_GREEN}; // The first one is the second pedal
 		const int ACCENT = 127;
 		const int GHOST = 1;
+		const int SOLO = 103;
+		const int HI_HAT_OPEN = 25; // Moves of the drummer on the screen
+		const int HI_HAT_LEFT_HAND = 30;
+		const int HI_HAT_RIGHT_HAND = 31;
 		if (pitch==_rChart._starPowerNote)
 		{
 			addPhrase(PHRASE_STAR_POWER, tick, end);
+		}
+		else if (pitch==SOLO)
+		{
+			_rChart._hints.solos.push_back({tick, end});
+		}
+		else if (pitch==HI_HAT_OPEN)
+		{
+			_rChart._hints.hiHatOpen.push_back({tick, end});
+		}
+		else if (pitch==HI_HAT_LEFT_HAND || pitch==HI_HAT_RIGHT_HAND)
+		{
+			_rChart._hints.hiHatHits.push_back(tick);
 		}
 		else if (pitch>=110 && pitch<=112)
 		{
@@ -603,10 +620,12 @@ private:
 			}
 			else if (number>=ACCENT && number<ACCENT+6)
 			{
+				_rChart._hints.bDynamics = true;
 				_flags[difficulty].push_back({tick, LANES[number-ACCENT], FLAG_ACCENT});
 			}
 			else if (number>=GHOST && number<GHOST+6)
 			{
+				_rChart._hints.bDynamics = true;
 				_flags[difficulty].push_back({tick, LANES[number-GHOST], FLAG_GHOST});
 			}
 			else if (number>=CYMBAL+2 && number<=CYMBAL+4)
@@ -629,7 +648,17 @@ private:
 		}
 		else if (words.value(0)=="E")
 		{
-			_rChart.addText(tick, withoutBrackets(value.mid(1).trimmed().remove('"')));
+			const QString text = withoutBrackets(value.mid(1).trimmed().remove('"'));
+			_rChart.addText(tick, text);
+			std::vector<Hints::Part>& rSolos = _rChart._hints.solos;
+			if (difficulty==DIFFICULTY_COUNT-1 && text=="solo")
+			{
+				rSolos.push_back({tick, NO_END});
+			}
+			else if (difficulty==DIFFICULTY_COUNT-1 && text=="soloend" && !rSolos.empty())
+			{
+				rSolos.back().end = tick;
+			}
 		}
 	}
 
@@ -933,6 +962,16 @@ void SongChart::finish()
 			{
 				rPhrase.type = PHRASE_ENDING;
 			}
+		}
+	}
+
+	std::sort(_hints.hiHatHits.begin(), _hints.hiHatHits.end());
+	const std::vector<Flip>& flips = _tracks[DIFFICULTY_COUNT-1].flips;
+	for (size_t i=0; i<flips.size(); ++i)
+	{
+		if (flips[i].bDisco)
+		{
+			_hints.disco.push_back({flips[i].tick, i+1<flips.size() ? flips[i+1].tick : NO_END});
 		}
 	}
 }

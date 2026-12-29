@@ -538,17 +538,28 @@ void SongWidget::request(int play)
 {
 	_bRequested = true;
 	_requestedPlay = play;
+	_requestedKey.clear();
 	updateReport();
 	emit signalReportRequested(play);
 }
 
-void SongWidget::setReport(const SongReport& report, int play)
+void SongWidget::request(const SongResult& result)
 {
-	if (play>=0 && play!=_requestedPlay)
+	_bRequested = true;
+	_requestedPlay = 0;
+	_requestedKey = result.getKey();
+	updateReport();
+	emit signalResultRequested(result);
+}
+
+void SongWidget::setReport(const SongReport& report, int play, const QString& key)
+{
+	if (play>=0 && (_requestedPlay<0 || key!=_requestedKey || (key.isEmpty() && play!=_requestedPlay)))
 	{
 		return; // Too late, another one is expected
 	}
 	_requestedPlay = -1;
+	_requestedKey.clear();
 	if (play>0 && !report.isValid())
 	{
 		_pButtonPrevious->setEnabled(false); // No older song: the same one stays displayed
@@ -560,6 +571,7 @@ void SongWidget::setReport(const SongReport& report, int play)
 	_reportIgnoredCount = play<0 ? _ignoredCount : -1;
 	_pButtonPrevious->setEnabled(true);
 	updateReport();
+	emit signalReport();
 }
 
 /// One line and one button for each of the hardest bars

@@ -55,8 +55,9 @@ public:
 	/**
 	 * Read a sound file (wav, flac or mp3).
 	 * @param maxDuration In seconds, the end is cut
+	 * @param channelCount Of the result: the samples of the channels are interleaved
 	 */
-	static bool decode(const void* pData, size_t size, int rate, double maxDuration, std::vector<float>& rSamples);
+	static bool decode(const void* pData, size_t size, int rate, double maxDuration, std::vector<float>& rSamples, int channelCount=1);
 
 	/// Only replaced by the tests
 	static Factory factory;

@@ -48,6 +48,9 @@
 #include "HiHatDiagram.h"
 #include "Metronome.h"
 #include "MetronomeWidget.h"
+#include "PatternsWidget.h"
+#include "Songs.h"
+#include "SongsWidget.h"
 #include "SongWidget.h"
 #include "TimingWidget.h"
 #include "TriggerConfig.h"
@@ -420,10 +423,10 @@ MainWindow::MainWindow():
 	pScrollSong->setFrameShape(QFrame::NoFrame);
 	pScrollSong->setWidgetResizable(true);
 	pScrollSong->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	pScrollSong->setWidget(_pSongWidget);
-	dockWidgetSong->setWidget(pScrollSong);
+	dockWidgetSong->setWidget(pScrollSong); // Its content needs the exercises
 	connect(_pYargListener, &YargListener::signalReport, _pSongWidget, &SongWidget::setReport);
 	connect(_pSongWidget, &SongWidget::signalReportRequested, _pYargListener, [this](int play) {_pYargListener->requestReport(play);});
+	connect(_pSongWidget, &SongWidget::signalResultRequested, _pYargListener, [this](const SongResult& result) {_pYargListener->requestReport(result);});
 	connect(_pYargListener, &YargListener::signalSong, _pSongWidget, [this](const QString& name)
 	{
 		if (!name.isEmpty()) // Empty at the end of a song
@@ -588,6 +591,25 @@ MainWindow::MainWindow():
 	layoutGraph->addWidget(_pGrapSubWindow, 1);
 	layoutGraph->addWidget(_pExercises->getView(), 1);
 	_pExercises->getView()->hide();
+	_pSongs = new Songs(_pYargListener, _pExercises, _pSongWidget, environment.getKitName, this);
+	pScrollSong->setWidget(_pSongs->getTab());
+	layoutGraph->addWidget(_pSongs->getWidget(), 1);
+	_pSongs->getWidget()->hide();
+	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
+	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
+	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
+	{
+		const QString& error = showSongScore(_pSongs->createReport(songId));
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Full Score"), error);
+		}
+	});
+	connect(_pSongs, &Songs::signalPractice, this, [this]()
+	{
+		dockWidgetExercises->show();
+		dockWidgetExercises->raise();
+	});
 	layoutGraph->addWidget(_pTimeBar);
 
 	// Create the slot model
@@ -744,6 +766,7 @@ MainWindow::~MainWindow()
 
 	// Before the metronome and the engine
 	delete _pTools;
+	delete _pSongs;
 	delete _pExercises;
 	_pExercises = nullptr;
 
@@ -1559,9 +1582,23 @@ void MainWindow::showScore(bool state)
 	{
 		_pTimeBar->setLanes(_pSettings->isGraphLanes());
 	}
+	_pSongs->getWidget()->hide();
 	_pGrapSubWindow->setVisible(!state);
 	_pExercises->getView()->setVisible(state);
 }
+
+void MainWindow::showSongs()
+{
+	showFullScreenScore(false);
+	_pTimeBar->setSongs();
+	_pGrapSubWindow->hide();
+	_pExercises->getView()->hide();
+	_pSongs->getWidget()->show();
+	dockWidgetSong->show();
+	dockWidgetSong->raise();
+}
+
+bool MainWindow::isSongsVisible() const {return !_pSongs->getWidget()->isHidden();}
 
 bool MainWindow::isFullScreenScore() const
 {
@@ -1697,7 +1734,15 @@ void MainWindow::openSettings(const MidiMessage* pHit, int page)
 	}
 	settings.exec();
 	updateMetronomeButtons(); // The tempo can have been changed, then restored
-	_pYargListener->setDirectory(_pSettings->getYargDir());
+	updateYargDirectory();
+}
+
+void MainWindow::updateYargDirectory()
+{
+	if (_pYargListener->setDirectory(_pSettings->getYargDir()))
+	{
+		_pSongs->onDirectoryChanged();
+	}
 }
 
 /**

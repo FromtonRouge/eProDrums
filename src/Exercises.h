@@ -145,6 +145,13 @@ public:
 	 */
 	QString addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr);
 
+	/// Same thing in the folder "My Patterns"
+	/// @param bSelect false if the first exercise must not be displayed
+	QString addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr, bool bSelect=true);
+
+	/// @param key See ExerciseList::Node::getKey(). @return Null if it is not in the list anymore
+	const ExerciseList::Node* find(const QString& key) const;
+
 	/// The exercises are green, even if they are not played. The folders are accepted
 	QString setDone(const std::vector<int>& ids, bool bDone);
 
@@ -326,6 +333,9 @@ private:
 	typedef std::map<QString, std::vector<const Statistics::Attempt*>> Attempts;
 	Attempts getAttempts() const;
 	Progress getProgress(const ExerciseList::Node& node, const Attempts& attempts) const;
+
+	/// @param folders From the first level, they are created if they do not exist
+	QString addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect=true);
 
 	/// What Undo restores
 	struct ListState

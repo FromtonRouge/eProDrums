@@ -40,6 +40,13 @@ Features
 
   ![Report of a song: 97.2 %, the bars to work on, the curve of the timing, the last attempts, and the result of each pad and of each part](src/doc/images/readme-song.png)
 
+- **All your songs of YARG**: sort them by result, difficulty, tempo or style, and find the ones to work on. eProDrums compares all your replays to find the small patterns that you miss in several songs, and the pads that you mix up. It writes exercises for them, from the pattern alone to the bars of your songs, and brings them back some days later until your songs show that you know them. It can also make a song for YARG with these patterns, to learn to read them on the highway.
+- **New songs to try**: eProDrums also reads the songs that you have never played. It tells how each one should go, for example about 88 %, finds the songs with the same drum rhythms as the one that you like, and proposes the ones that will help you to progress.
+- **What is in each song**: fills, snare rolls, fast parts and flams on the snare, hi-hat openings, disco beats, double pedal, triplets... Icons next to the title show what makes each song different. Choose the songs with one of them, with a lot of it or without it, or make a setlist to work on it.
+- **Setlists**: with the songs that you choose, played before or not, or proposed for you, a whole session for example. The next song is displayed in large letters while you play, and a setlist can become a playlist of YARG.
+
+  ![List of the songs with the best result, the level, the difficulty, the tempo, the style and the weak point of each one. Three songs are selected: the pattern that they have in common is on the right](src/doc/images/readme-songs.png)
+
 - **Light and dark themes**, or the same as your system.
 
 Documentation

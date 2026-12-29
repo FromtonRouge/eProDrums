@@ -914,6 +914,36 @@ TEST(yarg, "previous attempts and songs played before")
 	CHECK_EQUAL(SongResult::readPlay({dir.path()}, 1).previousBest, -1.);
 	CHECK_EQUAL(int(SongResult::readPlay({dir.path()}, 1).attempts.size()), 1);
 
+	// The same edition twice: the directory of the user can be in the usual one
+	const QStringList twice = {dir.path(), dir.filePath("release")};
+	CHECK_EQUAL(SongResult::readPlay(twice, 1).song.toStdString(), std::string("Other - Band"));
+	CHECK_EQUAL(SongResult::readPlay(twice, 3).song.toStdString(), std::string("Hard - Band"));
+	const SongResult hard = SongResult::readPlay({dir.path()}, 3);
+	int index = -1;
+	CHECK_EQUAL(SongResult::readPlay(twice, hard.getKey(), index).song.toStdString(), std::string("Hard - Band"));
+	CHECK_EQUAL(index, 3);
+	CHECK(!SongResult::readPlay(twice, "nothing", index).isValid());
+	CHECK_EQUAL(index, 3);
+
+	// Several persons together: the first one, as at the end of a song
+	release.add(now.addDays(-1), "Two", {"21, 4, 20, 5, 90, 10, 0, 0, 0.9", "21, 4, 30, 5, 80, 20, 0, 0, 0.8"});
+	CHECK_EQUAL(SongResult::readPlay({dir.path()}, 0).score, 20);
+	CHECK_EQUAL(SongResult::readPlay({dir.path()}, 1).score, 30);
+	CHECK_EQUAL(SongResult::read(dir.path(), now.addDays(-2).addSecs(1), now).score, 20);
+
+	// Thousands of plays
+	{
+		sqlite3* pDatabase = nullptr;
+		CHECK_EQUAL(sqlite3_open(dir.filePath("nightly/scores/scores.db").toUtf8().constData(), &pDatabase), SQLITE_OK);
+		CHECK_EQUAL(sqlite3_exec(pDatabase, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000)"
+			" INSERT INTO GameRecords (Id, Date, SongName, SongArtist, ReplayFileName, SongSpeed) SELECT 100+i, (SELECT Date FROM GameRecords WHERE Id=1)+i*10000000, 'Many', 'Band', '', 1 FROM n;"
+			"INSERT INTO PlayerScores (GameRecordId, Instrument, Difficulty, Score, Stars, NotesHit, NotesMissed, IsFc, IsReplay, Percent) SELECT Id, 21, 4, Id, 5, 90, 10, 0, 0, 0.9 FROM GameRecords WHERE Id>100", nullptr, nullptr, nullptr), SQLITE_OK);
+		sqlite3_close(pDatabase);
+	}
+	CHECK_EQUAL(SongResult::readPlay(twice, hard.getKey(), index).previousBest, -1.);
+	CHECK_EQUAL(index, 3005);
+	CHECK_EQUAL(SongResult::readPlay(twice, index).song.toStdString(), std::string("Hard - Band"));
+
 	// The first versions of YARG do not have the checksums
 	const QTemporaryDir old;
 	Scores scores(old.path());

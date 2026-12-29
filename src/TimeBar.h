@@ -43,6 +43,9 @@ signals:
 	/// The user has chosen the score or a graph
 	void signalScoreChanged(bool);
 
+	/// The user has chosen the list of the songs
+	void signalSongs();
+
 	void signalFullScreen();
 
 public:
@@ -53,6 +56,7 @@ public:
 	void setTimes(int value, int maximum);
 	void setLanes(bool state);	///< Also hides the score
 	void setScore();
+	void setSongs();
 
 	/// A score can be displayed on the full screen
 	void setFullScreenEnabled(bool state);
@@ -73,6 +77,7 @@ private:
 	QPushButton*	_pButtonLanes;
 	QPushButton*	_pButtonClassic;
 	QPushButton*	_pButtonScore;
+	QPushButton*	_pButtonSongs;
 	QToolButton*	_pButtonFullScreen;
 };
 

@@ -60,6 +60,8 @@ int main(int argc, char** argv)
 	QSettings().setValue("ExerciseList/Copy", settingsDir.filePath("last.exerciselist")); // The tests run at the same time
 	QSettings().setValue("ExerciseList/Cache", settingsDir.filePath("scores"));
 	QSettings().setValue("StatisticsFile", settingsDir.filePath("statistics.db"));
+	QSettings().setValue("TrainingSongs/Directory", settingsDir.filePath("YARG Songs"));
+	QSettings().setValue("SongHistoryFile", settingsDir.filePath("songs.db"));
 	QSettings().setValue("LilypondProgram", QCoreApplication::applicationFilePath());
 	ScoreCache::setDirectory(settingsDir.filePath("scores"));
 	FakeLilypond::fillCache();

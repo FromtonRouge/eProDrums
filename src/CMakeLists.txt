@@ -27,6 +27,8 @@ find_package(Boost REQUIRED COMPONENTS
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(Ogg CONFIG REQUIRED)
+find_package(Opus CONFIG REQUIRED)
 
 set(EPRODRUMS_HEADERS
     AbstractItemModel.h
@@ -119,13 +121,28 @@ set(EPRODRUMS_HEADERS
     MetronomeSounds.h
     MetronomeSoundsDlg.h
     MetronomeWidget.h
+    DrumSamples.h
+    OpusFile.h
+    PatternsWidget.h
+    PatternTraining.h
+    PatternView.h
+    SongAnalysis.h
+    SongCards.h
     SongChart.h
+    SongCovers.h
+    SongHistory.h
     SongInfo.h
     SongPassage.h
+    SongPattern.h
+    SongTags.h
+    SongTechniques.h
+    SongPreview.h
     SongPlay.h
     SongReport.h
     SongResult.h
+    Songs.h
     SongScore.h
+    SongsWidget.h
     SongTempo.h
     SongWidget.h
     TapTempo.h
@@ -177,6 +194,9 @@ set(EPRODRUMS_HEADERS
     UniqueName.h
     UserSettings.h
     YargListener.h
+    TrainingSong.h
+    TrainingSongDlg.h
+    YargPlaylist.h
     YargReplay.h
     ZipWriter.h
 )
@@ -184,6 +204,7 @@ set(EPRODRUMS_HEADERS
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    ApplicationSongTools.cpp
     ApplicationTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
@@ -291,13 +312,28 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    DrumSamples.cpp
+    OpusFile.cpp
+    PatternsWidget.cpp
+    PatternTraining.cpp
+    PatternView.cpp
+    SongAnalysis.cpp
+    SongCards.cpp
     SongChart.cpp
+    SongCovers.cpp
+    SongHistory.cpp
     SongInfo.cpp
     SongPassage.cpp
+    SongPattern.cpp
+    SongTags.cpp
+    SongTechniques.cpp
+    SongPreview.cpp
     SongPlay.cpp
     SongReport.cpp
     SongResult.cpp
+    Songs.cpp
     SongScore.cpp
+    SongsWidget.cpp
     SongTempo.cpp
     SongWidget.cpp
     Theme.cpp
@@ -315,6 +351,9 @@ set(EPRODRUMS_SOURCES
     UniqueName.cpp
     UserSettings.cpp
     YargListener.cpp
+    TrainingSong.cpp
+    TrainingSongDlg.cpp
+    YargPlaylist.cpp
     YargReplay.cpp
     ZipWriter.cpp
 )
@@ -379,6 +418,8 @@ target_link_libraries(eProDrums PRIVATE
     PortMidi::portmidi
     unofficial::qwt::qwt
     unofficial::sqlite3::sqlite3
+    Ogg::ogg
+    Opus::opus
     eProDrumsAudio
 )
 

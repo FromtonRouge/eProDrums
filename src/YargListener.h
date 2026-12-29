@@ -69,8 +69,9 @@ signals:
 	void signalResult(const SongResult& result);
 
 	/// What to know about a song, later than its result
-	/// @param play -1 for the song which is finished, otherwise the one given to requestReport()
-	void signalReport(const SongReport& report, int play);
+	/// @param play -1 for the song which is finished, otherwise 0 for the last one, 1 for the one before...
+	/// @param key The one of the result given to requestReport(), empty if only its number was given
+	void signalReport(const SongReport& report, int play, const QString& key=QString());
 
 public:
 	/// Where to listen, only changed by the tests
@@ -98,8 +99,12 @@ public:
 
 	/**
 	 * @param directory Folder of the saved data of YARG if it is not the default one, for example a shared folder of another computer
+	 * @return true if it was another one
 	 */
-	void setDirectory(const QString& directory) {_directory = directory;}
+	bool setDirectory(const QString& directory);
+
+	/// Where the songs already played are searched, even if YARG is not running
+	QStringList getSavedDirectories() const {return {defaultDirectory, _directory};}
 
 	/// Port really used, 0 if not listening
 	quint16 getPort() const;
@@ -121,9 +126,15 @@ public slots:
 	 */
 	void requestReport(int play);
 
+	/// A play which is already known: its number changes with each new song, and the other results are not in the same order everywhere
+	void requestReport(const SongResult& result);
+
 public:
 	/// The answer is only given to the function
 	void requestReport(int play, const std::function<void(const SongReport&)>& answer);
+
+	/// @param key See SongResult::getKey()
+	void requestReport(const QString& key, const std::function<void(const SongReport&)>& answer);
 
 	/// Last song played until its end, not valid if there is none since eProDrums is started
 	const SongResult& getLastResult() const {return _lastResult;}

@@ -98,6 +98,12 @@ signals:
 	/// @param play 0 for the last song played, 1 for the one before...
 	void signalReportRequested(int play);
 
+	/// Same thing with a play which is already known
+	void signalResultRequested(const SongResult& result);
+
+	/// Another report is displayed
+	void signalReport();
+
 	/// Exercises are needed for some bars of getReport(), from 1
 	void signalPractice(int firstBar, int lastBar);
 
@@ -108,8 +114,13 @@ public:
 	explicit SongWidget(QWidget* pParent=nullptr);
 
 	/// @param play -1 if the song was just played
-	void setReport(const SongReport& report, int play);
+	/// @param key See SongResult::getKey(), empty if only the number was given
+	void setReport(const SongReport& report, int play, const QString& key=QString());
 	const SongReport& getReport() const {return _report;}
+
+	/// Another song is needed, see signalReportRequested()
+	void request(int play);
+	void request(const SongResult& result);
 
 public slots:
 	/// A new song begins
@@ -121,7 +132,6 @@ protected:
 	void showEvent(QShowEvent* pEvent) override;
 
 private:
-	void request(int play);
 	void updateReport();
 	void updatePassages();
 	QLabel* addTitle(const QString& text);
@@ -130,6 +140,7 @@ private:
 	SongReport			_report;
 	int					_play;			///< Song displayed, 0 for the last one
 	int					_requestedPlay;	///< -1 if nothing is expected
+	QString				_requestedKey;	///< Empty if a number is expected
 	int					_ignoredCount;	///< Hits removed since the beginning of the song
 	int					_reportIgnoredCount; ///< -1 if it is not known
 	bool				_bRequested;	///< At least once

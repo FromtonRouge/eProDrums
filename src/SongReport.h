@@ -22,6 +22,7 @@
 #pragma once
 
 #include "SongInfo.h"
+#include "SongPattern.h"
 #include "SongPlay.h"
 #include "SongResult.h"
 
@@ -104,13 +105,18 @@ struct SongReport
 	static SongReport create(const SongResult& result, const QString& songPath=QString());
 
 	/// Without any file
-	static SongReport create(const SongResult& result, const SongChart& chart, const YargReplay& replay);
+	/// @param pBeats Receives what was missed in each pattern
+	static SongReport create(const SongResult& result, const SongChart& chart, const YargReplay& replay, SongBeats* pBeats=nullptr);
+
+	/// Only for the history of the songs. The song is not searched: its path must be the right one
+	static SongReport createBeats(const SongResult& result, const QString& songPath, SongBeats& rBeats);
 
 	/// @param checksum See SongChart::computeChecksum(). @return Folder, or file in a package for Rock Band
 	static QString findSong(const QStringList& directories, const QByteArray& checksum, const QString& name);
 
 	/// @return Folders of the songs in the settings of YARG
-	static QStringList getSongDirectories(const QString& editionDirectory);
+	/// @param pbRead false if this edition of YARG has settings which can not be read now: its folders are not known
+	static QStringList getSongDirectories(const QString& editionDirectory, bool* pbRead=nullptr);
 
 	QString getPadName(int pad) const;
 	static QColor getPadColor(int pad, bool bFiveLanes);

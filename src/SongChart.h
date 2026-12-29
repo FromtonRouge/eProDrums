@@ -122,6 +122,23 @@ public:
 		int		beatUnit = 4;
 	};
 
+	/// What the authors write for the drummer on the screen, or for other games. It does not change the notes
+	struct Hints
+	{
+		/// In ticks
+		struct Part
+		{
+			quint32 start;
+			quint32 end;
+		};
+
+		std::vector<quint32>	hiHatHits;		///< The hand is on the hi-hat, whatever the pad of the note
+		std::vector<Part>		hiHatOpen;
+		std::vector<Part>		disco;			///< The snare and the hi-hat are exchanged in the file, in Expert
+		std::vector<Part>		solos;
+		bool					bDynamics = false;	///< The ghost notes and the accents are written
+	};
+
 	struct Section
 	{
 		double	time;		///< In s
@@ -177,6 +194,7 @@ public:
 	quint32 getMeasureResolution() const {return 4*_resolution;}
 
 	const std::vector<Section>& getSections() const {return _sections;}
+	const Hints& getHints() const {return _hints;}
 
 private:
 	enum Lane {LANE_RED, LANE_YELLOW, LANE_BLUE, LANE_ORANGE, LANE_GREEN, LANE_KICK};
@@ -250,6 +268,7 @@ private:
 	std::vector<Tempo>				_tempos;
 	std::vector<Signature>			_signatures;
 	std::vector<Section>			_sections;
+	Hints							_hints;
 	quint32							_endingEnd = 0;		///< Tick of the end of the first free ending
 	std::vector<std::pair<quint32, QString>> _events;
 };

@@ -27,11 +27,13 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QLocale>
+#include <QtCore/QSet>
 #include <QtCore/QTimeZone>
 #include <QtCore/QtEndian>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <sqlite3.h>
 
@@ -70,21 +72,6 @@ namespace
 	{
 		const QDateTime date = getOrigin().addMSecs(ticks/TICKS);
 		return QDateTime(date.date(), date.time());
-	}
-
-	/// Each edition of the game has its own folder in the directory, which can also be one of them
-	QStringList getEditions(const QString& directory)
-	{
-		QStringList directories;
-		if (!directory.isEmpty())
-		{
-			directories << directory;
-			for (const QFileInfo& subDirectory : QDir(directory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot))
-			{
-				directories << subDirectory.filePath();
-			}
-		}
-		return directories;
 	}
 
 	QString toText(sqlite3_stmt* pStatement, int column)
@@ -164,8 +151,110 @@ namespace
 		sqlite3_finalize(pStatement);
 	}
 
-	/// Folder of one edition of YARG. @param index 0 for the last result between the two dates, 1 for the one before...
-	SongResult readEdition(const QString& directory, const QDateTime& from, const QDateTime& to, int index=0)
+	/// Columns of a result, the first versions of YARG do not have the last one
+	const char* const COLUMNS = "g.Date, g.SongName, g.SongArtist, g.ReplayFileName, g.SongSpeed, p.Instrument, p.Difficulty, p.Score, p.Stars, p.NotesHit, p.NotesMissed, p.Percent, p.IsFc, g.Id, p.Id";
+	enum Column {COLUMN_DATE, COLUMN_TITLE, COLUMN_ARTIST, COLUMN_REPLAY, COLUMN_SPEED, COLUMN_INSTRUMENT, COLUMN_DIFFICULTY, COLUMN_SCORE, COLUMN_STARS, COLUMN_RIGHT, COLUMN_MISSED, COLUMN_PERCENT, COLUMN_FULL_COMBO,
+		COLUMN_GAME, COLUMN_PLAYER, COLUMN_CHECKSUM};
+
+	/// @param end What follows the dates and the instruments. @return Null if the scores can not be read
+	sqlite3_stmt* prepare(sqlite3* pDatabase, const char* szEnd, const QDateTime& from, const QDateTime& to)
+	{
+		sqlite3_stmt* pStatement = nullptr;
+		for (const char* szChecksum : {"g.SongChecksum", "NULL"})
+		{
+			const QString sql = QString("SELECT %1, %2 FROM GameRecords g JOIN PlayerScores p ON p.GameRecordId=g.Id"
+				" WHERE g.Date BETWEEN ? AND ? AND p.Instrument BETWEEN ? AND ? AND IFNULL(p.IsReplay, 0)=0 ORDER BY %3").arg(COLUMNS, szChecksum, szEnd);
+			if (sqlite3_prepare_v2(pDatabase, sql.toUtf8().constData(), -1, &pStatement, nullptr)==SQLITE_OK)
+			{
+				sqlite3_bind_int64(pStatement, 1, toTicks(from));
+				sqlite3_bind_int64(pStatement, 2, toTicks(to));
+				sqlite3_bind_int(pStatement, 3, FIRST_DRUMS);
+				sqlite3_bind_int(pStatement, 4, FIRST_DRUMS+int(std::size(DRUMS))-1);
+				return pStatement;
+			}
+			sqlite3_finalize(pStatement);
+			pStatement = nullptr;
+		}
+		return pStatement;
+	}
+
+	/// @param directory Folder of the edition of YARG
+	SongResult readRow(sqlite3_stmt* pStatement, const QString& directory)
+	{
+		SongResult result;
+		result.date = fromTicks(sqlite3_column_int64(pStatement, COLUMN_DATE));
+		result.title = toText(pStatement, COLUMN_TITLE);
+		result.artist = toText(pStatement, COLUMN_ARTIST);
+		result.song = result.artist.isEmpty() ? result.title : result.title+" - "+result.artist;
+		result.speed = sqlite3_column_double(pStatement, COLUMN_SPEED);
+		result.instrument = sqlite3_column_int(pStatement, COLUMN_INSTRUMENT);
+		result.difficulty = sqlite3_column_int(pStatement, COLUMN_DIFFICULTY);
+		result.score = sqlite3_column_int(pStatement, COLUMN_SCORE);
+		result.stars = sqlite3_column_int(pStatement, COLUMN_STARS);
+		result.rightCount = sqlite3_column_int(pStatement, COLUMN_RIGHT);
+		result.noteCount = result.rightCount+sqlite3_column_int(pStatement, COLUMN_MISSED);
+		result.percent = getPercent(pStatement, COLUMN_RIGHT);
+		result.bFullCombo = sqlite3_column_int(pStatement, COLUMN_FULL_COMBO)!=0;
+		result.checksum = QByteArray(reinterpret_cast<const char*>(sqlite3_column_blob(pStatement, COLUMN_CHECKSUM)), sqlite3_column_bytes(pStatement, COLUMN_CHECKSUM));
+		result.editionDirectory = directory;
+		return result;
+	}
+
+	/// @return Empty if YARG has not saved it
+	QString findReplay(sqlite3_stmt* pStatement, const QString& directory)
+	{
+		const QString replay = QString::fromUtf8(reinterpret_cast<const char*>(sqlite3_column_text(pStatement, COLUMN_REPLAY)));
+		const QString path = directory+"/scores/replays/"+replay+".replay";
+		return !replay.isEmpty() && !replay.contains('/') && !replay.contains('\\') && QFileInfo::exists(path) ? path : QString();
+	}
+
+	/// All the results of all the editions, the oldest one first. If several persons play together, the first one is after the other ones
+	/// @param function Called with each row, in the order of its edition
+	std::vector<SongResult> readRows(const QStringList& directories, const std::function<void(sqlite3_stmt*, SongResult&)>& function)
+	{
+		const QDateTime from(QDate(2000, 1, 1), QTime(0, 0));
+		const QDateTime to = QDateTime::currentDateTime().addDays(1);
+		std::vector<SongResult> results;
+		QSet<QString> editions;
+		for (const QString& directory : directories)
+		{
+			for (const QString& edition : SongResult::getEditions(directory))
+			{
+				const QString path = edition+"/scores/scores.db";
+				const QString id = QFileInfo(path).canonicalFilePath();
+				if (id.isEmpty() || editions.contains(id))
+				{
+					continue; // The directory of the user can be the usual one, or one of its editions
+				}
+				editions.insert(id);
+				sqlite3* pDatabase = nullptr;
+				if (sqlite3_open_v2(path.toUtf8().constData(), &pDatabase, SQLITE_OPEN_READONLY, nullptr)==SQLITE_OK)
+				{
+					sqlite3_busy_timeout(pDatabase, BUSY_TIMEOUT);
+					sqlite3_stmt* pStatement = prepare(pDatabase, "g.Date, p.Id DESC", from, to);
+					while (pStatement && sqlite3_step(pStatement)==SQLITE_ROW)
+					{
+						SongResult result = readRow(pStatement, edition);
+						if (result.isValid())
+						{
+							function(pStatement, result);
+							results.push_back(result);
+						}
+					}
+					sqlite3_finalize(pStatement);
+				}
+				sqlite3_close(pDatabase);
+			}
+		}
+		std::stable_sort(results.begin(), results.end(), [](const SongResult& a, const SongResult& b) {return a.date<b.date;});
+		return results;
+	}
+
+	/**
+	 * Folder of one edition of YARG.
+	 * @param key See SongResult::getKey(). Empty for the last result between the two dates
+	 */
+	SongResult readEdition(const QString& directory, const QDateTime& from, const QDateTime& to, const QString& key=QString())
 	{
 		SongResult result;
 		const QString path = directory+"/scores/scores.db";
@@ -175,89 +264,74 @@ namespace
 		}
 
 		sqlite3* pDatabase = nullptr;
-		sqlite3_stmt* pStatement = nullptr;
-		QString replay;
 		if (sqlite3_open_v2(path.toUtf8().constData(), &pDatabase, SQLITE_OPEN_READONLY, nullptr)==SQLITE_OK)
 		{
 			sqlite3_busy_timeout(pDatabase, BUSY_TIMEOUT);
-			const char* const SQL = "SELECT g.Date, g.SongName, g.SongArtist, g.ReplayFileName, g.SongSpeed, p.Instrument, p.Difficulty, p.Score, p.Stars, p.NotesHit, p.NotesMissed, p.Percent, p.IsFc, g.Id, p.Id"
-				" FROM GameRecords g JOIN PlayerScores p ON p.GameRecordId=g.Id"
-				" WHERE g.Date BETWEEN ? AND ? AND p.Instrument BETWEEN ? AND ? AND IFNULL(p.IsReplay, 0)=0 ORDER BY g.Date DESC, p.Id LIMIT 1 OFFSET ?";
-			if (sqlite3_prepare_v2(pDatabase, SQL, -1, &pStatement, nullptr)==SQLITE_OK)
+			sqlite3_stmt* pStatement = prepare(pDatabase, "g.Date DESC, p.Id", from, to);
+			while (pStatement && !result.isValid() && sqlite3_step(pStatement)==SQLITE_ROW)
 			{
-				sqlite3_bind_int64(pStatement, 1, toTicks(from));
-				sqlite3_bind_int64(pStatement, 2, toTicks(to));
-				sqlite3_bind_int(pStatement, 3, FIRST_DRUMS);
-				sqlite3_bind_int(pStatement, 4, FIRST_DRUMS+int(std::size(DRUMS))-1);
-				sqlite3_bind_int(pStatement, 5, index);
-				if (sqlite3_step(pStatement)==SQLITE_ROW)
+				const SongResult& row = readRow(pStatement, directory);
+				if (row.isValid() && (key.isEmpty() || row.getKey()==key))
 				{
-					const QString artist = toText(pStatement, 2);
-					result.date = fromTicks(sqlite3_column_int64(pStatement, 0));
-					result.song = toText(pStatement, 1);
-					result.song = artist.isEmpty() ? result.song : result.song+" - "+artist;
-					replay = QString::fromUtf8(reinterpret_cast<const char*>(sqlite3_column_text(pStatement, 3)));
-					result.speed = sqlite3_column_double(pStatement, 4);
-					result.instrument = sqlite3_column_int(pStatement, 5);
-					result.difficulty = sqlite3_column_int(pStatement, 6);
-					result.score = sqlite3_column_int(pStatement, 7);
-					result.stars = sqlite3_column_int(pStatement, 8);
-					result.rightCount = sqlite3_column_int(pStatement, 9);
-					result.noteCount = result.rightCount+sqlite3_column_int(pStatement, 10);
-					result.percent = getPercent(pStatement, 9);
-					result.bFullCombo = sqlite3_column_int(pStatement, 12)!=0;
-					result.editionDirectory = directory;
-					readAttempts(pDatabase, sqlite3_column_int64(pStatement, 13), sqlite3_column_int64(pStatement, 14), result);
+					result = row;
+					result.replayPath = findReplay(pStatement, directory);
+					readAttempts(pDatabase, sqlite3_column_int64(pStatement, COLUMN_GAME), sqlite3_column_int64(pStatement, COLUMN_PLAYER), result);
 				}
 			}
+			sqlite3_finalize(pStatement);
 		}
-		sqlite3_finalize(pStatement);
 		sqlite3_close(pDatabase);
-
-		if (result.isValid() && !replay.isEmpty() && !replay.contains('/') && !replay.contains('\\'))
-		{
-			const QString path = directory+"/scores/replays/"+replay+".replay";
-			result.extraHitCount = readExtraHits(path, result);
-			result.replayPath = QFileInfo::exists(path) ? path : QString();
-		}
+		result.extraHitCount = result.replayPath.isEmpty() ? -1 : readExtraHits(result.replayPath, result);
 		return result;
 	}
 }
 
+QStringList SongResult::getEditions(const QString& directory)
+{
+	QStringList directories;
+	if (!directory.isEmpty())
+	{
+		directories << directory;
+		for (const QFileInfo& subDirectory : QDir(directory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot))
+		{
+			directories << subDirectory.filePath();
+		}
+	}
+	return directories;
+}
+
+std::vector<SongResult> SongResult::readAll(const QStringList& directories)
+{
+	return readRows(directories, [](sqlite3_stmt* pStatement, SongResult& rResult) {rResult.replayPath = findReplay(pStatement, rResult.editionDirectory);});
+}
+
+QString SongResult::getKey() const
+{
+	return QString("%1 %2 %3 %4").arg(date.toString("yyyyMMddHHmmsszzz")).arg(instrument).arg(difficulty).arg(score);
+}
+
+/// The files of the replays are only searched for this one
 SongResult SongResult::readPlay(const QStringList& directories, int index)
 {
-	const int MAX_PLAYS = 1000;
-	const QDateTime from(QDate(2000, 1, 1), QTime(0, 0));
-	const QDateTime to = QDateTime::currentDateTime().addDays(1);
-	std::vector<SongResult> results; // The next one of each edition
-	std::vector<std::pair<QString, int>> editions;
-	for (const QString& directory : directories)
+	const std::vector<SongResult>& results = readRows(directories, [](sqlite3_stmt*, SongResult&) {});
+	if (index<0 || index>=int(results.size()))
 	{
-		for (const QString& path : getEditions(directory))
-		{
-			const SongResult& result = readEdition(path, from, to);
-			if (result.isValid())
-			{
-				results.push_back(result);
-				editions.push_back({path, 0});
-			}
-		}
+		return SongResult();
 	}
-	for (int i=0; i<=index && i<MAX_PLAYS && !results.empty(); ++i)
+	const SongResult& result = results[results.size()-1-size_t(index)];
+	return readEdition(result.editionDirectory, result.date, result.date.addMSecs(1), result.getKey());
+}
+
+SongResult SongResult::readPlay(const QStringList& directories, const QString& key, int& rIndex)
+{
+	const std::vector<SongResult>& results = readRows(directories, [](sqlite3_stmt*, SongResult&) {});
+	const auto it = std::find_if(results.rbegin(), results.rend(), [&key](const SongResult& result) {return result.getKey()==key;});
+	if (it==results.rend())
 	{
-		const size_t last = std::max_element(results.begin(), results.end(), [](const SongResult& a, const SongResult& b) {return a.date<b.date;})-results.begin();
-		if (i==index)
-		{
-			return results[last];
-		}
-		results[last] = readEdition(editions[last].first, from, to, ++editions[last].second);
-		if (!results[last].isValid())
-		{
-			results.erase(results.begin()+last);
-			editions.erase(editions.begin()+last);
-		}
+		return SongResult();
 	}
-	return SongResult();
+	rIndex = int(it-results.rbegin());
+	return readEdition(it->editionDirectory, it->date, it->date.addMSecs(1), key);
 }
 
 SongResult SongResult::read(const QString& directory, const QDateTime& from, const QDateTime& to)

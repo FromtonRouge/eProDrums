@@ -94,6 +94,7 @@ namespace
 	const int MAX_RECENT(8);
 	const int COPY_DELAY(2000);			// ms
 	const char* const SONG_FOLDER = QT_TRANSLATE_NOOP("Exercises", "My Songs");
+	const char* const PATTERN_FOLDER = QT_TRANSLATE_NOOP("Exercises", "My Patterns");
 	const int ASSISTANT_FOLDER(-1);		// Folder of the scores of the assistant
 	const int NO_FOLDER(-2);			// The score is not added to the list
 	const int MAX_UNDO(100);
@@ -1171,6 +1172,23 @@ int Exercises::getFolder(const QString& name, int parent)
 
 QString Exercises::addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds)
 {
+	return addWritten(bars.isEmpty() ? QStringList({tr(SONG_FOLDER), song}) : QStringList({tr(SONG_FOLDER), song, bars}), exercises, callback, pIds);
+}
+
+QString Exercises::addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
+{
+	return addWritten({tr(PATTERN_FOLDER), name}, exercises, callback, pIds, bSelect);
+}
+
+const ExerciseList::Node* Exercises::find(const QString& key) const
+{
+	const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
+	const auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pNode) {return pNode->getKey()==key;});
+	return it!=nodes.end() ? *it : nullptr;
+}
+
+QString Exercises::addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
+{
 	if (_player.isPlaying())
 	{
 		return tr("Another exercise is being played.");
@@ -1200,7 +1218,12 @@ QString Exercises::addSong(const QString& song, const QString& bars, const std::
 			continue;
 		}
 		ids.push_back(pNode->id);
-		error = _list.add(std::move(pNode), bars.isEmpty() ? getFolder(song, getFolder(tr(SONG_FOLDER))) : getFolder(bars, getFolder(song, getFolder(tr(SONG_FOLDER)))));
+		int folder = ExerciseList::ROOT;
+		for (const QString& name : folders)
+		{
+			folder = getFolder(name, folder);
+		}
+		error = _list.add(std::move(pNode), folder);
 		if (!error.isEmpty())
 		{
 			break;
@@ -1214,14 +1237,14 @@ QString Exercises::addSong(const QString& song, const QString& bars, const std::
 	}
 	if (bAdded)
 	{
-		push(tr("Practice \"%1\"").arg(song), before);
+		push(tr("Practice \"%1\"").arg(folders.value(1)), before);
 	}
 	updateList();
 	if (pIds)
 	{
 		*pIds = ids;
 	}
-	return !error.isEmpty() ? error : pFirst ? select(ids[0], callback) : tr("There is no exercise.");
+	return !error.isEmpty() ? error : !pFirst ? tr("There is no exercise.") : bSelect ? select(ids[0], callback) : QString();
 }
 
 /// The exercises of the songs have the same names
@@ -1234,7 +1257,7 @@ QString Exercises::getStatisticsName(const ExerciseList::Node& node) const
 		pTop = pTop->pParent;
 		names.prepend(pTop->name);
 	}
-	return pTop!=&node && pTop->name==tr(SONG_FOLDER) ? names.mid(1).join(", ") : node.name;
+	return pTop!=&node && (pTop->name==tr(SONG_FOLDER) || pTop->name==tr(PATTERN_FOLDER)) ? names.mid(1).join(", ") : node.name;
 }
 
 QString Exercises::rename(int id, const QString& name)

@@ -115,18 +115,68 @@ namespace
 	}
 
 	double roundTime(double time) {return std::round(1000*time)/1000;}
+
+	/// @param pBeats Null for the report of one song: its files can be searched
+	SongReport read(const SongResult& result, const QString& songPath, SongBeats* pBeats)
+	{
+		SongReport report;
+		report.result = result;
+		const int mode = result.instrument-FIRST_DRUMS;
+		if (mode<0 || mode>=MODE_COUNT)
+		{
+			report.problem = tr("The detailed report does not exist yet for this instrument.");
+			return report;
+		}
+		report.mode = mode;
+		if (result.replayPath.isEmpty())
+		{
+			report.problem = tr("YARG has not saved a replay of this song.");
+			return report;
+		}
+
+		YargReplay replay;
+		if (!YargReplay::read(result.replayPath, replay, &report.problem))
+		{
+			return report;
+		}
+
+		QString path = songPath.isEmpty() ? QString() : SongChart::findSong(songPath, replay.songChecksum);
+		path = path.isEmpty() && !pBeats ? SongReport::findSong(SongReport::getSongDirectories(result.editionDirectory), replay.songChecksum, replay.song) : path;
+		if (path.isEmpty())
+		{
+			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read.");
+			return report;
+		}
+
+		SongChart chart;
+		if (!SongChart::read(path, chart, &report.problem))
+		{
+			report.info = SongInfo::read(path, !pBeats);
+			return report;
+		}
+		report = SongReport::create(result, chart, replay, pBeats);
+		report.songPath = path;
+		if (!pBeats)
+		{
+			report.info = SongInfo::read(path);
+		}
+		return report;
+	}
 }
 
-QStringList SongReport::getSongDirectories(const QString& editionDirectory)
+QStringList SongReport::getSongDirectories(const QString& editionDirectory, bool* pbRead)
 {
 	QStringList directories;
 	QFile file(editionDirectory+"/settings.json");
-	if (file.open(QIODevice::ReadOnly))
+	const QJsonDocument document = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()) : QJsonDocument();
+	for (const QJsonValue& value : document.object()["SongFolders"].toArray())
 	{
-		for (const QJsonValue& value : QJsonDocument::fromJson(file.readAll()).object()["SongFolders"].toArray())
-		{
-			directories << value.toString();
-		}
+		directories << value.toString();
+	}
+	if (pbRead)
+	{
+		// YARG may be writing them. Without scores, it is not a folder of YARG
+		*pbRead = document.isObject() || (!file.exists() && !QFileInfo::exists(editionDirectory+"/scores/scores.db"));
 	}
 	return directories;
 }
@@ -191,50 +241,15 @@ QString SongReport::findSong(const QStringList& directories, const QByteArray& c
 	return QString();
 }
 
-SongReport SongReport::create(const SongResult& result, const QString& songPath)
+SongReport SongReport::create(const SongResult& result, const QString& songPath) {return ::read(result, songPath, nullptr);}
+
+SongReport SongReport::createBeats(const SongResult& result, const QString& songPath, SongBeats& rBeats)
 {
-	SongReport report;
-	report.result = result;
-	const int mode = result.instrument-FIRST_DRUMS;
-	if (mode<0 || mode>=MODE_COUNT)
-	{
-		report.problem = tr("The detailed report does not exist yet for this instrument.");
-		return report;
-	}
-	report.mode = mode;
-	if (result.replayPath.isEmpty())
-	{
-		report.problem = tr("YARG has not saved a replay of this song.");
-		return report;
-	}
-
-	YargReplay replay;
-	if (!YargReplay::read(result.replayPath, replay, &report.problem))
-	{
-		return report;
-	}
-
-	QString path = songPath.isEmpty() ? QString() : SongChart::findSong(songPath, replay.songChecksum);
-	path = path.isEmpty() ? findSong(getSongDirectories(result.editionDirectory), replay.songChecksum, replay.song) : path;
-	if (path.isEmpty())
-	{
-		report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read.");
-		return report;
-	}
-
-	SongChart chart;
-	if (!SongChart::read(path, chart, &report.problem))
-	{
-		report.info = SongInfo::read(path);
-		return report;
-	}
-	report = create(result, chart, replay);
-	report.songPath = path;
-	report.info = SongInfo::read(path);
-	return report;
+	rBeats = SongBeats();
+	return ::read(result, songPath, &rBeats);
 }
 
-SongReport SongReport::create(const SongResult& result, const SongChart& chart, const YargReplay& replay)
+SongReport SongReport::create(const SongResult& result, const SongChart& chart, const YargReplay& replay, SongBeats* pBeats)
 {
 	SongReport report;
 	report.result = result;
@@ -258,6 +273,10 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 		// Wrong numbers are worse than nothing
 		report.problem = tr("eProDrums does not find the same count of right notes as YARG in this song: it has a rule which is not known yet.");
 		return report;
+	}
+	if (pBeats)
+	{
+		*pBeats = SongBeats::compute(chart, SongChart::Mode(report.mode), track, play, replay.speed);
 	}
 	report.bDetailed = true;
 	report.longestStreak = play.longestStreak;

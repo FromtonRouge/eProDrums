@@ -30,6 +30,7 @@
 #include <QtGui/QImageReader>
 
 #include <algorithm>
+#include <map>
 #include <vector>
 
 namespace
@@ -38,6 +39,8 @@ namespace
 	const int MAX_IMAGE_SIZE = 32*1024*1024;
 	const int MAX_LENGTH = 80;
 	const char* const LIST_NAME = "songs/songs.dta";
+	const int MAX_DRUMS = 6;
+	const int RANKS[MAX_DRUMS] = {124, 151, 178, 242, 345, 448}; // As in YARG: first rank of each difficulty
 
 	/// The names are often written with colors for the game: "<color=#ff0000>Name</color>"
 	QString clean(const QString& text)
@@ -51,6 +54,16 @@ namespace
 	{
 		static const QRegularExpression YEAR("\\d{4}");
 		return YEAR.match(text).captured(0);
+	}
+
+	/// "classicrock" in the packages, and any text in the other songs
+	QString cleanStyle(const QString& text)
+	{
+		static const std::map<QString, QString> NAMES = {{"classicrock", "Classic Rock"}, {"hiphoprap", "Hip-Hop/Rap"}, {"indierock", "Indie Rock"}, {"jrock", "J-Rock"}, {"newwave", "New Wave"},
+			{"popdanceelectronic", "Pop/Dance/Electronic"}, {"poprock", "Pop-Rock"}, {"rbsoulfunk", "R&B/Soul/Funk"}, {"reggaeska", "Reggae/Ska"}, {"southernrock", "Southern Rock"}, {"urban", "Hip-Hop/Rap"}, {"world", "World"}};
+		const QString name = clean(text);
+		const auto it = NAMES.find(name.toLower());
+		return it!=NAMES.end() ? it->second : name.left(1).toUpper()+name.mid(1);
 	}
 
 	QByteArray readFile(const QString& path, int maxSize)
@@ -73,13 +86,31 @@ namespace
 			const QString key = line.section('=', 0, 0).trimmed().toLower();
 			QString value = line.section('=', 1).trimmed();
 			value = value.size()>1 && value.startsWith('"') && value.endsWith('"') ? value.mid(1, value.size()-2) : value;
-			if (key=="year" && rInfo.year.isEmpty())
+			if (key=="name" && rInfo.title.isEmpty())
+			{
+				rInfo.title = clean(value);
+			}
+			else if (key=="artist" && rInfo.artist.isEmpty())
+			{
+				rInfo.artist = clean(value);
+			}
+			else if (key=="year" && rInfo.year.isEmpty())
 			{
 				rInfo.year = cleanYear(value);
 			}
 			else if (key=="charter" && rInfo.charter.isEmpty())
 			{
 				rInfo.charter = clean(value);
+			}
+			else if (key=="genre" && rInfo.style.isEmpty())
+			{
+				rInfo.style = cleanStyle(value);
+			}
+			else if ((key=="diff_drums" && rInfo.drums<0) || (key=="diff_drums_real" && value.toInt()>=0)) // The second one is for Pro Drums
+			{
+				bool bNumber = false;
+				const int drums = value.toInt(&bNumber);
+				rInfo.drums = bNumber && drums>=0 ? std::min(drums, MAX_DRUMS) : rInfo.drums;
 			}
 			else if (key=="frets")
 			{
@@ -158,7 +189,7 @@ namespace
 	}
 
 	/// @param midi Like "songs/title/title.mid"
-	void readPackage(ConFile& file, const QString& midi, SongInfo& rInfo)
+	void readPackage(ConFile& file, const QString& midi, bool bCover, SongInfo& rInfo)
 	{
 		const QString base = midi.left(midi.lastIndexOf('.'));
 		int position = 0;
@@ -170,10 +201,16 @@ namespace
 			{
 				const QString year = song.getValue("year_released");
 				rInfo.year = cleanYear(year.isEmpty() ? song.getValue("year_recorded") : year);
+				rInfo.title = clean(song.getValue("name"));
+				rInfo.artist = clean(song.getValue("artist"));
 				rInfo.charter = clean(song.getValue("author"));
+				rInfo.style = cleanStyle(song.getValue("genre"));
+				const Item* pRanks = song.find("rank");
+				const int rank = pRanks ? pRanks->getValue("drum").toInt() : 0;
+				rInfo.drums = rank>0 ? int(std::upper_bound(RANKS, RANKS+MAX_DRUMS, rank)-RANKS) : -1;
 			}
 		}
-		rInfo.cover = SongInfo::readXboxImage(file.read(base.section('/', 0, -2)+"/gen/"+base.section('/', -1)+"_keep.png_xbox"));
+		rInfo.cover = !bCover ? QImage() : SongInfo::readXboxImage(file.read(base.section('/', 0, -2)+"/gen/"+base.section('/', -1)+"_keep.png_xbox"));
 	}
 
 	int getNumber(const QByteArray& data, int position, int size)
@@ -198,7 +235,7 @@ namespace
 	}
 }
 
-SongInfo SongInfo::read(const QString& songPath)
+SongInfo SongInfo::read(const QString& songPath, bool bCover)
 {
 	SongInfo info;
 	QString name;
@@ -208,7 +245,7 @@ SongInfo SongInfo::read(const QString& songPath)
 		ConFile file(package);
 		if (file.open())
 		{
-			readPackage(file, name.isEmpty() ? file.getMidiNames().value(0) : name, info);
+			readPackage(file, name.isEmpty() ? file.getMidiNames().value(0) : name, bCover, info);
 		}
 		return info;
 	}
@@ -219,11 +256,15 @@ SongInfo SongInfo::read(const QString& songPath)
 		return info;
 	}
 	readLines(SongChart::decode(readFile(dir.filePath("song.ini"), MAX_TEXT_SIZE)), info);
-	if (info.year.isEmpty() || info.charter.isEmpty())
+	if (info.year.isEmpty() || info.charter.isEmpty() || info.title.isEmpty())
 	{
 		const QString notes = SongChart::findNotes(songPath);
 		const QString text = notes.endsWith(".chart") ? SongChart::decode(readFile(notes, MAX_IMAGE_SIZE)) : QString();
 		readLines(text.left(text.indexOf('}')), info); // Only [Song]
+	}
+	if (!bCover)
+	{
+		return info;
 	}
 	for (const QString& image : dir.entryList({"album.png", "album.jpg", "album.jpeg", "album.bmp"}, QDir::Files))
 	{

@@ -60,10 +60,13 @@ TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 	_pButtonScore = new QPushButton(tr("Score"), this);
 	_pButtonScore->setObjectName("buttonScore");
 	_pButtonScore->setToolTip(tr("Score of the exercise"));
+	_pButtonSongs = new QPushButton(tr("Songs"), this);
+	_pButtonSongs->setObjectName("buttonSongs");
+	_pButtonSongs->setToolTip(tr("Songs played in YARG, and setlists"));
 	QButtonGroup* pGroup = new QButtonGroup(this);
 	QHBoxLayout* pButtonLayout = new QHBoxLayout;
 	pButtonLayout->setSpacing(0);
-	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore})
+	for (QPushButton* pButton : {_pButtonLanes, _pButtonClassic, _pButtonScore, _pButtonSongs})
 	{
 		pButton->setCheckable(true);
 		pGroup->addButton(pButton);
@@ -90,6 +93,7 @@ TimeBar::TimeBar(QWidget* pParent):QWidget(pParent)
 	{
 		connect(pButton, &QPushButton::clicked, this, onChosen);
 	}
+	connect(_pButtonSongs, &QPushButton::clicked, this, &TimeBar::signalSongs);
 
 	setLayout(pLayout);
 }
@@ -113,6 +117,11 @@ void TimeBar::setLanes(bool state)
 void TimeBar::setScore()
 {
 	_pButtonScore->setChecked(true);
+}
+
+void TimeBar::setSongs()
+{
+	_pButtonSongs->setChecked(true);
 }
 
 void TimeBar::setFullScreenEnabled(bool state)

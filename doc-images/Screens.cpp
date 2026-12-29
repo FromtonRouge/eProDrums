@@ -55,7 +55,12 @@
 #include "TimeBar.h"
 #include "SongPlay.h"
 #include "SongReport.h"
+#include "FakeHistory.h"
+#include "PatternsWidget.h"
+#include "Songs.h"
+#include "SongsWidget.h"
 #include "SongWidget.h"
+#include "TrainingSongDlg.h"
 #include "TimingWidget.h"
 #include "TreeViewParameters.h"
 #include "ParamItemProxyModel.h"
@@ -77,6 +82,7 @@
 #include <QtGui/QContextMenuEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
 #include <QtGui/QStyleHints>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
@@ -452,6 +458,7 @@ namespace
 			QSettings().remove("ExerciseList/Modified");
 			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
 			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
+			QSettings().setValue("SongHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("songs.db"));
 			createAttempts(QSettings().value("StatisticsFile").toString());
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
@@ -1572,6 +1579,71 @@ namespace
 		return image;
 	}
 
+	/// Simple covers for the other invented songs, all different
+	QImage createCover(int index)
+	{
+		const std::vector<std::vector<QColor>> COLORS = {{QColor(24, 34, 48), QColor(196, 84, 52)}, {QColor(238, 226, 200), QColor(40, 88, 120)}, {QColor(18, 22, 40), QColor(120, 200, 230)}, {QColor(250, 196, 90), QColor(222, 88, 90)},
+			{QColor(70, 32, 92), QColor(240, 120, 180)}, {QColor(92, 60, 40), QColor(226, 160, 90)}, {QColor(20, 70, 66), QColor(230, 220, 150)}, {QColor(170, 30, 40), QColor(248, 240, 230)}, {QColor(90, 90, 96), QColor(236, 236, 230)},
+			{QColor(30, 46, 110), QColor(250, 210, 80)}, {QColor(30, 30, 34), QColor(110, 190, 120)}, {QColor(60, 16, 20), QColor(250, 130, 40)}};
+		const QColor back = COLORS[size_t(index)%COLORS.size()][0];
+		const QColor front = COLORS[size_t(index)%COLORS.size()][1];
+		QImage image(256, 256, QImage::Format_RGB32);
+		image.fill(back);
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(front);
+		switch (index%6)
+		{
+			case 0: // Mountains
+				painter.drawPolygon(QPolygonF({QPointF(0, 256), QPointF(90, 90), QPointF(180, 256)}));
+				painter.setOpacity(0.6);
+				painter.drawPolygon(QPolygonF({QPointF(90, 256), QPointF(190, 130), QPointF(300, 256)}));
+				break;
+			case 1: // Waves
+				painter.setBrush(Qt::NoBrush);
+				painter.setPen(QPen(front, 14));
+				for (int i=0; i<4; ++i)
+				{
+					QPainterPath path(QPointF(-10, 60+i*46));
+					path.cubicTo(80, i*46, 170, 120+i*46, 270, 50+i*46);
+					painter.drawPath(path);
+				}
+				break;
+			case 2: // Bars
+				for (int i=0; i<7; ++i)
+				{
+					const int height = 60+(i*67)%130;
+					painter.drawRect(24+i*31, 128-height/2, 18, height);
+				}
+				break;
+			case 3: // Sun
+				painter.drawEllipse(QPointF(128, 150), 74, 74);
+				painter.setBrush(back);
+				for (int i=0; i<4; ++i)
+				{
+					painter.drawRect(40, 150+i*20, 176, 5+i*2);
+				}
+				break;
+			case 4: // Circles
+				painter.setBrush(Qt::NoBrush);
+				painter.setPen(QPen(front, 13));
+				for (int radius : {24, 58, 92})
+				{
+					painter.drawEllipse(QPointF(128, 128), radius, radius);
+				}
+				break;
+			default: // Tiles
+				for (int i=0; i<16; ++i)
+				{
+					painter.setOpacity(0.35+(i*5%8)*0.09);
+					painter.drawRect(26+i%4*54, 26+i/4*54, 42, 42);
+				}
+				break;
+		}
+		return image;
+	}
+
 	/// Late in the choruses, with some missed notes in the fills
 	void createSongImage(Bench& bench, Writer& writer)
 	{
@@ -1654,7 +1726,8 @@ namespace
 		}
 		pWidget->setReport(report, -1);
 		wait(200);
-		const auto grab = [pWidget]() {return pWidget->grab().toImage();};
+		SongTab* pTab = bench.pWindow->findChild<SongTab*>();
+		const auto grab = [pTab]() {return pTab->grab().toImage();};
 		writer.save("screen-song.png", grab());
 		writer.saveDark("readme-song.png", grab);
 
@@ -1690,6 +1763,282 @@ namespace
 		writer.save("screen-song-score.png", bench.pWindow->grab().toImage());
 	}
 
+	/// Several months of invented songs, with three patterns which are often missed
+	SongHistory::Data createHistory()
+	{
+		FakeHistory history(4);
+		history.today = QDate::currentDate();
+		struct Song
+		{
+			const char*	szTitle;
+			const char*	szArtist;
+			const char*	szStyle;
+			int			drums;
+			double		tempo;
+			double		percent;
+			int			playCount;
+			int			days;		///< Since the last play
+			int			weak;		///< Pattern which is missed
+		};
+		const std::vector<Song> songs = {
+			{"Iron Harbor", "The Tidewalkers", "Metal", 5, 168, 81.4, 6, 1, 0}, {"Paper Engines", "Low Orbit", "Punk Rock", 4, 132, 86.9, 4, 3, 1}, {"Northern Static", "Hollow Pines", "Metal", 5, 176, 88.2, 3, 2, 0},
+			{"Second Summer", "Marble Youth", "Pop-Rock", 3, 118, 94.6, 2, 12, -1}, {"Glass Parade", "Low Orbit", "Punk Rock", 4, 126, 97.3, 7, 5, 2}, {"Dust and Copper", "The Tidewalkers", "Rock", 4, 104, 98.8, 5, 20, -1},
+			{"Slow Lantern", "Hollow Pines", "Alternative", 2, 84, 99.7, 3, 80, -1}, {"Seven Broken Sticks", "The Garage Cats", "Rock", 4, 128, 96.4, 5, 0, 1}, {"Red Kite", "Marble Youth", "Alternative", 3, 112, 97.9, 4, 34, -1},
+			{"Concrete Choir", "The Garage Cats", "Rock", 3, 122, 93.1, 3, 9, 1}, {"Falling Upstairs", "Low Orbit", "Metal", 5, 160, 90.5, 4, 6, 0}, {"Quiet Machines", "Night Ferry", "Alternative", 2, 96, 98.2, 2, 95, -1},
+			{"Ember Road", "Night Ferry", "Rock", 4, 138, 92.7, 4, 15, 0}};
+		const char* const PATTERNS[] = {"0.0 0.5 24.5 36.0", "0.1 12.1 24.2 36.2", "0.5 24.0 24.5 36.0"};
+		const std::vector<double> RATES[] = {{0.1, 0.03, 0.04, 0.72}, {0.08, 0.12, 0.38, 0.45}, {0.03, 0.22, 0.04, 0.5}};
+		for (const Song& song : songs)
+		{
+			history.addSong(song.szTitle, song.szStyle, song.drums, song.tempo, 180+song.tempo/2);
+			history.data.songs[song.szTitle].artist = song.szArtist;
+		}
+		const int DAYS = 75;
+		for (int day=DAYS; day>=0; --day)
+		{
+			for (const Song& song : songs)
+			{
+				const int step = std::max(1, (DAYS-song.days)/song.playCount);
+				const int age = day-song.days;
+				if (age<0 || age%step || age/step>=song.playCount)
+				{
+					if (!(song.days>DAYS && day==DAYS))
+					{
+						continue;
+					}
+				}
+				const bool bOld = song.days>DAYS;
+				SongHistory::Play& rPlay = history.addPlay(song.szTitle, bOld ? song.days : day, song.percent-(bOld ? 0 : age*0.04), 1100);
+				rPlay.kit = "My kit";
+				history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 90, {0.03, 0.02, 0.02});
+				history.addRow(rPlay, "0.1 0.5 24.5", SongBeats::MEDIUM, 90, {0.03, 0.02, 0.02});
+				history.addRow(rPlay, "0.5 12.5 24.5 36.5", SongBeats::FAST, 30, {0.07, 0.09, 0.07, 0.09});
+				history.addRow(rPlay, "0.1 6.1 12.1 18.1", SongBeats::VERY_FAST, 10, {0.1, 0.12, 0.1, 0.12});
+				if (song.weak>=0)
+				{
+					std::vector<double> rates = RATES[song.weak];
+					for (double& rRate : rates)
+					{
+						rRate *= song.weak==0 ? 0.75+age*0.012 : 1;
+					}
+					history.addRow(rPlay, PATTERNS[song.weak], song.weak==1 ? SongBeats::FAST : SongBeats::MEDIUM, 9, rates);
+					rPlay.beats.rows.back().tempo = song.tempo;
+					if (song.weak==1)
+					{
+						rPlay.beats.rows.back().wrongPadCount = rPlay.beats.rows.back().missedCount/2;
+						rPlay.beats.confusions.push_back({SongChart::YELLOW, SongChart::BLUE, 2});
+					}
+				}
+			}
+		}
+		std::stable_sort(history.data.plays.begin(), history.data.plays.end(), [](const SongHistory::Play& a, const SongHistory::Play& b) {return a.result.date<b.result.date;});
+
+		// Songs which were never played: how many times they have each pattern
+		struct NewSong
+		{
+			const char*			szTitle;
+			const char*			szArtist;
+			const char*			szStyle;
+			int					drums;
+			double				tempo;
+			std::vector<int>	counts;	///< Usual beats, fast ones, then the three patterns
+		};
+		const std::vector<NewSong> newSongs = {
+			{"Salt and Gravel", "Nine Lanterns", "Metal", 4, 150, {120, 60, 42, 0, 0}}, {"Winter Radio", "The Paper Boats", "Rock", 4, 144, {160, 40, 27, 0, 0}}, {"Copper Moon", "Hollow Pines", "Alternative", 2, 96, {200, 0, 0, 0, 0}},
+			{"Moonlight Garage", "The Garage Cats", "Rock", 3, 124, {180, 20, 0, 12, 0}}, {"Every Second Door", "Nine Lanterns", "Metal", 5, 172, {80, 140, 30, 24, 0}}, {"Harbor Lights Out", "Violet Engine", "Punk Rock", 4, 156, {140, 50, 0, 36, 0}},
+			{"Borrowed Coats", "The Paper Boats", "Alternative", 3, 110, {170, 20, 18, 0, 0}}, {"Tin Can Orchestra", "Violet Engine", "Punk Rock", 3, 138, {150, 40, 0, 20, 0}}};
+		const char* const USUAL[] = {"0.0 0.5 24.5", "0.5 12.5 24.5 36.5"};
+		const auto addBeats = [](SongHistory::Song& rSong, const char* szPattern, int speed, int count)
+		{
+			if (count>0)
+			{
+				SongBeats::Row row;
+				row.pattern = szPattern;
+				row.speed = speed;
+				row.count = count;
+				row.noteCount = count*int(row.pattern.split(' ').size());
+				row.tempo = rSong.tempo;
+				rSong.beats.rows.push_back(row);
+			}
+		};
+		for (const NewSong& song : newSongs)
+		{
+			history.addSong(song.szTitle, song.szStyle, song.drums, song.tempo, 170+song.tempo/2);
+			SongHistory::Song& rSong = history.data.songs[song.szTitle];
+			rSong.artist = song.szArtist;
+			rSong.year = "1994";
+			addBeats(rSong, USUAL[0], SongBeats::MEDIUM, song.counts[0]);
+			addBeats(rSong, USUAL[1], SongBeats::FAST, song.counts[1]);
+			for (int i=0; i<3; ++i)
+			{
+				addBeats(rSong, PATTERNS[i], i==1 ? SongBeats::FAST : SongBeats::MEDIUM, song.counts[size_t(i+2)]);
+			}
+		}
+		for (const Song& song : songs)
+		{
+			SongHistory::Song& rSong = history.data.songs[song.szTitle];
+			addBeats(rSong, USUAL[0], SongBeats::MEDIUM, 250-30*song.drums);
+			addBeats(rSong, USUAL[1], SongBeats::FAST, 20*song.drums);
+			if (song.weak>=0)
+			{
+				addBeats(rSong, PATTERNS[song.weak], song.weak==1 ? SongBeats::FAST : SongBeats::MEDIUM, 30);
+			}
+		}
+		// Invented techniques: more of them in the difficult songs
+		int index = 0;
+		for (auto& rItem : history.data.songs)
+		{
+			SongHistory::Song& rSong = rItem.second;
+			const auto set = [&rSong](int technique, int count) {rSong.techniques.set(technique, std::max(0, count));};
+			for (int i=0; i<SongTechniques::COUNT; ++i)
+			{
+				set(i, 0);
+			}
+			const int drums = std::max(0, rSong.drums);
+			set(SongTechniques::FILLS, 6+drums*5+index*7%9);
+			set(SongTechniques::FAST_SNARE, drums*4-index%5);
+			set(SongTechniques::FLAMS, index%3 ? index*5%14 : 0);
+			set(SongTechniques::SNARE_ROLLS, index%4==1 ? 3+index%6 : 0);
+			set(SongTechniques::HI_HAT_OPENINGS, index%5 ? index*3%22 : int(SongTechniques::UNKNOWN));
+			set(SongTechniques::DOUBLE_PEDAL, drums>=5 ? 120+index*13 : 0);
+			set(SongTechniques::FAST_KICK, drums>=4 ? 20+index*3 : 0);
+			set(SongTechniques::TRIPLETS, index%6==2 ? 90+index*5 : 0);
+			set(SongTechniques::READING, 40+drums*18+index*11%30);
+			++index;
+		}
+		return history.data;
+	}
+
+	/// List of the songs, patterns and setlists
+	void createSongsImages(Bench& bench, Writer& writer)
+	{
+		YargListener::defaultDirectory = QDir::tempPath()+"/eProDrumsNoSong"; // Not the songs of this computer
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		SongTab* pTab = bench.pWindow->findChild<SongTab*>();
+		const QSize oldSize = bench.pWindow->size();
+		bench.pWindow->resize(1360, 760);
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		for (int i=0; i<100 && rSongs.getHistory().isReading(); ++i)
+		{
+			wait(20);
+		}
+		const QTemporaryDir coverDir;
+		SongHistory::Data data = createHistory();
+		int index = 0;
+		for (auto& rSong : data.songs)
+		{
+			const QDir dir(coverDir.filePath(QString::number(index)));
+			QDir().mkpath(dir.path());
+			writer.check((rSong.first=="Seven Broken Sticks" ? createCover() : createCover(index)).save(dir.filePath("album.png")), "cover");
+			rSong.second.path = dir.path();
+			++index;
+		}
+		rSongs.getHistory().setData(data);
+		QTreeWidget* pTree = bench.pWindow->findChild<QTreeWidget*>("treeSongs");
+		bench.pWindow->findChild<SongsWidget*>()->sort(SongsWidget::COLUMN_BEST, true);
+		wait(200);
+		const auto grab = [&bench]() {return bench.pWindow->centralWidget()->grab().toImage();};
+		writer.save("screen-songs.png", grab());
+		pTree->findItems("Salt and Gravel", Qt::MatchExactly, SongsWidget::COLUMN_SONG)[0]->setSelected(true);
+		wait(200);
+		writer.save("screen-song-preview.png", pTab->grab().toImage());
+		pTree->clearSelection();
+		bench.pWindow->findChild<QPushButton*>("buttonSongsPlayed")->click();
+		pTree->sortByColumn(SongsWidget::COLUMN_LEVEL, Qt::AscendingOrder);
+		wait(200);
+		writer.save("screen-songs-played.png", grab());
+
+		// The techniques of the songs
+		QPushButton* pButtonContains = bench.pWindow->findChild<QPushButton*>("buttonSongContains");
+		const auto clickContains = [pButtonContains](int technique, int contains)
+		{
+			pButtonContains->menu()->findChild<QPushButton*>(QString("contains_%1_%2").arg(SongTechniques::getKey(technique)).arg(contains))->click();
+		};
+		bench.pWindow->findChild<QPushButton*>("buttonSongsAll")->click();
+		clickContains(SongTechniques::FILLS, SongAnalysis::A_LOT);
+		clickContains(SongTechniques::SNARE_ROLLS, SongAnalysis::WITH);
+		wait(200);
+		writer.save("screen-songs-contains.png", pButtonContains->menu()->grab().toImage());
+		clickContains(SongTechniques::FILLS, SongAnalysis::WITH);
+		clickContains(SongTechniques::SNARE_ROLLS, SongAnalysis::ANY);
+		clickContains(SongTechniques::FLAMS, SongAnalysis::WITH);
+		pTree->sortByColumn(SongsWidget::COLUMN_CONTAINS, Qt::DescendingOrder);
+		wait(200);
+		writer.save("screen-songs-techniques.png", grab());
+		pButtonContains->menu()->findChild<QPushButton*>("buttonClearContains")->click();
+		bench.pWindow->findChild<QPushButton*>("buttonSongsPlayed")->click();
+		pTree->sortByColumn(SongsWidget::COLUMN_LEVEL, Qt::AscendingOrder);
+		wait(200);
+		for (int row : {0, 1, 2})
+		{
+			pTree->topLevelItem(row)->setSelected(true);
+		}
+		wait(200);
+		writer.saveDark("readme-songs.png", [&bench]() {return bench.pWindow->grab().toImage();});
+		pTree->clearSelection();
+		pTab->showPage(SongTab::PAGE_ALL);
+		wait(200);
+		writer.save("screen-song-patterns.png", pTab->grab().toImage());
+
+		// The user adds songs to a setlist
+		SongsWidget* pSongsWidget = bench.pWindow->findChild<SongsWidget*>();
+		const QString ownId = rSongs.createSetlist("Saturday", {});
+		rSongs.addToSetlist(ownId, {"Ember Road", "Salt and Gravel", "Iron Harbor"});
+		pSongsWidget->showSetlist(ownId);
+		QLineEdit* pEditSearch = pSongsWidget->findChild<QLineEdit*>("editSetlistSearch");
+		pEditSearch->setText("moon");
+		wait(200);
+		writer.save("screen-setlist-search.png", grab());
+		pEditSearch->clear();
+		rSongs.getHistory().removeSetlist(ownId);
+
+		const QString flamsId = rSongs.createSetlist("Snare flams", SongAnalysis::propose(rSongs.getHistory().getData(), SongAnalysis::Filter(), SongAnalysis::TECHNIQUE, 28, QString(), nullptr, SongTechniques::FLAMS), SongTechniques::FLAMS);
+		pSongsWidget->showSetlist(flamsId);
+		wait(200);
+		writer.save("screen-setlist-technique.png", grab());
+		rSongs.getHistory().removeSetlist(flamsId);
+
+		// A setlist, with its first songs played
+		const QString id = rSongs.createSetlist("Tonight", SongAnalysis::propose(rSongs.getHistory().getData(), SongAnalysis::Filter(), SongAnalysis::SESSION, 28));
+		rSongs.startSetlist(id);
+		for (int i=0; i<2; ++i)
+		{
+			const SongHistory::Setlist* pSetlist = rSongs.getHistory().findSetlist(id);
+			SongResult result;
+			result.song = pSetlist->items[size_t(pSetlist->getNext())].songId;
+			result.percent = 98.4-i*1.7;
+			rSongs.getHistory().onResult(result);
+		}
+		bench.pWindow->findChild<SongsWidget*>()->showSetlist(id);
+		wait(200);
+		writer.save("screen-setlist.png", grab());
+
+		// The exercises of a pattern
+		bench.pWindow->findChild<SongsWidget*>()->showSetlist(QString());
+		const std::vector<SongAnalysis::WeakPattern>& patterns = rSongs.findPatterns(Songs::SCOPE_ALL);
+		writer.check(patterns.size()==2, "patterns");
+		if (!patterns.empty())
+		{
+			ExercisePlayer& rPlayer = rSongs.getExercises().getPlayer();
+			rPlayer.setScore(Score());
+			writer.check(rSongs.practice(patterns[0].family).isEmpty(), "exercises of the pattern");
+			for (int i=0; i<200 && rPlayer.getScore().isEmpty(); ++i)
+			{
+				wait(50); // LilyPond draws it
+			}
+			writer.check(!rPlayer.getScore().isEmpty(), "LilyPond");
+			wait(300);
+			writer.save("screen-pattern-practice.png", bench.pWindow->grab().toImage());
+		}
+		rSongs.setTrainingDirectory("C:/Drums/YARG Songs");
+		TrainingSongDlg dialog(&rSongs, bench.pWindow.get());
+		dialog.show();
+		wait(200);
+		writer.save("screen-training-song.png", dialog.grab().toImage());
+		dialog.close();
+		bench.pWindow->resize(oldSize);
+	}
+
 	void createSessionImage(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1714,5 +2063,6 @@ bool Screens::create(const QString& directory)
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
 	createSongImage(bench, writer);
+	createSongsImages(bench, writer);
 	return writer.isOk();
 }

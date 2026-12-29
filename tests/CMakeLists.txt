@@ -7,6 +7,8 @@ find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono pr
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(Ogg CONFIG REQUIRED)
+find_package(Opus CONFIG REQUIRED)
 
 # A program with all the sources of the application, on fake midi devices. Also used by doc-images.
 function(eprodrums_add_program NAME)
@@ -48,6 +50,8 @@ function(eprodrums_add_program NAME)
         Boost::filesystem Boost::serialization Boost::thread Boost::chrono Boost::program_options Boost::iostreams
         unofficial::qwt::qwt
         unofficial::sqlite3::sqlite3
+        Ogg::ogg
+        Opus::opus
         eProDrumsAudio
     )
     eprodrums_copy_jpeg(${NAME})
@@ -55,12 +59,15 @@ endfunction()
 
 eprodrums_add_program(eProDrumsTests
     FakeAudioOutput.h
+    FakeHistory.h
     FakeLilypond.h
     Foot.h
     HiHatLearnDrummer.h
     Test.h
     YargScores.h
     main.cpp
+    testAnalysis.cpp
+    testTraining.cpp
     testChameleon.cpp
     testDoubleHitLearner.cpp
     testMinimumVelocityLearner.cpp
@@ -70,6 +77,7 @@ eprodrums_add_program(eProDrumsTests
     testForceLearner.cpp
     testHiHat.cpp
     testHiHatLearner.cpp
+    testHistory.cpp
     testIgnoredHits.cpp
     testMetronome.cpp
     testMidiClock.cpp
@@ -83,7 +91,7 @@ eprodrums_add_program(eProDrumsTests
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song timing triggers window yarg)
+foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song timing training triggers window yarg)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

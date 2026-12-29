@@ -43,6 +43,7 @@
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
+class Songs;
 class SongWidget;
 struct SongReport;
 class TimingWidget;
@@ -163,8 +164,11 @@ private:
 	void		learnHiHat();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
+	void		showSongs();			///< List of the songs played, in the center
+	bool		isSongsVisible() const;
 	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+	void		updateYargDirectory();		///< The folder of the settings can have changed
 	void setGraphLanes(bool state);	///< The pads on separate lines, or all together
 	void		showFullScreenScore(bool state);
 	bool		isFullScreenScore() const;
@@ -191,6 +195,7 @@ private:
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
 	SongWidget*				_pSongWidget;
+	Songs*					_pSongs;
 	Exercises*				_pExercises;
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant

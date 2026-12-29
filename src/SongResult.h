@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
@@ -50,8 +51,17 @@ struct SongResult
 	 */
 	static SongResult read(const QString& directory, const QDateTime& from, const QDateTime& to);
 
+	/// @return The directory and its folders: each edition of the game has its own one
+	static QStringList getEditions(const QString& directory);
+
+	/// All the songs played with the drums in all the editions of YARG, the oldest one first. Without the extra hits and the previous attempts
+	static std::vector<SongResult> readAll(const QStringList& directories);
+
 	/// @param index 0 for the last song played with the drums, 1 for the one before... @return Not valid if there is none
 	static SongResult readPlay(const QStringList& directories, int index);
+
+	/// @param key See getKey(). @param rIndex See above, unchanged if this result is not found
+	static SongResult readPlay(const QStringList& directories, const QString& key, int& rIndex);
 
 	/// @return Like "99.1 %, 1650 of 1665 notes, 14 extra hits, 5 stars, Pro Drums Expert"
 	QString getText() const;
@@ -69,6 +79,9 @@ struct SongResult
 	QString toString() const;
 	static bool parse(const QString& text, SongResult& rResult);
 
+	/// @return Always the same text for the same game, even if the scores are read again
+	QString getKey() const;
+
 	QString		song;			///< "Name - Artist"
 	QDateTime	date;			///< Not saved in a session
 	double		percent;		///< Computed by YARG
@@ -83,6 +96,9 @@ struct SongResult
 	bool		bFullCombo;
 
 	// Not saved in a session
+	QString					title;				///< Of the song, without the artist
+	QString					artist;
+	QByteArray				checksum;			///< Of its notes, see SongChart::computeChecksum(). Empty in the first versions of YARG
 	QString					editionDirectory;	///< Folder of this edition of YARG
 	QString					replayPath;			///< Empty if there is no replay
 	std::vector<Attempt>	attempts;			///< The last ones, this one is at the end

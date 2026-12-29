@@ -31,13 +31,18 @@
 struct SongInfo
 {
 	/// @param songPath Folder of the song, or a file of a package for Rock Band, see SongChart::findSong()
-	static SongInfo read(const QString& songPath);
+	/// @param bCover false if the cover is not needed: it is much faster
+	static SongInfo read(const QString& songPath, bool bCover=true);
 
 	/// @param data Content of a file .png_xbox: it is not a PNG image. @return Null if it can not be read
 	static QImage readXboxImage(const QByteArray& data);
 
+	QString	title;
+	QString	artist;
 	QString	year;
 	QString	charter;	///< Who has written the notes for the game
+	QString	style;		///< "Metal", as in the lists of YARG
+	int		drums = -1;	///< Difficulty of the drums from 0 to 6, -1 if it is not known
 	QImage	cover;		///< Of the album, not greater than MAX_COVER
 
 	static const int MAX_COVER = 512;

@@ -242,6 +242,13 @@ YargListener::SongFile YargListener::readSongFile(const QString& directory)
 	return result;
 }
 
+bool YargListener::setDirectory(const QString& directory)
+{
+	const bool bChanged = directory!=_directory;
+	_directory = directory;
+	return bChanged;
+}
+
 QStringList YargListener::getDirectories()
 {
 	QStringList directories;
@@ -329,9 +336,33 @@ void YargListener::requestReport(int play)
 	requestReport(play, [this, play](const SongReport& report) {emit signalReport(report, play);});
 }
 
+void YargListener::requestReport(const SongResult& result)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, result]()
+	{
+		int play = 0;
+		const SongResult& found = SongResult::readPlay(directories, result.getKey(), play); // With the previous attempts
+		return std::make_pair(SongReport::create(found.isValid() ? found : result), play);
+	};
+	QtConcurrent::run(read).then(this, [this, result](const std::pair<SongReport, int>& report) {emit signalReport(report.first, report.second, result.getKey());});
+}
+
+void YargListener::requestReport(const QString& key, const std::function<void(const SongReport&)>& answer)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, key]()
+	{
+		int play = 0;
+		const SongResult& result = SongResult::readPlay(directories, key, play);
+		return result.isValid() ? SongReport::create(result) : SongReport();
+	};
+	QtConcurrent::run(read).then(this, answer);
+}
+
 void YargListener::requestReport(int play, const std::function<void(const SongReport&)>& answer)
 {
-	const QStringList directories = QStringList({defaultDirectory, _directory});
+	const QStringList directories = getSavedDirectories();
 	const auto read = [directories, play]()
 	{
 		const SongResult& result = SongResult::readPlay(directories, play);

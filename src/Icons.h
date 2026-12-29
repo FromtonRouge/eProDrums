@@ -69,6 +69,25 @@ namespace Icons
 		NEXT,
 		WAIT,
 		PACK,
+
+		// In the order of SongTechniques::Technique: red for the hands, teal for the feet, purple for the rhythm
+		FIRST_TECHNIQUE,
+		FILLS = FIRST_TECHNIQUE,
+		SNARE_ROLLS,
+		FAST_SNARE,
+		SNARE_FLAMS,
+		TOM_GROOVES,
+		FAST_HI_HAT_OR_RIDE,
+		GHOST_NOTES_AND_ACCENTS,
+		DRUM_SOLOS,
+		HI_HAT_OPENINGS,
+		DISCO_BEATS,
+		FAST_KICK,
+		DOUBLE_PEDAL,
+		TRIPLETS,
+		NOT_IN_4_4,
+		HARD_TO_READ,
+
 		TYPE_COUNT
 	};
 

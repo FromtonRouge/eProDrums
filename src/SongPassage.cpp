@@ -211,6 +211,44 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 	_tempo = minutes>0 ? quarters/minutes : 120;
 }
 
+SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
+	_tempo(tempo),
+	_bExact(true)
+{
+	const int BEATS = 4;
+	for (size_t i=0; i<bars.size(); ++i)
+	{
+		Bar bar;
+		bar.beatCount = BEATS;
+		bar.beatUnit = 4;
+		bar.beatLength = QUARTER;
+		bar.length = BEATS*QUARTER;
+		bar.start = quint32(i*bar.length);
+		bar.end = bar.start+bar.length;
+		bar.first = double(i);
+		bar.last = i+1.;
+		std::map<int, Hit> hands;
+		std::map<int, Hit> feet;
+		for (const PatternNote& note : bars[i])
+		{
+			Hit& rHit = (note.pad==SongChart::KICK ? feet : hands).insert({note.position, Hit{double(note.position), QStringList(), false}}).first->second;
+			rHit.drums << QString(note.bMissed ? MISSED_MARK : "")+getDrum(note.pad, false);
+		}
+		const auto toHits = [](const std::map<int, Hit>& items)
+		{
+			Hits hits;
+			for (const auto& item : items)
+			{
+				hits.push_back(item.second);
+			}
+			return hits;
+		};
+		bar.hands = quantize(toHits(hands), bar);
+		bar.feet = quantize(toHits(feet), bar);
+		_bars.push_back(bar);
+	}
+}
+
 bool SongPassage::hasNotes(Part part) const
 {
 	return std::any_of(_bars.begin(), _bars.end(), [part](const Bar& bar) {return (part!=PART_FEET && !bar.hands.empty()) || (part!=PART_HANDS && !bar.feet.empty());});

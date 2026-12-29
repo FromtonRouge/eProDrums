@@ -55,9 +55,21 @@ public:
 		int		repeatCount;
 	};
 
+	/// Note of a bar, see SongPattern
+	struct PatternNote
+	{
+		int		position;	///< In units of SongPattern::BEAT, from the beginning of the bar
+		int		pad;
+		bool	bMissed;	///< Written with another color
+	};
+	typedef std::vector<PatternNote> PatternBar;
+
 	/// @param firstBar From 0
 	/// @param missed Notes written with another color
 	SongPassage(const SongChart& chart, const SongChart::Track& track, int firstBar, int lastBar, const Notes& missed=Notes());
+
+	/// Bars of 4/4 without a song. @param tempo Quarter notes per minute
+	SongPassage(const std::vector<PatternBar>& bars, double tempo);
 
 	/**
 	 * The song is read again. The missed notes are orange.

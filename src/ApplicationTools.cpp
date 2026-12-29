@@ -36,6 +36,8 @@
 #include "SlotTemplate.h"
 #include "SongReport.h"
 #include "SongResult.h"
+#include "Songs.h"
+#include "SongsWidget.h"
 #include "SongTempo.h"
 #include "Theme.h"
 #include "TimeBar.h"
@@ -114,6 +116,7 @@ namespace
 		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise. 2. Tell the user what to play, then play and wait as above. "
 		"3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
+		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
 		"With hihat.half_open.enabled (made for Rock Band), a pedal which stays between the secured position and hihat.half_open.maximum gives half-open notes, sent as closed ones. "
@@ -428,6 +431,7 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addSettingTools();
 	addDrumKitTools();
 	addSessionTools();
+	addSongTools();
 	addPlayTools();
 	addViewTools();
 	addEvents();
@@ -536,8 +540,19 @@ QJsonObject ApplicationTools::getState() const
 	{
 		state["last_result_in_yarg"] = result.toJson();
 	}
-	state["center"] = w._pGrapSubWindow->isHidden() ? "score" : "graph";
+	state["center"] = w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : "graph";
 	state["full_screen"] = w.isFullScreenScore();
+	for (const SongHistory::Setlist& setlist : w._pSongs->getHistory().getSetlists())
+	{
+		if (setlist.bStarted && setlist.getNext()>=0)
+		{
+			state["setlist"] = QJsonObject{{"name", setlist.name}, {"next_song", setlist.items[size_t(setlist.getNext())].title}};
+		}
+	}
+	if (!_trainingSong.isEmpty())
+	{
+		state["last_training_song"] = _trainingSong;
+	}
 	state["undo"] = w._pUndoStack->undoText();
 	state["redo"] = w._pUndoStack->redoText();
 	state["changes_need_agreement"] = !_pExercises->isDirect();
@@ -715,7 +730,7 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		{
 			pSettings->setGraphLanes(value);
 			pWindow->_pGrapSubWindow->setLanesVisible(value);
-			pWindow->showScore(pWindow->_pGrapSubWindow->isHidden()); // The buttons under the graph
+			pWindow->isSongsVisible() ? pWindow->_pTimeBar->setSongs() : pWindow->showScore(pWindow->_pGrapSubWindow->isHidden()); // The buttons under the graph
 		});
 	addSwitch("graph.pads", "Pads over the graph, lit by the hits", true, [pSettings]() {return pSettings->isGraphPads();},
 		[pWindow, pSettings](bool value)
@@ -754,7 +769,7 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 				return QString("yarg.folder must be a folder of this computer. The user can choose another one in the settings: see settings_yarg in open_window.");
 			}
 			pSettings->setYargDir(QDir::fromNativeSeparators(dir));
-			pWindow->_pYargListener->setDirectory(pSettings->getYargDir());
+			pWindow->updateYargDirectory();
 			return QString();
 		});
 
@@ -2107,7 +2122,7 @@ void ApplicationTools::addSessionTools()
 	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
 		"hardest bars, errors one by one, last attempts, and advice. Same thing as the tab Song. It reads the files of YARG: the game can be closed. Bars are counted from 1 in the song. "
 		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute.",
-		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}}), true,
+		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}, {"play_id", text("Instead of play: the one of list_songs or find_patterns")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply)
 		{
 			const int play = arguments["play"].toInt(0);
@@ -2116,7 +2131,7 @@ void ApplicationTools::addSessionTools()
 				reply(QJsonObject(), "play must be 0 or more.");
 				return;
 			}
-			_pWindow->_pYargListener->requestReport(play, [reply](const SongReport& report)
+			requestReport(arguments, [reply](const SongReport& report)
 			{
 				if (report.isValid())
 				{
@@ -2136,9 +2151,11 @@ void ApplicationTools::addSessionTools()
 		Exercises::createSchema(QJsonObject
 		{
 			{"play", integer("Same number as in get_song_report: 0 for the last song played (default), 1 for the one before...")},
+			{"play_id", text("Instead of play: the one of list_songs or find_patterns")},
 			{"first_bar", integer("From 1. The hardest bars of the song by default")},
 			{"last_bar", integer("Same bar as first_bar by default")},
-			{"full_score", boolean("The whole song, without first_bar and last_bar")}
+			{"full_score", boolean("The whole song, without first_bar and last_bar")},
+			{"song", text("Only with full_score: a song that was never played, name or id of list_songs")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {practiceSong(arguments, reply);});
 
 	add("get_timing", "Are the hits early or late, compared with the metronome or with the song? Same thing as the tab Timing: hits since the last start of the metronome, or in the session of the graph. "
@@ -2156,6 +2173,13 @@ void ApplicationTools::addSessionTools()
 		});
 }
 
+/// @param arguments play or play_id
+void ApplicationTools::requestReport(const QJsonObject& arguments, const std::function<void(const SongReport&)>& answer)
+{
+	const QString id = arguments["play_id"].toString();
+	id.isEmpty() ? _pWindow->_pYargListener->requestReport(arguments["play"].toInt(0), answer) : _pWindow->_pYargListener->requestReport(id, answer);
+}
+
 void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& reply)
 {
 	const int play = arguments["play"].toInt(0);
@@ -2170,10 +2194,26 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		reply(QJsonObject(), "full_score is the whole song: remove first_bar and last_bar.");
 		return;
 	}
+	if (arguments.contains("song"))
+	{
+		if (!bFull)
+		{
+			reply(QJsonObject(), "song needs full_score: there is no bar to work on in a song that was never played.");
+			return;
+		}
+		const QString song = arguments["song"].toString();
+		useSongs([this, reply, song]()
+		{
+			QString error;
+			const QStringList& ids = findSongs(_pWindow->_pSongs->getHistory().getData(), QStringList(song), error);
+			error.isEmpty() ? showSong(_pWindow->_pSongs->createReport(ids[0]), true, 0, 0, reply) : reply(QJsonObject(), error);
+		});
+		return;
+	}
 	const int first = arguments["first_bar"].toInt(0);
 	const int last = arguments["last_bar"].toInt(first);
 	const bool bHardest = !bFull && !arguments.contains("first_bar");
-	_pWindow->_pYargListener->requestReport(play, [this, reply, first, last, bHardest, bFull](const SongReport& report)
+	requestReport(arguments, [this, reply, first, last, bHardest, bFull](const SongReport& report)
 	{
 		if (!report.isValid() || (bHardest && report.bDetailed && report.passages.empty()))
 		{
@@ -2182,30 +2222,36 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		}
 		const int firstBar = bHardest && !report.passages.empty() ? report.passages[0].firstBar : first;
 		const int lastBar = bHardest && !report.passages.empty() ? report.passages[0].lastBar : last;
-		const std::shared_ptr<std::vector<int>> pIds = std::make_shared<std::vector<int>>();
-		const auto onShown = [this, reply, pIds](const QString& drawError)
-		{
-			if (!drawError.isEmpty())
-			{
-				reply(QJsonObject(), "The exercises are in the pack, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
-				return;
-			}
-			QJsonObject result = _pExercises->getScoreSummary();
-			QJsonArray exercises;
-			for (int id : *pIds)
-			{
-				const ExerciseList::Node* pNode = _pExercises->getList().find(id);
-				exercises.append(QJsonObject{{"id", id}, {"name", pNode ? pNode->name : QString()}});
-			}
-			result["exercises"] = exercises;
-			reply(result, QString());
-		};
-		const QString& error = bFull ? _pWindow->showSongScore(report, onShown, pIds.get()) : _pWindow->practiceSong(report, firstBar, lastBar, onShown, pIds.get());
-		if (!error.isEmpty())
-		{
-			reply(QJsonObject(), error);
-		}
+		showSong(report, bFull, firstBar, lastBar, reply);
 	});
+}
+
+/// @param bFull The score of the whole song, not the exercises of these bars
+void ApplicationTools::showSong(const SongReport& report, bool bFull, int firstBar, int lastBar, const Reply& reply)
+{
+	const std::shared_ptr<std::vector<int>> pIds = std::make_shared<std::vector<int>>();
+	const auto onShown = [this, reply, pIds](const QString& drawError)
+	{
+		if (!drawError.isEmpty())
+		{
+			reply(QJsonObject(), "The exercises are in the pack, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
+			return;
+		}
+		QJsonObject result = _pExercises->getScoreSummary();
+		QJsonArray exercises;
+		for (int id : *pIds)
+		{
+			const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+			exercises.append(QJsonObject{{"id", id}, {"name", pNode ? pNode->name : QString()}});
+		}
+		result["exercises"] = exercises;
+		reply(result, QString());
+	};
+	const QString& error = bFull ? _pWindow->showSongScore(report, onShown, pIds.get()) : _pWindow->practiceSong(report, firstBar, lastBar, onShown, pIds.get());
+	if (!error.isEmpty())
+	{
+		reply(QJsonObject(), error);
+	}
 }
 
 QString ApplicationTools::findSession(const QString& file, QString& rPath) const
@@ -3288,7 +3334,7 @@ void ApplicationTools::addViewTools()
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"center", choice({"lanes", "classic", "score", "graph"}, "The three buttons under the graph. lanes: a line for each pad, classic: all the pads together, graph: the last one of these two")},
+			{"center", choice({"lanes", "classic", "score", "songs", "graph"}, "The four buttons under the graph. songs: list of the songs played and setlists, lanes: a line for each pad, classic: all the pads together, graph: the last one of these two")},
 			{"full_screen", boolean("The score on the full screen, to read it from the drum kit. false: back to the main window")},
 			{"from_bar", integer("Marks this bar on the score: the button Play and play_exercise then begin there, until the end. Same numbers as on the score, -1 removes the mark. The user does the same thing with a click")},
 			{"to_bar", integer("With from_bar: only this passage is played")},
@@ -3347,9 +3393,9 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		error = "from_bar and to_bar must be bars of the score which is displayed.";
 	}
 	const bool bGraph = QStringList({"lanes", "classic", "graph"}).contains(center);
-	if (!center.isEmpty() && !bGraph && center!="score")
+	if (!center.isEmpty() && !bGraph && center!="score" && center!="songs")
 	{
-		error = "\"center\" must be lanes, classic, score or graph.";
+		error = "\"center\" must be lanes, classic, score, songs or graph.";
 	}
 	for (const QString& name : {tab, hiddenTab})
 	{
@@ -3362,7 +3408,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		error = "from_ms must be before to_ms.";
 	}
-	if (arguments["full_screen"].toBool() && (bZone || bGraph || _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	if (arguments["full_screen"].toBool() && (bZone || bGraph || center=="songs" || _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
 	{
 		error = "Only a score can be on the full screen: use show_exercise or open_exercise before.";
 	}
@@ -3391,7 +3437,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		{
 			w.setGraphLanes(center=="lanes");
 		}
-		w.showScore(center=="score" && !bZone);
+		center=="songs" && !bZone ? w.showSongs() : w.showScore(center=="score" && !bZone);
 	}
 	if (arguments.contains("full_screen"))
 	{
@@ -3420,7 +3466,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		}
 	}
 	const QwtInterval interval = w.findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom).interval();
-	reply(QJsonObject{{"center", w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
+	reply(QJsonObject{{"center", w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
 }
 
 void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply& reply)
@@ -3428,7 +3474,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	MainWindow& w = *_pWindow;
 	const QString part = arguments["part"].toString("window");
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
-	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
+	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
 			{"open_window", QApplication::activeModalWidget()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
 			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
