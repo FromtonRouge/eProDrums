@@ -139,6 +139,7 @@ private:
 	void exportEverything(const QJsonObject& arguments, const Reply& reply);
 
 	void getStatistics(const QJsonObject& arguments, const Reply& reply);
+	void practiceSong(const QJsonObject& arguments, const Reply& reply);
 	void openExercise(const QJsonObject& arguments, const Reply& reply);
 	void editExerciseList(const QJsonObject& arguments, const Reply& reply);
 	void useExerciseListFile(const QJsonObject& arguments, const Reply& reply);

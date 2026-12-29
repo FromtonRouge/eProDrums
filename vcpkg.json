@@ -13,6 +13,7 @@
         "network",
         "windeployqt",
         "png",
+        "jpeg",
         "harfbuzz"
       ]
     },

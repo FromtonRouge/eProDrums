@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ExerciseList.h"
+#include "SongPassage.h"
 #include "ScoreCache.h"
 
 #include <QtCore/QCryptographicHash>
@@ -90,12 +91,6 @@ namespace
 		return std::any_of(nodes.begin(), nodes.end(), [&name](const ExerciseList::Node* pNode) {return pNode->provided==name;});
 	}
 
-	QString toName(const QString& text)
-	{
-		const QString name = text.simplified().left(MAX_NAME);
-		return name.isEmpty() ? QString("?") : name;
-	}
-
 	void addExercises(const ExerciseList::Node& folder, std::vector<ExerciseList::Node*>& rNodes)
 	{
 		for (const ExerciseList::Node::Ptr& pNode : folder.children)
@@ -114,6 +109,12 @@ namespace
 
 const char* const ExerciseList::SUFFIX = "exercisepack";
 const char* const ExerciseList::OLD_SUFFIX = "exerciselist";
+
+QString ExerciseList::toName(const QString& text)
+{
+	const QString name = text.simplified().left(MAX_NAME);
+	return name.isEmpty() ? QString("?") : name;
+}
 
 bool ExerciseList::isListFile(const QString& path)
 {
@@ -154,7 +155,7 @@ QString ExerciseList::Node::load()
 
 QString ExerciseList::Node::getKey() const
 {
-	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : score.source).toUtf8()) : "eprodrums:"+provided;
+	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : SongPassage::removeMarks(score.source)).toUtf8()) : "eprodrums:"+provided;
 }
 
 Score ExerciseList::Node::getTexts() const

@@ -174,6 +174,31 @@ namespace
 	}
 
 	/// An object drawn in several parts has the same id everywhere
+	/// LilyPond writes rgba(94.1%, 47.1%, 0%, 100%): Qt does not know it, and the notes would be black
+	QByteArray convertColors(const QByteArray& svg)
+	{
+		static const QRegularExpression COLOR("\"rgba\\(\\s*([\\d.]+)%\\s*,\\s*([\\d.]+)%\\s*,\\s*([\\d.]+)%\\s*,[^)\"]*\\)\"");
+		if (!svg.contains("\"rgba("))
+		{
+			return svg;
+		}
+		const QString text = QString::fromUtf8(svg);
+		QString result;
+		qsizetype position = 0;
+		for (const QRegularExpressionMatch& match : COLOR.globalMatch(text))
+		{
+			result += text.mid(position, match.capturedStart()-position)+'"';
+			result += '#';
+			for (int i=1; i<=3; ++i)
+			{
+				result += QString("%1").arg(std::min(255, int(std::lround(match.captured(i).toDouble()*2.55))), 2, 16, QChar('0'));
+			}
+			result += '"';
+			position = match.capturedEnd();
+		}
+		return (result+text.mid(position)).toUtf8();
+	}
+
 	QByteArray makeUniqueIds(const QByteArray& svg)
 	{
 		static const QByteArray BEGIN(" id=\"");
@@ -351,7 +376,7 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 		return tr("A measure is not complete before a new time signature: the metronome can't follow it.");
 	}
 
-	_svg = makeUniqueIds(svg);
+	_svg = convertColors(makeUniqueIds(svg));
 	_text = text;
 	_measures = measures;
 	_drawnMeasures = drawnMeasures;

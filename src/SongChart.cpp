@@ -46,14 +46,6 @@ namespace
 
 	QString tr(const char* szText) {return QCoreApplication::translate("SongChart", szText);}
 
-	QString decode(const QByteArray& data)
-	{
-		const std::optional<QStringConverter::Encoding> encoding = QStringConverter::encodingForData(data);
-		QStringDecoder decoder(encoding.value_or(QStringConverter::Utf8));
-		const QString text = decoder.decode(data);
-		return decoder.hasError() ? QString::fromLatin1(data) : text;
-	}
-
 	/// [prc_verse_1] and [section Verse 1] are the same event
 	QString withoutBrackets(const QString& text)
 	{
@@ -375,7 +367,7 @@ private:
 				}
 				else if (type>=0x01 && type<=0x07 && (bDrums || name=="EVENTS"))
 				{
-					const QString text = decode(data);
+					const QString text = SongChart::decode(data);
 					if (!bDrums)
 					{
 						_rChart.addEvent(quint32(tick), withoutBrackets(text));
@@ -668,6 +660,14 @@ namespace
 	}
 }
 
+QString SongChart::decode(const QByteArray& data)
+{
+	const std::optional<QStringConverter::Encoding> encoding = QStringConverter::encodingForData(data);
+	QStringDecoder decoder(encoding.value_or(QStringConverter::Utf8));
+	const QString text = decoder.decode(data);
+	return decoder.hasError() ? QString::fromLatin1(data) : text;
+}
+
 QString SongChart::findNotes(const QString& path)
 {
 	for (const char* szName : {"notes.mid", "notes.midi", "notes.chart"}) // Order of YARG
@@ -750,7 +750,7 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
 		if (ini.open(QIODevice::ReadOnly))
 		{
 			const int MAX_INI_SIZE = 1024*1024;
-			for (const QString& line : decode(ini.read(MAX_INI_SIZE)).split('\n'))
+			for (const QString& line : SongChart::decode(ini.read(MAX_INI_SIZE)).split('\n'))
 			{
 				const QString key = line.section('=', 0, 0).trimmed().toLower();
 				const QString value = line.section('=', 1).trimmed().toLower();
@@ -794,7 +794,7 @@ void SongChart::addSignature(quint32 tick, int numerator, int denominator)
 {
 	if (numerator>0)
 	{
-		_signatures.push_back({tick, 0, quint32(4*_resolution/denominator*numerator), false});
+		_signatures.push_back({tick, 0, quint32(4*_resolution/denominator*numerator), false, numerator, denominator});
 	}
 }
 
@@ -826,7 +826,7 @@ void SongChart::finish()
 	}
 	if (_signatures.empty() || _signatures[0].tick>0)
 	{
-		_signatures.insert(_signatures.begin(), Signature{0, 0, quint32(4*_resolution), false});
+		_signatures.insert(_signatures.begin(), Signature{0, 0, quint32(4*_resolution), false, 4, 4});
 	}
 	for (size_t i=0; i<_tempos.size(); ++i)
 	{
@@ -855,7 +855,7 @@ void SongChart::finish()
 			signature.measureTick = previous.measureTick+count*getMeasureResolution();
 			if (length%previous.ticksPerMeasure)
 			{
-				signatures.push_back({previous.tick+count*previous.ticksPerMeasure, signature.measureTick, previous.ticksPerMeasure, true});
+				signatures.push_back({previous.tick+count*previous.ticksPerMeasure, signature.measureTick, previous.ticksPerMeasure, true, previous.beatCount, previous.beatUnit});
 				signature.measureTick += getMeasureResolution();
 			}
 		}
@@ -970,6 +970,43 @@ quint32 SongChart::toMeasureTick(quint32 tick) const
 		return it->measureTick+quint32(resolution*double(tick-it->tick)/(next->tick-it->tick));
 	}
 	return it->measureTick+quint32(std::nearbyint(double(tick-it->tick)/it->ticksPerMeasure*resolution));
+}
+
+SongChart::Measure SongChart::getMeasureAt(int index) const
+{
+	const quint32 tick = quint32(std::max(0, index))*getMeasureResolution();
+	auto it = std::upper_bound(_signatures.begin(), _signatures.end(), tick, [](quint32 value, const Signature& signature) {return value<signature.measureTick;});
+	const auto next = it--;
+	Measure measure;
+	measure.start = it->tick+(tick-it->measureTick)/getMeasureResolution()*it->ticksPerMeasure;
+	measure.end = measure.start+it->ticksPerMeasure;
+	measure.beatCount = it->beatCount;
+	measure.beatUnit = it->beatUnit;
+	const bool bCut = it->bShort && next!=_signatures.end();
+	const int SMALLEST_UNIT = 32;
+	if (bCut)
+	{
+		measure.end = next->tick;
+	}
+	if (bCut || it->beatUnit>SMALLEST_UNIT)
+	{
+		// 3/4 or 7/8 instead of 4/4. The next signature can be a little before or after its place: the written measure is long enough for all the notes
+		const double TOLERANCE = 1./120; // A thirtieth of a quarter note
+		const double length = (measure.end-measure.start)/(4.*_resolution);
+		const int unit = it->beatUnit>SMALLEST_UNIT ? 4 : it->beatUnit;
+		const auto getCount = [&]() {return std::max(1, int(std::ceil((length-TOLERANCE)*measure.beatUnit)));};
+		for (measure.beatUnit=unit; measure.beatUnit<SMALLEST_UNIT && double(getCount())/measure.beatUnit-length>TOLERANCE; measure.beatUnit*=2) {}
+		measure.beatCount = getCount();
+		for (; measure.beatUnit>unit && measure.beatCount%2==0; measure.beatUnit/=2) {measure.beatCount /= 2;}
+	}
+	return measure;
+}
+
+double SongChart::getTempo(quint32 tick) const
+{
+	auto it = std::upper_bound(_tempos.begin(), _tempos.end(), tick, [](quint32 value, const Tempo& tempo) {return value<tempo.tick;});
+	--it;
+	return 60/(it->secondsPerTick*_resolution);
 }
 
 SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivators, bool bKicks) const

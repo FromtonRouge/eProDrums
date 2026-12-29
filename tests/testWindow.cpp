@@ -4295,7 +4295,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 38);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 39);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4543,7 +4543,64 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK(getText("labelSongRegularity").contains("ms"));
 	CHECK(getText("labelSongRecord").contains("New record"));
 	CHECK(getText("labelSongMode").startsWith("Pro Drums Expert+"));
-	CHECK(getText("labelSongAdvice").contains("To work on"));
+	CHECK_EQUAL(getText("labelSongInfo").toStdString(), std::string("Charter: me"));
+	CHECK(pWidget->findChild<QLabel*>("labelSongCover")->isHidden());
+
+	// Exercises with the hardest bars, only once
+	const QJsonObject hardest = report["hardest_bars"].toArray()[0].toObject();
+	const auto getButtons = [&]()
+	{
+		QList<QPushButton*> buttons;
+		for (QPushButton* pButton : pWidget->findChildren<QPushButton*>("buttonSongPractice"))
+		{
+			if (pButton->isVisibleTo(pWidget))
+			{
+				buttons << pButton;
+			}
+		}
+		return buttons;
+	};
+	CHECK_EQUAL(int(getButtons().size()), int(report["hardest_bars"].toArray().size()));
+	const size_t exerciseCount = bench.rExercises.getList().getExercises().size();
+	const auto getCount = [&]() {return int(bench.rExercises.getList().getExercises().size()-exerciseCount);};
+	getButtons()[0]->click();
+	const int practiceCount = getCount();
+	CHECK(practiceCount==2 || practiceCount==3);
+	const ExerciseList::Node* pNode = bench.rExercises.getCurrentNode();
+	CHECK(pNode->name.startsWith("1. "));
+	CHECK_EQUAL(pNode->repeatCount, 4);
+	CHECK(pNode->pParent->name.contains(QString::number(hardest["from_bar"].toInt())));
+	CHECK_EQUAL(pNode->pParent->pParent->name.toStdString(), std::string("Mine - Band"));
+	CHECK_EQUAL(pNode->pParent->pParent->pParent->name.toStdString(), std::string("My Songs"));
+	const int practiceId = pNode->id;
+	bench.wait(300);
+	const QJsonObject practice = bench.use("practice_song");
+	CHECK_EQUAL(getCount(), practiceCount);
+	CHECK_EQUAL(int(practice["exercises"].toArray().size()), practiceCount);
+	CHECK_EQUAL(practice["exercises"].toArray()[0].toObject()["id"].toInt(), practiceId);
+	bench.use("practice_song", QJsonObject{{"first_bar", 2}});
+	CHECK(getCount()>practiceCount);
+	CHECK(bench.rExercises.undo().isEmpty()); // All of them at once, with their folder
+	CHECK_EQUAL(getCount(), practiceCount);
+	CHECK(bench.refuse("practice_song", QJsonObject{{"first_bar", 5000}}).contains("bars"));
+	CHECK(bench.refuse("practice_song", QJsonObject{{"last_bar", 3}}).contains("first_bar"));
+	CHECK(bench.refuse("practice_song", QJsonObject{{"play", 1}}).contains("not saved a replay"));
+
+	// The whole song, in the folder of the song
+	QPushButton* pButtonScore = pWidget->findChild<QPushButton*>("buttonSongScore");
+	CHECK(pButtonScore->isVisibleTo(pWidget));
+	pButtonScore->click();
+	CHECK_EQUAL(getCount(), practiceCount+1);
+	pNode = bench.rExercises.getCurrentNode();
+	CHECK(pNode->name.startsWith("Full score (Pro Drums Expert+"));
+	CHECK_EQUAL(pNode->repeatCount, 1);
+	CHECK_EQUAL(pNode->pParent->name.toStdString(), std::string("Mine - Band"));
+	const int scoreId = pNode->id;
+	bench.wait(300);
+	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
+	CHECK_EQUAL(getCount(), practiceCount+1);
+	CHECK(bench.refuse("practice_song", QJsonObject{{"full_score", true}, {"first_bar", 2}}).contains("whole song"));
+	bench.use("show_view", QJsonObject{{"tab", "song"}});
 	CHECK(pDetails->isHidden());
 	const QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
 	CHECK_EQUAL(pPads->topLevelItemCount(), report["pads"].toArray().size());
@@ -5201,7 +5258,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 38);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 39);
 	}
 }
 

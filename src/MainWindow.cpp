@@ -56,6 +56,7 @@
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
+#include "SongScore.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
 #include "HiHatLearnDlg.h"
@@ -431,6 +432,22 @@ MainWindow::MainWindow():
 		}
 	});
 	connect(&_midiEngine, &MidiEngine::signalHitIgnored, _pSongWidget, &SongWidget::onHitIgnored);
+	connect(_pSongWidget, &SongWidget::signalPractice, this, [this](int firstBar, int lastBar)
+	{
+		const QString& error = practiceSong(_pSongWidget->getReport(), firstBar, lastBar);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Practice"), error);
+		}
+	});
+	connect(_pSongWidget, &SongWidget::signalScore, this, [this]()
+	{
+		const QString& error = showSongScore(_pSongWidget->getReport());
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Full Score"), error);
+		}
+	});
 
 	connect(_pMetronomeWidget, &MetronomeWidget::signalAverageRequested, this, [this]()
 	{
@@ -1494,6 +1511,38 @@ void MainWindow::setGraphLanes(bool state)
 {
 	_pSettings->setGraphLanes(state);
 	_pGrapSubWindow->setLanesVisible(state);
+}
+
+/**
+ * @param firstBar From 1
+ * @param pIds Exercises of these bars
+ * @return Error message, empty if the first exercise is shown
+ */
+QString MainWindow::practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
+{
+	QString error;
+	const std::vector<SongPassage::Exercise>& exercises = SongPassage::createExercises(report, firstBar, lastBar, &error);
+	if (exercises.empty())
+	{
+		return error;
+	}
+	dockWidgetExercises->show();
+	dockWidgetExercises->raise();
+	return _pExercises->addSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), exercises, callback, pIds);
+}
+
+/// All the song, with its repeats
+QString MainWindow::showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
+{
+	QString error;
+	const std::vector<SongPassage::Exercise>& exercises = SongScore::createExercises(report, &error);
+	if (exercises.empty())
+	{
+		return error;
+	}
+	dockWidgetExercises->show();
+	dockWidgetExercises->raise();
+	return _pExercises->addSong(report.result.song, QString(), exercises, callback, pIds);
 }
 
 void MainWindow::showScore(bool state)

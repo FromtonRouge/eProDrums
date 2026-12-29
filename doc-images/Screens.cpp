@@ -1549,6 +1549,29 @@ namespace
 		return QString("[Song]\n{\n  Resolution = %1\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 128000\n}\n[Events]\n{\n%2}\n[ExpertDrums]\n{\n%3}\n").arg(RESOLUTION).arg(events, notes);
 	}
 
+	/// Cover of the invented song: seven broken drum sticks
+	QImage createCover()
+	{
+		QImage image(256, 256, QImage::Format_RGB32);
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		QLinearGradient gradient(0, 0, 0, 256);
+		gradient.setColorAt(0, QColor(38, 30, 84));
+		gradient.setColorAt(1, QColor(214, 92, 66));
+		painter.fillRect(image.rect(), gradient);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(QColor(255, 214, 120));
+		painter.drawEllipse(QPointF(128, 140), 66, 66);
+		painter.setPen(QPen(QColor(60, 34, 22), 11, Qt::SolidLine, Qt::RoundCap));
+		for (int i=0; i<7; ++i)
+		{
+			const double x = 32+i*32;
+			painter.drawLine(QPointF(x, 232), QPointF(x+(i%2 ? 7 : -5), 150+i%3*14));
+			painter.drawLine(QPointF(x+(i%2 ? 12 : -12), 128+i%3*14), QPointF(x+(i%2 ? 30 : -26), 74+i%2*18));
+		}
+		return image;
+	}
+
 	/// Late in the choruses, with some missed notes in the fills
 	void createSongImage(Bench& bench, Writer& writer)
 	{
@@ -1612,8 +1635,12 @@ namespace
 			result.attempts.push_back({result.date.addDays(int(result.attempts.size())-4), percent});
 		}
 		result.previousBest = 96.1;
-		const SongReport& report = SongReport::create(result, chart, replay);
+		SongReport report = SongReport::create(result, chart, replay);
 		writer.check(report.bDetailed, "report of the song");
+		report.songPath = dir.path();
+		report.info.year = "1987";
+		report.info.charter = "The Drummer";
+		report.info.cover = createCover();
 
 		SongWidget* pWidget = bench.pWindow->findChild<SongWidget*>();
 		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSong");
@@ -1630,6 +1657,37 @@ namespace
 		const auto grab = [pWidget]() {return pWidget->grab().toImage();};
 		writer.save("screen-song.png", grab());
 		writer.saveDark("readme-song.png", grab);
+
+		// The hands and the feet of the hardest bars
+		QPushButton* pButton = pWidget->findChild<QPushButton*>("buttonSongPractice");
+		writer.check(pButton!=nullptr, "button Practice");
+		if (!pButton)
+		{
+			return;
+		}
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		pButton->click();
+		const ExerciseList::Node* pNode = rExercises.getCurrentNode();
+		writer.check(pNode && pNode->pParent->children.size()==3, "exercises of the song");
+		writer.check(rExercises.select(pNode->pParent->children[1]->id).isEmpty(), "hands and feet");
+		for (int i=0; i<200 && rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			wait(50); // LilyPond draws it
+		}
+		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "LilyPond");
+		wait(300);
+		writer.save("screen-song-practice.png", bench.pWindow->grab().toImage());
+
+		// The whole song
+		rExercises.getPlayer().setScore(Score());
+		pWidget->findChild<QPushButton*>("buttonSongScore")->click();
+		for (int i=0; i<600 && rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			wait(50);
+		}
+		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "score of the song");
+		wait(300);
+		writer.save("screen-song-score.png", bench.pWindow->grab().toImage());
 	}
 
 	void createSessionImage(Bench& bench, Writer& writer)

@@ -55,6 +55,9 @@ public:
 	/// @return Empty if LilyPond is not found
 	QString getProgram() const;
 
+	/// The older versions are not used: the notation is not complete
+	static const char* const OLDEST_VERSION;
+
 	/// @return For example "2.26.0", empty if it is not known
 	static QString getVersion(const QString& program);
 

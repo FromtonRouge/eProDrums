@@ -113,7 +113,8 @@
 <p>The tab <b>Song</b>, behind the slots, is the report of the last song you have played in YARG. It is computed from the replay saved by YARG and from the notes of the song, with the rules of the game: each missed note and each extra hit is known, and the timing is exact, even if the <a href="#beat-offset">offset of the beats</a> is wrong.</p>
 <p align="center"><img src="images/screen-song.png" alt="Tab Song: result, advice, curve, last attempts, pads and parts of the song" /></p>
 <ul>
-<li><b>To work on</b>: the bars with the most errors, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
+<li>The <b>cover</b> of the album, the <b>year</b> and the <b>charter</b> (who has written the notes for the game) come from the files of the song, if they are there.</li>
+<li><b>To work on</b>: the bars with the most errors, each one with a button <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
 <li>The <b>curve</b> shows if you are late (at the top) or early (at the bottom) during the song. Below, each red line is a missed note and each yellow line an extra hit: put the mouse on them to read the bar and the pad.</li>
 <li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed.</li>
 <li>The <b>tables</b> give the result of each pad and of each part of the song.</li>
@@ -125,6 +126,34 @@
 <li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, and the packages for Rock Band (CON files). It can not read the <tt>.sng</tt> and <tt>.yargsong</tt> files. If YARG is on another computer, its songs must have the same path on this one;</li>
 <li>if eProDrums does not find the same count of right notes as YARG, for example after a change of the rules of the game: it prefers to display nothing instead of wrong numbers.</li>
 </ul>
+
+<h3><a name="song-practice"></a>Practice the bars that you miss</h3>
+<p>Click on <b>Practice</b> beside some bars: eProDrums writes their score, with the notes of the song, and shows the first exercise. The exercises are in the folder <b>My Songs</b> of your <a href="exercises.html">exercises</a>:</p>
+<ol>
+<li><b>Hands only</b>, slowly.</li>
+<li><b>Hands and feet</b>, slowly. When it is easy, use <b>Play Faster</b> until the tempo of the song.</li>
+<li><b>In the song</b>: at the tempo of the song, with the two bars before and the bar after.</li>
+</ol>
+<p align="center"><img src="images/screen-song-practice.png" alt="Score of the bars, the missed notes are orange" /></p>
+<p>The notes that you missed in the song are <b>orange</b>, until you play the exercise. Then the colors are the ones of your result.</p>
+<ul>
+<li>The song does not say if the hi-hat is open: a yellow cymbal is a closed hi-hat, a blue one is the ride, and a green one is the crash.</li>
+<li>When the rhythm of the song is not regular, some notes are written on the nearest usual division of the beat. The instructions of the exercise tell it.</li>
+<li>The same bars are not added twice: your results stay.</li>
+<li>These exercises are the work of the authors of the song: keep them for yourself, do not publish them.</li>
+</ul>
+
+<h3><a name="song-score"></a>Score of the whole song</h3>
+<p>The button <b>Full Score</b>, under the name of the song, writes all its drums: the names of its parts, its tempo and the legend of the drum kit. LilyPond needs about 20 seconds to draw it. The score is in the folder <b>My Songs</b>, with the other exercises: play it, or print it.</p>
+<p align="center"><img src="images/screen-song-score.png" alt="Score of a song with its parts and its repeats" /></p>
+<p>The bars that come back are written once:</p>
+<ul>
+<li><b>Repeats</b>, with the number of times from three: <tt>&times;4</tt>.</li>
+<li><b>Endings</b> 1, 2... when only the last bars change.</li>
+<li><b>D.S. al Coda</b> when a long part comes back later: go back to the sign, then jump to the coda. The repeats are played again.</li>
+<li>Two names, for example <b>1. Verse 1 &nbsp;2. Verse 2</b> or <b>Verse 1 / Verse 2</b>: these bars are played in both parts.</li>
+</ul>
+<p>Only the bars which are exactly the same are joined, no note is changed: a song with many variations has few repeats. A small change of the tempo is not written.</p>
 
 <h2><a name="metronome"></a>Practice with the metronome</h2>
 <p>The top of the window always shows its tempo and its time signature: click on them to see all the settings, or on the arrow to play it. The settings are in a dock behind the slots. You can move it with the mouse, so that it stays visible, or close it: the metronome goes on without it.</p>

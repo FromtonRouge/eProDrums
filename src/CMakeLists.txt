@@ -120,9 +120,12 @@ set(EPRODRUMS_HEADERS
     MetronomeSoundsDlg.h
     MetronomeWidget.h
     SongChart.h
+    SongInfo.h
+    SongPassage.h
     SongPlay.h
     SongReport.h
     SongResult.h
+    SongScore.h
     SongTempo.h
     SongWidget.h
     TapTempo.h
@@ -289,9 +292,12 @@ set(EPRODRUMS_SOURCES
     SlotOverlay.cpp
     SlotTemplate.cpp
     SongChart.cpp
+    SongInfo.cpp
+    SongPassage.cpp
     SongPlay.cpp
     SongReport.cpp
     SongResult.cpp
+    SongScore.cpp
     SongTempo.cpp
     SongWidget.cpp
     Theme.cpp
@@ -375,5 +381,7 @@ target_link_libraries(eProDrums PRIVATE
     unofficial::sqlite3::sqlite3
     eProDrumsAudio
 )
+
+eprodrums_copy_jpeg(eProDrums)
 
 install(TARGETS eProDrums RUNTIME DESTINATION bin)

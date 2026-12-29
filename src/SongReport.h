@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "SongInfo.h"
 #include "SongPlay.h"
 #include "SongResult.h"
 
@@ -115,10 +116,17 @@ struct SongReport
 	static QColor getPadColor(int pad, bool bFiveLanes);
 
 	/// What to work on, one sentence for each thing, the most important one first
-	QStringList getAdvice() const;
+	/// @param bPassages false without the hardest bars
+	QStringList getAdvice(bool bPassages=true) const;
+
+	/// "Bars 20 to 23 (Chorus 1)"
+	static QString getBarsText(int firstBar, int lastBar, const QString& part);
 
 	/// "4 missed notes, 1 extra hit"
 	static QString getErrorText(const Group& group);
+
+	/// @return Name of the part of the song at the beginning of this bar, can be empty
+	QString findPart(double time) const;
 
 	/// For the assistants
 	QJsonObject toJson() const;
@@ -128,6 +136,8 @@ struct SongReport
 	QString					problem;			///< Why it is not detailed
 	int						mode = SongChart::PRO;
 	QString					songPath;
+	SongInfo				info;
+	bool					bKicks = true;		///< False: played without the bass drum, an option of YARG
 	int						longestStreak = 0;
 	double					length = 0;			///< In s, time of the last note
 	Timing					timing;

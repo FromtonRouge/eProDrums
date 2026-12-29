@@ -92,6 +92,9 @@ public:
 	static const char* const SUFFIX;	///< Of the files, without the dot
 	static const char* const OLD_SUFFIX;	///< They can still be opened
 
+	/// Name written in the list for this text
+	static QString toName(const QString& text);
+
 	/// @return true if it is the name of a file of exercises
 	static bool isListFile(const QString& path);
 

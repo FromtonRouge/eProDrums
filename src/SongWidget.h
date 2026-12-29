@@ -28,6 +28,7 @@
 class MidiMessage;
 class QGridLayout;
 class QLabel;
+class QPushButton;
 class QToolButton;
 class QTreeWidget;
 class QVBoxLayout;
@@ -97,6 +98,12 @@ signals:
 	/// @param play 0 for the last song played, 1 for the one before...
 	void signalReportRequested(int play);
 
+	/// Exercises are needed for some bars of getReport(), from 1
+	void signalPractice(int firstBar, int lastBar);
+
+	/// The score of the whole song is needed
+	void signalScore();
+
 public:
 	explicit SongWidget(QWidget* pParent=nullptr);
 
@@ -116,6 +123,7 @@ protected:
 private:
 	void request(int play);
 	void updateReport();
+	void updatePassages();
 	QLabel* addTitle(const QString& text);
 
 private:
@@ -127,8 +135,11 @@ private:
 	bool				_bRequested;	///< At least once
 
 	QVBoxLayout*		_pLayout;
+	QLabel*				_pLabelCover;
 	QLabel*				_pLabelSong;
 	QLabel*				_pLabelMode;
+	QLabel*				_pLabelInfo;	///< Year and charter
+	QPushButton*			_pButtonScore;
 	QToolButton*		_pButtonPrevious;
 	QToolButton*		_pButtonNext;
 	QLabel*				_pLabelPercent;
@@ -136,6 +147,8 @@ private:
 	QLabel*				_pLabelRecord;
 	QWidget*			_pCards;
 	std::vector<QLabel*> _values;		///< In the cards
+	QWidget*			_pAdvice;
+	QGridLayout*		_pLayoutPassages;
 	QLabel*				_pLabelAdvice;
 	QLabel*				_pTitleAttempts;
 	SongAttemptsView*	_pAttempts;

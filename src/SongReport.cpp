@@ -37,6 +37,7 @@
 
 namespace
 {
+	const double EPSILON = 1e-6; // s: a note is never exactly at the beginning of its bar
 	const int FIRST_DRUMS(20); // As in SongResult
 	const int MODE_COUNT(3);
 	const int MAX_SEARCH_TIME(60000);		// ms, there can be thousands of songs
@@ -224,10 +225,12 @@ SongReport SongReport::create(const SongResult& result, const QString& songPath)
 	SongChart chart;
 	if (!SongChart::read(path, chart, &report.problem))
 	{
+		report.info = SongInfo::read(path);
 		return report;
 	}
 	report = create(result, chart, replay);
 	report.songPath = path;
+	report.info = SongInfo::read(path);
 	return report;
 }
 
@@ -258,6 +261,7 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	}
 	report.bDetailed = true;
 	report.longestStreak = play.longestStreak;
+	report.bKicks = itPlayer->bKicks;
 	report.length = track.chords.back().time;
 
 	// Parts of the song. The notes before the first one are in a part without a name
@@ -287,9 +291,8 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	Stats allStats;
 	std::vector<std::pair<double, double>> offsets;
 
-	const double EPSILON = 1e-6; // A note is never exactly at the beginning of its bar
-	const auto getBar = [&chart, EPSILON](double time) {return int(std::floor(chart.getMeasure(time+EPSILON)))+1;};
-	const auto getPart = [&report, EPSILON](double time)
+	const auto getBar = [&chart](double time) {return int(std::floor(chart.getMeasure(time+EPSILON)))+1;};
+	const auto getPart = [&report](double time)
 	{
 		size_t index = 0;
 		while (index+1<report.parts.size() && report.parts[index+1].start<=time+EPSILON)
@@ -412,10 +415,7 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 		const auto itLast = std::find_if(report.errors.rbegin(), report.errors.rend(), isInside);
 		rPassage.start = itFirst->time;
 		rPassage.end = itLast->time;
-		for (const Part& part : report.parts)
-		{
-			rPassage.part = part.start<=rPassage.start+EPSILON ? part.name : rPassage.part;
-		}
+		rPassage.part = report.findPart(rPassage.start);
 		report.passages.push_back(rPassage);
 	}
 	return report;
@@ -467,7 +467,23 @@ QString SongReport::getErrorText(const Group& group)
 	return texts.isEmpty() ? tr("no error") : texts.join(", ");
 }
 
-QStringList SongReport::getAdvice() const
+QString SongReport::getBarsText(int firstBar, int lastBar, const QString& part)
+{
+	const QString bars = firstBar==lastBar ? tr("Bar %1").arg(firstBar) : tr("Bars %1 to %2").arg(firstBar).arg(lastBar);
+	return part.isEmpty() ? bars : tr("%1 (%2)").arg(bars, part);
+}
+
+QString SongReport::findPart(double time) const
+{
+	QString name;
+	for (const Part& part : parts)
+	{
+		name = part.start<=time+EPSILON ? part.name : name;
+	}
+	return name;
+}
+
+QStringList SongReport::getAdvice(bool bPassages) const
 {
 	QStringList advice;
 	if (!bDetailed)
@@ -476,10 +492,9 @@ QStringList SongReport::getAdvice() const
 	}
 
 	// The bars
-	for (const Passage& passage : passages)
+	for (size_t i=0; bPassages && i<passages.size(); ++i)
 	{
-		const QString bars = passage.firstBar==passage.lastBar ? tr("Bar %1").arg(passage.firstBar) : tr("Bars %1 to %2").arg(passage.firstBar).arg(passage.lastBar);
-		advice << tr("%1: %2.").arg(passage.part.isEmpty() ? bars : tr("%1 (%2)").arg(bars, passage.part), getErrorText(passage));
+		advice << tr("%1: %2.").arg(getBarsText(passages[i].firstBar, passages[i].lastBar, passages[i].part), getErrorText(passages[i]));
 	}
 
 	// The pads
@@ -542,6 +557,14 @@ QJsonObject SongReport::toJson() const
 		object["previous_best_percent"] = std::round(100*result.previousBest)/100;
 	}
 	object["detailed"] = bDetailed;
+	if (!info.year.isEmpty())
+	{
+		object["year"] = info.year;
+	}
+	if (!info.charter.isEmpty())
+	{
+		object["charter"] = info.charter;
+	}
 	if (!bDetailed)
 	{
 		object["why_not_detailed"] = problem;

@@ -69,6 +69,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace
@@ -2128,6 +2129,18 @@ void ApplicationTools::addSessionTools()
 			});
 		});
 
+	add("practice_song", "Makes exercises with some bars of a song played in YARG, as the buttons Practice of the tab Song: the hands only, all the notes slowly, then these bars with the ones around them at the tempo of the song. "
+		"They are added to the exercise pack in the folder My Songs, and the first one is shown. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
+		"With full_score, there is only one exercise: the score of the whole song, with the names of its parts, its tempo, the repeats, the endings and the D.S. al Coda. LilyPond needs about 20 seconds to draw it. "
+		"Then play_exercise when the user is ready, and open_exercise for the next one.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"play", integer("Same number as in get_song_report: 0 for the last song played (default), 1 for the one before...")},
+			{"first_bar", integer("From 1. The hardest bars of the song by default")},
+			{"last_bar", integer("Same bar as first_bar by default")},
+			{"full_score", boolean("The whole song, without first_bar and last_bar")}
+		}), false, [this](const QJsonObject& arguments, const Reply& reply) {practiceSong(arguments, reply);});
+
 	add("get_timing", "Are the hits early or late, compared with the metronome or with the song? Same thing as the tab Timing: hits since the last start of the metronome, or in the session of the graph. "
 		"Positive: late. The deviation is the regularity.",
 		Exercises::createSchema(QJsonObject{{"clear", boolean("Forget these hits after the answer, to begin a new measure")}}), true,
@@ -2141,6 +2154,58 @@ void ApplicationTools::addSessionTools()
 				_pWindow->_pTimingWidget->clear();
 			}
 		});
+}
+
+void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& reply)
+{
+	const int play = arguments["play"].toInt(0);
+	if (play<0 || (arguments.contains("last_bar") && !arguments.contains("first_bar")))
+	{
+		reply(QJsonObject(), play<0 ? "play must be 0 or more." : "first_bar is missing.");
+		return;
+	}
+	const bool bFull = arguments["full_score"].toBool();
+	if (bFull && arguments.contains("first_bar"))
+	{
+		reply(QJsonObject(), "full_score is the whole song: remove first_bar and last_bar.");
+		return;
+	}
+	const int first = arguments["first_bar"].toInt(0);
+	const int last = arguments["last_bar"].toInt(first);
+	const bool bHardest = !bFull && !arguments.contains("first_bar");
+	_pWindow->_pYargListener->requestReport(play, [this, reply, first, last, bHardest, bFull](const SongReport& report)
+	{
+		if (!report.isValid() || (bHardest && report.bDetailed && report.passages.empty()))
+		{
+			reply(QJsonObject(), report.isValid() ? "No bar of this song has several errors: choose the bars with first_bar and last_bar." : "There is no such song in the scores of YARG.");
+			return;
+		}
+		const int firstBar = bHardest && !report.passages.empty() ? report.passages[0].firstBar : first;
+		const int lastBar = bHardest && !report.passages.empty() ? report.passages[0].lastBar : last;
+		const std::shared_ptr<std::vector<int>> pIds = std::make_shared<std::vector<int>>();
+		const auto onShown = [this, reply, pIds](const QString& drawError)
+		{
+			if (!drawError.isEmpty())
+			{
+				reply(QJsonObject(), "The exercises are in the pack, but the score is not shown. The user sees this message, with a button if they can do something: "+drawError);
+				return;
+			}
+			QJsonObject result = _pExercises->getScoreSummary();
+			QJsonArray exercises;
+			for (int id : *pIds)
+			{
+				const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+				exercises.append(QJsonObject{{"id", id}, {"name", pNode ? pNode->name : QString()}});
+			}
+			result["exercises"] = exercises;
+			reply(result, QString());
+		};
+		const QString& error = bFull ? _pWindow->showSongScore(report, onShown, pIds.get()) : _pWindow->practiceSong(report, firstBar, lastBar, onShown, pIds.get());
+		if (!error.isEmpty())
+		{
+			reply(QJsonObject(), error);
+		}
+	});
 }
 
 QString ApplicationTools::findSession(const QString& file, QString& rPath) const

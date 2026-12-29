@@ -93,6 +93,7 @@ namespace
 	const size_t MAX_OLD_RESULTS(60);
 	const int MAX_RECENT(8);
 	const int COPY_DELAY(2000);			// ms
+	const char* const SONG_FOLDER = QT_TRANSLATE_NOOP("Exercises", "My Songs");
 	const int ASSISTANT_FOLDER(-1);		// Folder of the scores of the assistant
 	const int NO_FOLDER(-2);			// The score is not added to the list
 	const int MAX_UNDO(100);
@@ -1148,23 +1149,92 @@ QString Exercises::addFolder(const QString& name, int folder, int position, int*
 }
 
 /// They are not mixed with the exercises of the user
-int Exercises::getAssistantFolder()
+int Exercises::getAssistantFolder() {return getFolder(tr("Assistant"));}
+
+/// Without an undo: there is only one with the exercise
+int Exercises::getFolder(const QString& name, int parent)
 {
-	const QString NAME = tr("Assistant");
-	int id = ExerciseList::ROOT;
-	for (const ExerciseList::Node::Ptr& pNode : _list.getRoot().children)
+	ExerciseList::Node::Ptr pFolder(new ExerciseList::Node);
+	pFolder->bFolder = true;
+	pFolder->name = name;
+	const int newId = pFolder->id;
+	const ExerciseList::Node* pParent = _list.find(parent);
+	for (const ExerciseList::Node::Ptr& pNode : pParent->children)
 	{
-		id = pNode->bFolder && pNode->name==NAME ? pNode->id : id;
+		if (pNode->bFolder && pNode->name==ExerciseList::toName(name))
+		{
+			return pNode->id;
+		}
 	}
-	if (id==ExerciseList::ROOT)
+	return _list.add(std::move(pFolder), parent).isEmpty() ? newId : parent;
+}
+
+QString Exercises::addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds)
+{
+	if (_player.isPlaying())
 	{
-		ExerciseList::Node::Ptr pFolder(new ExerciseList::Node);
-		pFolder->bFolder = true;
-		pFolder->name = NAME;
-		id = pFolder->id;
-		_list.add(std::move(pFolder)); // Only one undo with the exercise
+		return tr("Another exercise is being played.");
 	}
-	return id;
+	const ListState before = getListState();
+	std::vector<int> ids;
+	bool bAdded = false;
+	QString error;
+	for (const SongPassage::Exercise& exercise : exercises)
+	{
+		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+		pNode->name = exercise.name;
+		pNode->repeatCount = exercise.repeatCount;
+		pNode->score.source = exercise.text;
+		pNode->score.readTexts();
+		const QString key = pNode->getKey();
+		const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
+		const auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pOther) {return pOther->getKey()==key;});
+		if (it!=nodes.end())
+		{
+			ids.push_back((*it)->id);
+			if ((*it)->take.isEmpty() && (*it)->score.source!=exercise.text)
+			{
+				(*it)->score = pNode->score; // Not the same missed notes as the last time
+				setListModified();
+			}
+			continue;
+		}
+		ids.push_back(pNode->id);
+		error = _list.add(std::move(pNode), bars.isEmpty() ? getFolder(song, getFolder(tr(SONG_FOLDER))) : getFolder(bars, getFolder(song, getFolder(tr(SONG_FOLDER)))));
+		if (!error.isEmpty())
+		{
+			break;
+		}
+		bAdded = true;
+	}
+	const ExerciseList::Node* pFirst = ids.empty() ? nullptr : _list.find(ids[0]);
+	for (ExerciseList::Node* pParent=pFirst ? pFirst->pParent : nullptr; pParent; pParent=pParent->pParent)
+	{
+		pParent->bExpanded = true; // The user must see them
+	}
+	if (bAdded)
+	{
+		push(tr("Practice \"%1\"").arg(song), before);
+	}
+	updateList();
+	if (pIds)
+	{
+		*pIds = ids;
+	}
+	return !error.isEmpty() ? error : pFirst ? select(ids[0], callback) : tr("There is no exercise.");
+}
+
+/// The exercises of the songs have the same names
+QString Exercises::getStatisticsName(const ExerciseList::Node& node) const
+{
+	QStringList names(node.name);
+	const ExerciseList::Node* pTop = &node;
+	while (pTop->pParent && pTop->pParent->id!=ExerciseList::ROOT)
+	{
+		pTop = pTop->pParent;
+		names.prepend(pTop->name);
+	}
+	return pTop!=&node && pTop->name==tr(SONG_FOLDER) ? names.mid(1).join(", ") : node.name;
 }
 
 QString Exercises::rename(int id, const QString& name)
@@ -2292,7 +2362,7 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		attempt = *pPrevious;
 	}
 	attempt.exercise = pNode->getKey();
-	attempt.name = pNode->name;
+	attempt.name = getStatisticsName(*pNode);
 	attempt.date = attempt.date.isValid() ? attempt.date : QDateTime::currentDateTime();
 	attempt.firstMeasure = take.firstMeasure;
 	attempt.lastMeasure = take.lastMeasure;

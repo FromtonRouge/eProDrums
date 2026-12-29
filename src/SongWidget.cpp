@@ -30,6 +30,7 @@
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QPushButton>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QToolTip>
 #include <QtWidgets/QTreeWidget>
@@ -43,6 +44,7 @@ namespace
 	const int MIN_RANGE(30);	// ms
 	const int GOLD_STARS(6);
 	const int STAR_COUNT(5);
+	const int COVER_SIZE(84);
 
 	const QColor COLOR_EARLY(255, 165, 60);
 	const QColor COLOR_GOOD(85, 205, 120);
@@ -69,22 +71,17 @@ namespace
 		}
 	};
 
-	class AdviceLabel : public QLabel
+	class AdviceFrame : public QWidget
 	{
 	public:
-		explicit AdviceLabel(QWidget* pParent):QLabel(pParent)
-		{
-			setContentsMargins(9, 6, 6, 6);
-		}
+		explicit AdviceFrame(QWidget* pParent):QWidget(pParent) {}
 
 	protected:
-		void paintEvent(QPaintEvent* pEvent) override
+		void paintEvent(QPaintEvent*) override
 		{
 			QPainter painter(this);
 			painter.fillRect(rect(), QColor(COLOR_GOOD.red(), COLOR_GOOD.green(), COLOR_GOOD.blue(), 40));
 			painter.fillRect(QRect(0, 0, 3, height()), COLOR_GOOD);
-			painter.end();
-			QLabel::paintEvent(pEvent);
 		}
 	};
 
@@ -389,15 +386,36 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pButtonNext = createButton("toolButtonNextSong", Qt::RightArrow, tr("Song played after this one"));
 	connect(_pButtonPrevious, &QToolButton::clicked, this, [this]() {request(_play+1);});
 	connect(_pButtonNext, &QToolButton::clicked, this, [this]() {request(_play-1);});
+	_pLabelCover = new QLabel(this);
+	_pLabelCover->setObjectName("labelSongCover");
+	_pLabelCover->setFixedSize(COVER_SIZE, COVER_SIZE);
+	_pLabelCover->setAlignment(Qt::AlignCenter);
+	QHBoxLayout* pLayoutHeader = new QHBoxLayout();
+	QVBoxLayout* pLayoutTexts = new QVBoxLayout();
+	pLayoutHeader->addWidget(_pLabelCover, 0, Qt::AlignTop);
+	pLayoutHeader->addLayout(pLayoutTexts, 1);
+	_pLayout->addLayout(pLayoutHeader);
 	QHBoxLayout* pLayoutSong = new QHBoxLayout();
 	pLayoutSong->addWidget(_pLabelSong, 1);
 	pLayoutSong->addWidget(_pButtonPrevious, 0, Qt::AlignTop);
 	pLayoutSong->addWidget(_pButtonNext, 0, Qt::AlignTop);
-	_pLayout->addLayout(pLayoutSong);
+	pLayoutTexts->addLayout(pLayoutSong);
 	_pLabelMode = new QLabel(this);
 	_pLabelMode->setObjectName("labelSongMode");
 	_pLabelMode->setWordWrap(true);
-	_pLayout->addWidget(_pLabelMode);
+	_pLabelInfo = new QLabel(this);
+	_pLabelInfo->setObjectName("labelSongInfo");
+	_pLabelInfo->setWordWrap(true);
+	_pLabelInfo->setTextFormat(Qt::PlainText);
+	_pLabelInfo->setToolTip(tr("Year of the song, and who has written its notes for the game"));
+	pLayoutTexts->addWidget(_pLabelInfo);
+	pLayoutTexts->addWidget(_pLabelMode);
+	_pButtonScore = new QPushButton(tr("Full Score"), this);
+	_pButtonScore->setObjectName("buttonSongScore");
+	_pButtonScore->setToolTip(tr("Writes all the drums of the song: its parts, its tempo, and the repeats. The score is added to your exercises, in the folder My Songs"));
+	connect(_pButtonScore, &QPushButton::clicked, this, [this]() {emit signalScore();});
+	pLayoutTexts->addWidget(_pButtonScore, 0, Qt::AlignLeft);
+	pLayoutTexts->addStretch(1);
 
 	// Result
 	_pLabelPercent = new QLabel(this);
@@ -439,11 +457,22 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	}
 	_pLayout->addWidget(_pCards);
 
-	_pLabelAdvice = new AdviceLabel(this);
+	_pAdvice = new AdviceFrame(this);
+	_pAdvice->setObjectName("songAdvice");
+	QVBoxLayout* pLayoutAdvice = new QVBoxLayout(_pAdvice);
+	pLayoutAdvice->setContentsMargins(11, 6, 8, 6);
+	QLabel* pTitleAdvice = new QLabel(tr("To work on"), _pAdvice);
+	setFont(pTitleAdvice, 1, true);
+	pLayoutAdvice->addWidget(pTitleAdvice);
+	_pLayoutPassages = new QGridLayout();
+	_pLayoutPassages->setColumnStretch(0, 1);
+	pLayoutAdvice->addLayout(_pLayoutPassages);
+	_pLabelAdvice = new QLabel(_pAdvice);
 	_pLabelAdvice->setObjectName("labelSongAdvice");
 	_pLabelAdvice->setWordWrap(true);
-	_pLabelAdvice->setTextFormat(Qt::RichText);
-	_pLayout->addWidget(_pLabelAdvice);
+	_pLabelAdvice->setTextFormat(Qt::PlainText);
+	pLayoutAdvice->addWidget(_pLabelAdvice);
+	_pLayout->addWidget(_pAdvice);
 
 	_pTitleCurve = addTitle(tr("Early or late, from the beginning to the end"));
 	_pCurve = new SongCurveView(this);
@@ -533,6 +562,33 @@ void SongWidget::setReport(const SongReport& report, int play)
 	updateReport();
 }
 
+/// One line and one button for each of the hardest bars
+void SongWidget::updatePassages()
+{
+	while (QLayoutItem* pItem = _pLayoutPassages->takeAt(0))
+	{
+		pItem->widget()->hide();
+		pItem->widget()->deleteLater(); // The button can be the one which was clicked
+		delete pItem;
+	}
+	for (const SongReport::Passage& passage : _report.passages)
+	{
+		const int row = _pLayoutPassages->rowCount();
+		const int firstBar = passage.firstBar;
+		const int lastBar = passage.lastBar;
+		QLabel* pLabel = new QLabel(QString("%1\n%2").arg(SongReport::getBarsText(firstBar, lastBar, passage.part), SongReport::getErrorText(passage)), _pAdvice);
+		pLabel->setObjectName("labelSongPassage");
+		pLabel->setTextFormat(Qt::PlainText);
+		pLabel->setWordWrap(true);
+		QPushButton* pButton = new QPushButton(tr("Practice"), _pAdvice);
+		pButton->setObjectName("buttonSongPractice");
+		pButton->setToolTip(tr("Adds the score of these bars to your exercises: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
+		connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
+		_pLayoutPassages->addWidget(pLabel, row, 0);
+		_pLayoutPassages->addWidget(pButton, row, 1);
+	}
+}
+
 void SongWidget::updateReport()
 {
 	const SongResult& result = _report.result;
@@ -543,7 +599,7 @@ void SongWidget::updateReport()
 	{
 		pWidget->setVisible(bValid);
 	}
-	for (QWidget* pWidget : std::initializer_list<QWidget*>({_pTitleCurve, _pCurve, _pTitlePads, _pTreePads, _pTitleParts, _pTreeParts, _pLabelAdvice}))
+	for (QWidget* pWidget : std::initializer_list<QWidget*>({_pTitleCurve, _pCurve, _pTitlePads, _pTreePads, _pTitleParts, _pTreeParts, _pAdvice}))
 	{
 		pWidget->setVisible(bValid && bDetailed);
 	}
@@ -552,11 +608,29 @@ void SongWidget::updateReport()
 	_pButtonNext->setEnabled(_play>0);
 	if (!bValid)
 	{
+		_pLabelCover->hide();
+		_pLabelInfo->hide();
+		_pButtonScore->hide();
 		_pLabelSong->setText(bWaiting ? tr("Reading the last song...") : tr("No song yet"));
 		_pLabelDetails->setText(bWaiting ? QString() : tr("Play a song in YARG until its end: your missed notes, your extra hits and the bars to work on are displayed here. "
 			"The songs played slower than 100 % are not saved by YARG."));
 		return;
 	}
+
+	const QImage& cover = _report.info.cover;
+	_pLabelCover->setVisible(!cover.isNull());
+	if (!cover.isNull())
+	{
+		const double ratio = devicePixelRatioF();
+		QPixmap pixmap = QPixmap::fromImage(cover.scaled(QSize(COVER_SIZE, COVER_SIZE)*ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+		pixmap.setDevicePixelRatio(ratio);
+		_pLabelCover->setPixmap(pixmap);
+	}
+	const QString charter = _report.info.charter.isEmpty() ? QString() : tr("charter: %1").arg(_report.info.charter);
+	const QString info = _report.info.year+(_report.info.year.isEmpty() || charter.isEmpty() ? "" : ", ")+charter;
+	_pLabelInfo->setText(info.left(1).toUpper()+info.mid(1));
+	_pLabelInfo->setVisible(!info.isEmpty());
+	_pButtonScore->setVisible(bDetailed && !_report.songPath.isEmpty());
 
 	_pLabelSong->setText(result.song);
 	QStringList mode(result.getModeText());
@@ -594,12 +668,10 @@ void SongWidget::updateReport()
 	if (bDetailed)
 	{
 		_pCurve->setReport(_report);
-		QStringList advice = _report.getAdvice();
-		for (QString& rLine : advice)
-		{
-			rLine = rLine.toHtmlEscaped();
-		}
-		_pLabelAdvice->setText(QString("<b>%1</b><br>%2").arg(tr("To work on"), advice.isEmpty() ? tr("Nothing special: your errors are isolated.") : advice.join("<br>")));
+		updatePassages();
+		const QStringList& advice = _report.getAdvice(false);
+		_pLabelAdvice->setText(advice.isEmpty() && _report.passages.empty() ? tr("Nothing special: your errors are isolated.") : advice.join('\n'));
+		_pLabelAdvice->setVisible(!_pLabelAdvice->text().isEmpty());
 
 		_pTreePads->clear();
 		for (const SongReport::Pad& pad : _report.pads)

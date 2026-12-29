@@ -107,6 +107,8 @@ namespace
 	}
 }
 
+const char* const Lilypond::OLDEST_VERSION("2.26.0");
+
 Lilypond::Lilypond(QObject* pParent): QObject(pParent), _pProcess(nullptr), _bRetried(false)
 {
 	_timer.setSingleShot(true);
@@ -184,6 +186,12 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	if (program.isEmpty())
 	{
 		callback(Score(), tr("LilyPond is not installed."));
+		return;
+	}
+	const QString& version = getVersion(program);
+	if (!version.isEmpty() && QVersionNumber::fromString(version)<QVersionNumber::fromString(QString(OLDEST_VERSION)))
+	{
+		callback(Score(), tr("This version of LilyPond is too old: eProDrums needs LilyPond %1 or newer.").arg(QString(OLDEST_VERSION).section('.', 0, 1)));
 		return;
 	}
 	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()))

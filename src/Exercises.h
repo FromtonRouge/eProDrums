@@ -26,6 +26,7 @@
 #include "ExerciseList.h"
 #include "McpServer.h"
 #include "SettingsProposal.h"
+#include "SongPassage.h"
 #include "Statistics.h"
 
 #include <QtCore/QElapsedTimer>
@@ -136,6 +137,13 @@ public:
 	QString move(const std::vector<int>& ids, int folder, int position=ExerciseList::END);
 	QString remove(const std::vector<int>& ids);
 	QString addTemporary();									///< See isTemporary()
+
+	/**
+	 * In the folder "My Songs", with one folder for the song and another one for the bars. The exercises which are already there are not added again.
+	 * The first one is shown.
+	 * @param pIds Exercises of these bars
+	 */
+	QString addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr);
 
 	/// The exercises are green, even if they are not played. The folders are accepted
 	QString setDone(const std::vector<int>& ids, bool bDone);
@@ -391,6 +399,8 @@ private:
 	void setListModified(bool state=true);
 	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
 	int getAssistantFolder();
+	int getFolder(const QString& name, int parent=ExerciseList::ROOT);	///< Created if it does not exist
+	QString getStatisticsName(const ExerciseList::Node& node) const;
 	void keepResult(const ExerciseTake& take);
 	void keepResults(const ExerciseList::Node& node);
 	void restoreList();

@@ -36,12 +36,15 @@
 
 #include <boost/iostreams/stream_buffer.hpp>
 
+#include <functional>
 #include <memory>
+#include <vector>
 
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
 class SongWidget;
+struct SongReport;
 class TimingWidget;
 class ApplicationTools;
 class Exercises;
@@ -160,6 +163,8 @@ private:
 	void		learnHiHat();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
+	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	void setGraphLanes(bool state);	///< The pads on separate lines, or all together
 	void		showFullScreenScore(bool state);
 	bool		isFullScreenScore() const;

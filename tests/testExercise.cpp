@@ -172,6 +172,14 @@ TEST(exercise, "a note with a slash on its stem is played two times")
 	CHECK_EQUAL(played[1].moment, 0.03125);
 }
 
+TEST(exercise, "the colors of LilyPond are readable by Qt")
+{
+	Score score;
+	const QByteArray notes = "music\nwritten 0.0 1 0.0 0 snare\nlength 0.25\nscore\nsignature 0.0 1 4\nnote 1 0.0\n";
+	CHECK_EQUAL(score.load("<svg><g color=\"rgba(94.1176%, 47.0588%, 0.0000%, 100.0000%)\"><g id=\"staff\"/></g><g color=\"rgba(100%, 0%, 0%, 50%)\"/></svg>", notes).toStdString(), "");
+	CHECK_EQUAL(score.getSvg().toStdString(), "<svg><g color=\"#f07800\"><g id=\"staff\"/></g><g color=\"#ff0000\"/></svg>");
+}
+
 TEST(exercise, "the marks of the notes and the rolls")
 {
 	Score score;
@@ -520,6 +528,14 @@ TEST(exercise, "the version of LilyPond is known, and an old one can be replaced
 	CHECK(!LilypondDlg::isOld(create("2.26.0")));
 	CHECK(!LilypondDlg::isOld(create("2.27.3")));
 	CHECK(Lilypond::getVersion(create("current")).isEmpty());
+
+	// Nothing is drawn with the old one
+	Lilypond lilypond;
+	lilypond.setProgram(old);
+	QString message;
+	lilypond.draw("sn4", QString(), QString(), QString(), [&message](const Score&, const QString& error) {message = error;});
+	CHECK(message.contains("2.26"));
+	CHECK(!lilypond.isRunning());
 	CHECK(Lilypond::getVersion(dir.filePath("nothing")).isEmpty());
 }
 

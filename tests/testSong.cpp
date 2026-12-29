@@ -20,14 +20,20 @@
 // ============================================================ 
 
 #include "ConFile.h"
+#include "Score.h"
+#include "SongPassage.h"
 #include "SongReport.h"
+#include "SongScore.h"
 #include "Test.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QMap>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QImage>
+#include <QtGui/QImageReader>
 
 #include <algorithm>
 #include <cmath>
@@ -596,4 +602,332 @@ TEST(song, "damaged files")
 	damage(dir.filePath("package"), dir.filePath("damaged"), [&]() {SongChart::read(dir.filePath("damaged"), chart);});
 	CHECK(!YargReplay::read(SONGS+"/chart/notes.chart", replay, &error));
 	CHECK(error.contains("not a replay"));
+}
+
+TEST(song, "some bars of a song become exercises")
+{
+	// The note 9 is missed in the bar 3, the note 14 and the bass drum in the bar 4
+	const QTemporaryDir dir;
+	const SongChart& chart = createSimpleChart(dir, 8);
+	std::vector<YargReplay::Hit> hits;
+	for (int i=0; i<32; ++i)
+	{
+		if (i%4==0 && i!=12)
+		{
+			hits.push_back({0.5*i+0.01, SongChart::KICK, 1});
+		}
+		if (i!=9 && i!=14)
+		{
+			hits.push_back({0.5*i+0.02, SongChart::RED, 1});
+		}
+	}
+	const YargReplay replay = createReplay(hits, 37, 40, 0, 21);
+	SongReport report = SongReport::create(getResult(replay, ""), chart, replay);
+	CHECK_EQUAL(report.problem.toStdString(), std::string());
+	QString error;
+	CHECK(SongPassage::createExercises(report, 3, 4, &error).empty()); // Its files are not known
+	CHECK(!error.isEmpty());
+	report.songPath = dir.path();
+	report.result.song = "Mine - Band";
+
+	const std::vector<SongPassage::Exercise>& exercises = SongPassage::createExercises(report, 3, 4, &error);
+	CHECK_EQUAL(int(exercises.size()), 3);
+	CHECK_EQUAL(exercises[0].name.toStdString(), std::string("1. Hands only"));
+	CHECK_EQUAL(exercises[1].name.toStdString(), std::string("2. Hands and feet"));
+	CHECK_EQUAL(exercises[2].name.toStdString(), std::string("3. In the song"));
+	CHECK_EQUAL(exercises[0].tempo, 70);
+	CHECK_EQUAL(exercises[1].tempo, 70);
+	CHECK_EQUAL(exercises[2].tempo, 120);
+	const QString missed = "\\tweak color \"#f07800\" ";
+	CHECK(!exercises[0].text.contains("bd"));
+	CHECK_EQUAL(int(exercises[0].text.count(missed)), 2);
+	CHECK(exercises[0].text.contains("sn4 "+missed+"sn4 sn4 sn4 |"));
+	CHECK_EQUAL(int(exercises[1].text.count(missed)), 3);
+	CHECK(exercises[1].text.contains(missed+"bd4 s2. ")==false); // The rests have no dots
+	CHECK(exercises[1].text.contains(missed+"bd4 s4 s2 |"));
+	CHECK_EQUAL(int(exercises[2].text.count("|\n")+exercises[2].text.count("| ")), 2*5); // Bars 1 to 5, hands and feet
+	for (const SongPassage::Exercise& exercise : exercises)
+	{
+		Score score;
+		score.source = exercise.text;
+		score.readTexts();
+		CHECK(score.title.startsWith("Bars 3 to 4: "));
+		CHECK(score.instructions.startsWith("Mine - Band, Verse 1. "));
+		CHECK(score.instructions.endsWith("Goal: 90 % at 120 bpm."));
+		CHECK(!score.instructions.contains("irregular"));
+		CHECK(Score::findProgram(exercise.text).isEmpty()); // Nothing is asked before the drawing
+		CHECK(!SongPassage::removeMarks(exercise.text).contains("color"));
+	}
+
+	// The end of the song has nothing after it
+	CHECK_EQUAL(int(SongPassage::createExercises(report, 8, 8).size()), 3);
+	for (const std::pair<int, int>& bars : {std::make_pair(0, 1), std::make_pair(5, 4), std::make_pair(8, 9), std::make_pair(1, 100)})
+	{
+		error.clear();
+		CHECK(SongPassage::createExercises(report, bars.first, bars.second, &error).empty());
+		CHECK(error.contains("8 bars"));
+	}
+	report.bKicks = false;
+	const std::vector<SongPassage::Exercise>& hands = SongPassage::createExercises(report, 3, 4);
+	CHECK_EQUAL(int(hands.size()), 2);
+	CHECK_EQUAL(hands[0].name.toStdString(), std::string("1. Hands only"));
+	report.bDetailed = false;
+	CHECK(SongPassage::createExercises(report, 3, 4).empty());
+}
+
+TEST(song, "rhythms of the exercises")
+{
+	// Ticks of the snare in each bar, 192 for a quarter note
+	const QTemporaryDir dir;
+	const auto write = [&](const QString& signatures, const QString& notes)
+	{
+		QFile file(dir.filePath("notes.chart"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(QString(SIMPLE_CHART).arg(notes).replace("  0 = TS 4\n", signatures).toUtf8());
+		file.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		return chart;
+	};
+	const auto getLine = [&](const std::vector<int>& ticks, const QString& signature=QString("  0 = TS 4\n"))
+	{
+		QString notes;
+		for (int tick : ticks)
+		{
+			notes += QString("  %1 = N 1 0\n").arg(tick);
+		}
+		const SongChart& chart = write(signature, notes);
+		const SongPassage passage(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), 0, 0);
+		const QString text = passage.getText("", "", 100, SongPassage::PART_HANDS);
+		return (passage.isExact() ? "" : "irregular: ")+text.section("\\tempo 4 = 100", 1).section('|', 0, 0).simplified().toStdString();
+	};
+	CHECK_EQUAL(getLine({0, 192, 384, 576}), std::string("sn4 sn4 sn4 sn4"));
+	CHECK_EQUAL(getLine({0, 96, 384}), std::string("sn8 sn8 r4 sn4 r4"));
+	CHECK_EQUAL(getLine({576}), std::string("r2 r4 sn4"));
+	CHECK_EQUAL(getLine({0, 144, 192, 216}), std::string("sn8. sn16 sn32 sn8. r32 r2"));
+	CHECK_EQUAL(getLine({48, 144, 192}), std::string("r16 sn8 sn16 sn4 r2"));
+	CHECK_EQUAL(getLine({0, 64, 128, 192, 320}), std::string("\\tuplet 3/2 { sn8 sn8 sn8 } \\tuplet 3/2 { sn4 sn8 } r2"));
+	CHECK_EQUAL(getLine({0, 32, 64, 96, 128, 160}), std::string("\\tuplet 6/4 { sn16 sn16 sn16 sn16 sn16 sn16 } r4 r2"));
+	CHECK_EQUAL(getLine({0, 32, 64, 96, 144}), std::string("\\tuplet 3/2 { sn16 sn16 sn16 } sn16 sn16 r4 r2")); // Only half of the beat
+	CHECK_EQUAL(getLine({1, 98, 191}), std::string("sn8 sn8 sn4 r2")); // A little early or late
+	CHECK(getLine({0, 27, 55, 82, 110, 137, 165}).find("irregular: ")==0); // Seven notes in a beat
+	CHECK_EQUAL(getLine({0, 288, 480}, "  0 = TS 6 3\n"), std::string("sn4. sn4 sn8"));
+	CHECK_EQUAL(getLine({0, 96, 576}, "  0 = TS 7 3\n"), std::string("sn8 sn8 r4 r4 sn8"));
+
+	// Instruments, soft and loud notes. The signature is only written when it changes
+	const SongChart& chart = write("  0 = TS 4\n  768 = TS 3\n", "  0 = N 0 0\n  0 = N 2 0\n  0 = N 66 0\n  0 = N 4 0\n  0 = N 68 0\n  192 = N 3 0\n  384 = N 3 0\n  384 = N 67 0\n  576 = N 1 0\n  576 = N 40 0\n  768 = N 1 0\n  768 = N 34 0\n");
+	const QString text = SongPassage(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), 0, 1, {{0, SongChart::YELLOW_CYMBAL}, {0.5, SongChart::GREEN}}).getText("", "", 100);
+	CHECK(text.contains("<\\tweak color \"#f07800\" hhc cymc>4 tomml4 cymr4 \\ghost sn4 |"));
+	CHECK(text.contains("\\time 3/4 sn4-> r4 r4 |"));
+	CHECK_EQUAL(int(text.count("\\time")), 2);
+
+	// A bar cut by the next signature: the signature is a little early, a little late, then in the middle of a thirty-second note
+	const auto getScore = [&](const QString& signatures, const std::vector<int>& ticks)
+	{
+		QString notes;
+		for (int tick : ticks)
+		{
+			notes += QString("  %1 = N 1 0\n").arg(tick);
+		}
+		const SongChart& chart = write(signatures, notes);
+		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+		const SongScore score(chart, track, SongPassage::getBarCount(chart, track));
+		const QString text = score.getText("", "");
+		CHECK_EQUAL(int(SongPassage(chart, track, 0, SongPassage::getBarCount(chart, track)-1).getText("", "", 100).count("sn")), int(ticks.size())); // Without repeats
+		return (score.isExact() ? "" : "irregular: ")+text.section("\\compressEmptyMeasures", 1).section("\\bar", 0, 0).remove("\\tempo 4 = 120 ").simplified().toStdString();
+	};
+	CHECK_EQUAL(getScore("  0 = TS 4\n  763 = TS 4\n", {0, 576, 763, 955}), std::string("\\time 4/4 sn4 r4 r4 sn4 | sn4 sn4 r2 |"));
+	CHECK_EQUAL(getScore("  0 = TS 4\n  773 = TS 4\n", {0, 576, 768, 960}), std::string("\\time 4/4 sn4 r4 r4 sn4 | sn4 sn4 r2 |"));
+	CHECK_EQUAL(getScore("  0 = TS 4\n  576 = TS 4\n", {0, 576}), std::string("\\time 3/4 sn4 r4 r4 | \\time 4/4 sn4 r4 r2 |"));
+	CHECK_EQUAL(getScore("  0 = TS 4\n  755 = TS 4\n", {0, 743, 755}), std::string("irregular: \\time 4/4 sn4 r4 r4 r8 r16 r32 sn32 | sn4 r4 r2 |"));
+	CHECK(getScore("  0 = TS 4\n  780 = TS 4\n", {0, 576, 770, 780}).find("irregular: ")==0);
+
+	CHECK_EQUAL(getLine({0, 24, 48, 72, 84}, "  0 = TS 6 5\n"), std::string("sn32 sn32 sn32 sn64 sn16 r64"));
+
+	// Two notes nearly together: the other ones of the beat stay at their places
+	CHECK(getLine({0, 48, 96, 144, 145}).find("sn16 sn16 sn16 sn16")!=std::string::npos);
+
+	// A very long bar is written as several ones: Score has a limit
+	std::vector<int> beats;
+	for (int i=0; i<45; ++i)
+	{
+		beats.push_back(192*i);
+	}
+	const std::string longBar = getScore("  0 = TS 37\n", beats);
+	CHECK(longBar.find("\\time 1/4 sn4")!=std::string::npos);
+	CHECK(longBar.find("/4", longBar.find("\\time 1/4")+10)!=std::string::npos);
+	CHECK(longBar.find("37/4")==std::string::npos);
+	CHECK(SongPassage(write("  0 = TS 36 3\n", "  0 = N 1 0\n"), SongChart::Track(), 0, 0).getText("", "", 100).contains("\\time 12/8"));
+	CHECK_EQUAL(int(SongPassage(write("  0 = TS 8\n  1518 = TS 4\n", "  0 = N 1 0\n"), SongChart::Track(), 0, 0).getText("", "", 100).count("63/32")), 0);
+}
+
+TEST(song, "the score of a whole song has repeats, endings and a coda")
+{
+	// Each letter is a bar in 4/4 at 120: A to F are different bars, - is empty
+	const QTemporaryDir dir;
+	const auto getScore = [&](const QString& bars, const std::map<int, QString>& sections, const QString& sync=QString())
+	{
+		const QMap<QChar, QList<int>> BARS = {{'A', {0, 192, 384, 576}}, {'B', {0, 384}}, {'C', {0, 576}}, {'D', {0, 96, 192}}, {'E', {192, 576}}, {'F', {0}}, {'-', {}}};
+		QString notes;
+		for (int i=0; i<bars.size(); ++i)
+		{
+			for (int tick : BARS[bars[i]]) {notes += QString("  %1 = N 1 0\n").arg(768*i+tick);}
+		}
+		QString events;
+		for (const auto& section : sections) {events += QString("  %1 = E \"section %2\"\n").arg(768*section.first).arg(section.second);}
+		QString text = QString(SIMPLE_CHART).arg(notes);
+		text.replace("  0 = TS 4\n", "  0 = TS 4\n"+sync);
+		text = text.section("[Events]", 0, 0)+"[Events]\n{\n"+events+"}\n"+(text.contains("[Events]") ? text.section("[Events]", 1).section("}\n", 1) : QString());
+		QFile file(dir.filePath("notes.chart"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(text.toUtf8());
+		file.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		return SongScore(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), int(bars.size()));
+	};
+	const auto getHands = [](const SongScore& score)
+	{
+		return score.getText("Mine", "Me").section("\\compressEmptyMeasures", 1).section("\\bar", 0, 0).simplified().toStdString();
+	};
+	const std::string A = "sn4 sn4 sn4 sn4 | ";
+	const std::string B = "sn4 r4 sn4 r4 | ";
+	const std::string C = "sn4 r4 r4 sn4 | ";
+	const std::string BEGIN = "\\time 4/4 \\tempo 4 = 120 ";
+
+	// Nothing is repeated
+	CHECK_EQUAL(getScore("ABAC", {}).getWrittenCount(), 4);
+
+	// The number is written from three times. The rests are together
+	CHECK_EQUAL(getHands(getScore("--AAAAB", {})), BEGIN+"\\oneVoice R4*8 \\voiceOne | \\repeat volta 4 { "+A+"} \\textEndMark \\markup \\bold \"\xC3\x97""4\" "+B.substr(0, B.size()-1));
+
+	// Two endings
+	const SongScore endings = getScore("ABABACABABAC", {});
+	CHECK_EQUAL(endings.getBarCount(), 12);
+	CHECK_EQUAL(getHands(getScore("AABCAABBAABC", {})), BEGIN.substr(0, 0)+"\\repeat volta 3 { "+BEGIN+A+A+B+"\\alternative { \\volta 1,3 { "+C+"} \\volta 2 { "+B+"} } }");
+
+	// The parts of the song are always visible, a repeat never hides one of them
+	const std::string parts = getHands(getScore("AAAAAAAA", {{0, "Intro"}, {4, "Verse 1"}}));
+	CHECK(parts.find("\"1. Intro  2. Verse 1\"")!=std::string::npos || (parts.find("\"Intro\"")!=std::string::npos && parts.find("\"Verse 1\"")!=std::string::npos));
+	CHECK_EQUAL(getScore("AAAAAAAA", {{0, "Intro"}, {3, "Verse 1"}}).getWrittenCount(), 2);
+
+	// Verse and chorus come back after a bridge
+	const SongScore coda = getScore("FABCDEABCDFFEABCDEABCDCF", {{0, "Intro"}, {1, "Verse 1"}, {10, "Bridge"}, {13, "Verse 2"}, {22, "Outro"}});
+	const std::string text = getHands(coda);
+	CHECK(text.find("\\repeat segno 2 {")!=std::string::npos);
+	CHECK(text.find("\"Verse 1 / Verse 2\"")!=std::string::npos);
+	CHECK(text.find("\\volta 2 \\volta #'() { \\section }")!=std::string::npos);
+	CHECK(text.find("\"Outro\"")>text.find("\\volta 2 \\volta"));
+	CHECK(text.find("\\bold \"Coda\"")<text.find("\"Outro\""));
+	CHECK(coda.getWrittenCount()<=15);
+
+	// Another tempo is another bar, but the small changes are not written
+	const SongScore tempos = getScore("AAAAAAAA", {}, "  768 = B 121000\n  3072 = B 180000\n");
+	CHECK_EQUAL(getHands(tempos), "\\repeat volta 4 { \\time 4/4 \\tempo 4 = 121 "+A+"} \\textEndMark \\markup \\bold \"\xC3\x97""4\" \\repeat volta 4 { \\tempo 4 = 180 "+A+"} \\textEndMark \\markup \\bold \"\xC3\x97""4\"");
+	CHECK(!tempos.hasRepeatsInReturn());
+
+	// A part which begins with an ending keeps its name, in its own ending
+	const std::string named = getHands(getScore("ABCDEEABCDFF", {{0, "Verse 1"}, {4, "Pre 1"}, {6, "Verse 2"}, {10, "Pre 2"}}));
+	CHECK(named.find("\\volta 1 { \\break \\textMark \\markup \\bold \"Pre 1\"")!=std::string::npos);
+	CHECK(named.find("\\volta 2 { \\break \\textMark \\markup \\bold \"Pre 2\"")!=std::string::npos);
+
+	// The tempo of the first bar comes back after an ending with another one, and after the D.S.
+	const std::string ending = getHands(getScore("CABCDEABCDF", {}, "  3840 = B 160000\n  4608 = B 120000\n"));
+	CHECK(ending.find("\\repeat volta 2 { \\tempo 4 = 120 "+A)!=std::string::npos);
+	const std::string segno = getHands(getScore("FABCDEABCDFFEABCDEABCDCF", {{0, "Intro"}, {1, "Verse 1"}, {10, "Bridge"}, {13, "Verse 2"}, {22, "Outro"}}, "  9216 = B 160000\n  9984 = B 120000\n"));
+	const size_t segnoBegin = segno.find("\\repeat segno 2 {");
+	CHECK(segnoBegin!=std::string::npos);
+	CHECK(segno.find("\\tempo 4 = 120 "+A, segnoBegin)<segno.find("|", segnoBegin));
+
+	// No repeat for the rests: each part keeps its name
+	const std::string rests = getHands(getScore("A---B", {{0, "Intro"}, {1, "One"}, {2, "Two"}, {3, "Three"}}));
+	CHECK(rests.find("volta")==std::string::npos);
+	for (const char* szName : {"\"One\"", "\"Two\"", "\"Three\""})
+	{
+		CHECK(rests.find(szName)!=std::string::npos);
+	}
+}
+
+TEST(song, "cover, year and charter of a song")
+{
+	const QTemporaryDir dir;
+	const auto write = [&](const QString& name, const QByteArray& data)
+	{
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(data);
+	};
+	CHECK(SongInfo::read("").year.isEmpty());
+	SongInfo info = SongInfo::read(dir.path());
+	CHECK(info.year.isEmpty() && info.charter.isEmpty() && info.cover.isNull());
+
+	write("notes.chart", "[Song]\n{\n  Year = \", 1998\"\n  Charter = \"Somebody\"\n}\n[Events]\n{\n  0 = E \"Year = 1000\"\n}\n");
+	info = SongInfo::read(dir.path());
+	CHECK_EQUAL(info.year.toStdString(), std::string("1998"));
+	CHECK_EQUAL(info.charter.toStdString(), std::string("Somebody"));
+	write("song.ini", "[song]\nyear = 2006\ncharter = <color=#ff0000>Red</color> <b>Drummer</b>\nfrets = Old\n");
+	info = SongInfo::read(dir.path());
+	CHECK_EQUAL(info.year.toStdString(), std::string("2006"));
+	CHECK_EQUAL(info.charter.toStdString(), std::string("Red Drummer"));
+	write("song.ini", "[song]\nyear = 2006\nfrets = Old\n");
+	CHECK_EQUAL(SongInfo::read(dir.path()).charter.toStdString(), std::string("Old"));
+
+	// Most of the covers are JPEG files: Qt must be compiled with them
+	CHECK(QImageReader::supportedImageFormats().contains("jpeg"));
+	QImage image(600, 300, QImage::Format_RGB32);
+	image.fill(QColor(200, 30, 30));
+	CHECK(image.save(dir.filePath("album.jpg"), "JPG"));
+	info = SongInfo::read(dir.path());
+	CHECK(info.cover.size()==QSize(512, 256));
+	CHECK(std::abs(info.cover.pixelColor(100, 100).red()-200)<6);
+	write("album.jpg", "nothing");
+	CHECK(SongInfo::read(dir.path()).cover.isNull());
+
+	// Image of the Xbox: 8 x 4 pixels, a red block and a block with four colors in each line
+	const auto toBytes = [](std::initializer_list<int> values)
+	{
+		QByteArray bytes;
+		for (int value : values)
+		{
+			bytes += char(value);
+		}
+		return bytes;
+	};
+	const QByteArray red = toBytes({0xF8, 0, 0, 0, 0, 0, 0, 0});
+	const QByteArray mixed = toBytes({0xF8, 0, 0, 0x1F, 0xE4, 0xE4, 0xE4, 0x55});
+	const QByteArray alpha(8, '\xFF');
+	QByteArray header = toBytes({1, 4, 8, 0, 0, 0, 0, 8, 0, 4, 0});
+	header += QByteArray(32-header.size(), 0);
+	QImage cover = SongInfo::readXboxImage(header+red+mixed);
+	CHECK(cover.size()==QSize(8, 4));
+	CHECK(cover.pixelColor(3, 3)==QColor(255, 0, 0));
+	CHECK(cover.pixelColor(4, 0)==QColor(255, 0, 0) && cover.pixelColor(5, 0)==QColor(0, 0, 255));
+	CHECK(cover.pixelColor(6, 0)==QColor(170, 0, 85) && cover.pixelColor(7, 0)==QColor(85, 0, 170));
+	CHECK(cover.pixelColor(4, 2)==QColor(0, 0, 255)); // The bytes of two lines are exchanged
+	header[1] = 8;
+	header[2] = 0x18;
+	CHECK(SongInfo::readXboxImage(header+alpha+red+alpha+mixed)==cover);
+	CHECK(SongInfo::readXboxImage(header+alpha+red+alpha).isNull());
+	CHECK(SongInfo::readXboxImage(QByteArray()).isNull());
+
+	// In a package with two songs
+	header[1] = 4;
+	header[2] = 8;
+	PackageWriter writer(true, 0);
+	writer.add("songs", "", -1);
+	writer.add("a", "", 0);
+	writer.add("b", "", 0);
+	writer.add("gen", "", 2);
+	writer.add("songs.dta", "; list\n(one (song (name \"songs/a/a\")) (year_released 1970) (author \"Wrong\"))\n('two' ('name' \"It's (mine)\") ('song' ('name' \"songs/b/b\") (tracks (drum (0 1))))\n('year_released' 1991) ; comment )\n(author \"Me, You\"))", 0);
+	writer.add("a.mid", "MThd1", 1);
+	writer.add("b.mid", "MThd2", 2);
+	writer.add("b_keep.png_xbox", header+red+mixed, 3);
+	writer.save(dir.filePath("My pack_rb3con"));
+	info = SongInfo::read(dir.filePath("My pack_rb3con")+"/songs/b/b.mid");
+	CHECK_EQUAL(info.year.toStdString(), std::string("1991"));
+	CHECK_EQUAL(info.charter.toStdString(), std::string("Me, You"));
+	CHECK(info.cover==cover);
+	info = SongInfo::read(dir.filePath("My pack_rb3con"));
+	CHECK_EQUAL(info.charter.toStdString(), std::string("Wrong"));
+	CHECK(info.cover.isNull());
 }

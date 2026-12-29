@@ -114,6 +114,14 @@ public:
 		int getNoteCount() const;
 	};
 
+	struct Measure
+	{
+		quint32	start = 0;		///< In ticks
+		quint32	end = 0;
+		int		beatCount = 4;
+		int		beatUnit = 4;
+	};
+
 	struct Section
 	{
 		double	time;		///< In s
@@ -131,6 +139,9 @@ public:
 	/// Same checksum as in the scores and in the replays of YARG, empty if the file can not be read
 	static QByteArray computeChecksum(const QString& path);
 
+	/// Text of a file: the old ones are not in UTF-8
+	static QString decode(const QByteArray& data);
+
 	/// notes.mid, notes.midi or notes.chart, empty if the folder is not a song
 	static QString findNotes(const QString& path);
 
@@ -146,6 +157,18 @@ public:
 
 	/// Number of the measure from 0, with decimals
 	double getMeasure(double time) const;
+
+	/// @param index From 0. @return The nearest usual time signature if the measure is cut: it is not always the exact length
+	Measure getMeasureAt(int index) const;
+
+	/// In s
+	double toTime(quint32 tick) const;
+
+	/// Quarter notes per minute
+	double getTempo(quint32 tick) const;
+
+	/// Ticks in a quarter note
+	int getResolution() const {return _resolution;}
 
 	/// As in YARG: position in a measure, rounded: it decides when the star power ends
 	quint32 getMeasureTick(double time) const;
@@ -204,6 +227,8 @@ private:
 		quint32	measureTick;
 		quint32	ticksPerMeasure;
 		bool	bShort;			///< Only one measure, cut by the next signature
+		int		beatCount;
+		int		beatUnit;
 	};
 
 	class Midi;
@@ -215,7 +240,6 @@ private:
 	void addEvent(quint32 tick, const QString& text);	///< Sections and endings
 	void finish();
 
-	double toTime(quint32 tick) const;
 	quint32 toMeasureTick(quint32 tick) const;
 
 	int								_resolution = 480;

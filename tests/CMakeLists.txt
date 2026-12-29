@@ -50,6 +50,7 @@ function(eprodrums_add_program NAME)
         unofficial::sqlite3::sqlite3
         eProDrumsAudio
     )
+    eprodrums_copy_jpeg(${NAME})
 endfunction()
 
 eprodrums_add_program(eProDrumsTests
