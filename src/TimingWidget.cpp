@@ -282,7 +282,7 @@ void TimingWidget::onSong()
  */
 void TimingWidget::scheduleUpdate()
 {
-	if (isVisible() && !_pTimer->isActive())
+	if (isVisible() && !window()->isMinimized() && !_pTimer->isActive()) // Nothing is displayed in a minimized window: showEvent() updates the result
 	{
 		_pTimer->start();
 	}

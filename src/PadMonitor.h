@@ -35,7 +35,8 @@ class QTimer;
  * small flash. A hit at 127 shows a red bar at the top of the pad for a
  * moment, as the light of a mixing desk when the sound is too loud: the hit may have been stronger than what midi can tell.
  *
- * The midi messages are read in the same thread: only the pads whose gauge moves are drawn again.
+ * The midi messages are read in the same thread: only the pads whose gauge moves are drawn again, and nothing is done while the
+ * pads are hidden or the window is minimized.
  */
 class PadMonitor : public QWidget
 {
@@ -90,6 +91,8 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent* pEvent) override;
+	void showEvent(QShowEvent* pEvent) override;
+	void hideEvent(QHideEvent* pEvent) override;
 
 private:
 	QRectF getRect(int cell) const;

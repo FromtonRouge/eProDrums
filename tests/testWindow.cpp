@@ -893,6 +893,57 @@ TEST(window, "layout and top bar")
 	CHECK(!pSlots->visibleRegion().isEmpty());
 }
 
+TEST(window, "the timing is not computed while the window is minimized")
+{
+	WindowBench bench;
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetTiming")->raise();
+	bench.wait(50);
+	TimingWidget* pTiming = bench.pWindow->findChild<TimingWidget*>();
+	const QTimer* pTimer = pTiming->findChild<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
+	CHECK(pTiming->isVisible());
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(20);
+	CHECK(pTimer->isActive());
+	pTiming->updateReport();
+	CHECK(!pTimer->isActive());
+
+	// The midi messages are read in the same thread: the hits are kept, and the result is updated when the window comes back
+	bench.pWindow->showMinimized();
+	bench.wait(50);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(20);
+	CHECK(bench.pWindow->isMinimized() && !pTimer->isActive());
+	bench.pWindow->showNormal();
+	bench.wait(50);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	bench.wait(20);
+	CHECK(pTimer->isActive());
+}
+
+#ifdef _WIN32
+TEST(window, "Windows keeps the timers exact when the window is minimized or behind a game")
+{
+	// Since Windows 11 the drum kit would be read every 15 ms instead of every millisecond: the engine asks for exact timers
+	const ULONG TIMERS = 0x4; // PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+	PROCESS_POWER_THROTTLING_STATE state = {};
+	state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	state.ControlMask = TIMERS;
+	state.StateMask = TIMERS;
+	if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state)))
+	{
+		return; // Before Windows 11
+	}
+	WindowBench bench;
+	state = {};
+	state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	if (GetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state)))
+	{
+		CHECK((state.ControlMask & TIMERS) && !(state.StateMask & TIMERS));
+		CHECK((state.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) && !(state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED)); // Not slowed down either
+	}
+}
+#endif
+
 /// The hits are read from the table of the dock
 static QStringList getTimingRows(WindowBench& bench)
 {
@@ -1239,6 +1290,30 @@ TEST(window, "the pads are gauges of the velocity")
 		WindowBench::wait(20);
 	}
 	CHECK(!pads.isClipped(0) && getColor(50, 5)==background);
+
+	// Nothing moves while the pads are not seen: hidden, or in a minimized window. The midi messages are read in the same thread
+	QWidget window;
+	PadMonitor* pShown = new PadMonitor(&window);
+	pShown->setCells(pads.getCells());
+	const QTimer* pTimer = pShown->findChild<QTimer*>();
+	pShown->hit(0, 100, padColor);
+	CHECK(!pTimer->isActive() && pShown->getVelocity(0)==100); // Not shown yet
+	window.show();
+	WindowBench::wait(20);
+	pShown->hit(0, 100, padColor);
+	CHECK(pTimer->isActive());
+	window.showMinimized();
+	WindowBench::wait(50);
+	pShown->hit(0, 100, padColor);
+	CHECK(window.isMinimized() && !pTimer->isActive() && pShown->getVelocity(0)==100); // The last hit is known when the window comes back
+	window.showNormal();
+	WindowBench::wait(20);
+	pShown->hit(0, 100, padColor);
+	CHECK(pTimer->isActive());
+	window.hide();
+	CHECK(!pTimer->isActive());
+	pShown->hit(0, 100, padColor);
+	CHECK(!pTimer->isActive());
 }
 
 TEST(window, "time field")
@@ -5491,6 +5566,41 @@ TEST(window, "the timing at the end of a song")
 	CHECK_EQUAL(getText(), std::string("100 %, 10 of 10 notes"));
 	useAverage();
 	CHECK_EQUAL(pBeats->getOffset(), 20);
+}
+
+TEST(mcp, "a screenshot shows the timing of the hits played while the window is minimized")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	bench.use("show_view", QJsonObject{{"tab", "timing"}});
+	const QLabel* pAverage = window.findChild<QLabel*>("labelTimingAverage");
+	CHECK(pAverage->isVisible() && pAverage->text()=="No result yet");
+
+	// The timing is not computed in a minimized window: the midi messages are read in the same thread
+	window.showMinimized();
+	bench.wait(50);
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("session.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QTextStream stream(&file);
+		stream << "time_ms,status,data1,data2\n";
+		for (int i=0; i<8; ++i)
+		{
+			const int time = 1000+i*500;
+			stream << time << ",253," << (i%4 ? 1 : 0)+(i==0 ? 32 : 0) << ",1\n";
+			stream << time+30 << ",153," << inputNote(Pad::SNARE) << ",100\n";
+		}
+	}
+	CHECK_EQUAL(window.findChild<MidiSession*>()->load(path).toStdString(), std::string());
+	window.findChild<QAction*>("actionReplay_Session")->trigger();
+	CHECK(window.isMinimized() && pAverage->text()=="No result yet");
+
+	// The assistant sees the result, not the one of the moment when the window was minimized
+	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "timing"}})["width"].toInt()>0);
+	CHECK_EQUAL(pAverage->text().toStdString(), "30 ms late");
+	window.showNormal();
 }
 
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")

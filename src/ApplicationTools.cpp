@@ -3561,6 +3561,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 		reply(QJsonObject(), QString("\"%1\" is not visible: see show_view.").arg(part));
 		return;
 	}
+	w._pTimingWidget->updateReport(); // It waits in a minimized window, which is drawn here anyway
 	QImage image = it->second->grab().toImage();
 	if (image.width()>MAX_IMAGE_WIDTH)
 	{

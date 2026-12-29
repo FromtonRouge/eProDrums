@@ -39,7 +39,36 @@
 #include <boost/shared_ptr.hpp>
 #include <boost/format.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+#define PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION 0x4 // Windows 11
+#endif
+#endif
+
 namespace {
+
+/**
+ * Since Windows 11, the timers of an application which is minimized, or hidden by the window of a game, are not exact anymore:
+ * the drum kit would be read every 15 ms instead of every millisecond. Windows is asked to keep them exact, and not to slow the application down.
+ */
+void keepExactTimers()
+{
+#ifdef _WIN32
+	PROCESS_POWER_THROTTLING_STATE state = {};
+	state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED|PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+	state.StateMask = 0; // None of them
+	if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state)))
+	{
+		state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED; // Before Windows 11 the timers are always exact
+		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state));
+	}
+#endif
+}
 
 bool deviceMatches(const PmDeviceInfo* pInfo, const QString& deviceName, bool wantInput)
 {
@@ -150,6 +179,7 @@ MidiEngine::MidiEngine():
 	_previousMeasure(-1)
 {
 	qRegisterMetaType<MidiMessage>();
+	keepExactTimers();
 
 	_pollTimer.setTimerType(Qt::PreciseTimer);
 	_pollTimer.setInterval(1);

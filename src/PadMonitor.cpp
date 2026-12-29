@@ -81,7 +81,7 @@ void PadMonitor::hit(int cell, int velocity, const QColor& color)
 	{
 		rHit.clipTimer.start();
 	}
-	if (isVisible() && !_pTimer->isActive())
+	if (isVisible() && !window()->isMinimized() && !_pTimer->isActive()) // Nothing is drawn in a minimized window
 	{
 		_pTimer->start();
 	}
@@ -114,6 +114,18 @@ bool PadMonitor::isClipped(int cell) const
 int PadMonitor::getVelocity(int cell) const
 {
 	return getLevel(cell)>0 ? _hits[cell].velocity : 0;
+}
+
+void PadMonitor::showEvent(QShowEvent* pEvent)
+{
+	_pTimer->start(); // It stops if no gauge moves
+	QWidget::showEvent(pEvent);
+}
+
+void PadMonitor::hideEvent(QHideEvent* pEvent)
+{
+	_pTimer->stop(); // Also when the window is minimized
+	QWidget::hideEvent(pEvent);
 }
 
 QRectF PadMonitor::getRect(int cell) const
