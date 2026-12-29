@@ -4786,6 +4786,36 @@ TEST(window, "songs, patterns and setlists")
 	CHECK(!pTreeSetlist->isColumnHidden(2));
 	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(2).toStdString(), std::string("7"));
 	rSongs.getHistory().removeSetlist(rSongs.getHistory().getSetlists().back().id);
+
+	// Also when it is the first setlist
+	const std::vector<SongHistory::Setlist> oldSetlists = rSongs.getHistory().getSetlists();
+	for (const SongHistory::Setlist& setlist : oldSetlists)
+	{
+		rSongs.getHistory().removeSetlist(setlist.id);
+	}
+	bench.wait(20);
+	CHECK(rSongs.getHistory().getSetlists().empty());
+	CHECK_EQUAL(pTreeSetlist->topLevelItemCount(), 0);
+	CHECK_EQUAL(pWidget->findChild<QLabel*>("labelSetlist")->text().toStdString(), std::string("No setlist yet"));
+	CHECK(pWidget->findChild<QComboBox*>("comboSetlist")->currentText().isEmpty());
+	CHECK(!pWidget->findChild<QComboBox*>("comboSetlist")->isEnabled());
+	for (QAction* pAction : pWidget->findChild<QMenu*>("menuTechniques")->actions())
+	{
+		if (pAction->text()=="Fills")
+		{
+			pAction->trigger();
+		}
+	}
+	bench.wait(20);
+	CHECK_EQUAL(int(rSongs.getHistory().getSetlists().size()), 1);
+	CHECK_EQUAL(pWidget->findChild<QComboBox*>("comboSetlist")->currentText().toStdString(), std::string("Fills"));
+	CHECK_EQUAL(pTreeSetlist->topLevelItemCount(), 1);
+	CHECK(pWidget->findChild<QTabWidget*>("tabSongs")->currentIndex()==1);
+	rSongs.getHistory().removeSetlist(rSongs.getHistory().getSetlists().back().id);
+	for (const SongHistory::Setlist& setlist : oldSetlists)
+	{
+		rSongs.getHistory().setSetlist(setlist);
+	}
 	pWidget->showSetlist(QString());
 	bench.wait(20);
 
