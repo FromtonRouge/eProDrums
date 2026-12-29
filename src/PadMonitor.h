@@ -30,7 +30,12 @@
 class QTimer;
 
 /**
- * Row of pads: a pad lights up when it is hit, with the velocity of the hit.
+ * Row of pads: each one is a gauge of the velocity, whose bottom is 0 and whose top is 127. A hit fills it up to its velocity, then
+ * the gauge goes down. Another hit puts it at once at its own velocity. The gauge is lighter for a short moment at each hit, as a
+ * small flash. A hit at 127 shows a red bar at the top of the pad for a
+ * moment, as the light of a mixing desk when the sound is too loud: the hit may have been stronger than what midi can tell.
+ *
+ * The midi messages are read in the same thread: only the pads whose gauge moves are drawn again.
  */
 class PadMonitor : public QWidget
 {
@@ -52,21 +57,42 @@ public:
 	void setCells(const Cells& cells);
 	const Cells& getCells() const {return _cells;}
 
-	/// @param color Color of the hit, it can be different from the color of the pad
+	/// @param color Color of the hit: the gauge is almost of this color. It is the one of the pad, except for the notes which have their own (open hi-hat, pedal)
 	void hit(int cell, int velocity, const QColor& color);
 
-	/// @return Velocity displayed on this pad, 0 if it is off
+	/// @return Velocity of the last hit of this pad, 0 when its gauge is empty
 	int getVelocity(int cell) const;
+
+	/// @return Height of the gauge of this pad now, from 0 to 127
+	float getLevel(int cell) const;
+
+	/**
+	 * The gauge stays a moment at the velocity of the hit, then it goes down at the same speed for all the hits.
+	 * @param elapsed Time since the hit, in ms
+	 * @return Height of the gauge, from 0 to 127
+	 */
+	static float getLevel(int velocity, qint64 elapsed);
+
+	/**
+	 * Small flash of a hit: the gauge is lighter, and comes back fast to its color.
+	 * @param elapsed Time since the hit, in ms
+	 * @return From 1 (at the hit) to 0
+	 */
+	static float getFlash(qint64 elapsed);
+
+	/// @return true while the red bar of a hit at 127 is displayed on this pad
+	bool isClipped(int cell) const;
+
+	static const int CLIP_DURATION = 1000; ///< In ms, longer than the gauge: it is seen after a fast roll
 
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 
 protected:
-	void paintEvent(QPaintEvent*) override;
+	void paintEvent(QPaintEvent* pEvent) override;
 
 private:
-	/// Light of a pad, from 1 (just hit) to 0
-	float getLight(int cell) const;
+	QRectF getRect(int cell) const;
 	void onTimeout();
 
 private:
@@ -75,6 +101,7 @@ private:
 		int				velocity;
 		QColor			color;
 		QElapsedTimer	timer;
+		QElapsedTimer	clipTimer;	///< Since the last hit at 127, not valid if its bar is not displayed
 	};
 
 	Cells				_cells;

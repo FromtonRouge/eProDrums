@@ -1153,6 +1153,94 @@ TEST(window, "the last slot is selected at the next start")
 	CHECK_EQUAL(Settings().getLastSelectedSlotIndex(), 0);
 }
 
+TEST(window, "the pads are gauges of the velocity")
+{
+	// The gauge stays a moment at the velocity, then goes down at the same speed for all the hits
+	CHECK_EQUAL(PadMonitor::getLevel(100, 0), 100.f);
+	CHECK_EQUAL(PadMonitor::getLevel(100, 80), 100.f);
+	CHECK_EQUAL(PadMonitor::getLevel(100, 280), 36.5f);
+	CHECK_EQUAL(PadMonitor::getLevel(127, 280), 63.5f);
+	CHECK_EQUAL(PadMonitor::getLevel(100, 400), 0.f);
+	CHECK(PadMonitor::getLevel(127, 470)>0 && PadMonitor::getLevel(127, 480)==0);
+	CHECK(PadMonitor::getLevel(20, 140)>0 && PadMonitor::getLevel(20, 145)==0);
+	CHECK_EQUAL(PadMonitor::getLevel(200, 0), 127.f); // Never over the top
+	CHECK_EQUAL(PadMonitor::getLevel(0, 0), 0.f);
+
+	// The small flash of a hit is short
+	CHECK_EQUAL(PadMonitor::getFlash(0), 1.f);
+	CHECK_EQUAL(PadMonitor::getFlash(60), 0.5f);
+	CHECK_EQUAL(PadMonitor::getFlash(120), 0.f);
+	CHECK_EQUAL(PadMonitor::getFlash(5000), 0.f);
+
+	PadMonitor pads;
+	pads.setCells({PadMonitor::Cell{"Snare", QColor(200, 0, 0)}, PadMonitor::Cell{"Tom", QColor(0, 0, 200)}});
+	const auto isNear = [](const QColor& color, const QColor& other, int difference)
+	{
+		return std::abs(color.red()-other.red())<=difference && std::abs(color.green()-other.green())<=difference && std::abs(color.blue()-other.blue())<=difference;
+	};
+	pads.resize(200, 60);
+	const QColor background = pads.palette().color(QPalette::Base);
+	const QColor padColor(200, 0, 0);
+	const QColor clipColor(235, 40, 40);
+	const auto getColor = [&pads](int x, int y)
+	{
+		QImage image(pads.size(), QImage::Format_ARGB32_Premultiplied);
+		image.fill(Qt::magenta);
+		pads.render(&image);
+		return image.pixelColor(x, y);
+	};
+	CHECK(getColor(50, 10)==background && getColor(50, 44)==background);
+	CHECK_EQUAL(pads.getLevel(0), 0.f);
+
+	// A hit fills its pad from the bottom up to its velocity: the half of the height here. The top is 127
+	pads.hit(0, 64, padColor);
+	CHECK_EQUAL(pads.getVelocity(0), 64);
+	CHECK(pads.getLevel(0)>0 && pads.getLevel(0)<=64);
+	CHECK(getColor(6, 24)==background); // Beside the texts
+	const QColor flashColor = getColor(6, 34);
+	CHECK(flashColor!=background && flashColor.red()>flashColor.green()+40); // Lighter at the hit: a small flash
+	CHECK(getColor(50, 54)==padColor); // Its line stays under the gauge
+
+	// After the flash, almost the color of the pad
+	pads.hit(0, 100, padColor);
+	WindowBench::wait(130);
+	const QColor gaugeColor = getColor(6, 48);
+	CHECK(gaugeColor!=background && isNear(gaugeColor, padColor, 45) && !isNear(gaugeColor, background, 100));
+	CHECK(flashColor.lightness()>gaugeColor.lightness() && flashColor.green()>gaugeColor.green());
+	CHECK(getColor(150, 44)==background && pads.getVelocity(1)==0); // Not the other pad
+
+	// Another hit puts the gauge at once at its own velocity: lower, or higher
+	pads.hit(0, 30, padColor);
+	CHECK(pads.getVelocity(0)==30 && pads.getLevel(0)<=30);
+	CHECK(!pads.isClipped(0) && getColor(50, 5)==background); // No red bar under 127
+	pads.hit(0, 126, padColor);
+	CHECK(!pads.isClipped(0) && getColor(50, 5)!=clipColor);
+	pads.hit(0, 127, QColor(0, 0, 200)); // A note with its own color, as the open hi-hat
+	CHECK(pads.getVelocity(0)==127 && pads.getLevel(0)>100);
+	const QColor ownColor = getColor(6, 24);
+	CHECK(ownColor.blue()>ownColor.red()+50 && ownColor.blue()>ownColor.green()+50);
+
+	// 127 is the top: a red bar at the top of the pad, as when the sound is too loud on a mixing desk. A line separates it from the gauge
+	CHECK(pads.isClipped(0) && !pads.isClipped(1));
+	CHECK(getColor(50, 5)==clipColor && getColor(50, 7)==background && getColor(150, 5)==background);
+	pads.hit(0, 50, padColor); // It stays with a softer hit, and after the gauge
+	CHECK(pads.isClipped(0) && getColor(50, 5)==clipColor && pads.getVelocity(0)==50);
+
+	// Then it goes down to the bottom
+	const float level = pads.getLevel(0);
+	for (int i=0; i<100 && pads.getLevel(0)>0; ++i)
+	{
+		WindowBench::wait(20);
+	}
+	CHECK(level>0 && pads.getLevel(0)==0 && pads.getVelocity(0)==0);
+	CHECK(getColor(6, 34)==background && getColor(6, 24)==background);
+	for (int i=0; i<200 && pads.isClipped(0); ++i)
+	{
+		WindowBench::wait(20);
+	}
+	CHECK(!pads.isClipped(0) && getColor(50, 5)==background);
+}
+
 TEST(window, "time field")
 {
 	TimeSpinBox field;
