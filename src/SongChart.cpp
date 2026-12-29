@@ -368,6 +368,11 @@ private:
 				{
 					_rChart.addSignature(quint32(tick), static_cast<unsigned char>(data[0]), 1<<std::min(static_cast<unsigned char>(data[1])&0xFF, 10));
 				}
+				else if (type>=0x01 && type<=0x07 && bElite)
+				{
+					// As in YARG: for the notes which end after it, in all the difficulties
+					_bStrictHat = _bStrictHat || withoutBrackets(SongChart::decode(data))=="STRICT_HAT_PEDAL_STATE";
+				}
 				else if (type>=0x01 && type<=0x07 && (bDrums || name=="EVENTS"))
 				{
 					const QString text = SongChart::decode(data);
@@ -411,7 +416,7 @@ private:
 				}
 				else if (it!=notes.end() && bElite)
 				{
-					addEliteNote(pitch, it->second.first, quint32(tick), it->second.second);
+					addEliteNote(pitch, it->second.first, quint32(tick), it->second.second, status&0x0F);
 					notes.erase(it);
 				}
 				else if (it!=notes.end())
@@ -506,8 +511,8 @@ private:
 		}
 	}
 
-	/// Track of the Elite Drums, as in YARG: 24 notes for each difficulty, from the pedal of the hi-hat. The force of the hits is always written
-	void addEliteNote(int pitch, quint32 tick, quint32 end, int velocity)
+	/// Track of the Elite Drums, as in YARG: 24 notes for each difficulty, from the pedal of the hi-hat. The force of the hits is always written. @param channel From 0
+	void addEliteNote(int pitch, quint32 tick, quint32 end, int velocity, int channel)
 	{
 		const int GROUP = 24;
 		const int PADS[] = {ELITE_HAT_PEDAL, ELITE_KICK, ELITE_KICK, ELITE_SNARE, ELITE_HI_HAT, ELITE_LEFT_CRASH, ELITE_TOM_1, ELITE_TOM_2, ELITE_TOM_3, ELITE_RIDE, ELITE_RIGHT_CRASH}; // The second one is the second pedal
@@ -520,17 +525,24 @@ private:
 		const int FILL = 120;
 		const int ACCENT = 127;
 		const int GHOST = 1;
+		const int FLAT_FLAM_CHANNEL = 1;
+		const int FIRST_COLOR_CHANNEL = 10; // Red, then yellow, blue and green
 		if (pitch<GROUP*DIFFICULTY_COUNT)
 		{
 			EliteTrack& rTrack = _rChart._elite[pitch/GROUP];
 			const int index = pitch%GROUP;
 			if (index<int(std::size(PADS)))
 			{
-				rTrack.notes.push_back({tick, end, PADS[index], index==SECOND_PEDAL, velocity==ACCENT, velocity==GHOST});
+				// The author chooses the color of a note for the four lanes: never for the bass drum, and red only for a drum
+				const int pad = PADS[index];
+				const bool bDrum = pad==ELITE_SNARE || pad==ELITE_TOM_1 || pad==ELITE_TOM_2 || pad==ELITE_TOM_3;
+				const int color = channel-FIRST_COLOR_CHANNEL;
+				const bool bColor = pad!=ELITE_KICK && color>=(bDrum ? 0 : 1) && color<=3;
+				rTrack.notes.push_back({tick, end, pad, index==SECOND_PEDAL, velocity==ACCENT, velocity==GHOST, bColor ? color : -1, _bStrictHat});
 			}
 			else if (index==FLAM || index==ANY_HI_HAT || index==DISCO)
 			{
-				(index==FLAM ? rTrack.flams : index==ANY_HI_HAT ? rTrack.anyHiHat : rTrack.disco).push_back({tick, end});
+				(index==FLAM ? (channel==FLAT_FLAM_CHANNEL ? rTrack.flatFlams : rTrack.flams) : index==ANY_HI_HAT ? rTrack.anyHiHat : rTrack.disco).push_back({tick, end});
 			}
 		}
 		else if (pitch>=FIRST_LANE && pitch<FIRST_LANE+int(std::size(LANES)) && LANES[pitch-FIRST_LANE]>=0)
@@ -547,6 +559,7 @@ private:
 	const QByteArray&	_data;
 	bool				_bGreen = false;
 	bool				_bElite = false;	///< The track of the Elite Drums is found
+	bool				_bStrictHat = false;	///< Its author keeps the pedal of the hi-hat under a note of the hi-hat
 };
 
 /**
@@ -1360,10 +1373,24 @@ SongChart::Track SongChart::getEliteTrack(int difficulty, bool bKicks) const
 		}
 	}
 
+	// As in YARG: under a note of the hi-hat which is open or closed, the pedal has nothing to play, unless the author asks for it
+	std::set<quint32> hiHatTicks;
+	for (const EliteNote& note : raw.notes)
+	{
+		if (note.pad==ELITE_HI_HAT && countMarks(raw.anyHiHat, note.tick)==0)
+		{
+			hiHatTicks.insert(note.tick);
+		}
+	}
+
 	for (const EliteNote& rawNote : raw.notes)
 	{
 		const bool bPedal = rawNote.pad==ELITE_HAT_PEDAL;
 		if ((rawNote.bPlus && difficulty!=EXPERT_PLUS) || (bPedal && rawNote.bGhost) || (!bKicks && rawNote.pad==ELITE_KICK))
+		{
+			continue;
+		}
+		if (bPedal && !rawNote.bStrict && hiHatTicks.count(rawNote.tick)>0)
 		{
 			continue;
 		}
@@ -1376,9 +1403,20 @@ SongChart::Track SongChart::getEliteTrack(int difficulty, bool bKicks) const
 			track.chords.push_back(chord);
 		}
 		Chord& rChord = track.chords.back();
-		if (std::any_of(rChord.notes.begin(), rChord.notes.end(), [&rawNote](const Note& note) {return note.pad==rawNote.pad;}))
+		const auto same = std::find_if(rChord.notes.begin(), rChord.notes.end(), [&rawNote](const Note& note) {return note.pad==rawNote.pad;});
+		if (same!=rChord.notes.end())
 		{
-			continue; // The two pedals of the bass drum at the same time: one note
+			// The two pedals of the bass drum at the same time: one note which is a flam, with the force of the first pedal
+			if (rawNote.pad==ELITE_KICK)
+			{
+				same->bFlam = true;
+				if (!rawNote.bPlus)
+				{
+					same->bAccent = rawNote.bAccent;
+					same->bGhost = rawNote.bGhost;
+				}
+			}
+			continue;
 		}
 		Note note;
 		note.pad = rawNote.pad;
@@ -1396,7 +1434,10 @@ SongChart::Track SongChart::getEliteTrack(int difficulty, bool bKicks) const
 			note.bAnyHiHat = countMarks(raw.anyHiHat, rawNote.tick)>0;
 			note.bOpen = !note.bAnyHiHat && std::none_of(closed.begin(), closed.end(), [&rawNote](const Hints::Part& part) {return rawNote.tick>=part.start && rawNote.tick<part.end;});
 		}
-		note.bFlam = !bPedal && rawNote.pad!=ELITE_KICK && countMarks(raw.flams, rawNote.tick)%2==1; // A second mark removes the flam
+		const bool bHand = !bPedal && rawNote.pad!=ELITE_KICK;
+		note.bFlam = bHand && countMarks(raw.flams, rawNote.tick)%2==1; // A second mark removes the flam
+		note.bFlatFlam = bHand && !note.bFlam && countMarks(raw.flatFlams, rawNote.tick)%2==1;
+		note.forcedColor = rawNote.forcedColor;
 		rChord.notes.push_back(note);
 	}
 
@@ -1423,6 +1464,7 @@ SongChart::Track SongChart::getEliteTrack(int difficulty, bool bKicks) const
 		{
 			(bKick ? pNote->bKickLane : pNote->bTremolo) = true;
 			pNote->bFlam = false;
+			pNote->bFlatFlam = false;
 		}
 		(bKick ? notes.front()->bKickLaneStart : notes.front()->bLaneStart) = true;
 		(bKick ? notes.back()->bKickLaneEnd : notes.back()->bLaneEnd) = true;
@@ -1447,28 +1489,98 @@ SongChart::Track SongChart::getScoreTrack(Mode mode, int difficulty, bool bKicks
 
 SongChart::Track SongChart::toPro(const Track& elite)
 {
-	const int PADS[] = {KICK, RED, YELLOW_CYMBAL, GREEN_CYMBAL, YELLOW, BLUE, GREEN, BLUE_CYMBAL, GREEN_CYMBAL};
+	// Colors: 0 for red to 3 for green. As in YARG
+	const int RED_COLOR = 0;
+	const int YELLOW_COLOR = 1;
+	const int BLUE_COLOR = 2;
+	const int GREEN_COLOR = 3;
+	const int COLORS[] = {-1, RED_COLOR, YELLOW_COLOR, BLUE_COLOR, YELLOW_COLOR, BLUE_COLOR, GREEN_COLOR, BLUE_COLOR, GREEN_COLOR, -1};
+	struct Gem
+	{
+		Note	note;
+		int		elitePad;
+		int		color;
+		bool	bCymbal;
+	};
+	const auto getOrder = [](int pad) {return pad==ELITE_HAT_PEDAL ? -1 : pad;}; // The pedal of the hi-hat is the first one in YARG
+	const auto clear = [](Note& rNote)
+	{
+		rNote.bFlam = false;
+		rNote.bFlatFlam = false;
+		rNote.bOpen = false;
+		rNote.bAnyHiHat = false;
+		rNote.forcedColor = -1;
+	};
+
 	Track track = elite;
 	track.bElite = false;
 	for (Chord& rChord : track.chords)
 	{
-		const bool bRightCrash = std::any_of(rChord.notes.begin(), rChord.notes.end(), [](const Note& note) {return note.pad==ELITE_RIGHT_CRASH;});
+		std::vector<Note> sorted = rChord.notes;
+		std::stable_sort(sorted.begin(), sorted.end(), [&getOrder](const Note& a, const Note& b) {return getOrder(a.pad)<getOrder(b.pad);});
 		std::vector<Note> notes;
-		for (Note note : rChord.notes)
+		std::vector<Gem> gems; // The two hands
+		for (Note note : sorted)
 		{
-			if (note.pad<0 || note.pad>=int(std::size(PADS)))
+			if (note.pad<0 || note.pad>=int(std::size(COLORS)))
 			{
-				continue; // The pedal of the hi-hat is not played
+				continue;
 			}
-			note.pad = note.pad==ELITE_LEFT_CRASH && bRightCrash ? int(YELLOW_CYMBAL) : PADS[note.pad]; // The two crashes together are on two pads
-			note.bFlam = false;
-			note.bOpen = false;
-			note.bAnyHiHat = false;
-			if (std::none_of(notes.begin(), notes.end(), [&note](const Note& other) {return other.pad==note.pad;}))
+			const int pad = note.pad;
+			if (pad==ELITE_KICK)
 			{
-				notes.push_back(note);
+				if (notes.empty())
+				{
+					// The bass drum of the usual kits does not send the force of the hits
+					clear(note);
+					note.pad = KICK;
+					note.bAccent = false;
+					note.bGhost = false;
+					notes.push_back(note);
+				}
+				continue;
+			}
+			const int color = note.forcedColor>=0 ? note.forcedColor : COLORS[pad];
+			if (color<0 || gems.size()>=2)
+			{
+				continue; // The pedal of the hi-hat is not played, unless the author gives it a color: it is a cymbal then
+			}
+			const bool bCymbal = pad==ELITE_HI_HAT || pad==ELITE_LEFT_CRASH || pad==ELITE_RIDE || pad==ELITE_RIGHT_CRASH || pad==ELITE_HAT_PEDAL;
+			gems.push_back({note, pad, color, bCymbal});
+		}
+
+		if (gems.size()==2)
+		{
+			Gem& rLeft = gems[0];
+			Gem& rRight = gems[1];
+			if (rLeft.color!=rRight.color)
+			{
+				// The two crashes together are on the yellow and green cymbals
+				if (rLeft.note.forcedColor<0 && rRight.note.forcedColor<0 && rLeft.elitePad==ELITE_LEFT_CRASH && rRight.elitePad==ELITE_RIGHT_CRASH)
+				{
+					rLeft.color = YELLOW_COLOR;
+				}
+			}
+			else if (rLeft.bCymbal==rRight.bCymbal)
+			{
+				// Two drums or two cymbals of the same color: the one which is on the left in the Elite Drums stays on the left
+				const int color = rLeft.color;
+				rLeft.color = color==GREEN_COLOR ? int(BLUE_COLOR) : color;
+				rRight.color = color==GREEN_COLOR ? int(GREEN_COLOR) : color+1;
+			}
+			else if (rLeft.color>RED_COLOR)
+			{
+				// A drum and a cymbal of the same color: the drum goes to the left
+				(rLeft.bCymbal ? rRight : rLeft).color -= 1;
 			}
 		}
+		for (Gem& rGem : gems)
+		{
+			clear(rGem.note);
+			rGem.note.pad = rGem.bCymbal && rGem.color>RED_COLOR ? YELLOW_CYMBAL+rGem.color-YELLOW_COLOR : RED+rGem.color;
+			notes.push_back(rGem.note);
+		}
+		std::stable_sort(notes.begin(), notes.end(), [](const Note& a, const Note& b) {return a.pad<b.pad;});
 		rChord.notes = notes;
 	}
 	track.chords.erase(std::remove_if(track.chords.begin(), track.chords.end(), [](const Chord& chord) {return chord.notes.empty();}), track.chords.end());

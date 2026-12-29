@@ -249,13 +249,8 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 						missedPads.push_back(other.second);
 					}
 				}
-				const bool bHiHat = track.bElite && std::any_of(chord.notes.begin(), chord.notes.end(), [](const SongChart::Note& note) {return note.pad==SongChart::ELITE_HI_HAT;});
 				for (const SongChart::Note& note : chord.notes)
 				{
-					if (track.bElite && note.pad==SongChart::ELITE_HAT_PEDAL && bHiHat && !note.bOpen)
-					{
-						continue; // The foot closes the hi-hat under the stick: the closed note says it
-					}
 					const bool bMissed = track.bElite ? isEliteMissed(chord, note, missedPads) : std::any_of(missedPads.begin(), missedPads.end(), [&](int pad)
 					{
 						return toPlain(pad, track.bFiveLanes)==toPlain(note.pad, track.bFiveLanes);
@@ -265,7 +260,7 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 					Hit& rHit = bFoot ? foot : hand;
 					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && !bFoot ? "\\ghost " : "")+drum;
 					rHit.bAccent = rHit.bAccent || note.bAccent;
-					if (note.bFlam && !bFoot)
+					if (note.bFlam && (!bFoot || note.pad==SongChart::KICK)) // On the bass drum: the two pedals
 					{
 						rHit.graces << drum;
 					}

@@ -286,7 +286,7 @@ void SongTechniques::readElite(const SongChart::Track& elite, quint32 resolution
 		for (const SongChart::Note& note : chord.notes)
 		{
 			dynamics += note.bGhost || note.bAccent;
-			bFlam = bFlam || note.bFlam;
+			bFlam = bFlam || (note.bFlam && note.pad!=SongChart::ELITE_KICK);
 			rolls += note.pad==SongChart::ELITE_SNARE && note.bTremolo && note.bLaneStart;
 			if (note.pad==SongChart::ELITE_HI_HAT)
 			{
@@ -423,7 +423,14 @@ SongTechniques SongTechniques::compute(const SongChart& chart)
 	if (!elite.chords.empty())
 	{
 		readElite(elite, resolution, result);
-		result._counts[DOUBLE_PEDAL] = std::max(result._counts[DOUBLE_PEDAL], chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS).getNoteCount()-elite.getNoteCount());
+		// The two pedals at the same time are one note, a flam
+		const SongChart::Track& plus = chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS);
+		int together = 0;
+		for (const SongChart::Chord& chord : plus.chords)
+		{
+			together += std::any_of(chord.notes.begin(), chord.notes.end(), [](const SongChart::Note& note) {return note.pad==SongChart::ELITE_KICK && note.bFlam;});
+		}
+		result._counts[DOUBLE_PEDAL] = std::max(result._counts[DOUBLE_PEDAL], plus.getNoteCount()+together-elite.getNoteCount());
 	}
 	return result;
 }

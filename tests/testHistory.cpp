@@ -337,7 +337,8 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(find(3600, SongChart::ELITE_HI_HAT) && find(3600, SongChart::ELITE_HI_HAT)->bAnyHiHat && !find(3600, SongChart::ELITE_HI_HAT)->bOpen);
 	CHECK(find(5400, SongChart::ELITE_HI_HAT) && find(5400, SongChart::ELITE_HI_HAT)->bOpen);
 	CHECK(find(5640, SongChart::ELITE_HI_HAT) && !find(5640, SongChart::ELITE_HI_HAT)->bOpen);
-	CHECK(find(0, SongChart::ELITE_HAT_PEDAL) && !find(0, SongChart::ELITE_HAT_PEDAL)->bOpen);
+	CHECK(!find(0, SongChart::ELITE_HAT_PEDAL));	// Under a note of the hi-hat: nothing to play
+	CHECK(find(1920, SongChart::ELITE_HAT_PEDAL) && !find(1920, SongChart::ELITE_HAT_PEDAL)->bOpen);
 	CHECK(find(5280, SongChart::ELITE_HAT_PEDAL) && find(5280, SongChart::ELITE_HAT_PEDAL)->bOpen && !find(5280, SongChart::ELITE_HAT_PEDAL)->bAccent);
 	CHECK(!find(5520, SongChart::ELITE_HAT_PEDAL));
 
@@ -350,7 +351,7 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(!find(3960, SongChart::ELITE_KICK));
 	CHECK(findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS), 3960, SongChart::ELITE_KICK));
 	CHECK(!findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT, false, false), 0, SongChart::ELITE_KICK));
-	CHECK(findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT, false, false), 0, SongChart::ELITE_HAT_PEDAL));
+	CHECK(findNote(chart.getTrack(SongChart::ELITE, SongChart::EXPERT, false, false), 1920, SongChart::ELITE_HAT_PEDAL));
 
 	// The score is written with it. The notes were missed on the pads of the game: a cymbal, a yellow pad of the four lanes which is the hi-hat, then the yellow tom of a flam
 	CHECK(chart.getScoreTrack(SongChart::PRO, SongChart::EXPERT).bElite);
@@ -406,13 +407,127 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(alone.getTrack(SongChart::PRO, SongChart::EXPERT).chords.empty());
 	const SongChart::Track& pro = SongChart::toPro(alone.getTrack(SongChart::ELITE, SongChart::EXPERT));
 	CHECK(!pro.bElite);
-	CHECK(findNote(pro, 1920, SongChart::GREEN_CYMBAL) && findNote(pro, 1920, SongChart::KICK));
+	CHECK(findNote(pro, 1920, SongChart::BLUE_CYMBAL) && findNote(pro, 1920, SongChart::KICK));
 	CHECK(findNote(pro, 3360, SongChart::BLUE_CYMBAL) && findNote(pro, 3360, SongChart::GREEN_CYMBAL));
 	CHECK(findNote(pro, 3000, SongChart::BLUE) && findNote(pro, 240, SongChart::YELLOW_CYMBAL));
 	CHECK(std::none_of(pro.chords.begin(), pro.chords.end(), [](const SongChart::Chord& chord) {return chord.tick==5280 || chord.notes.empty();}));
 	const SongTechniques aloneTechniques = SongTechniques::compute(alone);
 	CHECK_EQUAL(aloneTechniques.get(SongTechniques::FLAMS), 1);
 	CHECK(aloneTechniques.get(SongTechniques::READING)>0);
+}
+
+TEST(song, "track of the Elite Drums: the pedal under the hi-hat, the flams of YARG and the colors of the four lanes")
+{
+	const int EXPERT = 72; // Pedal of the hi-hat
+	MidiEvents events;
+	const auto add = [&events](int tick, int pitch, int velocity=100, int channel=0, int length=60)
+	{
+		const char on[] = {char(0x90|channel), char(pitch), char(velocity)};
+		const char off[] = {char(0x80|channel), char(pitch), 0};
+		events.push_back({tick, QByteArray(on, 3)});
+		events.push_back({tick+length, QByteArray(off, 3)});
+	};
+
+	// The pedal at the same time as the hi-hat: nothing to play, unless the drummer chooses how the hi-hat is
+	add(0, EXPERT+4);
+	add(0, EXPERT, 100, 0, 240);
+	add(480, EXPERT+4);
+	add(480, EXPERT+16);
+	add(480, EXPERT);
+	add(960, EXPERT+4);
+	add(960, EXPERT, 127);
+
+	// After this text the pedal is kept
+	const QByteArray strict = "[STRICT_HAT_PEDAL_STATE]";
+	events.push_back({1800, QByteArray("\xFF\x01", 2)+char(strict.size())+strict});
+	add(1920, EXPERT+4);
+	add(1920, EXPERT);
+
+	// The two hands together (the mark is on the second channel), a flam, then the two pedals of the bass drum: alone and in a roll
+	add(2400, EXPERT+3);
+	add(2400, EXPERT+15, 100, 1);
+	add(2880, EXPERT+3);
+	add(2880, EXPERT+15);
+	add(3360, EXPERT+1, 1);
+	add(3360, EXPERT+2, 127);
+	add(3840, 110, 100, 0, 480);
+	add(3840, EXPERT+2);
+	add(3840, EXPERT+1);
+
+	// For the four lanes
+	add(5760, EXPERT+5);			// The left crash
+	add(6240, EXPERT+5);			// The two crashes
+	add(6240, EXPERT+10);
+	add(6720, EXPERT+5);			// The left crash and the ride: two blue cymbals
+	add(6720, EXPERT+9);
+	add(7200, EXPERT+8);			// A drum and a cymbal which are green
+	add(7200, EXPERT+10);
+	add(7680, EXPERT+3, 100, 11);	// The author puts the snare on yellow and the first tom on red
+	add(7680, EXPERT+6, 100, 10);
+	add(8160, EXPERT, 127, 12);		// A splash which becomes a blue cymbal
+	add(8640, EXPERT+9, 100, 10);	// Red is not a cymbal
+	add(9120, EXPERT+2, 127);
+	add(9600, EXPERT+6);			// A drum and a cymbal which are yellow
+	add(9600, EXPERT+4);
+	add(10080, EXPERT+3);			// Three notes for two hands
+	add(10080, EXPERT+7);
+	add(10080, EXPERT+9);
+	add(10560, EXPERT);
+
+	const SongChart& chart = readMidi(createMidi({}, events, false));
+	const SongChart::Track& track = chart.getTrack(SongChart::ELITE, SongChart::EXPERT);
+	const SongChart::Track& plus = chart.getTrack(SongChart::ELITE, SongChart::EXPERT_PLUS);
+	const auto find = [&track](quint32 tick, int pad) {return findNote(track, tick, pad);};
+
+	CHECK(find(0, SongChart::ELITE_HI_HAT) && !find(0, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(!find(0, SongChart::ELITE_HAT_PEDAL));
+	CHECK(find(480, SongChart::ELITE_HI_HAT) && find(480, SongChart::ELITE_HI_HAT)->bAnyHiHat);
+	CHECK(find(480, SongChart::ELITE_HAT_PEDAL));
+	CHECK(find(960, SongChart::ELITE_HI_HAT) && !find(960, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(!find(960, SongChart::ELITE_HAT_PEDAL));
+	CHECK(find(1920, SongChart::ELITE_HI_HAT) && !find(1920, SongChart::ELITE_HI_HAT)->bOpen);
+	CHECK(find(1920, SongChart::ELITE_HAT_PEDAL) && !find(1920, SongChart::ELITE_HAT_PEDAL)->bOpen);
+
+	CHECK(find(2400, SongChart::ELITE_SNARE) && find(2400, SongChart::ELITE_SNARE)->bFlatFlam && !find(2400, SongChart::ELITE_SNARE)->bFlam);
+	CHECK(find(2880, SongChart::ELITE_SNARE) && find(2880, SongChart::ELITE_SNARE)->bFlam && !find(2880, SongChart::ELITE_SNARE)->bFlatFlam);
+	const SongChart::Note* pKick = find(3360, SongChart::ELITE_KICK);
+	CHECK(pKick && !pKick->bFlam && pKick->bAccent && !pKick->bGhost);
+	pKick = findNote(plus, 3360, SongChart::ELITE_KICK);
+	CHECK(pKick && pKick->bFlam && pKick->bAccent && !pKick->bGhost);
+	pKick = findNote(plus, 3840, SongChart::ELITE_KICK);
+	CHECK(pKick && !pKick->bFlam && pKick->bKickLane);
+	CHECK_EQUAL(plus.getNoteCount(), track.getNoteCount());
+
+	// The score: the two hands together are an ordinary note, the two pedals are a flam on the bass drum
+	const QString text = SongPassage(chart, track, 0, 2, {}).getText("", "", 100);
+	CHECK_EQUAL(int(text.count("hhp")), 2);
+	CHECK_EQUAL(int(text.count("acciaccatura")), 1);
+	CHECK(text.contains("\\acciaccatura sn8 sn"));
+	CHECK(SongPassage(chart, plus, 0, 2, {}).getText("", "", 100).contains("\\acciaccatura bd8 bd"));
+	const SongTechniques techniques = SongTechniques::compute(chart);
+	CHECK_EQUAL(techniques.get(SongTechniques::FLAMS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::DOUBLE_PEDAL), 1);
+
+	// The pads of the game, as YARG gives them
+	const SongChart::Track& pro = SongChart::toPro(track);
+	const auto count = [&pro](quint32 tick)
+	{
+		const auto it = std::find_if(pro.chords.begin(), pro.chords.end(), [tick](const SongChart::Chord& chord) {return chord.tick==tick;});
+		return it==pro.chords.end() ? 0 : int(it->notes.size());
+	};
+	CHECK(findNote(pro, 0, SongChart::YELLOW_CYMBAL) && count(0)==1);
+	CHECK(findNote(pro, 5760, SongChart::BLUE_CYMBAL) && count(5760)==1);
+	CHECK(findNote(pro, 6240, SongChart::YELLOW_CYMBAL) && findNote(pro, 6240, SongChart::GREEN_CYMBAL) && count(6240)==2);
+	CHECK(findNote(pro, 6720, SongChart::BLUE_CYMBAL) && findNote(pro, 6720, SongChart::GREEN_CYMBAL) && count(6720)==2);
+	CHECK(findNote(pro, 7200, SongChart::BLUE) && findNote(pro, 7200, SongChart::GREEN_CYMBAL) && count(7200)==2);
+	CHECK(findNote(pro, 7680, SongChart::YELLOW) && findNote(pro, 7680, SongChart::RED) && count(7680)==2);
+	CHECK(findNote(pro, 8160, SongChart::BLUE_CYMBAL) && !findNote(pro, 8160, SongChart::BLUE_CYMBAL)->bAccent && count(8160)==1);
+	CHECK(findNote(pro, 8640, SongChart::BLUE_CYMBAL) && count(8640)==1);
+	CHECK(findNote(pro, 9120, SongChart::KICK) && !findNote(pro, 9120, SongChart::KICK)->bAccent);
+	CHECK(findNote(pro, 9600, SongChart::RED) && findNote(pro, 9600, SongChart::YELLOW_CYMBAL) && count(9600)==2);
+	CHECK(findNote(pro, 10080, SongChart::RED) && findNote(pro, 10080, SongChart::BLUE) && count(10080)==2);
+	CHECK_EQUAL(count(10560), 0);
+	CHECK(findNote(pro, 2880, SongChart::RED) && !findNote(pro, 2880, SongChart::RED)->bFlam);
 }
 
 TEST(patterns, "techniques of a song: hands")

@@ -100,9 +100,11 @@ public:
 		bool	bKickLane = false;
 		bool	bKickLaneStart = false;
 		bool	bKickLaneEnd = false;
-		bool	bFlam = false;		///< Elite Drums only, as the next ones
+		bool	bFlam = false;		///< Elite Drums only, as the next ones. On the bass drum: the two pedals together, in Expert+
+		bool	bFlatFlam = false;	///< The two hands exactly together on the same pad: one hit is enough
 		bool	bOpen = false;		///< Open hi-hat, or splash with the pedal
 		bool	bAnyHiHat = false;	///< Open or closed: the author lets the drummer choose
+		int		forcedColor = -1;	///< Color chosen by the author for the four lanes: 0 for red to 3 for green, -1 if there is none
 
 		bool isLane() const {return bTremolo || bTrill;}
 	};
@@ -199,7 +201,10 @@ public:
 	/// To write a score: the track of the Elite Drums if the song has one, because it is the nearest one to what a drummer plays. Never for the five lanes
 	Track getScoreTrack(Mode mode, int difficulty, bool bKicks=true) const;
 
-	/// To analyze a song which has only a track for the Elite Drums: nearly what YARG gives to a player of the Pro Drums. Not exact enough to check what was played
+	/**
+	 * To analyze a song which has only a track for the Elite Drums: the notes that YARG gives to a player of the Pro Drums.
+	 * The colors chosen by the author are used, and two notes never have the same color. A flam is an ordinary note. Not checked with what was played
+	 */
 	static Track toPro(const Track& elite);
 
 	/// Notes of the track of the Elite Drums in Expert, 0 if the song has none
@@ -274,12 +279,15 @@ private:
 		bool	bPlus;		///< Second bass drum pedal
 		bool	bAccent;	///< A splash for the pedal
 		bool	bGhost;		///< For the pedal: it only closes the hi-hat, there is nothing to play
+		int		forcedColor;	///< As in Note
+		bool	bStrict;	///< For the pedal: it is kept under a note of the hi-hat
 	};
 
 	struct EliteTrack
 	{
 		std::vector<EliteNote>		notes;
 		std::vector<Hints::Part>	flams;
+		std::vector<Hints::Part>	flatFlams;
 		std::vector<Hints::Part>	anyHiHat;
 		std::vector<Hints::Part>	disco;
 	};
