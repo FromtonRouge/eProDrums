@@ -844,6 +844,51 @@ TEST(training, "exercises of a pattern")
 	}
 	CHECK(pads.size()>=3);
 	CHECK(PatternTraining::createReading(SongPattern::fromKey(KICK_PATTERN)).empty());
+
+	// In a groove, a drum on the last sixteenth note of a beat is never followed by a drum under a cymbal: one hand would hit twice in a row
+	const auto getClashCount = [](const PatternTraining::Bars& groove)
+	{
+		const int BEAT = SongPattern::BEAT;
+		const int length = int(groove.size())*4*BEAT;
+		const auto isDrum = [](int pad) {return pad==SongChart::RED || SongPattern::isTom(pad);};
+		std::set<int> lateDrums; // Beats, in the whole groove
+		std::map<int, std::pair<bool, bool>> starts; // Drum and cymbal at the beginning of each beat
+		for (size_t i=0; i<groove.size(); ++i)
+		{
+			for (const SongPassage::PatternNote& note : groove[i])
+			{
+				const int position = int(i)*4*BEAT+note.position;
+				if (isDrum(note.pad) && position%BEAT>=BEAT-BEAT/4)
+				{
+					lateDrums.insert(position/BEAT);
+				}
+				if (position%BEAT==0)
+				{
+					starts[position/BEAT].first = starts[position/BEAT].first || isDrum(note.pad);
+					starts[position/BEAT].second = starts[position/BEAT].second || SongPattern::isCymbal(note.pad);
+				}
+			}
+		}
+		int count = 0;
+		for (int beat : lateDrums)
+		{
+			const std::pair<bool, bool>& next = starts[(beat+1)%(length/BEAT)]; // The groove is played again
+			count += next.first && next.second ? 1 : 0;
+		}
+		return count;
+	};
+	const SongPattern late = SongPattern::fromKey("0.0 0.6 24.1 24.6 36.1"); // Ride on the beat, the snare on the last sixteenth note
+	CHECK(!late.isFill());
+	const PatternTraining::Bars& lateGroove = PatternTraining::createGroove(late);
+	CHECK_EQUAL(int(lateGroove.size()), 4);
+	CHECK_EQUAL(getClashCount(lateGroove), 0);
+	const auto countPatterns = [](const SongPassage::PatternBar& bar) {return int(std::count_if(bar.begin(), bar.end(), [](const SongPassage::PatternNote& note) {return note.position%SongPattern::BEAT==36;}));};
+	CHECK_EQUAL(countPatterns(lateGroove[0]), 0);
+	CHECK_EQUAL(countPatterns(lateGroove[1]), 1);
+	CHECK_EQUAL(countPatterns(lateGroove[3]), 2);
+	CHECK_EQUAL(getClashCount(PatternTraining::createGroove(SongPattern::fromKey(KICK_PATTERN))), 0);
+	CHECK_EQUAL(getClashCount(PatternTraining::createGroove(SongPattern::fromKey(FILL_PATTERN))), 0);
+	CHECK_EQUAL(getClashCount({{{36, SongChart::RED, false}, {48, SongChart::RED, false}, {48, SongChart::BLUE_CYMBAL, false}}}), 1); // What is not wanted
 }
 
 TEST(training, "states and reviews of a pattern")

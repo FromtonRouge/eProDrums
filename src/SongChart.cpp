@@ -299,6 +299,7 @@ private:
 	{
 		quint64 tick = 0;
 		int status = 0;
+		int running = 0; // Last status of a note
 		QString name;
 		bool bDrums = false;
 		bool bElite = false;
@@ -332,10 +333,15 @@ private:
 			if (get8(position)&0x80)
 			{
 				status = get8(position++);
+				running = status<0xF0 ? status : running;
 			}
-			else if (!status)
+			else if (!running)
 			{
 				return false;
+			}
+			else
+			{
+				status = running; // Some files go on with the last status after a text, as the songs of Rock Band
 			}
 
 			if (status==0xFF)

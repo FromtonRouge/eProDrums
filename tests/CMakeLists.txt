@@ -97,5 +97,5 @@ foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exercisef
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()
-set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90) # Several attempts of an exercise, played in real time
+set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90 PROCESSORS 2) # Several attempts of an exercise, played in real time: a busy computer makes a note late
 set_tests_properties(yargexercise PROPERTIES TIMEOUT 90) # The sounds of several exercises are written

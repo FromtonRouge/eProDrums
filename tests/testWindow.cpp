@@ -137,6 +137,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QLayout>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QListWidget>
 #include <QtWidgets/QPlainTextEdit>
@@ -1104,12 +1105,48 @@ TEST(metronomewindow, "timing of the hits")
 
 TEST(window, "the timing dock is added to the previous layout")
 {
-	// The visible region can't be used: it stays empty on a Mac without a screen. Qt moves the docks of the other tabs out of the window
-	const auto getPlace = [](const MainWindow& window, const char* szDock)
+	// The selected tab is read in the tab bars of Qt, as the user sees it. The visible region and the place of a dock depend on the screen: a Mac without a screen has none
+	const auto findTab = [](const MainWindow& window, const QDockWidget* pDock)
 	{
-		const QRect rect = window.findChild<QDockWidget*>(szDock)->geometry();
-		return window.rect().intersects(rect) ? std::string("shown") : QString("%1,%2 %3x%4 in %5x%6").arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height())
-				.arg(window.width()).arg(window.height()).toStdString();
+		std::pair<QTabBar*, int> found(nullptr, -1);
+		for (QTabBar* pBar : window.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			for (int i=0; i<pBar->count(); ++i)
+			{
+				if (qvariant_cast<quintptr>(pBar->tabData(i))==reinterpret_cast<quintptr>(pDock))
+				{
+					found = {pBar, i}; // The last one: the tab bars of a previous layout are not removed yet
+				}
+			}
+		}
+		return found;
+	};
+	// "selected", or everything which helps to understand why it is not
+	const auto getState = [&findTab](const MainWindow& window, const QDockWidget* pDock)
+	{
+		const std::pair<QTabBar*, int> tab = findTab(window, pDock);
+		if (tab.first && tab.first->currentIndex()==tab.second)
+		{
+			return std::string("selected");
+		}
+		QString text = QString("%1 is not selected.").arg(pDock->objectName());
+		for (const QTabBar* pBar : window.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			QStringList tabs;
+			for (int i=0; i<pBar->count(); ++i)
+			{
+				tabs << (i==pBar->currentIndex() ? "*" : "")+pBar->tabText(i);
+			}
+			text += QString(" Tabs%1: %2.").arg(pBar->isHidden() ? " (hidden)" : "", tabs.join(", "));
+		}
+		const QObjectList& children = window.children();
+		for (const QDockWidget* pOther : window.findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			const QRect rect = pOther->geometry();
+			text += QString(" %1: %2%3child %4 of %5, %6,%7 %8x%9.").arg(pOther->objectName(), pOther->isHidden() ? "hidden, " : "", pOther->isFloating() ? "floating, " : "")
+				.arg(children.indexOf(const_cast<QDockWidget*>(pOther))).arg(children.size()).arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height());
+		}
+		return text.toStdString();
 	};
 	struct Closer
 	{
@@ -1129,18 +1166,19 @@ TEST(window, "the timing dock is added to the previous layout")
 			window.addDockWidget(Qt::LeftDockWidgetArea, pSlots);
 			window.tabifyDockWidget(pSlots, pMetronome);
 			QDockWidget* pCurrent = window.findChild<QDockWidget*>(szCurrent);
-			pCurrent->raise();
-			bench.wait(20);
-			for (int i=0; i<50 && getPlace(window, szCurrent)!="shown"; ++i)
+			for (int i=0; i<50 && getState(window, pCurrent)!="selected"; ++i)
 			{
-				// The tabs can be created later on a Mac. Qt ignores raise() if the dock is already the last one
-				(pCurrent==pSlots ? pMetronome : pSlots)->raise();
-				pCurrent->raise();
+				// The tabs are created when the window is laid out. Then as a click on the tab
+				window.layout()->activate();
 				bench.wait(20);
+				const std::pair<QTabBar*, int> tab = findTab(window, pCurrent);
+				if (tab.first)
+				{
+					tab.first->setCurrentIndex(tab.second);
+				}
 			}
-			const char* szOther = pCurrent==pSlots ? "dockWidgetMetronome" : "dockWidgetSlots";
-			CHECK_EQUAL(getPlace(window, szCurrent), "shown");
-			CHECK(getPlace(window, szOther)!="shown");
+			CHECK_EQUAL(getState(window, pCurrent), std::string("selected"));
+			CHECK(getState(window, pCurrent==pSlots ? pMetronome : pSlots)!="selected");
 			QSettings().setValue("windowState", window.saveState(1));
 			QSettings().sync();
 		}
@@ -1148,14 +1186,14 @@ TEST(window, "the timing dock is added to the previous layout")
 			WindowBench bench;
 			MainWindow& window = *bench.pWindow;
 			QDockWidget* pTiming = window.findChild<QDockWidget*>("dockWidgetTiming");
+			QDockWidget* pCurrent = window.findChild<QDockWidget*>(szCurrent);
 			CHECK_EQUAL(int(window.dockWidgetArea(pTiming)), int(Qt::LeftDockWidgetArea));
 			CHECK(window.tabifiedDockWidgets(window.findChild<QDockWidget*>("dockWidgetSlots")).contains(pTiming));
-			for (int i=0; i<50 && getPlace(window, szCurrent)!="shown"; ++i)
-			{
-				bench.wait(20); // The layout can be later on a Mac
-			}
-			CHECK_EQUAL(getPlace(window, szCurrent), "shown"); // The same tab is still selected
-			CHECK(getPlace(window, "dockWidgetTiming")!="shown");
+			CHECK_EQUAL(getState(window, pCurrent), std::string("selected")); // The same tab is still selected, at once
+			window.layout()->activate();
+			bench.wait(40);
+			CHECK_EQUAL(getState(window, pCurrent), std::string("selected")); // And when the window is laid out
+			CHECK(getState(window, pTiming)!="selected");
 			pTiming->close();
 			window.close();
 		}
@@ -4912,6 +4950,39 @@ TEST(yargexercise, "window, manager and assistant")
 		CHECK(!rSongs.getExercises().isFullScore(nodes[0]->id));
 		CHECK_EQUAL(int(rSongs.getExercises().getListedExercises(all).size()), 1);
 
+		// Other exercises are chosen in a tree, with the icons of the list
+		Test::isDialogExpected() = true;
+		bool bChosen = false;
+		onNextWindow([&](QWidget* pChooser)
+		{
+			QTreeWidget* pTree = pChooser->findChild<QTreeWidget*>("treeYargChoose");
+			CHECK(pTree!=nullptr);
+			if (!pTree)
+			{
+				return;
+			}
+			int count = 0;
+			int iconCount = 0;
+			for (QTreeWidgetItemIterator it(pTree); *it; ++it)
+			{
+				++count;
+				iconCount += (*it)->icon(0).isNull() ? 0 : 1;
+				if ((*it)->data(0, Qt::UserRole).toInt()==nodes[2]->id)
+				{
+					(*it)->setSelected(true);
+					bChosen = true;
+				}
+			}
+			CHECK(count>3);
+			CHECK_EQUAL(iconCount, count);
+			pChooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+		});
+		dialog.findChild<QPushButton*>("buttonYargChoose")->click();
+		Test::isDialogExpected() = false;
+		CHECK(bChosen);
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 3);
+
 		// More exercises than an exercise for YARG can hold: the other ones are left out, and the window says it
 		std::vector<int> many;
 		for (const ExerciseList::Node* pNode : nodes)
@@ -4994,8 +5065,12 @@ TEST(yargexercise, "window, manager and assistant")
 	for (int i=0; i<2000 && bench.use("get_state")["yarg_exercise_being_written"].toBool(); ++i)
 	{
 		++seenCount;
-		const bool bThere = QFileInfo::exists(dir.filePath("YARG Songs/Mine"));
-		CHECK(!bThere || (QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")) && QFileInfo::exists(dir.filePath("YARG Songs/Mine/drums_4.opus"))));
+		const bool bThere = QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")); // A song for YARG
+		CHECK(!bThere || QFileInfo::exists(dir.filePath("YARG Songs/Mine/drums_4.opus")));
+		for (const QString& work : QDir(dir.filePath("YARG Songs")).entryList({"*.new*"}, QDir::Dirs))
+		{
+			CHECK(!QFileInfo::exists(dir.filePath("YARG Songs/"+work+"/notes.mid"))); // Never a song in the work folder
+		}
 		for (const QJsonValue& exercise : bench.use("list_yarg_exercises")["exercises"].toArray())
 		{
 			CHECK(QFileInfo::exists(exercise.toObject()["folder"].toString()+"/drums_4.opus"));
@@ -8588,7 +8663,8 @@ TEST(exercisewindow, "all the scores of a folder are drawn in advance")
 		CHECK_EQUAL(getCount(), cancelled);
 		CHECK(cancelled<44);
 		bench.use("edit_exercise_pack", {{"action", "draw_folder"}});
-		CHECK_EQUAL(rExercises.getState()["scores_being_drawn"].toObject()["done"].toInt(), cancelled-25);
+		const int done = rExercises.getState()["scores_being_drawn"].toObject()["done"].toInt(); // The next ones may already be drawn
+		CHECK(done>=cancelled-25 && done<=19);
 		CHECK(wait());
 		CHECK_EQUAL(getCount(), 44);
 

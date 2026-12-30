@@ -611,6 +611,48 @@ TEST(song, "track of the Elite Drums: the pedal under the hi-hat, the flams of Y
 	CHECK(findNote(pro, 2880, SongChart::RED) && !findNote(pro, 2880, SongChart::RED)->bFlam);
 }
 
+TEST(song, "midi file which goes on with the last status after a text")
+{
+	// Usual in the songs of Rock Band: the status of the notes is not written again after a text or a tempo
+	MidiEvents events;
+	const auto add = [&events](int tick, std::initializer_list<int> bytes)
+	{
+		QByteArray data;
+		for (int byte : bytes)
+		{
+			data += char(byte);
+		}
+		events.push_back({tick, data});
+	};
+	add(0, {0x90, 96, 100});			// Bass drum of Expert
+	add(0, {0xFF, 0x01, 0x03, '[', 'a', ']'});
+	add(60, {96, 0});					// Its end, without a status
+	add(480, {0xFF, 0x01, 0x01, 'b'});
+	add(480, {97, 100});				// Snare
+	add(480, {96, 100});
+	add(540, {0xF0, 0x02, 0x01, 0xF7});	// Not a status to keep
+	add(540, {97, 0});
+	add(540, {96, 0});
+	const SongChart& chart = readMidi(createMidi(events));
+	const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+	CHECK_EQUAL(track.chords.size(), 2);
+	CHECK_EQUAL(track.chords[0].notes.size(), 1);
+	CHECK_EQUAL(track.chords[0].notes[0].pad, int(SongChart::KICK));
+	CHECK_EQUAL(track.chords[1].tick, 480);
+	CHECK_EQUAL(track.chords[1].notes.size(), 2);
+
+	// Without any status before: the file is damaged
+	const QTemporaryDir dir;
+	QFile file(dir.filePath("notes.mid"));
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write(createMidi({{0, QByteArray("\x60\x64", 2)}}));
+	file.close();
+	SongChart damaged;
+	QString error;
+	CHECK(!SongChart::read(dir.path(), damaged, &error));
+	CHECK(error.contains("damaged"));
+}
+
 TEST(patterns, "techniques of a song: hands")
 {
 	const int BAR = 1920;

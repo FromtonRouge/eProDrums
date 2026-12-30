@@ -29,6 +29,7 @@
 #include "SongScore.h"
 #include "Test.h"
 
+#include <QtCore/QtEndian>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -420,8 +421,22 @@ TEST(song, "bars, parts and timing of the report")
 
 	// The replay of somebody else
 	result = getResult(replay, "");
-	result.score = 5;
+	--result.score;
 	CHECK(SongReport::create(result, chart, replay).problem.contains("not the one of this result"));
+	result = getResult(replay, "");
+	++result.noteCount;
+	CHECK(SongReport::create(result, chart, replay).problem.contains("not the one of this result"));
+
+	// The bonus of a free ending is not in the replay. With two players who have the same notes, nobody knows which one it is
+	replay = createReplay(hits, 40, 40, 0, 40);
+	result = getResult(replay, "");
+	result.score += 500;
+	CHECK(SongReport::create(result, chart, replay).bDetailed);
+	YargReplay band = replay;
+	band.players.push_back(band.players[0]);
+	CHECK(SongReport::create(result, chart, band).problem.contains("not the one of this result"));
+	result.score -= 500;
+	CHECK(SongReport::create(result, chart, band).bDetailed);
 }
 
 TEST(song, "two attempts of a song are compared")
@@ -696,6 +711,59 @@ TEST(song, "folder of a song")
 	result.instrument = 20;
 	result.replayPath.clear();
 	CHECK(SongReport::create(result).problem.contains("not saved a replay"));
+}
+
+TEST(song, "the score of a replay has the bonus of the solos")
+{
+	// YARG keeps this bonus apart from the score of the notes. Every part of an exercise for YARG is a solo
+	const QString replayPath = SONGS+"/four lanes/prodrums-expert-0.replay";
+	YargReplay replay;
+	CHECK(YargReplay::read(replayPath, replay));
+	const YargReplay::Player player = replay.players[0];
+	QFile file(replayPath);
+	CHECK(file.open(QIODevice::ReadOnly));
+	QByteArray data = file.readAll();
+	const auto get = [&data](qsizetype position) {return qFromLittleEndian<qint32>(data.constData()+position);};
+	const int VERSION = 32;
+	const qsizetype BONUS = 81+(get(VERSION)>=17 ? 4 : 0);
+	qsizetype statistics = -1;
+	for (qsizetype i=data.indexOf("RPFM"); statistics<0 && i>=0 && i+BONUS+4<=data.size(); ++i)
+	{
+		if (get(i)==player.score && get(i+28)==player.longestStreak && get(i+40)==player.rightCount && get(i+44)==player.noteCount)
+		{
+			statistics = i;
+		}
+	}
+	CHECK(statistics>0);
+	CHECK_EQUAL(get(statistics+BONUS), 0);
+	const qint32 bonus = qToLittleEndian<qint32>(350);
+	data.replace(statistics+BONUS, 4, QByteArray(reinterpret_cast<const char*>(&bonus), 4));
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("solo.replay");
+	QFile changed(path);
+	CHECK(changed.open(QIODevice::WriteOnly));
+	changed.write(data);
+	changed.close();
+
+	YargReplay solo;
+	CHECK(YargReplay::read(path, solo));
+	CHECK_EQUAL(solo.players.size(), replay.players.size());
+	CHECK_EQUAL(solo.players[0].score, player.score+350);
+	CHECK(solo.players[0].rightCount==player.rightCount && solo.players[0].noteCount==player.noteCount && solo.players[0].hits.size()==player.hits.size());
+	SongResult result = getResult(solo, path);
+	SongReport report = SongReport::create(result, SONGS+"/four lanes");
+	CHECK_EQUAL(report.problem.toStdString(), std::string());
+	CHECK(report.bDetailed);
+
+	// The bonus of a free ending is only in the score of YARG
+	result.score += 1000;
+	CHECK(SongReport::create(result, SONGS+"/four lanes").bDetailed);
+	result.score = player.score;
+	report = SongReport::create(result, SONGS+"/four lanes");
+	CHECK(!report.bDetailed && report.problem.contains("not the one of this result"));
+	result.score = player.score+350;
+	++result.rightCount;
+	CHECK(SongReport::create(result, SONGS+"/four lanes").problem.contains("not the one of this result"));
 }
 
 TEST(song, "packages for Rock Band")

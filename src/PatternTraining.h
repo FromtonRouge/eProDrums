@@ -41,7 +41,7 @@ namespace PatternTraining
 	/// The pattern alone, with silences then without them. The most missed note is orange
 	Bars createAlone(const SongPattern& pattern, int note);
 
-	/// In a simple groove, more and more often. A fill is at the end of the bars
+	/// In a simple groove, more and more often. A fill is at the end of the bars. A drum on the last sixteenth note of the pattern leads to a kick, as in the songs
 	Bars createGroove(const SongPattern& pattern);
 
 	/// Same rhythm with its pads in another order each time, to read them. Empty if there is only one pad

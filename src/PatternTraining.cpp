@@ -100,6 +100,16 @@ namespace
 		return result;
 	}
 
+	/// @return true if a drum is hit on the last sixteenth note of the beat, or later
+	bool endsWithDrum(const SongPattern& pattern)
+	{
+		const int LAST = BEAT-BEAT/4;
+		return std::any_of(pattern.getNotes().begin(), pattern.getNotes().end(), [LAST](const SongPattern::Note& note)
+		{
+			return note.position>=LAST && (note.pad==SongChart::RED || SongPattern::isTom(note.pad));
+		});
+	}
+
 	int getSlowTempo(int tempo, double ratio) {return std::min(tempo, std::max(MIN_TEMPO, int(std::lround(ratio*tempo/TEMPO_STEP))*TEMPO_STEP));}
 
 	QString getAdvice(int cause)
@@ -126,7 +136,16 @@ PatternTraining::Bars PatternTraining::createGroove(const SongPattern& pattern)
 	const int K = KICK_BEAT;
 	const int S = SNARE_BEAT;
 	const int C = CRASH_BEAT;
-	return pattern.isFill() ? createBars({{C, S, K, S}, {K, S, K, P}, {C, S, P, P}, {P, P, P, P}}, pattern, -1) : createBars({{K, S, K, S}, {K, S, P, S}, {P, S, P, S}, {P, S, P, P}}, pattern, -1);
+	if (pattern.isFill())
+	{
+		return createBars({{C, S, K, S}, {K, S, K, P}, {C, S, P, P}, {P, P, P, P}}, pattern, -1);
+	}
+	if (endsWithDrum(pattern))
+	{
+		// As in the songs, this drum leads to the kick of the next beat. Before a snare under the cymbal, the same hand would hit twice in a row
+		return createBars({{K, S, K, S}, {K, S, K, P}, {K, P, K, S}, {K, P, K, P}}, pattern, -1);
+	}
+	return createBars({{K, S, K, S}, {K, S, P, S}, {P, S, P, S}, {P, S, P, P}}, pattern, -1);
 }
 
 /**
