@@ -2111,6 +2111,18 @@ void MainWindow::restoreLayout()
 		pDock->show();
 	}
 	pSelected->raise();
+
+	// As a click on its tab: raise() does nothing if this dock is already the last child of the window
+	for (QTabBar* pTabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		for (int i=0; i<pTabBar->count(); ++i)
+		{
+			if (pTabBar->tabText(i)==pSelected->windowTitle())
+			{
+				pTabBar->setCurrentIndex(i);
+			}
+		}
+	}
 }
 
 /// @return First session or export, or all the exercises of the dragged files, empty if there is none

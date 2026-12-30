@@ -140,6 +140,7 @@ namespace
 		{
 			QTreeWidgetItem* pItem = new QTreeWidgetItem(pParent, QStringList(pChild->name));
 			pItem->setData(0, Qt::UserRole, pChild->id);
+			pItem->setIcon(0, Icons::get(pChild->bFolder ? Icons::OPEN : !pChild->provided.isEmpty() ? Icons::DRUM : Icons::TEMPLATE)); // As in the list of the exercises
 			if (pChild->bFolder)
 			{
 				addNodes(*pChild, pItem, exercises);
@@ -832,9 +833,11 @@ void YargExerciseDlg::chooseExercises()
 	const Exercises& exercises = _pSongs->getExercises();
 	QTreeWidgetItem* pPack = new QTreeWidgetItem(pTree, QStringList(tr("Exercises")));
 	pPack->setData(0, Qt::UserRole, -1);
+	pPack->setIcon(0, Icons::get(Icons::OPEN));
 	addNodes(exercises.getList().getRoot(), pPack, exercises);
 	QTreeWidgetItem* pScores = new QTreeWidgetItem(pTree, QStringList(tr("My Scores")));
 	pScores->setData(0, Qt::UserRole, -1);
+	pScores->setIcon(0, Icons::get(Icons::OPEN));
 	addNodes(exercises.getList().getScores(), pScores, exercises);
 	pPack->setExpanded(true);
 	pScores->setExpanded(true);
