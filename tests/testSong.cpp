@@ -21,6 +21,7 @@
 
 #include "ConFile.h"
 #include "Score.h"
+#include "SongComparison.h"
 #include "SongPassage.h"
 #include "SongReport.h"
 #include "SongScore.h"
@@ -419,6 +420,113 @@ TEST(song, "bars, parts and timing of the report")
 	result = getResult(replay, "");
 	result.score = 5;
 	CHECK(SongReport::create(result, chart, replay).problem.contains("not the one of this result"));
+}
+
+TEST(song, "two attempts of a song are compared")
+{
+	const QTemporaryDir dir;
+	const SongChart& chart = createSimpleChart(dir, 8);
+
+	// Before: 20 ms late, three notes missed in the bars 3 and 4, an extra hit in the bar 7
+	// After: 5 ms late, two notes missed in the bar 6
+	const auto createReport = [&chart](const std::vector<int>& missed, bool bExtraHit, double late, int streak)
+	{
+		std::vector<YargReplay::Hit> hits;
+		for (int i=0; i<32; ++i)
+		{
+			if (i%4==0)
+			{
+				hits.push_back({0.5*i+late, SongChart::KICK, 1});
+			}
+			if (std::find(missed.begin(), missed.end(), i)==missed.end())
+			{
+				hits.push_back({0.5*i+late, SongChart::RED, 1});
+			}
+			if (i==25 && bExtraHit)
+			{
+				hits.push_back({0.5*i+0.25, SongChart::BLUE, 0.5});
+			}
+		}
+		const YargReplay& replay = createReplay(hits, 40-int(missed.size()), 40, bExtraHit ? 1 : 0, streak);
+		const SongReport& report = SongReport::create(getResult(replay, ""), chart, replay);
+		CHECK_EQUAL(report.problem.toStdString(), std::string());
+		return report;
+	};
+	SongReport before = createReport({9, 13, 14}, true, 0.02, 14);
+	before.result.date = QDateTime(QDate(2026, 12, 24), QTime(21, 30));
+	const SongReport after = createReport({21, 22}, false, 0.005, 27);
+	const SongComparison comparison = SongComparison::create(before, after);
+	CHECK(comparison.isValid());
+	CHECK_EQUAL(comparison.problem.toStdString(), std::string());
+	const auto getPercent = [](double percent) {return QLocale().toString(percent, 'f', 1);}; // With the decimal point of the user
+	CHECK_EQUAL(comparison.getSummary().join("|").toStdString(),
+		QString("%1 %, now %2 %: 1 more right note.|Extra hits: 1, now 0.|Longest streak: 14, now 27.|Average: 20 ms late, now 5 ms late.").arg(getPercent(92.5), getPercent(95)).toStdString());
+
+	// The bars which follow each other are together. One error more or less is not in the lists: the extra hit of the bar 7
+	CHECK_EQUAL(int(comparison.better.size()), 1);
+	CHECK_EQUAL(SongComparison::getBarsText(comparison.better[0]).toStdString(), std::string("Bars 3 to 4 (Verse 1): 3 errors, now no error"));
+	CHECK_EQUAL(int(comparison.worse.size()), 1);
+	CHECK_EQUAL(SongComparison::getBarsText(comparison.worse[0]).toStdString(), std::string("Bar 6 (Verse 1): no error, now 2 errors"));
+
+	// Parts and pads
+	CHECK_EQUAL(int(comparison.parts.size()), 3);
+	CHECK_EQUAL(SongComparison::getRightText(comparison.parts[0]).toStdString(), std::string());
+	CHECK_EQUAL(SongComparison::getRightText(comparison.parts[1]).toStdString(), std::string("+1"));
+	CHECK_EQUAL(comparison.parts[2].extraBefore, 1);
+	CHECK_EQUAL(comparison.parts[2].extraAfter, 0);
+	CHECK(comparison.findPart(after.parts[1])==&comparison.parts[1]);
+	const SongComparison::Change* pSnare = comparison.findPad(SongChart::RED);
+	CHECK(pSnare && pSnare->missedBefore==3 && pSnare->missedAfter==2 && pSnare->noteCount==32);
+	CHECK(comparison.findPad(SongChart::KICK)->getChange()==0);
+	CHECK(!comparison.findPad(SongChart::BLUE)); // No note and no hit in the last attempt
+
+	// The other way: what was better is worse
+	const SongComparison reversed = SongComparison::create(after, before);
+	CHECK_EQUAL(SongComparison::getBarsText(reversed.worse.at(0)).toStdString(), std::string("Bars 3 to 4 (Verse 1): no error, now 3 errors"));
+	CHECK_EQUAL(SongComparison::getRightText(reversed.parts[1]).toStdString(), std::string("-1"));
+	CHECK(reversed.getSummary()[0].endsWith("1 right note less."));
+
+	// For the assistants
+	const QJsonObject json = comparison.toJson();
+	CHECK_EQUAL(json["right_notes_before"].toInt(), 37);
+	CHECK_EQUAL(json["right_notes_now"].toInt(), 38);
+	CHECK_EQUAL(json["average_ms_before"].toDouble(), 20.);
+	CHECK_EQUAL(json["bars_with_fewer_errors"].toArray()[0].toObject()["last_bar"].toInt(), 4);
+	CHECK_EQUAL(json["bars_with_more_errors"].toArray()[0].toObject()["missed_now"].toInt(), 2);
+	CHECK_EQUAL(json["parts_which_changed"].toArray().size(), 2);
+	CHECK_EQUAL(json["pads_which_changed"].toArray()[0].toObject()["pad"].toString().toStdString(), std::string("Snare"));
+	CHECK_EQUAL(json["compared_with"].toObject()["play_id"].toString().toStdString(), before.result.getKey().toStdString());
+
+	// The same attempt: nothing has changed
+	const SongComparison same = SongComparison::create(after, after);
+	CHECK(same.isValid() && same.better.empty() && same.worse.empty());
+	CHECK_EQUAL(same.getSummary().join("|").toStdString(), QString("%1 %, now %1 %: the same count of right notes.").arg(getPercent(95)).toStdString());
+
+	// What can not be compared
+	CHECK(SongComparison::create(SongReport(), after).problem.contains("not in the scores of YARG"));
+	SongReport notDetailed = before;
+	notDetailed.bDetailed = false;
+	notDetailed.problem = "YARG has not saved a replay.";
+	const SongComparison noReplay = SongComparison::create(notDetailed, after);
+	CHECK(!noReplay.isValid() && noReplay.problem.contains("can not be compared. YARG has not saved a replay."));
+	CHECK(noReplay.getSummary().isEmpty());
+	CHECK(noReplay.toJson()["why_not_compared"].toString().contains("replay"));
+	CHECK(SongComparison::create(before, notDetailed).problem.contains("no details"));
+	const QTemporaryDir otherDir;
+	const SongChart& otherChart = createSimpleChart(otherDir, 4);
+	std::vector<YargReplay::Hit> hits;
+	for (int i=0; i<16; ++i)
+	{
+		hits.push_back({0.5*i, SongChart::RED, 1});
+		if (i%4==0)
+		{
+			hits.push_back({0.5*i+0.001, SongChart::KICK, 1});
+		}
+	}
+	const YargReplay& otherReplay = createReplay(hits, 20, 20, 0, 20);
+	const SongReport& other = SongReport::create(getResult(otherReplay, ""), otherChart, otherReplay);
+	CHECK(other.bDetailed);
+	CHECK(SongComparison::create(other, after).problem.contains("has not the same notes"));
 }
 
 TEST(song, "folder of a song")

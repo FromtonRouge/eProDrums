@@ -570,7 +570,7 @@ QJsonObject SongReport::toJson() const
 	QJsonArray attempts;
 	for (const SongResult::Attempt& attempt : result.attempts)
 	{
-		attempts.append(QJsonObject{{"date", attempt.date.toString(Qt::ISODate)}, {"percent", std::round(100*attempt.percent)/100}});
+		attempts.append(QJsonObject{{"date", attempt.date.toString(Qt::ISODate)}, {"percent", std::round(100*attempt.percent)/100}, {"play_id", attempt.key}});
 	}
 	object["attempts"] = attempts;
 	if (result.previousBest>=0)

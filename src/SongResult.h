@@ -40,6 +40,7 @@ struct SongResult
 	{
 		QDateTime	date;
 		double		percent;
+		QString		key;	///< See getKey()
 	};
 
 	bool isValid() const {return noteCount>0;}

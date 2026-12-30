@@ -126,7 +126,7 @@ namespace
 	/// The first versions of YARG do not have all the columns: nothing is read
 	void readAttempts(sqlite3* pDatabase, qint64 gameId, qint64 playerId, SongResult& rResult)
 	{
-		const char* const SQL = "SELECT g.Date, p.NotesHit, p.NotesMissed, p.Percent FROM GameRecords g JOIN PlayerScores p ON p.GameRecordId=g.Id"
+		const char* const SQL = "SELECT g.Date, p.NotesHit, p.NotesMissed, p.Percent, p.Instrument, p.Difficulty, p.Score FROM GameRecords g JOIN PlayerScores p ON p.GameRecordId=g.Id"
 			" JOIN GameRecords g0 ON g0.Id=?1 JOIN PlayerScores p0 ON p0.Id=?2"
 			" WHERE g.SongChecksum=g0.SongChecksum AND p.PlayerId IS p0.PlayerId AND p.Instrument=p0.Instrument AND p.Difficulty=p0.Difficulty AND ABS(g.SongSpeed-g0.SongSpeed)<0.001"
 			" AND g.Date<=g0.Date AND IFNULL(p.IsReplay, 0)=0 ORDER BY g.Date DESC, p.Id";
@@ -140,7 +140,12 @@ namespace
 				const double percent = getPercent(pStatement, 1);
 				if (i<MAX_ATTEMPTS)
 				{
-					rResult.attempts.insert(rResult.attempts.begin(), {fromTicks(sqlite3_column_int64(pStatement, 0)), percent});
+					SongResult attempt;
+					attempt.date = fromTicks(sqlite3_column_int64(pStatement, 0));
+					attempt.instrument = sqlite3_column_int(pStatement, 4);
+					attempt.difficulty = sqlite3_column_int(pStatement, 5);
+					attempt.score = sqlite3_column_int(pStatement, 6);
+					rResult.attempts.insert(rResult.attempts.begin(), {attempt.date, percent, attempt.getKey()});
 				}
 				if (i>0)
 				{

@@ -120,7 +120,7 @@
 <li>The <b>stars</b> are the ones of YARG. They are gold only for the gold stars.</li>
 <li><b>To work on</b>: the bars with the most errors, each one with a button <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
 <li>The <b>curve</b> shows if you are late (at the top) or early (at the bottom) during the song. The dashed line is your <b>average</b> in the whole song, with its value at the top: if it is far from the middle, see the <a href="#beat-offset">offset of the beats</a>. Below, each red line is a missed note and each yellow line an extra hit: put the mouse on them to read the bar and the pad.</li>
-<li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed.</li>
+<li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed. You can <a href="#song-compare">compare</a> one of them with the song displayed.</li>
 <li>The <b>tables</b> give the result of each pad and of each part of the song.</li>
 <li><b>All my songs</b>, at the top, displays <a href="songs.html#patterns">what you miss in several songs</a>.</li>
 <li>The <b>arrows</b> at the top display the songs played before, also the ones played without eProDrums.</li>
@@ -131,6 +131,18 @@
 <li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, and the packages for Rock Band (CON files). It can not read the <tt>.sng</tt> and <tt>.yargsong</tt> files. If YARG is on another computer, its songs must have the same path on this one;</li>
 <li>if eProDrums does not find the same count of right notes as YARG, for example after a change of the rules of the game: it prefers to display nothing instead of wrong numbers.</li>
 </ul>
+
+<h3><a name="song-compare"></a>Compare two attempts of a song</h3>
+<p>Have you progressed since yesterday, and where? Under <b>Your last attempts</b>, choose an older attempt in the list <b>Compare with</b>, or click on its bar. Its replay is read, and the song displayed is compared with it:</p>
+<p align="center"><img src="images/screen-song-compare.png" alt="An older attempt is chosen: what has changed in the whole song, the bars which are better and worse, and the difference in the tables" /></p>
+<ul>
+<li>The first lines are the <b>whole song</b>: percentage and right notes, extra hits, longest streak, average and regularity of the timing. A line is there only when its value has changed.</li>
+<li><b>Better</b> and <b>Worse</b> are the bars where the count of errors (missed notes and extra hits) has changed the most, three at most in each list. The bars which follow each other are together. A bar with only one error more or less is not listed: it happens by chance.</li>
+<li>The button <b>Practice</b> beside the bars which are worse <a href="#song-practice">makes exercises</a> with them.</li>
+<li>In the <b>tables</b>, the right notes won or lost on each pad and in each part of the song are in parentheses, green or orange. Put the mouse on them to read the numbers of the other attempt.</li>
+</ul>
+<p>The comparison stays when you play the song again: your new attempt is compared with the same older one. Choose <b>Nothing</b> in the list, or click on the bar again, to remove it.</p>
+<p>The attempts without a replay can not be compared, and neither can an attempt played with other notes, for example without the bass drum.</p>
 
 <h3><a name="song-practice"></a>Practice the bars that you miss</h3>
 <p>Click on <b>Practice</b> beside some bars: eProDrums writes their score, with the notes of the song, and shows the first exercise. The exercises are in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>, a tab of your exercises; your pack does not change:</p>

@@ -34,11 +34,13 @@
 #include "SettingsDlg.h"
 #include "SlotListView.h"
 #include "SlotTemplate.h"
+#include "SongComparison.h"
 #include "SongReport.h"
 #include "SongResult.h"
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongTempo.h"
+#include "SongWidget.h"
 #include "Theme.h"
 #include "TimeBar.h"
 #include "TimingWidget.h"
@@ -2257,8 +2259,10 @@ void ApplicationTools::addSessionTools()
 
 	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
 		"hardest bars, errors one by one, last attempts, and advice. Same thing as the tab Song. It reads the files of YARG: the game can be closed. Bars are counted from 1 in the song. "
-		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute.",
-		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}, {"play_id", text("Instead of play: the one of list_songs or find_patterns")}}), true,
+		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute. "
+		"With compare_with, the answer also has comparison: what is better and what is worse than in an older attempt of the same song, in the whole song, in its bars, on each pad and in each part.",
+		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}, {"play_id", text("Instead of play: the one of list_songs or find_patterns")},
+			{"compare_with", text("\"previous\" for the attempt before this one, or the play_id of one of the attempts of the report")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply)
 		{
 			const int play = arguments["play"].toInt(0);
@@ -2267,16 +2271,39 @@ void ApplicationTools::addSessionTools()
 				reply(QJsonObject(), "play must be 0 or more.");
 				return;
 			}
-			requestReport(arguments, [reply](const SongReport& report)
+			const QString other = arguments["compare_with"].toString();
+			requestReport(arguments, [this, reply, other](const SongReport& report)
 			{
-				if (report.isValid())
-				{
-					reply(report.toJson(), QString());
-				}
-				else
+				if (!report.isValid())
 				{
 					reply(QJsonObject(), "There is no such song in the scores of YARG. The songs played slower than 100 % are not saved by YARG.");
+					return;
 				}
+				if (other.isEmpty())
+				{
+					reply(report.toJson(), QString());
+					return;
+				}
+
+				// The last attempt is the report itself
+				const std::vector<SongResult::Attempt>& attempts = report.result.attempts;
+				QString key;
+				for (size_t i=0; i+1<attempts.size(); ++i)
+				{
+					key = other=="previous" || attempts[i].key==other ? attempts[i].key : key;
+				}
+				if (key.isEmpty())
+				{
+					reply(QJsonObject(), attempts.size()<2 ? "This song has no older attempt with the same instrument, difficulty and speed."
+						: "compare_with must be \"previous\" or the play_id of an older attempt of this report, see attempts.");
+					return;
+				}
+				_pWindow->_pYargListener->requestReport(key, [reply, report](const SongReport& before)
+				{
+					QJsonObject result = report.toJson();
+					result["comparison"] = SongComparison::create(before, report).toJson();
+					reply(result, QString());
+				});
 			});
 		});
 
@@ -3568,6 +3595,7 @@ void ApplicationTools::addViewTools()
 			{"to_ms", integer("Graph: end of the displayed zone")},
 			{"tab", choice(DOCKS, "Shows this tab in front of the other ones")},
 			{"hide_tab", choice(DOCKS)},
+			{"compare_song_with", text("Tab Song, once it shows a song: compares it with one of its older attempts, as the list \"Compare with\". \"previous\", the play_id of one of the attempts of get_song_report, or \"none\" to remove the comparison")},
 			{"default_layout", boolean("All the tabs go back to their first place")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {showView(arguments, reply);});
 
@@ -3638,6 +3666,20 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		error = "Only a score can be on the full screen: use show_exercise or open_exercise before.";
 	}
+
+	// The last attempt is the song of the tab itself
+	const QString comparedSong = arguments["compare_song_with"].toString();
+	const SongReport& songReport = w._pSongWidget->getReport();
+	QString comparedKey;
+	for (size_t i=0; i+1<songReport.result.attempts.size() && songReport.bDetailed; ++i)
+	{
+		const QString& key = songReport.result.attempts[i].key;
+		comparedKey = comparedSong=="previous" || key==comparedSong ? key : comparedKey;
+	}
+	if (arguments.contains("compare_song_with") && comparedSong!="none" && comparedKey.isEmpty())
+	{
+		error = "The tab Song does not show a song with such an older attempt: show this tab first, then see attempts in get_song_report (the same song, with its details).";
+	}
 	if (!error.isEmpty())
 	{
 		reply(QJsonObject(), error);
@@ -3668,6 +3710,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	if (arguments.contains("full_screen"))
 	{
 		w.showFullScreenScore(arguments["full_screen"].toBool());
+	}
+	if (arguments.contains("compare_song_with"))
+	{
+		w._pSongWidget->compare(comparedKey);
 	}
 	if (bZone)
 	{

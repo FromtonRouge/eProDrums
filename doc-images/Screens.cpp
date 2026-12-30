@@ -1769,59 +1769,73 @@ namespace
 		writer.check(SongChart::read(dir.path(), chart), "song of the report");
 		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
 
-		YargReplay::Player player;
-		player.instrument = 21;
-		player.difficulty = SongChart::EXPERT;
-		player.window.max = player.window.min = 0.14;
-		std::mt19937 random(6); // Always the same hits
-		const auto vary = [&random](int deviation) {return (int(random()%(2*deviation+1))+int(random()%(2*deviation+1)))/2-deviation;};
-		const double bar = 4*60./128;
-		for (const SongChart::Chord& chord : track.chords)
+		// @param seed Always the same hits. @param firstHardBar Two bars with many missed notes. @param late In ms. @param missed In percent, in the other bars
+		const auto createReport = [&](unsigned seed, int firstHardBar, int secondHardBar, int late, int extraHits, unsigned missed, const QDateTime& date)
 		{
-			const int index = int(chord.time/bar+0.001);
-			const bool bFill = index%16==7 && chord.time/bar-index>0.49;
-			const double drift = 7+11*std::sin(index/104.*9);
-			for (const SongChart::Note& note : chord.notes)
+			YargReplay::Player player;
+			player.instrument = 21;
+			player.difficulty = SongChart::EXPERT;
+			player.window.max = player.window.min = 0.14;
+			std::mt19937 random(seed);
+			const auto vary = [&random](int deviation) {return (int(random()%(2*deviation+1))+int(random()%(2*deviation+1)))/2-deviation;};
+			const double bar = 4*60./128;
+			for (const SongChart::Chord& chord : track.chords)
 			{
-				const bool bHard = index==55 || index==71 || (bFill && note.pad>=SongChart::BLUE);
-				if (random()%100<(bHard ? 38u : 1u))
+				const int index = int(chord.time/bar+0.001);
+				const bool bFill = index%16==7 && chord.time/bar-index>0.49;
+				const double drift = late+11*std::sin(index/104.*9);
+				for (const SongChart::Note& note : chord.notes)
 				{
-					continue;
-				}
-				const int late = note.pad==SongChart::KICK ? 9 : note.pad==SongChart::GREEN ? 14 : 0;
-				player.hits.push_back({chord.time+(drift+late+vary(22))/1000, note.pad, 0.8});
-				if (random()%260==0)
-				{
-					player.hits.push_back({chord.time+0.09, SongChart::YELLOW, 0.3});
+					const bool bHard = index==firstHardBar || index==secondHardBar || (bFill && note.pad>=SongChart::BLUE);
+					if (random()%100<(bHard ? 38u : missed))
+					{
+						continue;
+					}
+					const int padLate = note.pad==SongChart::KICK ? 9 : note.pad==SongChart::GREEN ? 14 : 0;
+					player.hits.push_back({chord.time+(drift+padLate+vary(22))/1000, note.pad, 0.8});
+					if (random()%unsigned(extraHits)==0)
+					{
+						player.hits.push_back({chord.time+0.09, SongChart::YELLOW, 0.3});
+					}
 				}
 			}
-		}
-		std::sort(player.hits.begin(), player.hits.end(), [](const YargReplay::Hit& a, const YargReplay::Hit& b) {return a.time<b.time;});
-		const SongPlay& play = SongPlay::compute(chart, track, player);
-		player.rightCount = play.rightCount;
-		player.noteCount = play.noteCount;
-		player.extraHitCount = int(play.extraHits.size());
-		player.longestStreak = play.longestStreak;
-		YargReplay replay;
-		replay.players.push_back(player);
+			std::sort(player.hits.begin(), player.hits.end(), [](const YargReplay::Hit& a, const YargReplay::Hit& b) {return a.time<b.time;});
+			const SongPlay& play = SongPlay::compute(chart, track, player);
+			player.rightCount = play.rightCount;
+			player.noteCount = play.noteCount;
+			player.extraHitCount = int(play.extraHits.size());
+			player.longestStreak = play.longestStreak;
+			player.score = int(seed); // Only to tell the attempts apart
+			YargReplay replay;
+			replay.players.push_back(player);
 
-		SongResult result;
-		result.song = "Seven Broken Sticks - The Garage Cats";
-		result.instrument = player.instrument;
-		result.difficulty = player.difficulty;
-		result.rightCount = player.rightCount;
-		result.noteCount = player.noteCount;
-		result.extraHitCount = player.extraHitCount;
-		result.stars = 5;
-		result.percent = 100.*player.rightCount/player.noteCount;
-		result.date = QDateTime(QDate(2026, 12, 29), QTime(21, 14));
-		for (const double percent : {91.8, 94.2, 93.6, 96.1, result.percent})
+			SongResult result;
+			result.song = "Seven Broken Sticks - The Garage Cats";
+			result.instrument = player.instrument;
+			result.difficulty = player.difficulty;
+			result.score = int(seed);
+			result.rightCount = player.rightCount;
+			result.noteCount = player.noteCount;
+			result.extraHitCount = player.extraHitCount;
+			result.stars = 5;
+			result.percent = 100.*player.rightCount/player.noteCount;
+			result.date = date;
+			return SongReport::create(result, chart, replay);
+		};
+
+		// The attempt of the day before has other weak bars, and more extra hits
+		const QDateTime date(QDate(2026, 12, 29), QTime(21, 14));
+		const SongReport before = createReport(11, 23, 55, 16, 90, 3, date.addDays(-1));
+		SongReport report = createReport(6, 55, 71, 7, 260, 1, date);
+		writer.check(report.bDetailed && before.bDetailed, "report of the song");
+		for (const double percent : {91.8, 94.2, 93.6, before.result.percent, report.result.percent})
 		{
-			result.attempts.push_back({result.date.addDays(int(result.attempts.size())-4), percent});
+			SongResult attempt = report.result;
+			attempt.date = date.addDays(int(report.result.attempts.size())-4);
+			attempt.score = int(report.result.attempts.size());
+			report.result.attempts.push_back({attempt.date, percent, percent==before.result.percent ? before.result.getKey() : percent==report.result.percent ? report.result.getKey() : attempt.getKey()});
 		}
-		result.previousBest = 96.1;
-		SongReport report = SongReport::create(result, chart, replay);
-		writer.check(report.bDetailed, "report of the song");
+		report.result.previousBest = before.result.percent;
 		report.songPath = dir.path();
 		report.info.year = "1987";
 		report.info.album = "Rehearsal Room";
@@ -1844,6 +1858,19 @@ namespace
 		const auto grab = [pTab]() {return pTab->grab().toImage();};
 		writer.save("screen-song.png", grab());
 		writer.saveDark("readme-song.png", grab);
+
+		// Compared with the attempt of the day before: from the attempts to the bars which have changed
+		const QString beforeKey = before.result.getKey();
+		pWidget->compare(beforeKey);
+		pWidget->setComparison(before, beforeKey);
+		wait(200);
+		const QWidget* pAttempts = pWidget->findChild<SongAttemptsView*>();
+		const QWidget* pParts = pWidget->findChild<QWidget*>("treeSongParts");
+		writer.check(pWidget->getComparison().isValid() && !pWidget->getComparison().better.empty() && !pWidget->getComparison().worse.empty(), "comparison of two attempts");
+		const int top = pAttempts->geometry().top()-pAttempts->fontMetrics().height()-12;
+		writer.save("screen-song-compare.png", pWidget->grab(QRect(0, top, pWidget->width(), pParts->geometry().bottom()+6-top)).toImage());
+		pWidget->compare(QString());
+		wait(100);
 
 		// The hands and the feet of the hardest bars
 		QPushButton* pButton = pWidget->findChild<QPushButton*>("buttonSongPractice");

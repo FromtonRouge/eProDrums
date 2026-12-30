@@ -442,6 +442,10 @@ MainWindow::MainWindow():
 	});
 	connect(_pSongWidget, &SongWidget::signalReportRequested, _pYargListener, [this](int play) {_pYargListener->requestReport(play);});
 	connect(_pSongWidget, &SongWidget::signalResultRequested, _pYargListener, [this](const SongResult& result) {_pYargListener->requestReport(result);});
+	connect(_pSongWidget, &SongWidget::signalComparisonRequested, _pYargListener, [this](const QString& key)
+	{
+		_pYargListener->requestReport(key, [this, key](const SongReport& before) {_pSongWidget->setComparison(before, key);});
+	});
 	connect(_pYargListener, &YargListener::signalSong, _pSongWidget, [this](const QString& name)
 	{
 		if (!name.isEmpty()) // Empty at the end of a song

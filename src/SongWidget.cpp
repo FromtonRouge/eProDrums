@@ -22,11 +22,14 @@
 #include "SongWidget.h"
 #include "EProPlot.h"
 #include "MidiMessage.h"
+#include "SongPassage.h"
 
 #include <QtCore/QLocale>
 #include <QtGui/QHelpEvent>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
+#include <QtWidgets/QComboBox>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
@@ -86,7 +89,23 @@ namespace
 		}
 	};
 
+	class ComparisonFrame : public QWidget
+	{
+	public:
+		explicit ComparisonFrame(QWidget* pParent):QWidget(pParent) {}
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter(this);
+			painter.fillRect(rect(), QColor(COLOR_LATE.red(), COLOR_LATE.green(), COLOR_LATE.blue(), 36));
+			painter.fillRect(QRect(0, 0, 3, height()), COLOR_LATE);
+		}
+	};
+
 	enum Card {CARD_NOTES, CARD_EXTRA, CARD_STREAK, CARD_REGULARITY, CARD_COUNT};
+
+	QString getAttemptText(const SongResult::Attempt& attempt);
 
 	QString getPercentText(double percent)
 	{
@@ -139,13 +158,28 @@ namespace
 		return pTree;
 	}
 
+	QString getAttemptText(const SongResult::Attempt& attempt)
+	{
+		return SongWidget::tr("%1, %2").arg(QLocale().toString(attempt.date, QLocale::ShortFormat), getPercentText(attempt.percent));
+	}
+
 	/// Name, right notes, extra hits, average, regularity
-	QTreeWidgetItem* addRow(QTreeWidget* pTree, const QString& name, const SongReport::Group& group)
+	/// @param pChange With the right notes won or lost since another attempt, can be nullptr
+	QTreeWidgetItem* addRow(QTreeWidget* pTree, const QString& name, const SongReport::Group& group, const SongComparison::Change* pChange)
 	{
 		QTreeWidgetItem* pItem = new QTreeWidgetItem(pTree);
 		pItem->setText(0, name);
 		pItem->setToolTip(0, name);
-		pItem->setText(1, QString("%1 / %2").arg(group.rightCount).arg(group.noteCount));
+		const QString change = pChange ? SongComparison::getRightText(*pChange) : QString();
+		pItem->setText(1, QString("%1 / %2").arg(group.rightCount).arg(group.noteCount)+(change.isEmpty() ? QString() : QString("  (%1)").arg(change)));
+		if (pChange)
+		{
+			pItem->setToolTip(1, SongWidget::tr("In the other attempt: %1 / %2, extra hits: %3").arg(pChange->noteCount-pChange->missedBefore).arg(pChange->noteCount).arg(pChange->extraBefore));
+			if (!change.isEmpty())
+			{
+				pItem->setForeground(1, pChange->missedAfter<pChange->missedBefore ? COLOR_GOOD : COLOR_EARLY);
+			}
+		}
 		pItem->setText(2, group.extraHitCount>0 ? QString::number(group.extraHitCount) : QString());
 		if (group.timing.count>0)
 		{
@@ -169,7 +203,9 @@ namespace
 	}
 }
 
-SongAttemptsView::SongAttemptsView(QWidget* pParent):QWidget(pParent)
+SongAttemptsView::SongAttemptsView(QWidget* pParent):QWidget(pParent),
+	_compared(-1),
+	_bComparable(false)
 {
 	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
@@ -177,7 +213,66 @@ SongAttemptsView::SongAttemptsView(QWidget* pParent):QWidget(pParent)
 void SongAttemptsView::setAttempts(const std::vector<SongResult::Attempt>& attempts)
 {
 	_attempts = attempts;
+	_compared = -1;
 	update();
+}
+
+void SongAttemptsView::setCompared(int index)
+{
+	_compared = index;
+	update();
+}
+
+void SongAttemptsView::getBars(QRectF& rArea, double& rLeft, double& rStep) const
+{
+	rArea = QRectF(rect()).adjusted(4, fontMetrics().height()+6, -4, -4);
+	rStep = rArea.width()/std::max<size_t>(5, _attempts.size());
+	rLeft = rArea.center().x()-rStep*_attempts.size()/2;
+}
+
+int SongAttemptsView::getAttempt(const QPoint& position) const
+{
+	QRectF area;
+	double left = 0;
+	double step = 0;
+	getBars(area, left, step);
+	const int index = step>0 && position.x()>=left ? int((position.x()-left)/step) : -1;
+	return index<int(_attempts.size()) ? index : -1;
+}
+
+QString SongAttemptsView::getToolTip(const QPoint& position) const
+{
+	const int index = getAttempt(position);
+	if (index<0)
+	{
+		return QString();
+	}
+	const QString text = getAttemptText(_attempts[size_t(index)]);
+	if (!_bComparable || index+1==int(_attempts.size()))
+	{
+		return text; // The last one is the song itself
+	}
+	return text+"\n"+(index==_compared ? tr("Click to stop the comparison") : tr("Click to compare it with the last one"));
+}
+
+void SongAttemptsView::mouseReleaseEvent(QMouseEvent* pEvent)
+{
+	const int index = getAttempt(pEvent->pos());
+	if (pEvent->button()==Qt::LeftButton && index>=0 && _bComparable)
+	{
+		emit signalClicked(index);
+	}
+}
+
+bool SongAttemptsView::event(QEvent* pEvent)
+{
+	if (pEvent->type()==QEvent::ToolTip)
+	{
+		QHelpEvent* pHelpEvent = static_cast<QHelpEvent*>(pEvent);
+		QToolTip::showText(pHelpEvent->globalPos(), getToolTip(pHelpEvent->pos()), this);
+		return true;
+	}
+	return QWidget::event(pEvent);
 }
 
 QSize SongAttemptsView::sizeHint() const {return QSize(240, 90);}
@@ -202,15 +297,23 @@ void SongAttemptsView::paintEvent(QPaintEvent*)
 	}
 	const double range = std::max(2., (max-min)*1.4);
 	const int textHeight = fontMetrics().height();
-	const QRectF area = QRectF(rect()).adjusted(4, textHeight+6, -4, -4);
-	const double step = area.width()/std::max<size_t>(5, _attempts.size());
-	const double left = area.center().x()-step*_attempts.size()/2;
+	QRectF area;
+	double left = 0;
+	double step = 0;
+	getBars(area, left, step);
 	for (size_t i=0; i<_attempts.size(); ++i)
 	{
 		const double height = std::max(3., area.height()*(1-(max-_attempts[i].percent)/range));
 		const double x = left+i*step;
 		const bool bLast = i+1==_attempts.size();
-		painter.fillRect(QRectF(x+step*0.15, area.bottom()-height, step*0.7, height), bLast ? COLOR_GOOD : COLOR_ATTEMPT);
+		const QRectF bar(x+step*0.15, area.bottom()-height, step*0.7, height);
+		painter.fillRect(bar, bLast ? COLOR_GOOD : COLOR_ATTEMPT);
+		if (int(i)==_compared)
+		{
+			painter.setPen(QPen(COLOR_LATE, 2));
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(bar.adjusted(1, 1, -1, -1));
+		}
 		painter.setPen(bLast ? QColor(Qt::white) : COLOR_TEXT);
 		const double value = std::floor(10*_attempts[i].percent+0.001)/10;
 		painter.drawText(QRectF(x, area.bottom()-height-textHeight-2, step, textHeight), Qt::AlignCenter, QLocale().toString(value, 'f', value>=100 ? 0 : 1));
@@ -386,6 +489,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_ignoredCount(0),
 	_reportIgnoredCount(-1),
 	_bRequested(false),
+	_bComparing(false),
 	_pLayout(new QVBoxLayout(this))
 {
 	const auto setFont = [](QLabel* pLabel, double size, bool bBold)
@@ -512,6 +616,39 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pAttempts = new SongAttemptsView(this);
 	_pAttempts->setObjectName("songAttempts");
 	_pLayout->addWidget(_pAttempts);
+	connect(_pAttempts, &SongAttemptsView::signalClicked, this, [this](int index)
+	{
+		const std::vector<SongResult::Attempt>& attempts = _report.result.attempts;
+		if (_report.bDetailed && index>=0 && index<int(attempts.size()))
+		{
+			const QString& key = attempts[size_t(index)].key;
+			compare(index+1==int(attempts.size()) || key==_comparisonKey ? QString() : key);
+		}
+	});
+
+	// Comparison with an older attempt
+	_pLabelCompare = new QLabel(tr("Compare with"), this);
+	_pComboCompare = new QComboBox(this);
+	_pComboCompare->setObjectName("comboBoxSongCompare");
+	_pComboCompare->setToolTip(tr("Another attempt of this song: what is better and what is worse since it, in the whole song, in its bars, on each pad and in each part"));
+	connect(_pComboCompare, &QComboBox::activated, this, [this](int index) {compare(_pComboCompare->itemData(index).toString());});
+	QHBoxLayout* pLayoutCompare = new QHBoxLayout();
+	pLayoutCompare->addWidget(_pLabelCompare);
+	pLayoutCompare->addWidget(_pComboCompare, 1);
+	_pLayout->addLayout(pLayoutCompare);
+	_pComparison = new ComparisonFrame(this);
+	_pComparison->setObjectName("songComparison");
+	QVBoxLayout* pLayoutComparison = new QVBoxLayout(_pComparison);
+	pLayoutComparison->setContentsMargins(11, 6, 8, 6);
+	_pLabelComparison = new QLabel(_pComparison);
+	_pLabelComparison->setObjectName("labelSongComparison");
+	_pLabelComparison->setWordWrap(true);
+	_pLabelComparison->setTextFormat(Qt::PlainText);
+	pLayoutComparison->addWidget(_pLabelComparison);
+	_pLayoutChanges = new QGridLayout();
+	_pLayoutChanges->setColumnStretch(0, 1);
+	pLayoutComparison->addLayout(_pLayoutChanges);
+	_pLayout->addWidget(_pComparison);
 
 	_pTitlePads = addTitle(tr("Pads"));
 	_pTreePads = createTree("treeSongPads", {tr("Pad"), tr("Right notes"), tr("Extra"), tr("Average"), tr("Regularity")}, this);
@@ -599,8 +736,144 @@ void SongWidget::setReport(const SongReport& report, int play, const QString& ke
 	_play = std::max(0, play);
 	_reportIgnoredCount = play<0 ? _ignoredCount : -1;
 	_pButtonPrevious->setEnabled(true);
+	updateAttempts();
 	updateReport();
 	emit signalReport();
+	if (_bComparing)
+	{
+		emit signalComparisonRequested(_comparisonKey);
+	}
+}
+
+/**
+ * The older attempts of the song in the list. The comparison stays with the same attempt when the song is played again:
+ * it is read again, because the report has changed.
+ */
+void SongWidget::updateAttempts()
+{
+	const std::vector<SongResult::Attempt>& attempts = _report.result.attempts;
+	_pComboCompare->clear();
+	_pComboCompare->addItem(tr("Nothing"), QString());
+	for (size_t i=attempts.size(); i-->0 && _report.bDetailed;)
+	{
+		if (i+1<attempts.size() && !attempts[i].key.isEmpty())
+		{
+			_pComboCompare->addItem(getAttemptText(attempts[i]), attempts[i].key);
+		}
+	}
+	const int index = _comparisonKey.isEmpty() ? -1 : _pComboCompare->findData(_comparisonKey);
+	_comparison = SongComparison();
+	_comparisonKey = index>0 ? _comparisonKey : QString();
+	_comparedKey = _report.result.getKey();
+	_bComparing = index>0;
+	_pComboCompare->setCurrentIndex(std::max(0, index));
+}
+
+void SongWidget::compare(const QString& key)
+{
+	const int index = _pComboCompare->findData(key);
+	if (!key.isEmpty() && index<=0)
+	{
+		return; // Not an older attempt of this song
+	}
+	_comparison = SongComparison();
+	_comparisonKey = key;
+	_comparedKey = _report.result.getKey();
+	_bComparing = !key.isEmpty();
+	_pComboCompare->setCurrentIndex(std::max(0, index));
+	updateReport();
+	if (_bComparing)
+	{
+		emit signalComparisonRequested(key);
+	}
+}
+
+void SongWidget::setComparison(const SongReport& before, const QString& key)
+{
+	if (!_bComparing || key!=_comparisonKey || _comparedKey!=_report.result.getKey())
+	{
+		return; // Too late: another attempt or another song
+	}
+	_bComparing = false;
+	_comparison = SongComparison::create(before, _report);
+	updateReport();
+}
+
+/// What has changed since the other attempt, and the bars: the ones which are worse have a button to work on them
+void SongWidget::updateComparison()
+{
+	while (QLayoutItem* pItem = _pLayoutChanges->takeAt(0))
+	{
+		pItem->widget()->hide();
+		pItem->widget()->deleteLater(); // The button can be the one which was clicked
+		delete pItem;
+	}
+	const std::vector<SongResult::Attempt>& attempts = _report.result.attempts;
+	const bool bPossible = _report.isValid() && _report.bDetailed && _pComboCompare->count()>1;
+	_pLabelCompare->setVisible(bPossible);
+	_pComboCompare->setVisible(bPossible);
+	_pAttempts->setComparable(bPossible);
+	const bool bCompared = bPossible && !_comparisonKey.isEmpty();
+	_pComparison->setVisible(bCompared);
+	const auto itAttempt = std::find_if(attempts.begin(), attempts.end(), [this](const SongResult::Attempt& attempt) {return attempt.key==_comparisonKey;});
+	_pAttempts->setCompared(bCompared && itAttempt!=attempts.end() ? int(itAttempt-attempts.begin()) : -1);
+	if (!bCompared)
+	{
+		return;
+	}
+	if (!_comparison.isValid())
+	{
+		_pLabelComparison->setText(_bComparing ? tr("Reading the other attempt...") : _comparison.problem);
+		return;
+	}
+
+	_pLabelComparison->setText(_comparison.getSummary().join('\n'));
+	const auto addTitle = [this](const QString& text, const QColor& color)
+	{
+		QLabel* pLabel = new QLabel(QString("<b style=\"color:%1\">%2</b>").arg(color.name(), text.toHtmlEscaped()), _pComparison);
+		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, 2);
+	};
+	const auto addBars = [this](const SongComparison::Change& change, bool bPractice)
+	{
+		const int row = _pLayoutChanges->rowCount();
+		QLabel* pLabel = new QLabel(SongComparison::getBarsText(change), _pComparison);
+		pLabel->setObjectName("labelSongChange");
+		pLabel->setTextFormat(Qt::PlainText);
+		pLabel->setWordWrap(true);
+		_pLayoutChanges->addWidget(pLabel, row, 0, 1, bPractice ? 1 : 2);
+		if (bPractice)
+		{
+			const int firstBar = change.firstBar;
+			const int lastBar = std::min(change.lastBar, firstBar+SongPassage::MAX_BARS-1);
+			QPushButton* pButton = new QPushButton(tr("Practice"), _pComparison);
+			pButton->setObjectName("buttonSongPracticeChange");
+			pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
+			connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
+			_pLayoutChanges->addWidget(pButton, row, 1);
+		}
+	};
+	if (!_comparison.better.empty())
+	{
+		addTitle(tr("Better"), COLOR_GOOD);
+		for (const SongComparison::Change& change : _comparison.better)
+		{
+			addBars(change, false);
+		}
+	}
+	if (!_comparison.worse.empty())
+	{
+		addTitle(tr("Worse"), COLOR_EARLY);
+		for (const SongComparison::Change& change : _comparison.worse)
+		{
+			addBars(change, true);
+		}
+	}
+	if (_comparison.better.empty() && _comparison.worse.empty())
+	{
+		QLabel* pLabel = new QLabel(tr("No bar has changed by more than one error."), _pComparison);
+		pLabel->setWordWrap(true);
+		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, 2);
+	}
 }
 
 /// One line and one button for each of the hardest bars
@@ -647,6 +920,11 @@ void SongWidget::updateReport()
 	_pTitleAttempts->setVisible(bValid && result.attempts.size()>1);
 	_pAttempts->setVisible(bValid && result.attempts.size()>1);
 	_pButtonNext->setEnabled(_play>0);
+	if (bValid)
+	{
+		_pAttempts->setAttempts(result.attempts); // Before the comparison, which frames one of them
+	}
+	updateComparison();
 	if (!bValid)
 	{
 		_pLabelCover->hide();
@@ -705,7 +983,6 @@ void SongWidget::updateReport()
 	_values[CARD_EXTRA]->setText(result.extraHitCount>=0 ? QString::number(result.extraHitCount) : QString("?"));
 	_values[CARD_STREAK]->setText(bDetailed ? QString::number(_report.longestStreak) : QString("?"));
 	_values[CARD_REGULARITY]->setText(bDetailed ? QString("\xC2\xB1 %1 ms").arg(qRound(_report.timing.deviation)) : QString("?"));
-	_pAttempts->setAttempts(result.attempts);
 
 	QStringList details;
 	if (bDetailed)
@@ -721,13 +998,13 @@ void SongWidget::updateReport()
 		{
 			QPixmap pixmap(12, 12);
 			pixmap.fill(SongReport::getPadColor(pad.pad, _report.mode==SongChart::FIVE_LANES));
-			addRow(_pTreePads, _report.getPadName(pad.pad), pad)->setIcon(0, QIcon(pixmap));
+			addRow(_pTreePads, _report.getPadName(pad.pad), pad, _comparison.isValid() ? _comparison.findPad(pad.pad) : nullptr)->setIcon(0, QIcon(pixmap));
 		}
 		adjustHeight(_pTreePads);
 		_pTreeParts->clear();
 		for (const SongReport::Part& part : _report.parts)
 		{
-			addRow(_pTreeParts, part.name.isEmpty() ? tr("Beginning") : part.name, part);
+			addRow(_pTreeParts, part.name.isEmpty() ? tr("Beginning") : part.name, part, _comparison.isValid() ? _comparison.findPart(part) : nullptr);
 		}
 		adjustHeight(_pTreeParts);
 		const bool bParts = _report.parts.size()>1;

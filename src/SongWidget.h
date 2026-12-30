@@ -21,11 +21,13 @@
 
 #pragma once
 
+#include "SongComparison.h"
 #include "SongReport.h"
 
 #include <QtWidgets/QWidget>
 
 class MidiMessage;
+class QComboBox;
 class QGridLayout;
 class QLabel;
 class QPushButton;
@@ -34,25 +36,49 @@ class QTreeWidget;
 class QVBoxLayout;
 
 /**
- * Percentages of the last times that this song was played, the last one is green.
+ * Percentages of the last times that this song was played, the last one is green. A click on an older one compares it with the last one.
  */
 class SongAttemptsView : public QWidget
 {
 	Q_OBJECT
+
+signals:
+	/// @param index In the attempts
+	void signalClicked(int index);
 
 public:
 	explicit SongAttemptsView(QWidget* pParent=nullptr);
 
 	void setAttempts(const std::vector<SongResult::Attempt>& attempts);
 
+	/// @param index Attempt which is compared with the last one: it has a frame. -1 for none
+	void setCompared(int index);
+
+	/// @param bComparable False if a click on an attempt does nothing: the song has no details
+	void setComparable(bool bComparable) {_bComparable = bComparable;}
+
+	/// @return Index of the attempt at this place, -1 if there is none
+	int getAttempt(const QPoint& position) const;
+
+	/// @return Date and percentage of the attempt at this place, and what a click does. Empty if there is none
+	QString getToolTip(const QPoint& position) const;
+
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 
 protected:
 	void paintEvent(QPaintEvent*) override;
+	void mouseReleaseEvent(QMouseEvent* pEvent) override;
+	bool event(QEvent* pEvent) override;
 
 private:
-	std::vector<SongResult::Attempt> _attempts;
+	/// Place of the bars: left of the first one and width of each one
+	void getBars(QRectF& rArea, double& rLeft, double& rStep) const;
+
+private:
+	std::vector<SongResult::Attempt>	_attempts;
+	int									_compared;
+	bool								_bComparable;
 };
 
 /**
@@ -113,6 +139,10 @@ signals:
 	/// The score of the whole song is needed
 	void signalScore();
 
+	/// The report of an older attempt of this song is needed: the answer is given to setComparison()
+	/// @param key See SongResult::getKey()
+	void signalComparisonRequested(const QString& key);
+
 public:
 	explicit SongWidget(QWidget* pParent=nullptr);
 
@@ -120,6 +150,14 @@ public:
 	/// @param key See SongResult::getKey(), empty if only the number was given
 	void setReport(const SongReport& report, int play, const QString& key=QString());
 	const SongReport& getReport() const {return _report;}
+
+	/// Compares the song with one of its older attempts, see SongComparison
+	/// @param key See SongResult::Attempt. Empty: no comparison
+	void compare(const QString& key);
+
+	/// @param before Report of the older attempt, not valid if it is not found
+	void setComparison(const SongReport& before, const QString& key);
+	const SongComparison& getComparison() const {return _comparison;}
 
 	/// Another song is needed, see signalReportRequested()
 	void request(int play);
@@ -137,6 +175,8 @@ protected:
 private:
 	void updateReport();
 	void updatePassages();
+	void updateAttempts();
+	void updateComparison();
 	QLabel* addTitle(const QString& text);
 
 private:
@@ -147,6 +187,10 @@ private:
 	int					_ignoredCount;	///< Hits removed since the beginning of the song
 	int					_reportIgnoredCount; ///< -1 if it is not known
 	bool				_bRequested;	///< At least once
+	SongComparison		_comparison;	///< Not valid if the song is not compared, or if it can not be
+	QString				_comparisonKey;	///< Older attempt chosen by the user, empty for none
+	QString				_comparedKey;	///< Report for which the older attempt was asked
+	bool				_bComparing;	///< The older attempt is being read
 
 	QVBoxLayout*		_pLayout;
 	QLabel*				_pLabelCover;
@@ -166,6 +210,11 @@ private:
 	QLabel*				_pLabelAdvice;
 	QLabel*				_pTitleAttempts;
 	SongAttemptsView*	_pAttempts;
+	QLabel*				_pLabelCompare;
+	QComboBox*			_pComboCompare;
+	QWidget*			_pComparison;
+	QLabel*				_pLabelComparison;
+	QGridLayout*		_pLayoutChanges;
 	QLabel*				_pTitleCurve;
 	SongCurveView*		_pCurve;
 	QLabel*				_pTitlePads;

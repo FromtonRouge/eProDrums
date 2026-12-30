@@ -137,6 +137,7 @@ set(EPRODRUMS_HEADERS
     SongAnalysis.h
     SongCards.h
     SongChart.h
+    SongComparison.h
     SongCovers.h
     SongHistory.h
     SongInfo.h
@@ -337,6 +338,7 @@ set(EPRODRUMS_SOURCES
     SongAnalysis.cpp
     SongCards.cpp
     SongChart.cpp
+    SongComparison.cpp
     SongCovers.cpp
     SongHistory.cpp
     SongInfo.cpp

@@ -5559,6 +5559,222 @@ TEST(window, "report of the songs in the tab Song")
 	bench.use("take_screenshot", QJsonObject{{"part", "song"}});
 }
 
+TEST(window, "two attempts of a song are compared in the tab Song")
+{
+	const QTemporaryDir dir;
+	const QString song = QString(TEST_SONGS_DIR)+"/chart";
+	const QString replayPath = song+"/prodrums-expertplus-1.replay";
+	YargReplay replay;
+	CHECK(YargReplay::read(replayPath, replay));
+	const YargReplay::Player& player = replay.players[0];
+	YargListener::defaultDirectory = dir.path();
+
+	// Three attempts of the same song, the oldest one has no replay
+	Scores scores(dir.filePath("nightly"), true);
+	const QDateTime now = QDateTime::currentDateTime();
+	const QString row = QString("21, 5, %1, 3, %2, %3, 0, 0, 0.99").arg(player.score).arg(player.rightCount).arg(player.noteCount-player.rightCount);
+	scores.addSong(now.addSecs(-7200), "Lost", song, "", "21, 5, 500, 6, 98, 2, 0, 0, 0.98");
+	scores.addSong(now.addSecs(-3600), "Mine", song, replayPath, row);
+	scores.addSong(now.addSecs(-60), "Mine", song, replayPath, row);
+	QFile settings(dir.filePath("nightly/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{TEST_SONGS_DIR}}}).toJson());
+	settings.close();
+
+	ToolBench bench;
+	SongWidget* pWidget = bench.pWindow->findChild<SongWidget*>();
+	QComboBox* pCombo = pWidget->findChild<QComboBox*>("comboBoxSongCompare");
+	QWidget* pFrame = pWidget->findChild<QWidget*>("songComparison");
+	QLabel* pLabel = pWidget->findChild<QLabel*>("labelSongComparison");
+	SongAttemptsView* pAttempts = pWidget->findChild<SongAttemptsView*>();
+	QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
+	CHECK(pCombo && pFrame && pLabel && pAttempts && pPads);
+	const auto waitText = [&](const QString& text)
+	{
+		for (int i=0; i<250 && !pLabel->text().contains(text); ++i)
+		{
+			bench.wait(20);
+		}
+		CHECK(pLabel->text().contains(text));
+		bench.wait(20);
+	};
+	const auto choose = [&](int index)
+	{
+		pCombo->setCurrentIndex(index);
+		emit pCombo->activated(index);
+	};
+	bench.use("show_view", QJsonObject{{"tab", "song"}});
+	for (int i=0; i<250 && !pWidget->getReport().bDetailed; ++i)
+	{
+		bench.wait(20);
+	}
+	CHECK(pWidget->getReport().bDetailed);
+	const SongReport played = pWidget->getReport();
+	const std::vector<SongResult::Attempt> attempts = played.result.attempts;
+	CHECK_EQUAL(int(attempts.size()), 3);
+	CHECK_EQUAL(attempts[2].key.toStdString(), played.result.getKey().toStdString());
+
+	// Nothing is compared before the user asks for it. The last attempt is not in the list: it is the report
+	CHECK(pCombo->isVisibleTo(pWidget) && !pFrame->isVisibleTo(pWidget));
+	CHECK_EQUAL(pCombo->count(), 3);
+	CHECK_EQUAL(pCombo->itemText(0).toStdString(), std::string("Nothing"));
+	const auto getPercent = [](double percent) {return QLocale().toString(percent, 'f', 1)+" %";}; // With the decimal point of the user
+	CHECK(pCombo->itemText(1).endsWith(getPercent(99)) && pCombo->itemText(2).endsWith(getPercent(98)));
+	CHECK_EQUAL(pCombo->itemData(1).toString().toStdString(), attempts[1].key.toStdString());
+	CHECK(!pPads->topLevelItem(0)->text(1).contains("("));
+
+	// The same replay in the two attempts: nothing has changed
+	choose(1);
+	CHECK(pFrame->isVisibleTo(pWidget));
+	CHECK_EQUAL(pLabel->text().toStdString(), std::string("Reading the other attempt..."));
+	waitText("now");
+	CHECK_EQUAL(pLabel->text().toStdString(), QString("%1, now %1: the same count of right notes.").arg(getPercent(99)).toStdString());
+	CHECK(pWidget->getComparison().isValid());
+	CHECK_EQUAL(int(pWidget->findChildren<QLabel*>("labelSongChange").size()), 0);
+	CHECK(!pPads->topLevelItem(0)->text(1).contains("("));
+	CHECK(pPads->topLevelItem(0)->toolTip(1).startsWith("In the other attempt:"));
+
+	// An attempt without a replay
+	choose(2);
+	waitText("can not be compared");
+	CHECK(pLabel->text().contains("replay"));
+	CHECK(!pWidget->getComparison().isValid());
+	choose(0);
+	CHECK(!pFrame->isVisibleTo(pWidget));
+
+	// A click on the bar of an attempt compares it, another click stops. Not the last one
+	const QPoint first(pAttempts->width()/2-pAttempts->width()/5, pAttempts->height()/2);
+	CHECK_EQUAL(pAttempts->getAttempt(QPoint(pAttempts->width()/2, pAttempts->height()/2)), 1);
+	CHECK_EQUAL(pAttempts->getAttempt(first), 0);
+	CHECK_EQUAL(pAttempts->getAttempt(QPoint(2, 2)), -1);
+	const QPoint middle(pAttempts->width()/2, pAttempts->height()/2);
+	const QPoint last(middle.x()+pAttempts->width()/5, middle.y());
+	const auto click = [&](const QPoint& position)
+	{
+		QMouseEvent event(QEvent::MouseButtonRelease, position, pAttempts->mapToGlobal(position), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(pAttempts, &event);
+	};
+	CHECK_EQUAL(pAttempts->getAttempt(last), 2);
+	CHECK(pAttempts->getToolTip(middle).endsWith("Click to compare it with the last one"));
+	CHECK(pAttempts->getToolTip(last).endsWith(getPercent(99)));
+	CHECK(pAttempts->getToolTip(QPoint(2, 2)).isEmpty());
+	click(middle);
+	CHECK_EQUAL(pCombo->currentIndex(), 1);
+	waitText("now");
+	CHECK(pAttempts->getToolTip(middle).endsWith("Click to stop the comparison"));
+	click(middle);
+	CHECK_EQUAL(pCombo->currentIndex(), 0);
+	CHECK(!pFrame->isVisibleTo(pWidget));
+	click(last);
+	CHECK_EQUAL(pCombo->currentIndex(), 0);
+	pWidget->compare("not an attempt");
+	CHECK(!pFrame->isVisibleTo(pWidget));
+
+	// An older attempt with other errors: the bars which are better, the ones which are worse with a button to work on them
+	SongReport before = played;
+	before.result.rightCount -= 2;
+	before.result.percent = 100.*before.result.rightCount/before.result.noteCount;
+	before.pads[0].rightCount -= 2;
+	before.errors.clear();
+	for (int i=0; i<4; ++i)
+	{
+		SongReport::Error error;
+		error.bar = 200;
+		error.time = played.length;
+		before.errors.push_back(error);
+	}
+	pWidget->compare(attempts[1].key);
+	pWidget->setComparison(before, "another key"); // Not the one which is expected
+	CHECK(!pWidget->getComparison().isValid());
+	pWidget->setComparison(before, attempts[1].key);
+	CHECK(pLabel->text().contains("2 more right notes."));
+	bench.wait(50);
+	const SongComparison comparison = pWidget->getComparison();
+	CHECK_EQUAL(int(comparison.better.size()), 1);
+	CHECK(!comparison.worse.empty());
+	QStringList changes;
+	for (QLabel* pChange : pWidget->findChildren<QLabel*>("labelSongChange"))
+	{
+		if (pChange->isVisibleTo(pWidget))
+		{
+			changes << pChange->text();
+		}
+	}
+	CHECK_EQUAL(int(changes.size()), int(1+comparison.worse.size()));
+	CHECK(changes.value(0).startsWith("Bar 200") && changes.value(0).endsWith(": 4 errors, now no error"));
+	CHECK(changes.value(1).contains("no error, now "));
+	CHECK(pPads->topLevelItem(0)->text(1).endsWith("(+2)"));
+	QList<QPushButton*> buttons;
+	for (QPushButton* pButton : pWidget->findChildren<QPushButton*>("buttonSongPracticeChange"))
+	{
+		if (pButton->isVisibleTo(pWidget))
+		{
+			buttons << pButton;
+		}
+	}
+	CHECK_EQUAL(int(buttons.size()), int(comparison.worse.size()));
+	const size_t exerciseCount = bench.rExercises.getList().getExercises().size();
+	CHECK(!buttons.isEmpty());
+	buttons.value(0)->click();
+	CHECK(bench.rExercises.getList().getExercises().size()>exerciseCount);
+	CHECK(bench.rExercises.getCurrentNode()->pParent->name.contains(QString::number(comparison.worse[0].firstBar)));
+	bench.wait(300);
+
+	// The song is played again: it is compared with the same attempt, which is read again
+	pWidget->setReport(played, -1);
+	CHECK_EQUAL(pCombo->currentIndex(), 1);
+	CHECK_EQUAL(pLabel->text().toStdString(), std::string("Reading the other attempt..."));
+	waitText("the same count of right notes");
+
+	// Another song: nothing to compare
+	SongReport other = played;
+	other.result.attempts.clear();
+	other.result.score += 1;
+	pWidget->setReport(other, -1);
+	CHECK(!pFrame->isVisibleTo(pWidget) && !pCombo->isVisibleTo(pWidget));
+	CHECK(!pWidget->getComparison().isValid());
+
+	// A song without details: its attempts are displayed, but a click does nothing and the tooltip does not promise it
+	SongReport noDetails = played;
+	noDetails.bDetailed = false;
+	noDetails.result.score += 2;
+	pWidget->setReport(noDetails, -1);
+	CHECK(pAttempts->isVisibleTo(pWidget) && !pCombo->isVisibleTo(pWidget));
+	CHECK(pAttempts->getToolTip(middle).endsWith(getPercent(99)));
+	click(middle);
+	CHECK(!pFrame->isVisibleTo(pWidget));
+	pWidget->setReport(played, -1);
+	CHECK(pCombo->isVisibleTo(pWidget) && !pFrame->isVisibleTo(pWidget));
+	CHECK(pAttempts->getToolTip(middle).contains("Click to compare"));
+
+	// An assistant
+	const QJsonObject report = bench.use("get_song_report", QJsonObject{{"compare_with", "previous"}});
+	CHECK_EQUAL(report["attempts"].toArray()[1].toObject()["play_id"].toString().toStdString(), attempts[1].key.toStdString());
+	const QJsonObject json = report["comparison"].toObject();
+	CHECK_EQUAL(json["compared_with"].toObject()["play_id"].toString().toStdString(), attempts[1].key.toStdString());
+	CHECK_EQUAL(json["right_notes_before"].toInt(), player.rightCount);
+	CHECK_EQUAL(json["right_notes_now"].toInt(), player.rightCount);
+	CHECK(json["bars_with_more_errors"].toArray().isEmpty() && json["pads_which_changed"].toArray().isEmpty());
+	CHECK(!bench.use("get_song_report").contains("comparison"));
+	const QJsonObject oldest = bench.use("get_song_report", QJsonObject{{"compare_with", attempts[0].key}})["comparison"].toObject();
+	CHECK(oldest["why_not_compared"].toString().contains("can not be compared"));
+	CHECK(bench.refuse("get_song_report", QJsonObject{{"compare_with", attempts[2].key}}).contains("older attempt of this report"));
+	CHECK(bench.refuse("get_song_report", QJsonObject{{"compare_with", "x"}}).contains("previous"));
+	CHECK(bench.refuse("get_song_report", QJsonObject{{"play", 2}, {"compare_with", "previous"}}).contains("no older attempt"));
+
+	// It can also show the comparison to the user
+	bench.use("show_view", QJsonObject{{"compare_song_with", "previous"}});
+	CHECK_EQUAL(pCombo->currentIndex(), 1);
+	waitText("the same count of right notes");
+	bench.use("show_view", QJsonObject{{"compare_song_with", attempts[0].key}});
+	CHECK_EQUAL(pCombo->currentIndex(), 2);
+	waitText("can not be compared");
+	CHECK(bench.refuse("show_view", QJsonObject{{"compare_song_with", attempts[2].key}}).contains("older attempt"));
+	CHECK_EQUAL(pCombo->currentIndex(), 2);
+	bench.use("show_view", QJsonObject{{"compare_song_with", "none"}});
+	CHECK(pCombo->currentIndex()==0 && !pFrame->isVisibleTo(pWidget));
+}
+
 TEST(window, "the timing at the end of a song")
 {
 	SongResult result;
