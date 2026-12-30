@@ -21,10 +21,12 @@
 
 #include "Diagrams.h"
 #include "Screens.h"
+#include "DrumSamples.h"
 #include "Exercises.h"
 #include "LearnScore.h"
 #include "Lilypond.h"
 #include "Pad.h"
+#include "YargExercise.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QEventLoop>
@@ -273,6 +275,9 @@ int main(int argc, char** argv)
 	QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
+	YargExercise::moveToTrash = [](const QString& path) {return QDir(path).removeRecursively();}; // Nothing of this program in the recycle bin
+	DrumSamples::yargDirectory = settingsDir.filePath("No YARG"); // The sounds of the user are not read
+	DrumSamples::launcherSettings = settingsDir.filePath("No YARG/settings.json");
 
 	const QString directory = QString::fromLocal8Bit(argv[bExercises || bAssistants ? 2 : 1]);
 	if (!QDir(directory).exists())

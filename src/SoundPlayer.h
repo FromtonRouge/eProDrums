@@ -21,49 +21,42 @@
 
 #pragma once
 
-#include <QtWidgets/QDialog>
+#include "AudioOutput.h"
 
-class QCheckBox;
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QSpinBox;
-class Songs;
+#include <QtCore/QObject>
+
+#include <atomic>
+#include <memory>
+#include <vector>
 
 /**
- * To make a song for YARG with the patterns that the user misses.
+ * Plays a short sound once, to hear it before it is used.
  */
-class TrainingSongDlg : public QDialog
+class SoundPlayer : public QObject
 {
 	Q_OBJECT
 
+signals:
+	/// The sound is finished, or stopped
+	void signalFinished();
+
 public:
-	TrainingSongDlg(Songs* pSongs, QWidget* pParent);
+	explicit SoundPlayer(QObject* pParent=nullptr);
+	virtual ~SoundPlayer();
+
+	/// The previous sound is stopped. @param samples In stereo, see OpusFile
+	void play(const std::vector<float>& samples);
+	void stop();
+	bool isPlaying() const {return _pOutput!=nullptr;}
 
 private:
-	enum Sounds
+	struct Sound
 	{
-		SOUNDS_YARG,
-		SOUNDS_SIMPLE,
-		SOUNDS_USER
+		std::vector<float>	samples;	///< One channel
+		double				position = 0;
+		std::atomic<bool>	bFinished{false};
 	};
 
-	void updateWidgets();
-	void create();
-
-private:
-	Songs*			_pSongs;
-	QLineEdit*		_pEditTitle;
-	QSpinBox*		_pSpinTempo;
-	QCheckBox*		_pCheckPatterns;
-	QSpinBox*		_pSpinFills;
-	QComboBox*		_pComboSounds;
-	QLineEdit*		_pEditSounds;
-	QPushButton*	_pButtonSounds;
-	QLineEdit*		_pEditDirectory;
-	QLabel*			_pLabelState;
-	QPushButton*	_pButtonCreate;
-	QPushButton*	_pButtonOpen;
-	QString			_directory;		///< Of the last song
+	std::unique_ptr<AudioOutput>	_pOutput;
+	std::shared_ptr<Sound>			_pSound;
 };

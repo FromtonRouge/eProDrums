@@ -84,16 +84,57 @@
 <tr><td>Acquired</td><td>In your songs, you do not miss it more often than your other notes</td></tr>
 </table>
 
-<h2><a name="training-song"></a>Learn to read them in YARG</h2>
-<p>On a score you see the drums, on the highway of YARG you see colors: it is another habit. Under the patterns, <b>Make a Song for YARG</b> writes a new song with your patterns in a groove, then short fills with the pads that you mix up. Each fill is played three times.</p>
-<p align="center"><img src="images/screen-training-song.png" alt="Window which makes a song for YARG" /></p>
+<h2><a name="yarg-exercise"></a>Exercise for YARG: learn to read them on the highway</h2>
+<p>On a score you see the drums, on the highway of YARG you see colors: it is another habit. eProDrums can write an <b>exercise that you play in YARG</b>: drums and a metronome only, no music. YARG shows it in its list of songs, and it stays on this computer.</p>
+<p>Under the patterns, the box <b>Exercise for YARG</b> tells what the exercise would have. <b>Prepare the Exercise...</b> opens this window, nothing is written yet:</p>
+<p align="center"><img src="images/screen-yarg-exercise.png" alt="Window which prepares an exercise for YARG: the parts to play" /></p>
+<h3>1. What you play</h3>
+<p>An exercise is a list of <b>parts</b>. Each line tells where the part comes from:</p>
+<table border="1" cellspacing="0" cellpadding="4">
+<tr><th>Part</th><th>What it is</th></tr>
+<tr><td>Written around your pattern</td><td>A pattern that you miss in several songs, in a groove</td></tr>
+<tr><td>Real bars of a song</td><td>The bars of your songs where you miss this pattern the most, as their author wrote them</td></tr>
+<tr><td>Invented fill</td><td>A short fill invented by eProDrums, with the pads that you mix up. <b>Other Fills</b> proposes new ones</td></tr>
+<tr><td>Exercise of my list</td><td>Any exercise of the <a href="exercises.html">list of exercises</a>, with <b>Choose...</b></td></tr>
+</table>
 <ul>
-<li><b>Folder</b>: YARG must know it. Add it once in the song folders of the settings of YARG, then scan the songs.</li>
-<li><b>Sounds</b>: <b>Drums of YARG</b> are the sounds of the game installed on this computer. <b>My sounds</b> is a folder with the files <tt>kick</tt>, <tt>snare</tt>, <tt>tom1</tt>, <tt>tom2</tt>, <tt>tom3</tt>, <tt>hihat</tt>, <tt>ride</tt> and <tt>crash</tt> (wav, flac, mp3 or opus). Add <tt>soft</tt> or <tt>accent</tt> to the name for the other strengths, and a number for several sounds of the same pad: <tt>snare accent 2.wav</tt>. The simple sounds replace the missing files.</li>
-<li>My sounds can also be <b>one long file</b>, made with a drum software: a hit every 4 seconds, soft, normal then with an accent, for the kick, the snare, the toms 1 to 3, the hi-hat, the ride and the crash.</li>
-<li>The song has <tt>song.ini</tt>, <tt>notes.mid</tt>, a file for the metronome and one for each part of the drum kit (<tt>drums_1</tt> to <tt>drums_4</tt>). An existing song is never replaced.</li>
-<li>These songs are not in your list, and they do not change your averages.</li>
-<li>If you use the sounds of YARG or of a drum software, keep the song for yourself: its sounds are not yours.</li>
+<li>Drag a part to move it, choose how many times it is played, or remove it: it goes back to <b>Add a part</b>.</li>
+<li>From the list of exercises, right-click on an exercise, a folder or several exercises, then <b>Play in YARG...</b>: the window opens with them. With several exercises, you choose <b>one exercise for YARG</b> with all of them, at the tempo of the slowest one, or <b>one for each</b>. An exercise for YARG has 32 parts at most: with a bigger folder, the window tells how many exercises are left out.</li>
+<li>The full score of a song can't be chosen: this song is already in YARG.</li>
+</ul>
+<h3>2. How it is played</h3>
+<p align="center"><img src="images/screen-yarg-exercise-options.png" alt="Window which prepares an exercise for YARG: how it is played, sounds and folder" /></p>
+<ul>
+<li><b>Between the parts</b>: a count, a silence, a groove to play, or nothing, during 1, 2 or 4 bars.</li>
+<li><b>Play everything</b> several times, in the same order.</li>
+<li><b>Add a random part at the end</b>: each part comes back once, in an order drawn by eProDrums. You can ask it several times.</li>
+<li><b>Show my percentage after each part</b>: each part is a solo of YARG, so the game shows your percentage when it ends.</li>
+<li><b>Faster each time</b>: each repetition of a part is a little faster.</li>
+<li><b>Listen first</b>: you hear each part once, with nothing to play, then you play it.</li>
+</ul>
+<h3>3. In YARG</h3>
+<ul>
+<li><b>Title</b> and <b>tempo</b>. The tempo which is proposed is the one of your songs where you miss these patterns. YARG can also change the speed of the exercise.</li>
+<li><b>Sounds</b>: <b>Drums of YARG</b> are the sounds of the game installed on this computer, <b>Simple sounds</b> are made by eProDrums, <b>My sounds</b> are yours. The line under the list tells which sounds are found, and <b>Listen</b> plays two bars with them.</li>
+<li>If the sounds of YARG are not found, <b>nothing is written before you choose</b>: show where YARG is installed, use your own sounds, or keep the simple sounds. eProDrums never takes other sounds without telling you.</li>
+<li><b>My sounds</b> is a folder with the files <tt>kick</tt>, <tt>snare</tt>, <tt>tom1</tt>, <tt>tom2</tt>, <tt>tom3</tt>, <tt>hihat</tt>, <tt>ride</tt> and <tt>crash</tt> (wav, flac, mp3 or opus). Add <tt>soft</tt> or <tt>accent</tt> to the name for the other strengths, and a number for several sounds of the same pad: <tt>snare accent 2.wav</tt>. It can also be <b>one long file</b>, made with a drum software: a hit every 4 seconds, soft, normal then with an accent, for the kick, the snare, the toms 1 to 3, the hi-hat, the ride and the crash. If some pads are missing, they have the simple sounds, or the ones of the game with <b>Take Them from YARG</b>.</li>
+<li><b>Folder</b>: YARG must know it. Add it once in the song folders of the settings of YARG, then scan the songs. The window tells if YARG reads this folder.</li>
+</ul>
+<p>At the bottom, the colored line shows the whole exercise, and its length. <b>Fit in about</b> changes how many times each part is played to be near the length that you want, <b>Show the Score</b> draws the whole exercise, then <b>Write This Exercise for YARG</b> writes it. In YARG, scan the songs: the exercise is in the list, its artist is eProDrums.</p>
+<ul>
+<li>The exercise has <tt>song.ini</tt>, <tt>notes.mid</tt>, a file for the metronome and one for each part of the drum kit (<tt>drums_1</tt> to <tt>drums_4</tt>).</li>
+<li>It has <b>two drum tracks</b>. The four lanes follow the usual rules of the authors of songs: an open hi-hat is on the blue cymbal, a flam is on two pads... The window tells what changes. The Elite Drums have the exercise as it is written.</li>
+<li>These exercises are not in your list of songs, and they do not change your averages.</li>
+<li>If you use the sounds of YARG or of a drum software, keep the exercise for yourself: its sounds are not yours.</li>
+</ul>
+<h3><a name="yarg-exercises"></a>My exercises</h3>
+<p>The second tab, or <b>My Exercises...</b> under the patterns, lists the exercises that eProDrums wrote. Your real songs are never listed here, and never removed.</p>
+<p align="center"><img src="images/screen-yarg-exercises.png" alt="Exercises written for YARG, with the last result of each part" /></p>
+<ul>
+<li>After a play in YARG, each exercise shows your result <b>part by part</b>: green from 90 %. <b>Make the Next Exercise with Them...</b> prepares a new exercise with the parts which are under 90 %.</li>
+<li><b>Edit...</b> opens the exercise again with its parts and its options. It is written in the same place, and the previous one goes to the recycle bin. Your scores of the previous one stay in YARG.</li>
+<li><b>Score</b> draws it, <b>Folder</b> opens its folder.</li>
+<li>Tick some exercises, or use <b>Select All</b> and <b>Select the Mastered Ones</b>, then <b>Remove from YARG</b>: they go to the recycle bin. Scan the songs in YARG after that. Your scores stay in YARG.</li>
 </ul>
 
 <h2><a name="setlists"></a>Setlists</h2>

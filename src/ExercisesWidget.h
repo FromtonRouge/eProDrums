@@ -26,6 +26,7 @@
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -83,6 +84,7 @@ signals:
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
+	void signalPlayInYarg(const std::vector<int>& ids);			///< An exercise for YARG is wanted with these exercises and folders
 	void signalExport(const std::vector<int>& ids, bool bPdf);	///< Scores of these exercises and folders, as LilyPond files or as PDF files
 	void signalNewList();
 	void signalOpenList();
@@ -117,6 +119,9 @@ public:
 
 	void setList(const ExerciseList& list);
 	void setDescription(const QString& text);
+
+	/// @return true if these exercises and folders of the list have something to write for YARG: the full score of a song is already there
+	std::function<bool(const std::vector<int>&)> canPlayInYarg;
 
 	void setDescriptionFolded(bool bFolded);
 

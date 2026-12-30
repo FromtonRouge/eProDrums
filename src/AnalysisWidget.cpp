@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "AnalysisWidget.h"
 
+#include "BorderFrame.h"
 #include "ChartView.h"
 #include "Icons.h"
 
@@ -51,16 +52,12 @@ namespace
 	const QChar ARROW(0x2192);
 	const QChar CHECK(0x2713);
 
-	QLabel* createLabel(const QString& text, QWidget* pParent, const QString& style=QString())
+	QLabel* createLabel(const QString& text, QWidget* pParent)
 	{
 		QLabel* pLabel = new QLabel(text, pParent);
 		pLabel->setWordWrap(true);
 		pLabel->setTextFormat(Qt::RichText);
 		pLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		if (!style.isEmpty())
-		{
-			pLabel->setStyleSheet(style);
-		}
 		return pLabel;
 	}
 
@@ -130,8 +127,12 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pCombo->setFocusPolicy(Qt::StrongFocus); // The wheel changes it only after a click
 	_pLabelRange = createLabel(QString(), this);
 	_pLabelRange->setObjectName("labelAnalysisRange");
-	_pLabelResults = createLabel(QString(), this, QString("QLabel {border: 1px solid %1; border-radius: 4px; padding: 5px;}").arg(DONE_COLOR));
+	_pFrameResults = new BorderFrame(this, QColor(), QColor(DONE_COLOR));
+	QVBoxLayout* pLayoutResults = new QVBoxLayout(_pFrameResults);
+	pLayoutResults->setContentsMargins(6, 6, 6, 6);
+	_pLabelResults = createLabel(QString(), _pFrameResults);
 	_pLabelResults->setObjectName("labelAnalysisResults");
+	pLayoutResults->addWidget(_pLabelResults);
 	_pLabelMessage = createLabel(QString(), this);
 	_pLabelMessage->setObjectName("labelAnalysisMessage");
 	_pCards = new QWidget(this);
@@ -147,7 +148,7 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->addLayout(pButtons);
 	pLayout->addWidget(_pLabelRange);
-	pLayout->addWidget(_pLabelResults);
+	pLayout->addWidget(_pFrameResults);
 	pLayout->addWidget(_pLabelMessage);
 	pLayout->addWidget(_pCards);
 	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), this);
@@ -298,13 +299,12 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 {
 	const bool bApplied = analysis.isApplied(suggestion.id);
 	const QString id = suggestion.id;
-	QFrame* pCard = new QFrame(_pCards);
+	const char* pColor = bApplied ? DONE_COLOR : suggestion.group==SessionAdvisor::MODULE ? MODULE_COLOR : suggestion.group==SessionAdvisor::COMPUTER ? COMPUTER_COLOR : suggestion.group==SessionAdvisor::PLAYING ? PLAYING_COLOR : SETTING_COLOR;
+	QFrame* pCard = new BorderFrame(_pCards, QColor(pColor));
 	pCard->setObjectName("analysisCard");
 	pCard->setProperty("suggestion", id);
-	const char* pColor = bApplied ? DONE_COLOR : suggestion.group==SessionAdvisor::MODULE ? MODULE_COLOR : suggestion.group==SessionAdvisor::COMPUTER ? COMPUTER_COLOR : suggestion.group==SessionAdvisor::PLAYING ? PLAYING_COLOR : SETTING_COLOR;
-	pCard->setStyleSheet(QString("QFrame#analysisCard {border: 1px solid palette(mid); border-left: 4px solid %1; border-radius: 4px;}").arg(pColor));
 	QVBoxLayout* pLayout = new QVBoxLayout(pCard);
-	pLayout->setContentsMargins(9, 6, 8, 6);
+	pLayout->setContentsMargins(9+BorderFrame::EDGE_WIDTH, 7, 9, 7);
 	pLayout->setSpacing(3);
 
 	// Where it was seen, and what it is worth
@@ -391,7 +391,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 	clearCards();
 	const bool bAnalysis = current>=0 && current<int(analyses.size());
 	_pLabelRange->setVisible(bAnalysis);
-	_pLabelResults->setVisible(false);
+	_pFrameResults->setVisible(false);
 	setMessage(bAnalysis ? QString() : tr("Play some songs or some exercises, then click on Analyze: eProDrums looks for the double hits, the false weak hits, the wrong states of the hi-hat "
 				"and the hits which are all late, and proposes the settings which correct them. Each setting is tried with your hits before it is proposed."));
 	if (!bAnalysis)
@@ -452,7 +452,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 	if (changed>0 || (!lines.isEmpty() && (!waiting.empty() || !analysis.applied.empty())))
 	{
 		_pLabelResults->setText(QString("<small>%1</small><br>").arg(tr("With these settings").toUpper().toHtmlEscaped())+lines.join("<br>"));
-		_pLabelResults->setVisible(true);
+		_pFrameResults->setVisible(true);
 	}
 
 	static const char* const TITLES[] = {QT_TR_NOOP("Settings to change"), QT_TR_NOOP("On the drum module"), QT_TR_NOOP("On the computer"), QT_TR_NOOP("Your playing")};
@@ -486,9 +486,13 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 	if (!analysis.comparisons.isEmpty())
 	{
 		addTitle(analysis.previous>0 ? tr("Compared with Analysis %1").arg(analysis.previous) : tr("Compared with the previous analysis"));
-		QLabel* pLabel = createLabel(analysis.comparisons.join("<br>"), _pCards, QString("QLabel {border: 1px solid palette(mid); border-left: 4px solid %1; border-radius: 4px; padding: 5px;}").arg(DONE_COLOR));
+		QFrame* pFrame = new BorderFrame(_pCards, QColor(DONE_COLOR));
+		QVBoxLayout* pLayoutFrame = new QVBoxLayout(pFrame);
+		pLayoutFrame->setContentsMargins(6+BorderFrame::EDGE_WIDTH, 6, 6, 6);
+		QLabel* pLabel = createLabel(analysis.comparisons.join("<br>"), pFrame);
 		pLabel->setObjectName("labelAnalysisComparisons");
-		_pCardsLayout->addWidget(pLabel);
+		pLayoutFrame->addWidget(pLabel);
+		_pCardsLayout->addWidget(pFrame);
 	}
 	bool bIgnored = false;
 	for (const SessionAdvisor::Suggestion& suggestion : result.suggestions)

@@ -68,7 +68,10 @@
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
-#include "TrainingSongDlg.h"
+#include "DrumSamples.h"
+#include "OpusFile.h"
+#include "YargExerciseDlg.h"
+#include "YargExercisesPage.h"
 #include "TimingWidget.h"
 #include "TreeViewParameters.h"
 #include "ParamItemProxyModel.h"
@@ -99,9 +102,11 @@
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QSpinBox>
@@ -115,6 +120,7 @@
 #include <qwt_text.h>
 
 #include <algorithm>
+#include <iterator>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -492,6 +498,8 @@ namespace
 			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
 			QSettings().setValue("SongHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("songs.db"));
 			QSettings().setValue("PadHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("pad-history.json"));
+			QSettings().setValue("TrainingSongs/Directory", QFileInfo(QSettings().fileName()).dir().filePath("YARG Songs"));
+			QSettings().setValue("TrainingSongs/Sounds", Songs::SIMPLE_SOUNDS);
 			createAttempts(QSettings().value("StatisticsFile").toString());
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
@@ -2020,6 +2028,185 @@ namespace
 	}
 
 	/// Several months of invented songs, with three patterns which are often missed
+	/**
+	 * The window which prepares an exercise for YARG, then the exercises which are written. The sounds of YARG and the folders are invented: nothing of this computer is read.
+	 */
+	void createYargExercises(Writer& rWriter, Songs& rSongs, QWidget* pWindow)
+	{
+		const QTemporaryDir yargDir;
+		const QString native = QDir::toNativeSeparators(yargDir.path());
+		const auto hidePath = [&native](QWidget* pWidget)
+		{
+			// The folder of this program is not the one of a user
+			const QString shown = "C:\\Drums";
+			if (QLabel* pLabel = qobject_cast<QLabel*>(pWidget))
+			{
+				pLabel->setText(pLabel->text().replace(native.toHtmlEscaped(), shown).replace(native, shown));
+			}
+			else if (QLineEdit* pEdit = qobject_cast<QLineEdit*>(pWidget))
+			{
+				pEdit->setText(pEdit->text().replace(native, shown));
+			}
+		};
+
+		// The sounds of YARG, where its launcher installs them
+		const QString sounds = yargDir.filePath("YARG Installs/stable/installation/YARG_Data/StreamingAssets/drumSfx");
+		QDir().mkpath(sounds);
+		std::vector<float> samples(size_t(OpusFile::RATE*OpusFile::CHANNELS/10));
+		for (size_t i=0; i<samples.size(); ++i)
+		{
+			samples[i] = float(0.3*std::sin(i*0.05)*(1-double(i)/samples.size()));
+		}
+		const QByteArray sound = OpusFile::write(samples, 64000, "Drum");
+		for (int i=0; i<72; ++i)
+		{
+			QFile file(QDir(sounds).filePath(QString("vel%1pad%2smp%3.opus").arg(i/24).arg(i/3%8).arg(i%3)));
+			rWriter.check(file.open(QIODevice::WriteOnly) && file.write(sound)==sound.size(), "sounds of YARG");
+		}
+		const QString yargDirectory = DrumSamples::yargDirectory;
+		const QString launcherSettings = DrumSamples::launcherSettings;
+		const QString exerciseDirectory = rSongs.getExerciseDirectory();
+		DrumSamples::yargDirectory = yargDir.filePath("YARG Installs");
+		DrumSamples::launcherSettings = yargDir.filePath("settings.json");
+		rSongs.setExerciseSounds(QString());
+		rSongs.setExerciseDirectory(yargDir.filePath("YARG Songs"));
+
+		// Songs with notes, to have their real bars in the exercise
+		const SongHistory::Data data = rSongs.getHistory().getData();
+		SongHistory::Data withNotes = data;
+		for (auto& rSong : withNotes.songs)
+		{
+			rSong.second.path = QString(DOC_IMAGES_DIR)+"/../tests/songs/four lanes";
+		}
+		rSongs.getHistory().setData(withNotes);
+		{
+			YargExerciseDlg dialog(&rSongs, pWindow);
+			dialog.prepare();
+			dialog.show();
+			const auto waitForDialog = [&dialog]()
+			{
+				for (int i=0; i<400 && dialog.isBusy(); ++i)
+				{
+					wait(50);
+				}
+			};
+			waitForDialog();
+			rWriter.check(!dialog.isBusy() && dialog.getRecipe().parts.size()>=3, "exercise for YARG");
+			dialog.findChild<QSpinBox*>("spinYargRepeat")->setValue(2);
+			dialog.findChild<QCheckBox*>("checkYargRandom")->setChecked(true);
+			wait(200);
+			hidePath(dialog.findChild<QLabel*>("labelYargSounds"));
+			hidePath(dialog.findChild<QLineEdit*>("editYargDirectory"));
+			rWriter.save("screen-yarg-exercise.png", dialog.grab().toImage());
+
+			// The end of the window: how it is played, and what YARG gets
+			QScrollBar* pScrollBar = dialog.findChild<QScrollArea*>("scrollYargExercise")->verticalScrollBar();
+			pScrollBar->setValue(pScrollBar->maximum());
+			dialog.findChild<QCheckBox*>("checkYargFaster")->setChecked(true);
+			wait(200);
+			hidePath(dialog.findChild<QLabel*>("labelYargSounds"));
+			hidePath(dialog.findChild<QLineEdit*>("editYargDirectory"));
+			rWriter.save("screen-yarg-exercise-options.png", dialog.grab().toImage());
+			dialog.findChild<QCheckBox*>("checkYargFaster")->setChecked(false);
+
+			// Three exercises, two of them played in YARG
+			const YargExercise::Recipe recipe = dialog.getRecipe();
+			struct Written
+			{
+				const char*	szTitle;
+				int			tempo;
+				size_t		partCount;
+				int			playCount;
+				double		lastPercent;
+				double		bestPercent;
+			};
+			const Written WRITTEN[] = {{"Drum Exercise 1", 100, 6, 6, 87, 91}, {"Fills with the Toms", 110, 3, 1, 96, 96}, {"Drum Exercise 2", 120, 4, 0, 0, 0}};
+			SongHistory::Data played = withNotes;
+			for (const Written& written : WRITTEN)
+			{
+				YargExercise::Recipe other = recipe;
+				other.title = written.szTitle;
+				other.tempo = written.tempo;
+				other.parts.resize(std::min(other.parts.size(), written.partCount));
+				if (written.partCount==3)
+				{
+					other.parts.clear();
+					std::copy_if(recipe.parts.begin(), recipe.parts.end(), std::back_inserter(other.parts), [](const YargExercise::Part& part) {return part.kind==YargExercise::Part::FILL;});
+				}
+				bool bDone = false;
+				QString writeError;
+				YargExercise::Result result;
+				rSongs.writeExercise(other, QString(), &dialog, [&](const QString& error, const QString&, const YargExercise::Result& writeResult)
+				{
+					writeError = error;
+					result = writeResult;
+					bDone = true;
+				});
+				for (int i=0; i<400 && !bDone; ++i)
+				{
+					wait(50);
+				}
+				rWriter.check(bDone && writeError.isEmpty(), "exercise written");
+				YargExercise::Info info;
+				rWriter.check(YargExercise::read(result.directory, info), "exercise read");
+				SongHistory::Song song;
+				song.id = written.szTitle;
+				song.title = written.szTitle;
+				song.artist = SongHistory::CHARTER;
+				played.songs[song.id] = song;
+				for (int i=0; i<written.playCount; ++i)
+				{
+					const bool bLast = i==written.playCount-1;
+					SongHistory::Play play;
+					play.songId = song.id;
+					play.result.title = song.title;
+					play.result.song = song.title;
+					play.result.checksum = info.checksum;
+					play.result.date = QDateTime(QDate::currentDate().addDays(i-written.playCount), QTime(20, 30));
+					play.result.noteCount = info.noteCount;
+					play.result.percent = bLast ? written.lastPercent : i==1 ? written.bestPercent : written.lastPercent-6+i;
+					play.result.rightCount = qRound(info.noteCount*play.result.percent/100);
+					play.result.instrument = 21;
+					play.result.difficulty = SongChart::EXPERT;
+					play.bRead = true;
+					played.plays.push_back(play);
+				}
+			}
+			std::stable_sort(played.plays.begin(), played.plays.end(), [](const SongHistory::Play& a, const SongHistory::Play& b) {return a.result.date<b.result.date;});
+			rSongs.getHistory().setData(played);
+			YargExercisesPage* pManager = dialog.findChild<YargExercisesPage*>();
+			pManager->refresh();
+			dialog.showManager();
+			wait(1000); // The replays are searched, there is none
+			const std::vector<Songs::WrittenExercise>& exercises = rSongs.getWrittenExercises();
+			for (size_t i=0; i<exercises.size(); ++i)
+			{
+				const std::vector<YargExercise::Part>& parts = exercises[i].info.recipe.parts;
+				if (exercises[i].playCount>0)
+				{
+					// As if the replay of the last play was read
+					const int MISSED[] = {2, 9, 0, 14, 1, 11};
+					std::vector<YargExercise::PartResult> results;
+					for (size_t part=0; part<parts.size(); ++part)
+					{
+						const int noteCount = std::max(1, parts[part].getNoteCount()*parts[part].repeatCount*2);
+						results.push_back({noteCount, exercises[i].playCount>1 ? std::min(noteCount, MISSED[part%6]*noteCount/60) : noteCount/40});
+					}
+					pManager->setResults(i, results);
+				}
+			}
+			wait(300);
+			hidePath(pManager->findChild<QLabel*>("labelYargExercises"));
+			rWriter.save("screen-yarg-exercises.png", dialog.grab().toImage());
+			dialog.close();
+		}
+		rSongs.getHistory().setData(data);
+		rSongs.setExerciseSounds(Songs::SIMPLE_SOUNDS);
+		rSongs.setExerciseDirectory(exerciseDirectory);
+		DrumSamples::yargDirectory = yargDirectory;
+		DrumSamples::launcherSettings = launcherSettings;
+	}
+
 	SongHistory::Data createHistory()
 	{
 		FakeHistory history(4);
@@ -2440,12 +2627,7 @@ namespace
 			wait(300);
 			writer.save("screen-pattern-practice.png", bench.pWindow->grab().toImage());
 		}
-		rSongs.setTrainingDirectory("C:/Drums/YARG Songs");
-		TrainingSongDlg dialog(&rSongs, bench.pWindow.get());
-		dialog.show();
-		wait(200);
-		writer.save("screen-training-song.png", dialog.grab().toImage());
-		dialog.close();
+		createYargExercises(writer, rSongs, bench.pWindow.get());
 
 		// What to reach in a song
 		{

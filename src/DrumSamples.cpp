@@ -29,6 +29,8 @@
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
 #include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 
@@ -109,6 +111,14 @@ namespace
 
 QString DrumSamples::yargDirectory = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)+"/YARC/YARG Installs";
 
+#if defined(Q_OS_WIN)
+QString DrumSamples::launcherSettings = qEnvironmentVariable("APPDATA")+"/in.yarg.launcher/settings.json";
+#elif defined(Q_OS_MACOS)
+QString DrumSamples::launcherSettings = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)+"/in.yarg.launcher/settings.json";
+#else
+QString DrumSamples::launcherSettings = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)+"/in.yarg.launcher/settings.json";
+#endif
+
 const std::vector<int>& DrumSamples::getPads()
 {
 	static const std::vector<int> PADS = {SongChart::KICK, SongChart::RED, SongChart::YELLOW, SongChart::BLUE, SongChart::GREEN, SongChart::YELLOW_CYMBAL, SongChart::BLUE_CYMBAL, SongChart::GREEN_CYMBAL};
@@ -125,6 +135,7 @@ DrumSamples::DrumSamples()
 {
 	const double GAINS[] = {0.35, 0.7, 1};
 	_loaded.fill(false);
+	_fileCount = 0;
 	for (int pad : getPads())
 	{
 		for (int strength=0; strength<STRENGTH_COUNT; ++strength)
@@ -136,6 +147,7 @@ DrumSamples::DrumSamples()
 
 QString DrumSamples::load(const QString& path)
 {
+	_fileCount = 0;
 	const QFileInfo info(path);
 	if (!info.exists())
 	{
@@ -175,6 +187,7 @@ QString DrumSamples::load(const QString& path)
 		if (pad>=0 && readSound(file.filePath(), MAX_LENGTH, sound))
 		{
 			sounds[size_t(pad)][size_t(strength)].push_back(sound);
+			++_fileCount;
 		}
 	}
 
@@ -235,6 +248,7 @@ bool DrumSamples::loadLongSound(const QString& path)
 		_sounds[size_t(getPads()[i/STRENGTH_COUNT])][i%STRENGTH_COUNT] = {Sound(begin, end)};
 		_loaded[size_t(getPads()[i/STRENGTH_COUNT])] = true;
 	}
+	++_fileCount;
 	return true;
 }
 
@@ -257,14 +271,67 @@ QStringList DrumSamples::getMissing() const
 	return names;
 }
 
-QString DrumSamples::findYarg()
+QString DrumSamples::findSounds(const QString& directory)
 {
-	for (const QFileInfo& install : QDir(yargDirectory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot, QDir::Time)) // The last one first
+	// Not too far: the user can show a whole disk
+	const int MAX_DEPTH = 6;
+	const int MAX_FOLDERS = 5000;
+	std::vector<std::pair<QString, int>> folders(1, {directory, 0});
+	for (size_t i=0; i<folders.size() && i<size_t(MAX_FOLDERS); ++i)
 	{
-		QDirIterator it(install.filePath(), {"drumSfx"}, QDir::Dirs|QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-		if (it.hasNext())
+		const QDir dir(folders[i].first);
+		if (!dir.exists())
 		{
-			return it.next();
+			continue;
+		}
+		if (!dir.entryList({"vel*pad*smp*.opus"}, QDir::Files).isEmpty())
+		{
+			return dir.path();
+		}
+		if (folders[i].second<MAX_DEPTH)
+		{
+			for (const QString& name : dir.entryList(QDir::Dirs|QDir::NoDotAndDotDot, QDir::Name))
+			{
+				folders.push_back({dir.filePath(name), folders[i].second+1});
+			}
+		}
+	}
+	return QString();
+}
+
+QString DrumSamples::findYarg(const QString& shown)
+{
+	if (!shown.isEmpty())
+	{
+		const QString found = findSounds(shown);
+		if (!found.isEmpty())
+		{
+			return found;
+		}
+	}
+
+	// The launcher of YARG can install the game in another folder than the usual one
+	QStringList directories;
+	QFile file(launcherSettings);
+	const qint64 MAX_SIZE = 1024*1024;
+	if (file.open(QIODevice::ReadOnly) && file.size()<MAX_SIZE)
+	{
+		const QString location = QJsonDocument::fromJson(file.readAll()).object()["downloadLocation"].toString();
+		if (!location.isEmpty())
+		{
+			directories << QDir::fromNativeSeparators(location)+"/YARG Installs";
+		}
+	}
+	directories << yargDirectory;
+	for (const QString& directory : directories)
+	{
+		for (const QFileInfo& install : QDir(directory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot, QDir::Time)) // The last one first
+		{
+			const QString found = findSounds(install.filePath());
+			if (!found.isEmpty())
+			{
+				return found;
+			}
 		}
 	}
 	return QString();

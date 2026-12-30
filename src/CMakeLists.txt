@@ -36,6 +36,7 @@ set(EPRODRUMS_HEADERS
     ApplicationTools.h
     AnyProperty.h
     AudioOutput.h
+    BorderFrame.h
     BeatCurve.h
     ChartView.h
     CmdInsertRows.h
@@ -166,6 +167,7 @@ set(EPRODRUMS_HEADERS
     SongsWidget.h
     SongTempo.h
     SongWidget.h
+    SoundPlayer.h
     TapTempo.h
     TechniqueSpeed.h
     SvgText.h
@@ -216,8 +218,10 @@ set(EPRODRUMS_HEADERS
     UniqueName.h
     UserSettings.h
     YargListener.h
-    TrainingSong.h
-    TrainingSongDlg.h
+    YargExercise.h
+    YargExerciseDlg.h
+    YargExercisesPage.h
+    YargExerciseViews.h
     YargPlaylist.h
     YargReplay.h
     ZipWriter.h
@@ -382,6 +386,7 @@ set(EPRODRUMS_SOURCES
     SongsWidget.cpp
     SongTempo.cpp
     SongWidget.cpp
+    SoundPlayer.cpp
     Theme.cpp
     TechniqueSpeed.cpp
     TimeBar.cpp
@@ -398,8 +403,10 @@ set(EPRODRUMS_SOURCES
     UniqueName.cpp
     UserSettings.cpp
     YargListener.cpp
-    TrainingSong.cpp
-    TrainingSongDlg.cpp
+    YargExercise.cpp
+    YargExerciseDlg.cpp
+    YargExercisesPage.cpp
+    YargExerciseViews.cpp
     YargPlaylist.cpp
     YargReplay.cpp
     ZipWriter.cpp

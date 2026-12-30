@@ -25,12 +25,12 @@
 #include "SongPreview.h"
 #include "SongTags.h"
 #include "SongWidget.h"
-#include "TrainingSongDlg.h"
 
 #include <QtCore/QEvent>
 #include <QtCore/QLocale>
 #include <QtCore/QSet>
 #include <QtGui/QPainter>
+#include <QtCore/QTimer>
 #include <QtWidgets/QButtonGroup>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QGridLayout>
@@ -171,6 +171,7 @@ PatternsWidget::PatternsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent)
 	pLayout->addWidget(_pLabelMessage);
 	pLayout->addStretch(1);
 	connect(_pSongs, &Songs::signalChanged, this, &PatternsWidget::updatePatterns);
+	connect(_pSongs, &Songs::signalExercisesChanged, this, &PatternsWidget::updatePatterns);
 	connect(_pSongs, &Songs::signalProgress, this, [this](const QString& text)
 	{
 		_pLabelMessage->setText(text);
@@ -274,7 +275,14 @@ void PatternsWidget::addPattern(const SongAnalysis::WeakPattern& pattern)
 	{
 		trend = QString(", <span style=\"color:%1\">\xE2\x96\xB2</span> ").arg(COLOR_WEAK.name())+tr("worse, was %1").arg(getPercentText(pattern.previousRate));
 	}
-	pLayoutTexts->addWidget(createLabel("labelPatternSongs", (pattern.songCount==1 ? tr("1 song, %1 times").arg(pattern.count) : tr("%1 songs, %2 times").arg(pattern.songCount).arg(pattern.count))+trend, true, pFrame));
+	QStringList songIds;
+	for (const SongAnalysis::Place& place : pattern.places)
+	{
+		songIds << place.songId;
+	}
+	const QString songs = getSongNames(songIds).toHtmlEscaped();
+	pLayoutTexts->addWidget(createLabel("labelPatternSongs", (pattern.songCount==1 ? tr("%1 times in 1 song").arg(pattern.count) : tr("%1 times in %2 songs").arg(pattern.count).arg(pattern.songCount))
+		+(songs.isEmpty() ? QString() : ": "+songs)+(songs.isEmpty() || trend.isEmpty() ? trend : "<br>"+trend.mid(2).trimmed()), true, pFrame));
 	QString cause = SongAnalysis::getCauseText(pattern.cause);
 	cause = cause.left(1).toUpper()+cause.mid(1);
 	const SongHistory::Practice* pPractice = _pSongs->findPractice(pattern.family);
@@ -286,6 +294,85 @@ void PatternsWidget::addPattern(const SongAnalysis::WeakPattern& pattern)
 	pLayoutTexts->addWidget(createLabel("labelPatternCause", cause, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
 	pLayout->addWidget(createPracticeButton(pattern.family, pFrame));
+	_pLayoutContent->addWidget(pFrame);
+}
+
+/**
+ * The names of the songs tell where a pattern comes from: the first ones are the ones where it is missed the most.
+ */
+QString PatternsWidget::getSongNames(const QStringList& songIds) const
+{
+	const int MAX_NAMES = 3;
+	QStringList names;
+	for (const QString& id : songIds)
+	{
+		const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(id);
+		const QString name = pSong ? (pSong->title.isEmpty() ? pSong->getName() : pSong->title) : QString();
+		if (!name.isEmpty() && !names.contains(name))
+		{
+			names << name;
+		}
+	}
+	const bool bMore = names.size()>MAX_NAMES;
+	names = names.mid(0, MAX_NAMES);
+	return names.join(", ")+(bMore ? QString(QChar(0x2026)) : QString());
+}
+
+/**
+ * What eProDrums can write for YARG: the user knows what it is before the window opens.
+ */
+void PatternsWidget::addYargExercise()
+{
+	QFrame* pFrame = new QFrame(_pContent);
+	pFrame->setObjectName("frameYargExercise");
+	pFrame->setFrameShape(QFrame::StyledPanel);
+	QVBoxLayout* pLayout = new QVBoxLayout(pFrame);
+	pLayout->addWidget(createBold("labelYargExerciseTitle", tr("Exercise for YARG"), pFrame));
+	pLayout->addWidget(createLabel("labelYargExerciseText", tr("eProDrums can write an exercise that you play in YARG, to read these patterns on the highway. Drums and metronome only, no music. "
+		"YARG shows it in its list of songs. It stays on this computer."), false, pFrame));
+	const Songs::ExerciseProposal& idea = _pSongs->getExerciseIdea();
+	QStringList lines;
+	const auto count = [&idea](int kind)
+	{
+		return int(std::count_if(idea.recipe.parts.begin(), idea.recipe.parts.end(), [kind](const YargExercise::Part& part) {return part.kind==kind;}));
+	};
+	const int patternCount = count(YargExercise::Part::PATTERN);
+	const int fillCount = count(YargExercise::Part::FILL);
+	if (patternCount>0)
+	{
+		lines << (patternCount==1 ? tr("1 part written by eProDrums around a pattern that you miss") : tr("%1 parts written by eProDrums around the patterns that you miss").arg(patternCount));
+		lines << tr("the real bars of your songs where you miss them the most");
+	}
+	if (fillCount>0)
+	{
+		lines << (fillCount==1 ? tr("1 short fill invented by eProDrums, with the pads that you mix up") : tr("%1 short fills invented by eProDrums, with the pads that you mix up").arg(fillCount));
+	}
+	if (!lines.isEmpty())
+	{
+		QString text = tr("What the exercise would have:").toHtmlEscaped()+"<ul style=\"margin-top:2px; margin-bottom:2px\">";
+		for (const QString& line : lines)
+		{
+			text += "<li>"+line.toHtmlEscaped()+"</li>";
+		}
+		text += "</ul>"+tr("About %1 at %2 bpm. You choose each part in the next window, and you can add exercises of your list.")
+			.arg(YargExercise::getLengthText(YargExercise::createLayout(idea.recipe).length)).arg(idea.recipe.tempo).toHtmlEscaped();
+		pLayout->addWidget(createLabel("labelYargExerciseContent", text, true, pFrame));
+	}
+	QHBoxLayout* pLayoutButtons = new QHBoxLayout();
+	QPushButton* pButton = new QPushButton(Icons::get(Icons::GAME), tr("Prepare the Exercise..."), pFrame);
+	pButton->setObjectName("buttonYargExercise");
+	pButton->setToolTip(tr("Nothing is written yet: you choose what you play, how, and with which sounds"));
+	// Not in the click: the panel is written again while the window is open
+	connect(pButton, &QPushButton::clicked, this, [this]() {QTimer::singleShot(0, this, [this]() {_pSongs->showExerciseWindow({}, false);});});
+	pLayoutButtons->addWidget(pButton);
+	const int exerciseCount = _pSongs->getExerciseCount();
+	QPushButton* pButtonManager = new QPushButton(tr("My Exercises (%1)...").arg(exerciseCount), pFrame);
+	pButtonManager->setObjectName("buttonYargManager");
+	pButtonManager->setToolTip(tr("The exercises which are already written for YARG: your results, and the way to change or to remove them"));
+	connect(pButtonManager, &QPushButton::clicked, this, [this]() {QTimer::singleShot(0, this, [this]() {_pSongs->showExerciseWindow({}, true);});});
+	pLayoutButtons->addWidget(pButtonManager);
+	pLayoutButtons->addStretch(1);
+	pLayout->addLayout(pLayoutButtons);
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -387,7 +474,8 @@ void PatternsWidget::updatePatterns()
 		QStringList texts;
 		for (size_t i=0; i<std::min(MAX_CONFUSIONS, confusions.size()); ++i)
 		{
-			texts << tr("%1: %2 times in %3 songs").arg(confusions[i].getText()).arg(confusions[i].count).arg(confusions[i].songCount);
+			const QString songs = getSongNames(confusions[i].songIds);
+			texts << tr("%1: %2 times in %3 songs").arg(confusions[i].getText()).arg(confusions[i].count).arg(confusions[i].songCount)+(songs.isEmpty() ? QString() : ": "+songs);
 		}
 		addTitle(tr("Pads that you mix up"));
 		addText("labelConfusions", texts.join('\n'));
@@ -408,13 +496,9 @@ void PatternsWidget::updatePatterns()
 		}
 	}
 
-	if (_scope==Songs::SCOPE_ALL && (!patterns.empty() || !confusions.empty()))
+	if (_scope==Songs::SCOPE_ALL)
 	{
-		QPushButton* pButton = new QPushButton(Icons::get(Icons::GAME), tr("Make a Song for YARG..."), _pContent);
-		pButton->setObjectName("buttonTrainingSong");
-		pButton->setToolTip(tr("A song with these patterns and the pads that you mix up, to learn to read them in YARG"));
-		connect(pButton, &QPushButton::clicked, this, [this]() {TrainingSongDlg(_pSongs, window()).exec();});
-		_pLayoutContent->addWidget(pButton, 0, Qt::AlignLeft);
+		addYargExercise();
 	}
 
 	QStringList legend;

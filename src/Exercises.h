@@ -33,6 +33,7 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QUndoStack>
 
@@ -58,6 +59,9 @@ class Exercises : public QObject
 	Q_OBJECT
 
 signals:
+	/// The user wants an exercise for YARG with these exercises and folders of the list
+	void signalPlayInYarg(const std::vector<int>& ids);
+
 	/// The score must be visible
 	void signalShown();
 
@@ -298,6 +302,34 @@ public:
 
 	/// @return The statistics of an exercise of the list as they are in its tooltip, without the details. Null if it was never played
 	const ExerciseStats* findListStats(int id) const;
+
+	/// An exercise of the list which can be written for YARG
+	struct ListedExercise
+	{
+		int		id;
+		QString	name;
+		QString	path;	///< Its folders: "Snare alone > Sixteenth notes"
+		double	tempo;	///< The best one of the user, 0 if the exercise was never played until its end
+	};
+
+	/**
+	 * @param ids Exercises and folders, with everything in them
+	 * @param pFullScores Receives how many full scores of songs are left out: these songs are already in YARG
+	 * @return In the order of the list
+	 */
+	std::vector<ListedExercise> getListedExercises(const std::vector<int>& ids, int* pFullScores=nullptr) const;
+
+	/// @return true for the full score of a song
+	bool isFullScore(int id) const;
+
+	/**
+	 * The score of an exercise of the list, for another window: LilyPond draws it if it is not drawn yet. One score after the other.
+	 * @param pContext The callback is not called if this object is deleted before the end
+	 */
+	void requestScore(int id, QObject* pContext, const Lilypond::Callback& callback);
+
+	/// Same thing for a score which is not in the list: only its source, its title and its instructions are needed
+	void requestScore(const Score& texts, QObject* pContext, const Lilypond::Callback& callback);
 
 	/// Window with the statistics of the exercise which is displayed: it follows the selection
 	void showStatistics(bool state);
@@ -607,6 +639,18 @@ private:
 	Environment			_environment;
 	Lilypond			_lilypond;
 	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
+	Lilypond			_requestLilypond;	///< Only for requestScore()
+
+	struct Request
+	{
+		Score				texts;
+		QString				includeDir;
+		QString				error;		///< Why it can not be drawn
+		QPointer<QObject>	pContext;
+		Lilypond::Callback	callback;
+	};
+	std::vector<Request>	_requests;	///< The first one is being drawn
+	void drawRequest();
 	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
 	size_t				_drawingIndex;
 

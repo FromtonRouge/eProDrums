@@ -79,7 +79,6 @@
 #include "PadHistory.h"
 #include "SongBarStrip.h"
 #include "SongWidget.h"
-#include "TrainingSongDlg.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
 #include "Lilypond.h"
@@ -97,6 +96,9 @@
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
 #include "UserSettings.h"
+#include "DrumSamples.h"
+#include "YargExerciseDlg.h"
+#include "YargExercisesPage.h"
 #include "YargListener.h"
 #include "ZipWriter.h"
 
@@ -128,6 +130,7 @@
 #include <QtNetwork/QUdpSocket>
 #include <QtCore/QThread>
 #include <QtSvg/QSvgRenderer>
+#include <QtGui/QStyleHints>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QDialogButtonBox>
@@ -135,6 +138,7 @@
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
@@ -4505,7 +4509,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 55);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 58);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4687,7 +4691,389 @@ namespace
 }
 
 /**
- * An invented history: the list, the patterns of several songs, their exercises, a setlist and a training song. By the user, then by the assistant.
+ * An exercise for YARG: the window which prepares it, the exercises which are written, and the tools of the assistant.
+ */
+TEST(yargexercise, "window, manager and assistant")
+{
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	SongTab* pTab = bench.pWindow->findChild<SongTab*>();
+	const auto waitFor = [&bench](const std::function<bool()>& condition)
+	{
+		for (int i=0; i<500 && !condition(); ++i)
+		{
+			bench.wait(10);
+		}
+		CHECK(condition());
+	};
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	waitFor([&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading();});
+
+	// A pattern which is missed in four songs
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	for (int song=0; song<6; ++song)
+	{
+		const QString title = QString("Song %1").arg(song+1);
+		history.addSong(title, song<4 ? "Rock" : "Metal", 3, 100+20*song);
+		for (int day : {20, 10, 2})
+		{
+			SongHistory::Play& rPlay = history.addPlay(title, day+song, song==5 ? 99.6 : 80+song*3);
+			history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+			history.addRow(rPlay, "0.1 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+			if (song<4)
+			{
+				history.addRow(rPlay, "0.0 0.5 24.5 36.0", SongBeats::MEDIUM, 25, {0.1, 0.05, 0.05, 0.7});
+			}
+		}
+	}
+	rSongs.getHistory().setData(history.data);
+	pTab->showPage(SongTab::PAGE_ALL);
+	bench.wait(50);
+
+	// An exercise for YARG with what the user misses: nothing is written before they say so
+	const Songs::ExerciseProposal& idea = rSongs.getExerciseIdea();
+	CHECK_EQUAL(int(std::count_if(idea.recipe.parts.begin(), idea.recipe.parts.end(), [](const YargExercise::Part& part) {return part.kind==YargExercise::Part::PATTERN;})), 1);
+	CHECK_EQUAL(idea.recipe.title.toStdString(), std::string("Drum Exercise 1"));
+	CHECK(rSongs.getExerciseIdea().recipe.seed!=rSongs.getExerciseIdea().recipe.seed); // Other fills each time
+	rSongs.setExerciseSounds(Songs::SIMPLE_SOUNDS);
+	rSongs.setExerciseDirectory(dir.filePath("YARG Songs"));
+	QLabel* pPanelSongs = bench.pWindow->findChild<QLabel*>("labelPatternSongs");
+	CHECK(pPanelSongs && pPanelSongs->text().contains(" songs: "));
+	CHECK(bench.pWindow->findChild<QLabel*>("labelYargExerciseContent")->text().contains("written by eProDrums around"));
+	CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("buttonYargManager")->text().toStdString(), std::string("My Exercises (0)..."));
+	{
+		YargExerciseDlg dialog(&rSongs, bench.pWindow.get());
+		dialog.prepare();
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		QListWidget* pParts = dialog.findChild<QListWidget*>("listYargParts");
+		QTabWidget* pTabs = dialog.findChild<QTabWidget*>("tabsYargExercise");
+		QPushButton* pWrite = dialog.findChild<QPushButton*>("buttonYargWrite");
+		QLabel* pState = dialog.findChild<QLabel*>("labelYargState");
+		QLabel* pSummary = dialog.findChild<QLabel*>("labelYargSummary");
+		const int partCount = pParts->count();
+		CHECK(partCount>=2);
+		CHECK_EQUAL(pTabs->tabText(1).toStdString(), std::string("My exercises (0)"));
+		CHECK(dialog.findChild<QLabel*>("labelYargSounds")->text().contains("simple sounds"));
+		CHECK(dialog.findChild<QLabel*>("labelYargDirectory")->text().contains("does not read this folder yet"));
+
+		// The order of the parts, one part less, then back
+		const QString first = dialog.getRecipe().parts[0].key;
+		dialog.movePart(0, 1);
+		CHECK(dialog.getRecipe().parts[1].key==first);
+		pParts->findChildren<QToolButton*>("buttonYargRemovePart")[1]->click();
+		waitFor([&]() {return pParts->count()==partCount-1;});
+		CHECK(dialog.getRecipe().parts[0].key!=first && (partCount<3 || dialog.getRecipe().parts[1].key!=first));
+		dialog.findChildren<QPushButton*>("buttonYargAdd")[0]->click();
+		waitFor([&]() {return pParts->count()==partCount;});
+		CHECK(dialog.getRecipe().parts.back().key==first);
+		const int proposed = int(dialog.findChildren<QPushButton*>("buttonYargAdd").size());
+		dialog.findChild<QPushButton*>("buttonYargOtherFills")->click();
+		CHECK(proposed>0 && !dialog.findChildren<QPushButton*>("buttonYargAdd").isEmpty());
+		CHECK_EQUAL(pParts->count(), partCount); // Only what is proposed changes
+
+		// How it is played
+		dialog.findChild<QSpinBox*>("spinYargTempo")->setValue(200);
+		dialog.findChild<QSpinBox*>("spinYargRepeat")->setValue(2);
+		dialog.findChild<QCheckBox*>("checkYargRandom")->setChecked(true);
+		pParts->findChildren<QSpinBox*>("spinYargPartRepeat")[0]->setValue(5);
+		CHECK(pSummary->text().contains("played 2 times, then 1 random part"));
+		const YargExercise::Recipe& recipe = dialog.getRecipe();
+		CHECK_EQUAL(recipe.randomCount, 1);
+		CHECK_EQUAL(recipe.repeatCount, 2);
+		CHECK_EQUAL(recipe.parts[0].repeatCount, 5);
+		CHECK_EQUAL(recipe.tempo, 200);
+		const double length = YargExercise::createLayout(recipe).length;
+		dialog.findChild<QSpinBox*>("spinYargFit")->setValue(1);
+		dialog.findChild<QPushButton*>("buttonYargFit")->click();
+		CHECK(YargExercise::createLayout(dialog.getRecipe()).length<length);
+
+		CHECK(pWrite->isEnabled());
+		pWrite->click();
+		waitFor([pState]() {return pState->text().startsWith("The exercise \"Drum Exercise 1\" is written");});
+		CHECK(QFileInfo::exists(dir.filePath("YARG Songs/Drum Exercise 1/notes.mid")));
+		CHECK(QFileInfo::exists(dir.filePath("YARG Songs/Drum Exercise 1/song.opus")));
+		CHECK(pState->text().contains("Only once"));
+		CHECK_EQUAL(pTabs->tabText(1).toStdString(), std::string("My exercises (1)"));
+
+		// The window goes on with this exercise: it is written again, not a second time
+		CHECK_EQUAL(pWrite->text().toStdString(), std::string("Write This Exercise Again"));
+		dialog.findChild<QLineEdit*>("editYargTitle")->setText("Tom Reading");
+		pWrite->click();
+		waitFor([pState]() {return pState->text().startsWith("The exercise \"Tom Reading\" is written");});
+		CHECK(!QFileInfo::exists(dir.filePath("YARG Songs/Drum Exercise 1")));
+		CHECK_EQUAL(int(rSongs.getWrittenExercises().size()), 1);
+		CHECK_EQUAL(rSongs.getWrittenExercises()[0].info.recipe.tempo, 200);
+		CHECK_EQUAL(rSongs.getWrittenExercises()[0].info.sounds.toStdString(), std::string("Simple sounds"));
+		CHECK_EQUAL(rSongs.getNewExerciseTitle().toStdString(), std::string("Drum Exercise 1"));
+
+		// The sounds of YARG are not on this computer: nothing is written before the user chooses
+		const QString yargDirectory = DrumSamples::yargDirectory;
+		const QString launcherSettings = DrumSamples::launcherSettings;
+		DrumSamples::yargDirectory = dir.filePath("No YARG");
+		DrumSamples::launcherSettings = dir.filePath("No launcher/settings.json");
+		dialog.setSounds(QString());
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		CHECK(!dialog.findChild<QFrame*>("frameYargSounds")->isHidden());
+		CHECK(dialog.findChild<QLabel*>("labelYargWarning")->text().contains("Nothing is written before you choose"));
+		CHECK(!pWrite->isEnabled());
+		CHECK(!dialog.findChild<QPushButton*>("buttonYargListen")->isEnabled());
+		CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"title", "No sound"}}).contains("nothing is written"));
+		{
+			// Even if it is asked: never other sounds than the chosen ones
+			YargExercise::Recipe noSound = dialog.getRecipe();
+			noSound.title = "No sound";
+			QString writeError;
+			bool bAnswered = false;
+			rSongs.writeExercise(noSound, QString(), &dialog, [&](const QString& error, const QString&, const YargExercise::Result&)
+			{
+				writeError = error;
+				bAnswered = true;
+			});
+			waitFor([&bAnswered]() {return bAnswered;});
+			CHECK(writeError.contains("nothing is written"));
+			CHECK(QDir(dir.filePath("YARG Songs")).entryList({"No sound*"}, QDir::Dirs).isEmpty());
+		}
+		dialog.findChild<QPushButton*>("buttonYargKeepSimple")->click();
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		CHECK(dialog.findChild<QFrame*>("frameYargSounds")->isHidden());
+		CHECK(pWrite->isEnabled());
+		CHECK(rSongs.getExerciseSounds()==Songs::SIMPLE_SOUNDS);
+
+		// Listen: two bars with these sounds, then the button is ready again
+		{
+			FakeAudioOutput::Installer installer;
+			QPushButton* pListen = dialog.findChild<QPushButton*>("buttonYargListen");
+			CHECK(pListen->isEnabled());
+			pListen->click();
+			CHECK_EQUAL(pListen->text().toStdString(), std::string("Stop"));
+			FakeAudioOutput::pInstance.load()->play(48000, 0);
+			bench.wait(20);
+			CHECK_EQUAL(pListen->text().toStdString(), std::string("Stop"));
+			FakeAudioOutput::pInstance.load()->play(48000*20, 0); // Until the end
+			waitFor([pListen]() {return pListen->text()=="Listen";});
+			CHECK(!FakeAudioOutput::pInstance);
+			pListen->click();
+			CHECK_EQUAL(pListen->text().toStdString(), std::string("Stop"));
+			pListen->click();
+			CHECK_EQUAL(pListen->text().toStdString(), std::string("Listen"));
+			CHECK(!FakeAudioOutput::pInstance);
+		}
+
+		// The sounds of YARG where its launcher installs it: the folder is in its settings
+		QDir().mkpath(dir.filePath("Games/YARG Installs/abc/installation/YARG_Data/StreamingAssets/drumSfx"));
+		QDir().mkpath(dir.filePath("No launcher"));
+		QFile settings(DrumSamples::launcherSettings);
+		CHECK(settings.open(QIODevice::WriteOnly));
+		settings.write(QJsonDocument(QJsonObject{{"downloadLocation", QDir::toNativeSeparators(dir.filePath("Games"))}}).toJson());
+		settings.close();
+		CHECK(DrumSamples::findYarg().isEmpty()); // No sound in this folder yet
+		QFile sound(dir.filePath("Games/YARG Installs/abc/installation/YARG_Data/StreamingAssets/drumSfx/vel1pad0smp0.opus"));
+		CHECK(sound.open(QIODevice::WriteOnly));
+		sound.close();
+		CHECK(DrumSamples::findYarg().endsWith("/drumSfx"));
+		CHECK(DrumSamples::findYarg(dir.filePath("Games")).endsWith("/drumSfx"));
+		DrumSamples::yargDirectory = yargDirectory;
+		DrumSamples::launcherSettings = launcherSettings;
+
+		// The manager: the exercise can be changed, or removed
+		YargExercisesPage* pManager = dialog.findChild<YargExercisesPage*>();
+		CHECK(pManager->findChild<QLabel*>("labelYargPlays")->text().startsWith("Not played in YARG yet"));
+		CHECK(pManager->findChild<QLabel*>("labelYargFacts")->text().contains("200 bpm"));
+		CHECK(!pManager->findChild<QPushButton*>("buttonYargRemove")->isEnabled());
+		pManager->findChild<QPushButton*>("buttonYargEdit")->click();
+		CHECK_EQUAL(pTabs->currentIndex(), 0);
+		CHECK(dialog.findChild<QLabel*>("labelYargContext")->text().contains("\"Tom Reading\""));
+		CHECK_EQUAL(dialog.getRecipe().tempo, 200);
+		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), int(rSongs.getWrittenExercises()[0].info.recipe.parts.size()));
+
+		// Exercises of the list: one exercise for YARG, or one for each
+		const std::vector<ExerciseList::Node*>& nodes = rSongs.getExercises().getList().getExercises();
+		dialog.setExercises({nodes[0]->id, nodes[1]->id});
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 2);
+		CHECK_EQUAL(dialog.getRecipe().parts[0].kind, int(YargExercise::Part::EXERCISE));
+		CHECK_EQUAL(dialog.getRecipe().parts[0].name.toStdString(), nodes[0]->name.toStdString());
+		CHECK(!dialog.findChildren<QPushButton*>("buttonYargAdd").isEmpty()); // What is missed in the songs is only proposed
+		QRadioButton* pSeparate = dialog.findChild<QRadioButton*>("radioYargSeparate");
+		CHECK(!pSeparate->isHidden());
+		CHECK_EQUAL(pSeparate->text().toStdString(), std::string("2 exercises for YARG, one for each"));
+		pSeparate->setChecked(true);
+		CHECK(!dialog.findChild<QLineEdit*>("editYargTitle")->isEnabled());
+		CHECK(pSummary->text().contains("2 exercises for YARG"));
+		pWrite->click();
+		waitFor([pState]() {return pState->text().startsWith("2 exercises are written");});
+		CHECK_EQUAL(int(rSongs.getWrittenExercises().size()), 3);
+		CHECK(QFileInfo::exists(YargExercise::list(dir.filePath("YARG Songs"))[0].directory+"/notes.mid"));
+		const std::vector<int> all = {nodes[0]->id};
+		CHECK(!rSongs.getExercises().isFullScore(nodes[0]->id));
+		CHECK_EQUAL(int(rSongs.getExercises().getListedExercises(all).size()), 1);
+
+		// More exercises than an exercise for YARG can hold: the other ones are left out, and the window says it
+		std::vector<int> many;
+		for (const ExerciseList::Node* pNode : nodes)
+		{
+			many.push_back(pNode->id);
+		}
+		CHECK(many.size()>size_t(YargExercise::MAX_PARTS));
+		dialog.setExercises(many);
+		waitFor([&dialog]() {return !dialog.isBusy();});
+		CHECK(int(dialog.getRecipe().parts.size())<=int(YargExercise::MAX_PARTS));
+		CHECK(!dialog.getRecipe().parts.empty());
+		CHECK(pState->text().contains("left out: an exercise for YARG has 32 parts at most"));
+
+		// Two of them go to the recycle bin
+		pTabs->setCurrentIndex(1);
+		QList<QCheckBox*> checks = pManager->findChildren<QCheckBox*>("checkYargExercise");
+		CHECK_EQUAL(int(checks.size()), 3);
+		for (QCheckBox* pCheck : checks)
+		{
+			pCheck->setChecked(pCheck->text()!="Tom Reading");
+		}
+		CHECK_EQUAL(pManager->findChild<QPushButton*>("buttonYargRemove")->text().toStdString(), std::string("Remove 2 Exercises from YARG"));
+		pManager->findChild<QPushButton*>("buttonYargRemove")->click();
+		CHECK(pManager->findChild<QLabel*>("labelYargManagerState")->text().startsWith("2 exercises are in the recycle bin"));
+		CHECK_EQUAL(int(rSongs.getWrittenExercises().size()), 1);
+		CHECK_EQUAL(pTabs->tabText(1).toStdString(), std::string("My exercises (1)"));
+	}
+	CHECK_EQUAL(rSongs.getExerciseCount(), 1);
+	const SongTab::Page pageBefore = pTab->getPage();
+	pTab->showPage(SongTab::PAGE_ALL); // The panel is written again when it is displayed
+	bench.wait(50);
+	int managerButtons = 0;
+	for (const QPushButton* pButton : bench.pWindow->findChildren<QPushButton*>("buttonYargManager"))
+	{
+		if (pButton->isVisible())
+		{
+			++managerButtons;
+			CHECK_EQUAL(pButton->text().toStdString(), std::string("My Exercises (1)..."));
+		}
+	}
+	CHECK_EQUAL(managerButtons, 1);
+	pTab->showPage(pageBefore);
+
+	// The assistant: what is proposed, then an exercise with the agreement of the user
+	const QJsonObject prepared = bench.use("prepare_yarg_exercise");
+	CHECK(prepared["parts"].toArray().size()>=2);
+	CHECK(prepared["parts"].toArray().at(0).toObject()["in_exercise"].toBool());
+	CHECK_EQUAL(prepared["parts"].toArray().at(0).toObject()["kind"].toString().toStdString(), std::string("pattern"));
+	CHECK_EQUAL(prepared["sounds"].toObject()["sounds"].toString().toStdString(), std::string("simple"));
+	CHECK(!prepared["folder_read_by_yarg"].toBool());
+	CHECK_EQUAL(prepared["title"].toString().toStdString(), std::string("Drum Exercise 1"));
+	CHECK(bench.use("prepare_yarg_exercise")["parts"].toArray()==prepared["parts"].toArray()); // The same fills: their keys can be used
+	CHECK(bench.use("prepare_yarg_exercise", QJsonObject{{"other_fills", true}})["parts"].toArray()!=prepared["parts"].toArray());
+	const QJsonObject listed = bench.use("prepare_yarg_exercise", QJsonObject{{"exercises", QJsonArray{rSongs.getExercises().getList().getExercises()[0]->id}}});
+	CHECK_EQUAL(listed["parts"].toArray().at(0).toObject()["kind"].toString().toStdString(), std::string("exercise"));
+	CHECK(!listed["parts"].toArray().at(1).toObject()["in_exercise"].toBool());
+	const QString listedKey = listed["parts"].toArray().at(0).toObject()["key"].toString();
+	CHECK(bench.refuse("prepare_yarg_exercise", QJsonObject{{"exercises", QJsonArray{-5}}}).contains("not in the list"));
+	QJsonArray manyIds;
+	for (const ExerciseList::Node* pNode : rSongs.getExercises().getList().getExercises())
+	{
+		manyIds.append(pNode->id);
+	}
+	const QJsonObject many = bench.use("prepare_yarg_exercise", QJsonObject{{"exercises", manyIds}});
+	const QJsonArray manyParts = many["parts"].toArray();
+	CHECK(std::count_if(manyParts.begin(), manyParts.end(), [](const QJsonValue& part) {return part.toObject()["in_exercise"].toBool();})<=YargExercise::MAX_PARTS);
+	CHECK(many["problems"].toArray().last().toString().contains("left out: an exercise for YARG has 32 parts at most") || many["problems"].toArray().first().toString().contains("left out: an exercise for YARG has 32 parts at most"));
+	bench.use("prepare_yarg_exercise", QJsonObject{{"exercises", QJsonArray{rSongs.getExercises().getList().getExercises()[0]->id}}}); // The proposal of the next calls
+	CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"tempo", 900}}).contains("not possible"));
+	CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"parts", QJsonArray{QJsonObject{{"key", "nothing"}}}}}).contains("No part"));
+	CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"replace", "Nothing"}}).contains("No exercise"));
+	CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"repeat", 16}, {"random_parts", 8}, {"parts", QJsonArray{QJsonObject{{"key", listedKey}, {"repeat", 16}}}}, {"tempo", 50}, {"between_bars", 4}}).contains("minutes at most"));
+	bench.use("write_yarg_exercise", QJsonObject{{"title", "Mine"}, {"parts", QJsonArray{QJsonObject{{"key", listedKey}, {"repeat", 2}}}}, {"between_parts", "groove"}, {"tempo", 120}, {"reason", "To read it in YARG"}});
+	bench.wait(50);
+	CHECK(!QFileInfo::exists(dir.filePath("YARG Songs/Mine")));
+	bench.answer(true);
+
+	// Nothing is seen before it is complete: neither in the list, nor by YARG
+	int seenCount = 0;
+	for (int i=0; i<2000 && bench.use("get_state")["yarg_exercise_being_written"].toBool(); ++i)
+	{
+		++seenCount;
+		const bool bThere = QFileInfo::exists(dir.filePath("YARG Songs/Mine"));
+		CHECK(!bThere || (QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")) && QFileInfo::exists(dir.filePath("YARG Songs/Mine/drums_4.opus"))));
+		for (const QJsonValue& exercise : bench.use("list_yarg_exercises")["exercises"].toArray())
+		{
+			CHECK(QFileInfo::exists(exercise.toObject()["folder"].toString()+"/drums_4.opus"));
+			CHECK(!exercise.toObject()["folder"].toString().contains(".new"));
+		}
+		if (i==0)
+		{
+			CHECK(bench.refuse("write_yarg_exercise", QJsonObject{{"title", "Other"}}).contains("being written"));
+		}
+		bench.wait(5);
+	}
+	CHECK(seenCount>0);
+	waitFor([&bench]() {return bench.use("get_state").contains("last_yarg_exercise");});
+	CHECK(QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")) && QFileInfo::exists(dir.filePath("YARG Songs/Mine/eprodrums-exercise.json")));
+	CHECK(QDir(dir.filePath("YARG Songs")).entryList({"*.new*"}, QDir::Dirs).isEmpty());
+	CHECK(!bench.use("get_state").contains("yarg_exercise_being_written"));
+	const QJsonObject last = bench.use("get_state")["last_yarg_exercise"].toObject();
+	CHECK_EQUAL(last["exercises"].toArray().at(0).toObject()["title"].toString().toStdString(), std::string("Mine"));
+	CHECK(last["text"].toString().contains("Only once"));
+	const QJsonObject exercises = bench.use("list_yarg_exercises");
+	CHECK_EQUAL(exercises["exercises"].toArray().size(), 2);
+	CHECK_EQUAL(exercises["exercises"].toArray().at(0).toObject()["title"].toString().toStdString(), std::string("Mine"));
+	CHECK_EQUAL(exercises["exercises"].toArray().at(0).toObject()["plays_in_yarg"].toInt(), 0);
+	const QJsonObject details = bench.use("list_yarg_exercises", QJsonObject{{"title", "mine"}, {"score", true}});
+	CHECK_EQUAL(details["recipe"].toObject()["between_parts"].toString().toStdString(), std::string("groove"));
+	CHECK_EQUAL(details["recipe"].toObject()["parts"].toArray().at(0).toObject()["repeat"].toInt(), 2);
+	CHECK_EQUAL(details["tempo"].toInt(), 120);
+	CHECK(details["score"].toString().contains("\\tempo 4 = 120"));
+	CHECK(bench.refuse("list_yarg_exercises", QJsonObject{{"title", "Nothing"}}).contains("No exercise"));
+
+	// Written again by the assistant, then removed
+	bench.use("write_yarg_exercise", QJsonObject{{"replace", "Mine"}, {"tempo", 100}, {"listen_first", true}});
+	bench.answer(true);
+	waitFor([&rSongs]() {return rSongs.getWrittenExercises()[0].info.recipe.tempo==100;});
+	CHECK_EQUAL(rSongs.getWrittenExercises()[0].info.title.toStdString(), std::string("Mine"));
+	CHECK(rSongs.getWrittenExercises()[0].info.recipe.bListen);
+	CHECK_EQUAL(int(rSongs.getWrittenExercises().size()), 2);
+	CHECK(bench.refuse("remove_yarg_exercises", QJsonObject{{"titles", QJsonArray{"Nothing"}}}).contains("No exercise"));
+	CHECK(bench.refuse("remove_yarg_exercises").contains("Nothing to remove"));
+	bench.use("remove_yarg_exercises", QJsonObject{{"all", true}});
+	CHECK_EQUAL(int(rSongs.getWrittenExercises().size()), 2);
+	bench.answer(true);
+	waitFor([&rSongs]() {return rSongs.getWrittenExercises().empty();});
+	CHECK(QDir(dir.filePath("YARG Songs")).exists());
+
+	// The assistant opens the window for a user who wants to choose themself
+	Test::isDialogExpected() = true;
+	int opened = 0;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++opened;
+		CHECK(qobject_cast<YargExerciseDlg*>(pDialog));
+		CHECK_EQUAL(pDialog->findChild<QTabWidget*>("tabsYargExercise")->currentIndex(), 1);
+	});
+	bench.use("open_window", QJsonObject{{"window", "yarg_exercises"}});
+	bench.wait(400);
+	onNextWindow([&](QWidget* pDialog)
+	{
+		++opened;
+		YargExerciseDlg* pYargDialog = qobject_cast<YargExerciseDlg*>(pDialog);
+		CHECK(pYargDialog && pDialog->findChild<QTabWidget*>("tabsYargExercise")->currentIndex()==0);
+		for (int i=0; i<200 && pYargDialog && pYargDialog->isBusy(); ++i)
+		{
+			bench.wait(10);
+		}
+		CHECK(pYargDialog && pYargDialog->getRecipe().parts.size()==1 && pYargDialog->getRecipe().parts[0].kind==YargExercise::Part::EXERCISE);
+	});
+	bench.use("open_window", QJsonObject{{"window", "yarg_exercise"}, {"exercises", QJsonArray{rSongs.getExercises().getList().getExercises()[0]->id}}});
+	bench.wait(400);
+	CHECK_EQUAL(opened, 2);
+	CHECK(!QApplication::activeModalWidget());
+	Test::isDialogExpected() = false;
+	CHECK(bench.refuse("open_window", QJsonObject{{"window", "yarg_exercise"}, {"exercises", QJsonArray{123456}}}).contains("not found"));
+	YargListener::defaultDirectory = yargBefore;
+}
+
+/**
+ * An invented history: the list, the patterns of several songs, their exercises, a setlist. By the user, then by the assistant.
  */
 TEST(window, "songs, patterns and setlists")
 {
@@ -5200,25 +5586,6 @@ TEST(window, "songs, patterns and setlists")
 	CHECK(rSongs.getHistory().getSetlists()[0].edition.isEmpty());
 	bench.use("edit_setlist", QJsonObject{{"action", "delete"}, {"name", "Tonight"}});
 	CHECK_EQUAL(int(rSongs.getHistory().getSetlists().size()), 1);
-	const TrainingSong::Options& options = rSongs.getTrainingOptions();
-	CHECK_EQUAL(int(options.patterns.size()), 1);
-	rSongs.setTrainingSounds(Songs::SIMPLE_SOUNDS);
-	rSongs.setTrainingDirectory(dir.filePath("YARG Songs"));
-	TrainingSongDlg dialog(&rSongs, bench.pWindow.get());
-	dialog.findChild<QSpinBox*>("spinTrainingFills")->setValue(1);
-	dialog.findChild<QSpinBox*>("spinTrainingTempo")->setValue(200);
-	dialog.findChild<QPushButton*>("buttonTrainingCreate")->click();
-	QLabel* pState = dialog.findChild<QLabel*>("labelTrainingState");
-	waitFor([pState]() {return pState->text().startsWith("The song is ready");});
-	CHECK(QFileInfo::exists(dir.filePath("YARG Songs/Training Song 1/notes.mid")));
-	CHECK(pState->text().contains("Only once"));
-	CHECK_EQUAL(rSongs.getTrainingOptions().title.toStdString(), std::string("Training Song 2"));
-	CHECK(bench.refuse("make_training_song", QJsonObject{{"tempo", 900}}).contains("tempo"));
-	bench.use("make_training_song", QJsonObject{{"title", "Mine"}});
-	bench.wait(50);
-	CHECK(!QFileInfo::exists(dir.filePath("YARG Songs/Mine")));
-	CHECK(rSongs.getTrainingOptions().seed!=rSongs.getTrainingOptions().seed); // Other fills, also if the title does not change
-
 	// Two setlists never have the same name
 	const QString first = rSongs.createSetlist("Concert", {});
 	const QString second = rSongs.createSetlist("concert", {});
@@ -6310,6 +6677,24 @@ TEST(analysis, "an exercise of the session says what the hi-hat should have been
 	CHECK(results.contains("Open and closed: 50 % -> 100 % +8 notes"));
 	CHECK(getCardText(window, "hihat").contains("in Open and closed") && getCardText(window, "hihat").contains("+8 notes"));
 
+	// The texts of a card follow the theme, also when it changes after the analysis
+	{
+		const QLabel* pCardLabel = window.findChild<QFrame*>("analysisCard")->findChild<QLabel*>();
+		const QLabel* pResults = window.findChild<QLabel*>("labelAnalysisResults");
+		const Qt::ColorScheme scheme = QApplication::styleHints()->colorScheme();
+		for (Qt::ColorScheme other : {scheme==Qt::ColorScheme::Dark ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark, scheme})
+		{
+			QApplication::styleHints()->setColorScheme(other);
+			bench.wait(100);
+			const QColor textColor = window.palette().color(QPalette::WindowText);
+			CHECK(pCardLabel->palette().color(QPalette::WindowText)==textColor);
+			CHECK(pResults->palette().color(QPalette::WindowText)==textColor);
+			CHECK(window.findChild<QFrame*>("analysisCard")->styleSheet().isEmpty());
+		}
+		QApplication::styleHints()->unsetColorScheme();
+		bench.wait(50);
+	}
+
 	// The assistant applies it with the agreement of the user
 	CHECK(bench.refuse("apply_advice", QJsonObject{{"ids", QJsonArray({"unknown"})}, {"reason", "Test"}}).contains("\"unknown\" is not a suggestion"));
 	bench.use("apply_advice", QJsonObject{{"reason", "The open notes are read as closed"}});
@@ -6997,7 +7382,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 55);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 58);
 	}
 }
 

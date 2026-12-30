@@ -747,6 +747,9 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 		addAction(QIcon(), selection.count>1 ? tr("Reset the Results...") : tr("Reset the Result"), "actionResetResult", selection.bResult, [this, ids]() {emit signalReset(ids);});
 		addAction(QIcon(), selection.count>1 ? tr("Set These %1 Exercises as an Objective").arg(selection.count) : tr("Set as an Objective"), "actionSetObjective", selection.count>0,
 			[this, ids]() {emit signalObjective(ids);});
+		const bool bForYarg = canPlayInYarg && canPlayInYarg(ids);
+		addAction(Icons::get(Icons::GAME), selection.count>0 && !bForYarg ? tr("Play in YARG: This Song Is Already in YARG") : tr("Play in YARG..."), "actionPlayInYarg", bForYarg,
+			[this, ids]() {emit signalPlayInYarg(ids);});
 		menu.addSeparator();
 		QMenu* pExport = menu.addMenu(Icons::get(Icons::SAVE_AS), selection.count>1 ? tr("Export the %1 Scores").arg(selection.count) : tr("Export the Score"));
 		pExport->setObjectName("menuExportScores");

@@ -240,6 +240,7 @@ namespace SongAnalysis
 		int	played;
 		int	count;
 		int	songCount;
+		QStringList songIds;
 
 		QString getText() const; ///< "Tom 2 instead of tom 1"
 	};

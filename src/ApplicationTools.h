@@ -25,6 +25,7 @@
 #include "Slot.h"
 #include "SongHistory.h"
 #include "SongReport.h"
+#include "Songs.h"
 
 #include <QtCore/QJsonObject>
 #include <QtCore/QObject>
@@ -159,7 +160,12 @@ private:
 	void findPatterns(const QJsonObject& arguments, const Reply& reply);
 	void practicePattern(const QJsonObject& arguments, const Reply& reply);
 	void editSetlist(const QJsonObject& arguments, const Reply& reply);
-	void makeTrainingSong(const QJsonObject& arguments, const Reply& reply);
+	void addYargExerciseTools();
+	void prepareYargExercise(const QJsonObject& arguments, const Reply& reply);
+	/// @param bPrepared The proposal of eProDrums was already asked for this call
+	void writeYargExercise(const QJsonObject& arguments, const Reply& reply, bool bPrepared);
+	void listYargExercises(const QJsonObject& arguments, const Reply& reply);
+	void removeYargExercises(const QJsonObject& arguments, const Reply& reply);
 
 	void openExercise(const QJsonObject& arguments, const Reply& reply);
 	void exportScores(const QJsonObject& arguments, const Reply& reply);
@@ -184,7 +190,10 @@ private:
 	Exercises*					_pExercises;
 	std::vector<Waiter>			_waiters;
 	int							_lastWaiterId;
-	QJsonObject					_trainingSong;	///< Last song made for YARG, for the assistant
+	QJsonObject					_yargExercise;	///< Last exercises written for YARG, for the assistant
+	bool						_bYargWriting;	///< An exercise for YARG is being written
+	Songs::ExerciseProposal		_yargProposal;	///< Of the last prepare_yarg_exercise: the keys of its parts are used to write
+	std::vector<std::pair<YargExercise::Part, bool>> _yargFills;	///< Its invented fills, and if they are in the exercise: the same ones the next time
 	int							_undoRevision;	///< Changes with each command, undo or redo
 	QTimer						_updateTimer;
 	std::map<QString, QByteArray>	_snapshots;	///< By uri, for the assistants which follow it

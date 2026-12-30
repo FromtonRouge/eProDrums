@@ -26,11 +26,13 @@
 #include "SongInfo.h"
 #include "SongWidget.h"
 #include "SongsWidget.h"
+#include "YargExerciseDlg.h"
 #include "YargListener.h"
 #include "YargPlaylist.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QPointer>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
@@ -49,6 +51,7 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 	_getKitName(getKitName),
 	_pWidget(nullptr),
 	_pTab(nullptr),
+	_exerciseCount(-1),
 	_bUsed(false),
 	_revision(-1),
 	_profileKey(-1, QString())
@@ -71,6 +74,7 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 		emit signalChanged();
 	});
 	connect(&_history, &SongHistory::signalProgress, this, &Songs::signalProgress);
+	connect(_pExercises, &Exercises::signalPlayInYarg, this, [this](const std::vector<int>& ids) {showExerciseWindow(ids, false);});
 	connect(_pListener, &YargListener::signalResult, this, [this](const SongResult& result)
 	{
 		_pTab->showReport();
@@ -590,97 +594,401 @@ QString Songs::removeSetlist(const QString& id)
 	return error;
 }
 
-TrainingSong::Options Songs::getTrainingOptions() const
+namespace
 {
-	const size_t MAX_PATTERNS = 4;
-	const size_t MAX_CONFUSIONS = 3;
-	const double RATIO = 0.8;	// Slower than the songs
-	const int STEP = 5;
-	const int DEFAULT_TEMPO = 90;
-	TrainingSong::Options options;
-	std::vector<double> tempos;
-	for (const SongAnalysis::WeakPattern& pattern : findPatterns(SCOPE_ALL))
+	/// A place of a song where a pattern is missed
+	struct SongSource
 	{
-		if (options.patterns.size()<MAX_PATTERNS)
-		{
-			options.patterns.push_back(pattern.pattern);
-			tempos.push_back(pattern.tempo);
-		}
-	}
-	for (const SongAnalysis::Confusion& confusion : SongAnalysis::findConfusions(getPlays(SCOPE_ALL)))
-	{
-		if (options.confusions.size()<MAX_CONFUSIONS)
-		{
-			options.confusions.push_back({confusion.expected, confusion.played});
-		}
-	}
-	options.tempo = DEFAULT_TEMPO;
-	if (!tempos.empty())
-	{
-		options.tempo = int(std::lround(RATIO**std::min_element(tempos.begin(), tempos.end())/STEP))*STEP;
-		options.tempo = std::max(int(TrainingSong::MIN_TEMPO), std::min(int(TrainingSong::MAX_TEMPO), options.tempo));
-	}
+		size_t	pattern;		///< Index of the part of the pattern in the recipe
+		bool	bFirst;			///< In the exercise by default
+		QString	path;
+		QString	name;
+		QString	patternName;
+		int		difficulty;
+		int		bar;
+		int		missedCount;
+		double	tempo;
+	};
 
-	// Other fills in each song
-	const QDir dir(getTrainingDirectory());
-	unsigned int number = 1;
-	while (dir.exists(tr("Training Song %1").arg(number)))
+	const int EXERCISE_FILLS = 4;	///< In a new exercise
+	const int OTHER_FILLS = 4;		///< Proposed in the window
+
+	std::vector<std::pair<int, int>> getConfusedPads(const SongAnalysis::Plays& plays)
 	{
-		++number;
+		const size_t MAX_CONFUSIONS = 3;
+		std::vector<std::pair<int, int>> pads;
+		for (const SongAnalysis::Confusion& confusion : SongAnalysis::findConfusions(plays))
+		{
+			if (pads.size()<MAX_CONFUSIONS)
+			{
+				pads.push_back({confusion.expected, confusion.played});
+			}
+		}
+		return pads;
 	}
-	options.title = tr("Training Song %1").arg(number);
-	options.seed = QRandomGenerator::global()->generate(); // Not the number: the user can choose another title
-	return options;
 }
 
-QString Songs::getTrainingSounds() const {return QSettings().value("TrainingSongs/Sounds").toString();}
-void Songs::setTrainingSounds(const QString& path) {QSettings().setValue("TrainingSongs/Sounds", path);}
+QString Songs::getExerciseSounds() const {return QSettings().value("TrainingSongs/Sounds").toString();}
+void Songs::setExerciseSounds(const QString& path) {QSettings().setValue("TrainingSongs/Sounds", path);}
 
-QString Songs::getTrainingDirectory() const
+QString Songs::getYargFolder() const {return QSettings().value("TrainingSongs/YargFolder").toString();}
+void Songs::setYargFolder(const QString& directory) {QSettings().setValue("TrainingSongs/YargFolder", directory);}
+
+bool Songs::isFilledWithYarg() const {return QSettings().value("TrainingSongs/FilledWithYarg", false).toBool();}
+void Songs::setFilledWithYarg(bool bFilled) {QSettings().setValue("TrainingSongs/FilledWithYarg", bFilled);}
+
+QString Songs::getExerciseDirectory() const
 {
 	const QString directory = QSettings().value("TrainingSongs/Directory").toString();
 	return directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)+"/eProDrums/YARG Songs" : directory;
 }
 
-void Songs::setTrainingDirectory(const QString& directory) {QSettings().setValue("TrainingSongs/Directory", directory);}
+void Songs::setExerciseDirectory(const QString& directory)
+{
+	QSettings().setValue("TrainingSongs/Directory", directory);
+	_exerciseCount = -1;
+	emit signalExercisesChanged();
+}
 
-void Songs::makeTrainingSong(const TrainingSong::Options& options, QObject* pContext, const std::function<void(const QString&, const QString&, const TrainingSong::Result&)>& callback)
+int Songs::getExerciseCount(bool bRead) const
+{
+	if (_exerciseCount<0 || bRead)
+	{
+		_exerciseCount = int(YargExercise::list(getExerciseDirectory()).size());
+	}
+	return _exerciseCount;
+}
+
+void Songs::showExerciseWindow(const std::vector<int>& exerciseIds, bool bManager)
+{
+	YargExerciseDlg dialog(this, qobject_cast<QWidget*>(parent()));
+	if (exerciseIds.empty())
+	{
+		dialog.prepare();
+	}
+	else
+	{
+		dialog.setExercises(exerciseIds);
+	}
+	if (bManager)
+	{
+		dialog.showManager();
+	}
+	dialog.exec();
+	getExerciseCount(true); // The user can also have removed folders by hand
+	emit signalExercisesChanged();
+}
+
+bool Songs::isKnownByYarg(const QString& directory) const
+{
+	const QString edition = getEdition();
+	const QStringList& folders = edition.isEmpty() ? QStringList() : SongReport::getSongDirectories(edition);
+	const QString clean = QDir::cleanPath(directory)+"/";
+	return std::any_of(folders.begin(), folders.end(), [&clean](const QString& folder) {return clean.startsWith(QDir::cleanPath(folder)+"/", Qt::CaseInsensitive);});
+}
+
+QString Songs::ExerciseSounds::getName() const
+{
+	return isSimple() ? tr("Simple sounds") : source==YARG ? tr("Drums of YARG") : tr("My sounds");
+}
+
+QString Songs::ExerciseSounds::getText() const
+{
+	if (source==SIMPLE)
+	{
+		return tr("The simple sounds of eProDrums: you recognize each pad, but they do not sound like a drum kit.");
+	}
+	if (!bFound)
+	{
+		return source==YARG ? tr("The sounds of YARG are not found on this computer.") : error;
+	}
+	if (missing.isEmpty())
+	{
+		return source==YARG ? tr("Found: the %1 sounds of YARG").arg(fileCount) : fileCount==1 ? tr("Found: one sound with all the pads") : tr("Found: %1 sounds, for all the pads").arg(fileCount);
+	}
+	const int padCount = int(DrumSamples::getPads().size());
+	return tr("%1 pads found, %2 missing: %3.").arg(padCount-int(missing.size())).arg(missing.size()).arg(missing.join(", "));
+}
+
+Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& yargFolder, bool bFilled)
+{
+	ExerciseSounds result;
+	std::shared_ptr<DrumSamples> pSamples = std::make_shared<DrumSamples>();
+	result.pSamples = pSamples;
+	result.source = sounds.isEmpty() ? ExerciseSounds::YARG : sounds==SIMPLE_SOUNDS ? ExerciseSounds::SIMPLE : ExerciseSounds::USER;
+	if (result.source==ExerciseSounds::SIMPLE)
+	{
+		return result;
+	}
+	const QString yarg = result.source==ExerciseSounds::YARG || bFilled ? DrumSamples::findYarg(yargFolder) : QString();
+	if (!yarg.isEmpty())
+	{
+		pSamples->load(yarg); // Before the sounds of the user: theirs replace them
+	}
+	if (result.source==ExerciseSounds::YARG)
+	{
+		result.bFound = !yarg.isEmpty() && pSamples->getFileCount()>0;
+		result.directory = result.bFound ? yarg : QString();
+	}
+	else
+	{
+		result.error = pSamples->load(sounds);
+		result.bFound = result.error.isEmpty();
+		result.directory = sounds;
+	}
+	result.fileCount = pSamples->getFileCount();
+	result.missing = result.bFound ? pSamples->getMissing() : QStringList();
+	if (!result.bFound)
+	{
+		// Never half of a drum kit: the simple sounds for all the pads
+		result.pSamples = std::make_shared<DrumSamples>();
+	}
+	return result;
+}
+
+void Songs::loadSounds(QObject* pContext, const std::function<void(const ExerciseSounds&)>& callback) const
+{
+	const QString sounds = getExerciseSounds();
+	const QString yargFolder = getYargFolder();
+	const bool bFilled = isFilledWithYarg();
+	QtConcurrent::run([sounds, yargFolder, bFilled]() {return readSounds(sounds, yargFolder, bFilled);}).then(pContext, callback);
+}
+
+QString Songs::getNewExerciseTitle() const
+{
+	const QDir dir(getExerciseDirectory());
+	unsigned int number = 1;
+	while (dir.exists(tr("Drum Exercise %1").arg(number)))
+	{
+		++number;
+	}
+	return tr("Drum Exercise %1").arg(number);
+}
+
+std::vector<YargExercise::Part> Songs::createFills(int count, unsigned int seed, int firstNumber) const
+{
+	std::vector<YargExercise::Part> fills = YargExercise::createFills(getConfusedPads(getPlays(SCOPE_ALL)), count, seed);
+	for (size_t i=0; i<fills.size(); ++i)
+	{
+		fills[i].name = tr("Fill %1").arg(firstNumber+int(i));
+	}
+	return fills;
+}
+
+Songs::ExerciseProposal Songs::getExerciseIdea() const
+{
+	const size_t MAX_PATTERNS = 4;
+	const double RATIO = 0.8;	// Slower than the songs
+	const int STEP = 5;
+	const int DEFAULT_TEMPO = 90;
+	ExerciseProposal proposal;
+	std::vector<double> tempos;
+	for (const SongAnalysis::WeakPattern& pattern : findPatterns(SCOPE_ALL))
+	{
+		if (proposal.recipe.parts.size()<MAX_PATTERNS)
+		{
+			YargExercise::Part part = YargExercise::createPatternPart(pattern.pattern, pattern.note);
+			part.detail = pattern.songCount==1 ? tr("Written by eProDrums around your pattern. You miss %1 % of its notes, in 1 song.").arg(qRound(100*pattern.rate))
+				: tr("Written by eProDrums around your pattern. You miss %1 % of its notes, in %2 songs.").arg(qRound(100*pattern.rate)).arg(pattern.songCount);
+			part.tempo = pattern.tempo;
+			proposal.recipe.parts.push_back(part);
+			tempos.push_back(pattern.tempo);
+		}
+	}
+	const std::vector<std::pair<int, int>>& confusions = getConfusedPads(getPlays(SCOPE_ALL));
+	for (const auto& confusion : confusions)
+	{
+		if (SongPattern::isCymbal(confusion.first) && SongPattern::isCymbal(confusion.second))
+		{
+			proposal.recipe.parts.push_back(YargExercise::createCymbalPart(confusion.first, confusion.second));
+		}
+	}
+	proposal.recipe.seed = QRandomGenerator::global()->generate();
+	const std::vector<YargExercise::Part>& fills = YargExercise::createFills(confusions, EXERCISE_FILLS+OTHER_FILLS, proposal.recipe.seed);
+	for (size_t i=0; i<fills.size(); ++i)
+	{
+		(i<size_t(EXERCISE_FILLS) ? proposal.recipe.parts : proposal.others).push_back(fills[i]);
+	}
+	proposal.recipe.tempo = DEFAULT_TEMPO;
+	if (!tempos.empty())
+	{
+		proposal.minTempo = int(std::lround(*std::min_element(tempos.begin(), tempos.end())));
+		proposal.maxTempo = int(std::lround(*std::max_element(tempos.begin(), tempos.end())));
+		proposal.recipe.tempo = int(std::lround(RATIO**std::min_element(tempos.begin(), tempos.end())/STEP))*STEP;
+		proposal.recipe.tempo = std::max(int(YargExercise::MIN_TEMPO), std::min(int(YargExercise::MAX_TEMPO), proposal.recipe.tempo));
+	}
+	proposal.recipe.title = getNewExerciseTitle();
+	return proposal;
+}
+
+void Songs::prepareExercise(QObject* pContext, const std::function<void(const ExerciseProposal&)>& callback) const
+{
+	// The two songs where each pattern is missed the most: the first one is in the exercise
+	const size_t MAX_PLACES = 2;
+	const ExerciseProposal idea = getExerciseIdea();
+	std::vector<SongSource> sources;
+	const std::vector<SongAnalysis::WeakPattern>& patterns = findPatterns(SCOPE_ALL);
+	for (size_t i=0; i<patterns.size() && i<idea.recipe.parts.size() && idea.recipe.parts[i].kind==YargExercise::Part::PATTERN; ++i)
+	{
+		const SongAnalysis::WeakPattern& pattern = patterns[i];
+		if (idea.recipe.parts[i].key!="pattern:"+pattern.pattern.getKey())
+		{
+			break;
+		}
+		size_t count = 0;
+		for (const SongAnalysis::Place& place : pattern.places)
+		{
+			const SongHistory::Song* pSong = _history.getData().find(place.songId);
+			if (pSong && !pSong->path.isEmpty() && !pSong->isTraining() && count<MAX_PLACES)
+			{
+				sources.push_back({i, count==0, pSong->path, pSong->title.isEmpty() ? pSong->getName() : pSong->title, pattern.getName(), place.difficulty, place.bar, place.missedCount, place.tempo});
+				++count;
+			}
+		}
+	}
+	QtConcurrent::run([idea, sources]()
+	{
+		ExerciseProposal proposal = idea;
+		std::vector<std::pair<size_t, YargExercise::Part>> added; // After the part of their pattern
+		for (const SongSource& source : sources)
+		{
+			// The bar where it is missed and the next one: where the pattern leads
+			YargExercise::Part part;
+			QString error;
+			const int difficulty = source.difficulty>=0 ? source.difficulty : int(SongChart::EXPERT);
+			if (!YargExercise::createSongPart(source.path, source.name, difficulty, source.bar, 2, part, &error)
+				&& !YargExercise::createSongPart(source.path, source.name, difficulty, source.bar, 1, part, &error))
+			{
+				proposal.problems << error;
+				continue;
+			}
+			part.repeatCount = 3;
+			const QString missed = source.missedCount==1 ? tr("1 note missed") : tr("%1 notes missed").arg(source.missedCount);
+			part.detail = tr("The real bars of the song, where you miss \"%1\" the most: %2. %3 bpm there.").arg(source.patternName, missed).arg(qRound(part.tempo>0 ? part.tempo : source.tempo));
+			if (source.bFirst)
+			{
+				added.push_back({source.pattern, part});
+			}
+			else
+			{
+				proposal.others.insert(proposal.others.begin(), part);
+			}
+		}
+		for (auto it=added.rbegin(); it!=added.rend(); ++it)
+		{
+			proposal.recipe.parts.insert(proposal.recipe.parts.begin()+qsizetype(it->first)+1, it->second);
+		}
+		return proposal;
+	}).then(pContext, callback);
+}
+
+void Songs::writeExercise(const YargExercise::Recipe& recipe, const QString& replaced, QObject* pContext, const std::function<void(const QString&, const QString&, const YargExercise::Result&)>& callback)
 {
 	struct Output
 	{
 		QString					error;
 		QString					text;
-		TrainingSong::Result	result;
+		YargExercise::Result	result;
 	};
-	const QString sounds = getTrainingSounds();
-	const QString directory = getTrainingDirectory();
-	const QString edition = getEdition();
-	QtConcurrent::run([options, sounds, directory, edition]()
+	const QString sounds = getExerciseSounds();
+	const QString yargFolder = getYargFolder();
+	const bool bFilled = isFilledWithYarg();
+	const QString directory = getExerciseDirectory();
+	const bool bKnown = isKnownByYarg(directory);
+	QtConcurrent::run([recipe, replaced, sounds, yargFolder, bFilled, directory, bKnown]()
 	{
 		Output output;
-		DrumSamples samples;
-		const QString path = sounds.isEmpty() ? DrumSamples::findYarg() : sounds==SIMPLE_SOUNDS ? QString() : sounds;
-		output.error = path.isEmpty() ? QString() : samples.load(path);
-		output.error = output.error.isEmpty() ? TrainingSong::write(options, samples, directory, output.result) : output.error;
+		const ExerciseSounds& loaded = readSounds(sounds, yargFolder, bFilled);
+		if (!loaded.bFound && loaded.source!=ExerciseSounds::SIMPLE)
+		{
+			// Never other sounds than the ones that the user chose
+			output.error = loaded.source==ExerciseSounds::YARG ? tr("The sounds of YARG are not found on this computer: nothing is written.") : tr("%1 Nothing is written.").arg(loaded.error);
+			return output;
+		}
+		output.error = YargExercise::write(recipe, *loaded.pSamples, loaded.getName(), directory, replaced, output.result);
 		if (!output.error.isEmpty())
 		{
 			return output;
 		}
-		const int seconds = int(std::lround(output.result.length));
-		QStringList texts(tr("The song is ready: %1 notes, %2 min %3 s.").arg(output.result.noteCount).arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')));
-		if (sounds.isEmpty() && path.isEmpty())
+		QStringList texts(tr("The exercise \"%1\" is written: %2 notes, %3.").arg(output.result.title).arg(output.result.noteCount).arg(YargExercise::getLengthText(output.result.length)));
+		if (!loaded.missing.isEmpty())
 		{
-			texts << tr("The drums of YARG were not found: the simple sounds are used.");
+			texts << tr("Simple sounds are used for: %1.").arg(loaded.missing.join(", "));
 		}
-		else if (!path.isEmpty() && !samples.getMissing().isEmpty())
-		{
-			texts << tr("Simple sounds are used for: %1.").arg(samples.getMissing().join(", "));
-		}
-		const QStringList& folders = edition.isEmpty() ? QStringList() : SongReport::getSongDirectories(edition);
-		const QString clean = QDir::cleanPath(directory)+"/";
-		const bool bKnown = std::any_of(folders.begin(), folders.end(), [&clean](const QString& folder) {return clean.startsWith(QDir::cleanPath(folder)+"/", Qt::CaseInsensitive);});
 		texts << (bKnown ? tr("Scan the songs in YARG to see it.") : tr("Only once: add the folder %1 in the settings of YARG, then scan the songs.").arg(QDir::toNativeSeparators(directory)));
 		output.text = texts.join(' ');
 		return output;
-	}).then(pContext, [callback](const Output& output) {callback(output.error, output.text, output.result);});
+	}).then(this, [this, callback, pAsker = QPointer<QObject>(pContext)](const Output& output)
+	{
+		// Also when the window which asked for it is closed
+		_exerciseCount = -1;
+		if (pAsker)
+		{
+			callback(output.error, output.text, output.result);
+		}
+		emit signalExercisesChanged();
+	});
+}
+
+std::vector<Songs::WrittenExercise> Songs::getWrittenExercises() const
+{
+	std::vector<WrittenExercise> exercises;
+	for (const YargExercise::Info& info : YargExercise::list(getExerciseDirectory()))
+	{
+		WrittenExercise exercise;
+		exercise.info = info;
+		for (const SongHistory::Play& play : _history.getData().plays)
+		{
+			if (!info.checksum.isEmpty() && play.result.checksum==info.checksum)
+			{
+				++exercise.playCount;
+				exercise.bestPercent = std::max(exercise.bestPercent, play.result.percent);
+				exercise.lastPercent = play.result.percent;
+				exercise.lastResult = play.result; // The oldest one is the first one
+			}
+		}
+		exercises.push_back(exercise);
+	}
+	return exercises;
+}
+
+void Songs::readExerciseResults(const WrittenExercise& exercise, QObject* pContext, const std::function<void(const std::vector<YargExercise::PartResult>&)>& callback) const
+{
+	if (!exercise.info.bRecipe || !exercise.lastResult.isValid())
+	{
+		callback({});
+		return;
+	}
+	QtConcurrent::run([exercise]()
+	{
+		return YargExercise::getResults(exercise.info.recipe, SongReport::create(exercise.lastResult, exercise.info.directory));
+	}).then(pContext, callback);
+}
+
+QString Songs::removeExercises(const QStringList& directories, int* pRemoved)
+{
+	QStringList errors;
+	int count = 0;
+	for (const QString& directory : directories)
+	{
+		const QString& error = YargExercise::remove(directory);
+		if (error.isEmpty())
+		{
+			++count;
+		}
+		else
+		{
+			errors << error;
+		}
+	}
+	if (pRemoved)
+	{
+		*pRemoved = count;
+	}
+	if (count>0)
+	{
+		_exerciseCount = -1;
+		emit signalExercisesChanged();
+	}
+	return errors.join('\n');
 }

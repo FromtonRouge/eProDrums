@@ -110,6 +110,7 @@ private:
 	QPushButton*	_pButtonWhole;
 	QComboBox*		_pCombo;
 	QLabel*			_pLabelRange;
+	QFrame*			_pFrameResults;	///< Around the results
 	QLabel*			_pLabelResults;
 	QLabel*			_pLabelMessage;
 	QWidget*		_pCards;

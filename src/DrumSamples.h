@@ -28,7 +28,7 @@
 #include <vector>
 
 /**
- * Sound of each pad, to hear the training songs. The files are read where they are, they are never copied.
+ * Sound of each pad, to hear the exercises for YARG. The files are read where they are, they are never copied.
  */
 class DrumSamples
 {
@@ -62,11 +62,23 @@ public:
 	/// Pads whose sound was not found
 	QStringList getMissing() const;
 
-	/// Folder of the sounds of YARG on this computer, empty if it is not found
-	static QString findYarg();
+	/// Sound files which were read
+	int getFileCount() const {return _fileCount;}
+
+	/**
+	 * Folder of the sounds of YARG on this computer, empty if it is not found. The folder chosen in the settings of the launcher of YARG is read too.
+	 * @param shown Folder shown by the user, searched first: the one of the sounds, or a folder over it
+	 */
+	static QString findYarg(const QString& shown=QString());
+
+	/// @return Folder with the sounds of YARG in this one, itself included. Empty if there is none
+	static QString findSounds(const QString& directory);
 
 	/// Folder where YARG is installed by its launcher, only changed by the tests
 	static QString yargDirectory;
+
+	/// File of the settings of the launcher of YARG, only changed by the tests
+	static QString launcherSettings;
 
 	/// In the order of the long sound
 	static const std::vector<int>& getPads();
@@ -79,4 +91,5 @@ private:
 
 	std::array<PadSounds, 8>	_sounds;
 	std::array<bool, 8>			_loaded;
+	int							_fileCount;		///< Of the last sounds loaded
 };

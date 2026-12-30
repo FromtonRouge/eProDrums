@@ -33,6 +33,7 @@
 #include "ProposalBanner.h"
 #include "ScoreCache.h"
 #include "ScoreView.h"
+#include "SongScore.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -447,7 +448,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 {
 	_player.setPatternFunction(_environment.getPattern);
 	openStatistics();
-	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond})
+	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond, &_requestLilypond})
 	{
 		pLilypond->setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
 	}
@@ -531,6 +532,8 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalCancelDrawing, this, &Exercises::cancelDrawing);
 	connect(_pWidget, &ExercisesWidget::signalExport, this, [this](const std::vector<int>& ids, bool bPdf) {exportDialog(ids, bPdf ? PDF_FORMAT : LILYPOND_FORMAT);});
+	connect(_pWidget, &ExercisesWidget::signalPlayInYarg, this, &Exercises::signalPlayInYarg);
+	_pWidget->canPlayInYarg = [this](const std::vector<int>& ids) {return !getListedExercises(ids).empty();};
 	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this, TITLE]()
 	{
 		if (isReplacementAccepted())
@@ -2104,6 +2107,7 @@ bool Exercises::changeLilypond()
 		_environment.pSettings->setValue(KEY_PROGRAM, dialog.getProgram());
 		_lilypond.setProgram(dialog.getProgram());
 		_folderLilypond.setProgram(dialog.getProgram());
+		_requestLilypond.setProgram(dialog.getProgram());
 	}
 	_bDialog = false;
 	return bChanged && !_lilypond.getProgram().isEmpty();
@@ -2418,6 +2422,144 @@ QString Exercises::getExportName(int id) const
 {
 	const ExerciseList::Node* pNode = _list.find(id);
 	return pNode && pNode->pParent && !pNode->bFolder ? getFileName(*pNode) : QString();
+}
+
+bool Exercises::isFullScore(int id) const
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	if (!pNode || pNode->bFolder || !pNode->pParent || !ExerciseList::isScore(*pNode))
+	{
+		return false;
+	}
+	const ExerciseList::Node* pTop = pNode;
+	while (pTop->pParent && pTop->pParent->pParent)
+	{
+		pTop = pTop->pParent;
+	}
+	return pTop!=pNode && pTop->name==tr(SONG_FOLDER) && pNode->name.startsWith(SongScore::tr("Full score"));
+}
+
+std::vector<Exercises::ListedExercise> Exercises::getListedExercises(const std::vector<int>& ids, int* pFullScores) const
+{
+	std::vector<ListedExercise> exercises;
+	int fullScores = 0;
+	const std::function<void(const ExerciseList::Node&)> add = [&](const ExerciseList::Node& node)
+	{
+		if (node.bFolder)
+		{
+			for (const ExerciseList::Node::Ptr& pChild : node.children)
+			{
+				add(*pChild);
+			}
+		}
+		else if (isFullScore(node.id))
+		{
+			++fullScores;
+		}
+		else if (std::none_of(exercises.begin(), exercises.end(), [&node](const ListedExercise& exercise) {return exercise.id==node.id;}))
+		{
+			QStringList folders;
+			for (const ExerciseList::Node* pFolder = node.pParent; pFolder && pFolder->pParent; pFolder = pFolder->pParent)
+			{
+				folders.prepend(pFolder->name);
+			}
+			const ExerciseStats* pStats = findListStats(node.id);
+			exercises.push_back({node.id, node.name, folders.join(" > "), pStats && pStats->getBest() ? pStats->getBest()->tempo : 0});
+		}
+	};
+	for (int id : ids)
+	{
+		const ExerciseList::Node* pNode = _list.find(id);
+		if (pNode)
+		{
+			add(*pNode);
+		}
+	}
+	if (pFullScores)
+	{
+		*pFullScores = fullScores;
+	}
+	return exercises;
+}
+
+void Exercises::requestScore(int id, QObject* pContext, const Lilypond::Callback& callback)
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	Request request{Score(), QString(), QString(), pContext, callback};
+	if (!pNode || pNode->bFolder)
+	{
+		request.error = tr("This exercise is not in the list anymore.");
+	}
+	else
+	{
+		request.texts = pNode->getTexts();
+		request.includeDir = getIncludeDir(*pNode);
+		if (request.texts.source.isEmpty())
+		{
+			request.error = tr("The exercise \"%1\" is not in this version of eProDrums.").arg(pNode->name);
+		}
+		else if (!isTrusted(*pNode) && !Score::findProgram(request.texts.source).isEmpty())
+		{
+			request.error = tr("The score of \"%1\" contains a program: open this exercise once, to say that you trust it.").arg(pNode->name);
+		}
+	}
+	_requests.push_back(request);
+	if (_requests.size()==1)
+	{
+		drawRequest();
+	}
+}
+
+void Exercises::requestScore(const Score& texts, QObject* pContext, const Lilypond::Callback& callback)
+{
+	_requests.push_back(Request{texts, QString(), QString(), pContext, callback});
+	if (_requests.size()==1)
+	{
+		drawRequest();
+	}
+}
+
+/**
+ * The first request is answered, then the next one: never in the function which has asked for it.
+ */
+void Exercises::drawRequest()
+{
+	if (_requests.empty())
+	{
+		return;
+	}
+	const auto finish = [this](const Score& score, const QString& error, bool bDrawn)
+	{
+		if (_requests.empty())
+		{
+			return;
+		}
+		const Request request = _requests.front();
+		_requests.erase(_requests.begin());
+		if (error.isEmpty() && bDrawn)
+		{
+			ScoreCache::write(score);
+		}
+		if (request.pContext)
+		{
+			request.callback(score, error);
+		}
+		drawRequest();
+	};
+	const Request& request = _requests.front();
+	Score score = request.texts;
+	if (!request.pContext || !request.error.isEmpty() || ScoreCache::read(score))
+	{
+		const QString error = request.error;
+		QTimer::singleShot(0, this, [finish, score, error]() {finish(score, error, false);});
+		return;
+	}
+	if (_requestLilypond.getProgram().isEmpty())
+	{
+		QTimer::singleShot(0, this, [finish, score]() {finish(score, tr("LilyPond is needed to draw this score: choose it in the tab Exercises."), false);});
+		return;
+	}
+	_requestLilypond.draw(request.texts.source, request.texts.title, request.texts.instructions, request.includeDir, [finish](const Score& score, const QString& error) {finish(score, error, true);});
 }
 
 std::vector<Exercises::ExportedScore> Exercises::getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const

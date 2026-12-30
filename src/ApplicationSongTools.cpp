@@ -28,6 +28,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QJsonArray>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +37,7 @@
 #include <set>
 
 /**
- * Tools of the assistant for all the songs played in YARG: list, patterns, setlists and training songs. See ApplicationTools.
+ * Tools of the assistant for all the songs played in YARG: list, patterns, setlists and exercises for YARG. See ApplicationTools.
  */
 namespace
 {
@@ -444,16 +445,7 @@ void ApplicationTools::addSongTools()
 			{"reason", reason}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {editSetlist(arguments, reply);});}, true);
 
-	add("make_training_song", "Makes a new song for YARG (song.ini, notes.mid and one sound file for each part of the drum kit) with the patterns that the user misses and short fills with the pads that they mix up, to learn to read them on the highway. "
-		"The user must accept it. The folder of these songs must be added once in the settings of YARG: the answer of get_state says it.",
-		Exercises::createSchema(QJsonObject
-		{
-			{"title", text("Title of the song")},
-			{"tempo", integer(QString("%1 to %2 bpm, by default a little slower than the songs where the patterns are missed").arg(int(TrainingSong::MIN_TEMPO)).arg(int(TrainingSong::MAX_TEMPO)))},
-			{"fills", integer(QString("Number of fills to read, 0 to %1, 8 by default").arg(int(TrainingSong::MAX_FILLS)))},
-			{"patterns", boolean("With the patterns of find_patterns, true by default")},
-			{"reason", reason}
-		}), false, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {makeTrainingSong(arguments, reply);});});
+	addYargExerciseTools();
 }
 
 /// The files of YARG are read in another thread the first time
@@ -840,36 +832,533 @@ void ApplicationTools::editSetlist(const QJsonObject& arguments, const Reply& re
 	replySetlist(id);
 }
 
-void ApplicationTools::makeTrainingSong(const QJsonObject& arguments, const Reply& reply)
+namespace
+{
+	const QStringList LINKS({"count", "silence", "groove", "nothing"});
+	const QStringList PART_KINDS({"pattern", "song_bars", "fill", "exercise"});
+
+	QJsonObject partToJson(const YargExercise::Part& part, bool bInExercise)
+	{
+		return QJsonObject{{"key", part.key}, {"kind", PART_KINDS.value(part.kind)}, {"name", part.name}, {"detail", part.detail}, {"bars", int(part.bars.size())}, {"notes", part.getNoteCount()},
+			{"repeat", part.repeatCount}, {"in_exercise", bInExercise}};
+	}
+
+	QJsonObject soundsToJson(const Songs::ExerciseSounds& sounds)
+	{
+		const char* const SOURCES[] = {"yarg", "simple", "mine"};
+		return QJsonObject{{"sounds", SOURCES[sounds.source]}, {"found", sounds.bFound}, {"folder", QDir::toNativeSeparators(sounds.directory)}, {"files", sounds.fileCount},
+			{"pads_with_simple_sounds", QJsonArray::fromStringList(sounds.missing)}, {"text", sounds.bFound ? sounds.getText() : sounds.source==Songs::ExerciseSounds::YARG ? sounds.getText() : sounds.error}};
+	}
+
+	QJsonObject recipeToJson(const YargExercise::Recipe& recipe)
+	{
+		QJsonArray parts;
+		for (const YargExercise::Part& part : recipe.parts)
+		{
+			parts.append(partToJson(part, true));
+		}
+		return QJsonObject{{"title", recipe.title}, {"tempo", recipe.tempo}, {"parts", parts}, {"between_parts", LINKS.value(recipe.link)}, {"between_bars", recipe.linkBars}, {"repeat", recipe.repeatCount},
+			{"random_parts", recipe.randomCount}, {"percentage_after_each_part", recipe.bSolos}, {"tempo_step", recipe.tempoStep}, {"listen_first", recipe.bListen}};
+	}
+
+	QJsonObject exerciseToJson(const Songs::WrittenExercise& exercise)
+	{
+		const YargExercise::Info& info = exercise.info;
+		QJsonObject result{{"title", info.title}, {"folder", QDir::toNativeSeparators(info.directory)}, {"made", info.date.toString(Qt::ISODate)}, {"seconds", int(std::lround(info.length))}, {"notes", info.noteCount},
+			{"sounds", info.sounds}, {"can_be_changed", info.bRecipe}, {"plays_in_yarg", exercise.playCount}};
+		if (info.bRecipe)
+		{
+			result["tempo"] = info.recipe.tempo;
+			result["parts"] = int(info.recipe.parts.size());
+		}
+		if (exercise.playCount>0)
+		{
+			result["last_percent"] = getResult(exercise.lastPercent);
+			result["best_percent"] = getResult(exercise.bestPercent);
+			result["last_play"] = exercise.lastResult.date.toString(Qt::ISODate);
+		}
+		return result;
+	}
+
+	/// @return Null if no exercise has this title
+	const Songs::WrittenExercise* findExercise(const std::vector<Songs::WrittenExercise>& exercises, const QString& title)
+	{
+		const auto it = std::find_if(exercises.begin(), exercises.end(), [&title](const Songs::WrittenExercise& exercise) {return exercise.info.title.compare(title.trimmed(), Qt::CaseInsensitive)==0;});
+		return it!=exercises.end() ? &*it : nullptr;
+	}
+}
+
+void ApplicationTools::addYargExerciseTools()
+{
+	const QJsonObject reason = text("Why, in one or two sentences: the user reads it before they accept");
+	add("prepare_yarg_exercise", "What eProDrums proposes for an exercise that the user plays in YARG: drums and metronome only, no music, YARG shows it in its list of songs. Nothing is written. "
+		"The parts are written by eProDrums around the patterns that the user misses (kind pattern), are the real bars of their songs where they miss them (song_bars), are short invented fills with the pads "
+		"that they mix up (fill), or are exercises of their list (exercise). The parts with in_exercise true are the ones of the exercise by default, the other ones are only proposed. "
+		"The answer also says which drum sounds would be used and if they are found, the folder of the exercises and if YARG reads it. Keep the keys of the parts for write_yarg_exercise.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"exercises", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "Ids of exercises or folders of the list (list_exercises): they become the parts of the exercise, "
+				"and what the user misses in their songs is only proposed. The full score of a song is left out: this song is already in YARG"}}},
+			{"other_fills", boolean("Other invented fills than the last time")}
+		}), true, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {prepareYargExercise(arguments, reply);});});
+
+	add("write_yarg_exercise", "Writes an exercise for YARG in the folder of the exercises: song.ini, notes.mid with the four lanes and the Elite Drums, the recipe of the exercise, and the sounds of the metronome and of each part of the drum kit. "
+		"By default it has the parts of the last prepare_yarg_exercise which have in_exercise true. The user must accept it. Nothing is written if the chosen sounds are not found: the answer says it. "
+		"The sounds take some seconds to write, more for a long exercise: get_state has yarg_exercise_being_written meanwhile, then last_yarg_exercise; the user must then scan the songs in YARG.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"title", text("Title of the exercise in YARG")},
+			{"tempo", integer(QString("%1 to %2 bpm").arg(int(YargExercise::MIN_TEMPO)).arg(int(YargExercise::MAX_TEMPO)))},
+			{"parts", QJsonObject{{"type", "array"}, {"description", "The parts in their order, with the keys of prepare_yarg_exercise or of list_yarg_exercises"},
+				{"items", QJsonObject{{"type", "object"}, {"properties", QJsonObject{{"key", text("Key of the part")}, {"repeat", integer(QString("How many times it is played before the next one, 1 to %1").arg(int(YargExercise::MAX_REPEATS)))}}},
+					{"required", QJsonArray{"key"}}}}}},
+			{"between_parts", choice(LINKS, "Between two parts and before the first one: a count with the sticks, a silence with the metronome, a simple groove to play, or nothing. count by default")},
+			{"between_bars", integer("Bars between two parts: 1, 2 or 4")},
+			{"repeat", integer(QString("How many times all the parts are played, in the same order: 1 to %1").arg(int(YargExercise::MAX_REPEATS)))},
+			{"random_parts", integer(QString("Random parts at the end, 0 to %1: in each one, each part comes back once in another order").arg(int(YargExercise::MAX_RANDOM)))},
+			{"percentage_after_each_part", boolean("Each part is a solo for YARG, which shows the percentage of the part. true by default")},
+			{"tempo_step", integer(QString("bpm added at each repetition of a part, 0 to %1").arg(int(YargExercise::MAX_TEMPO_STEP)))},
+			{"listen_first", boolean("Each part is heard once, with nothing to play, before it is played")},
+			{"sounds", choice({"yarg", "simple"}, "Drum sounds: the ones of YARG, or the simple sounds of eProDrums. By default the ones of the settings, which can also be the own sounds of the user")},
+			{"replace", text("Title of an exercise of list_yarg_exercises: it is written again with these values, and the previous one goes to the recycle bin. Its parts are kept if parts is not given")},
+			{"one_for_each", boolean("One exercise for YARG for each part, with the name of the part and its own tempo, instead of one exercise with all the parts")},
+			{"reason", reason}
+		}), false, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {writeYargExercise(arguments, reply, false);});});
+
+	add("list_yarg_exercises", "The exercises that eProDrums wrote for YARG, the last one first, with what the user did with them in YARG: number of plays, last and best percentage. The real songs of the user are never in this list. "
+		"With title: the recipe of this exercise (its parts and how they are played), the result of each part in the last play (read in its replay), and its score as a LilyPond text with score.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"title", text("Title of one exercise, for its details")},
+			{"score", boolean("With title: the LilyPond text of the whole exercise")}
+		}), true, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {listYargExercises(arguments, reply);});});
+
+	add("remove_yarg_exercises", "Removes exercises written by eProDrums from the folder of the exercises for YARG: they go to the recycle bin. A real song is never removed. "
+		"The scores of these exercises stay in YARG. The user must accept it, then scan the songs in YARG.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"titles", texts("Titles of the exercises, see list_yarg_exercises")},
+			{"all", boolean("All the exercises")},
+			{"reason", reason}
+		}), false, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {removeYargExercises(arguments, reply);});}); // Not destructive: the recycle bin gives them back
+}
+
+void ApplicationTools::prepareYargExercise(const QJsonObject& arguments, const Reply& reply)
 {
 	Songs* pSongs = _pWindow->_pSongs;
-	TrainingSong::Options options = pSongs->getTrainingOptions();
-	options.title = arguments["title"].toString(options.title);
-	options.tempo = arguments["tempo"].toInt(options.tempo);
-	options.fillCount = arguments["fills"].toInt(options.fillCount);
-	if (!arguments["patterns"].toBool(true))
+	std::vector<int> ids;
+	for (const QJsonValue& id : arguments["exercises"].toArray())
 	{
-		options.patterns.clear();
+		ids.push_back(id.toInt(-1));
 	}
-	if (options.tempo<TrainingSong::MIN_TEMPO || options.tempo>TrainingSong::MAX_TEMPO || options.fillCount<0 || options.fillCount>TrainingSong::MAX_FILLS || (options.patterns.empty() && options.fillCount==0))
+	const bool bOtherFills = arguments["other_fills"].toBool(false);
+	pSongs->prepareExercise(this, [this, pSongs, ids, bOtherFills, reply](const Songs::ExerciseProposal& proposal)
 	{
-		reply(QJsonObject(), "The tempo or the number of fills is not possible, or there is nothing to play.");
+		struct State
+		{
+			Songs::ExerciseProposal	proposal;
+			QStringList				problems;
+			int						pendingCount = 0;
+		};
+		const std::shared_ptr<State> pState = std::make_shared<State>();
+		pState->proposal = proposal;
+		pState->problems = proposal.problems;
+		if (!bOtherFills && !_yargFills.empty())
+		{
+			// The same fills as the last time: their keys do not change between two calls
+			const auto isFill = [](const YargExercise::Part& part) {return part.kind==YargExercise::Part::FILL;};
+			for (std::vector<YargExercise::Part>* pParts : {&pState->proposal.recipe.parts, &pState->proposal.others})
+			{
+				pParts->erase(std::remove_if(pParts->begin(), pParts->end(), isFill), pParts->end());
+			}
+			for (const auto& fill : _yargFills)
+			{
+				(fill.second ? pState->proposal.recipe.parts : pState->proposal.others).push_back(fill.first);
+			}
+		}
+		const auto finish = [this, pSongs, pState, reply]()
+		{
+			_yargProposal = pState->proposal;
+			_yargFills.clear();
+			QJsonArray parts;
+			for (const YargExercise::Part& part : _yargProposal.recipe.parts)
+			{
+				parts.append(partToJson(part, true));
+				if (part.kind==YargExercise::Part::FILL)
+				{
+					_yargFills.push_back({part, true});
+				}
+			}
+			for (const YargExercise::Part& part : _yargProposal.others)
+			{
+				parts.append(partToJson(part, false));
+				if (part.kind==YargExercise::Part::FILL)
+				{
+					_yargFills.push_back({part, false});
+				}
+			}
+			QJsonObject result{{"title", _yargProposal.recipe.title}, {"tempo", _yargProposal.recipe.tempo}, {"parts", parts}, {"problems", QJsonArray::fromStringList(pState->problems)},
+				{"folder", QDir::toNativeSeparators(pSongs->getExerciseDirectory())}, {"folder_read_by_yarg", pSongs->isKnownByYarg(pSongs->getExerciseDirectory())}};
+			if (_yargProposal.minTempo>0)
+			{
+				result["tempos_of_the_songs"] = QJsonObject{{"min", _yargProposal.minTempo}, {"max", _yargProposal.maxTempo}};
+			}
+			const YargExercise::Layout& layout = YargExercise::createLayout(_yargProposal.recipe);
+			result["summary"] = _yargProposal.recipe.parts.empty() ? QString("Nothing to play yet.") : YargExercise::getSummary(_yargProposal.recipe, layout);
+			pSongs->loadSounds(this, [reply, result](const Songs::ExerciseSounds& sounds) mutable
+			{
+				result["sounds"] = soundsToJson(sounds);
+				reply(result, QString());
+			});
+		};
+		Exercises& rExercises = pSongs->getExercises();
+		int fullScores = 0;
+		std::vector<Exercises::ListedExercise> listed = rExercises.getListedExercises(ids, &fullScores);
+		if (fullScores>0)
+		{
+			pState->problems << QString("%1 full score(s) of songs left out: these songs are already in YARG.").arg(fullScores);
+		}
+		if (listed.size()>size_t(YargExercise::MAX_PARTS))
+		{
+			// The score of the other ones is not even drawn
+			pState->problems << QString("%1 exercise(s) left out: an exercise for YARG has %2 parts at most. Give fewer exercises, or write several exercises for YARG.").arg(listed.size()-size_t(YargExercise::MAX_PARTS)).arg(int(YargExercise::MAX_PARTS));
+			listed.resize(size_t(YargExercise::MAX_PARTS));
+		}
+		if (!ids.empty() && listed.empty() && fullScores==0)
+		{
+			reply(QJsonObject(), "These exercises are not in the list: see list_exercises.");
+			return;
+		}
+		if (listed.empty())
+		{
+			finish();
+			return;
+		}
+
+		// As in the window: the exercises of the list are the parts, what is missed in the songs is only proposed
+		Songs::ExerciseProposal& rProposal = pState->proposal;
+		rProposal.others.insert(rProposal.others.begin(), rProposal.recipe.parts.begin(), rProposal.recipe.parts.end());
+		rProposal.recipe.parts.clear();
+		pState->pendingCount = int(listed.size());
+		for (const Exercises::ListedExercise& exercise : listed)
+		{
+			rExercises.requestScore(exercise.id, this, [pState, exercise, finish](const Score& score, const QString& error)
+			{
+				YargExercise::Part part;
+				if (!error.isEmpty())
+				{
+					pState->problems << error;
+				}
+				else if (!YargExercise::createScorePart(score, exercise.name, part))
+				{
+					pState->problems << QString("\"%1\" has no note that YARG can show.").arg(exercise.name);
+				}
+				else
+				{
+					const int MIN_BARS = 4;
+					part.repeatCount = std::max(1, MIN_BARS/int(std::max<size_t>(1, part.bars.size())));
+					part.tempo = exercise.tempo>0 ? exercise.tempo : score.getTempo();
+					part.detail = QString("From the list of exercises%1.%2").arg(exercise.path.isEmpty() ? QString() : ": "+exercise.path,
+						part.tempo<=0 ? QString() : exercise.tempo>0 ? QString(" Best tempo of the user: %1 bpm.").arg(qRound(part.tempo)) : QString(" Written at %1 bpm.").arg(qRound(part.tempo)));
+					pState->proposal.recipe.parts.push_back(part);
+					double tempo = 0;
+					for (const YargExercise::Part& other : pState->proposal.recipe.parts)
+					{
+						tempo = other.tempo>0 && (tempo<=0 || other.tempo<tempo) ? other.tempo : tempo;
+					}
+					if (tempo>0)
+					{
+						pState->proposal.recipe.tempo = std::max(int(YargExercise::MIN_TEMPO), std::min(int(YargExercise::MAX_TEMPO), qRound(tempo))); // The slowest one
+					}
+				}
+				if (--pState->pendingCount==0)
+				{
+					finish();
+				}
+			});
+		}
+	});
+}
+
+void ApplicationTools::writeYargExercise(const QJsonObject& arguments, const Reply& reply, bool bPrepared)
+{
+	Songs* pSongs = _pWindow->_pSongs;
+	const auto refuse = [&reply](const QString& error) {reply(QJsonObject(), error);};
+	const bool bReplace = arguments.contains("replace");
+	if (_bYargWriting)
+	{
+		refuse("An exercise for YARG is being written: wait until get_state has last_yarg_exercise.");
 		return;
 	}
-	QStringList names;
-	for (const SongPattern& pattern : options.patterns)
+	if (!bPrepared && !bReplace && _yargProposal.recipe.parts.empty() && _yargProposal.others.empty())
 	{
-		names << pattern.getName().toHtmlEscaped();
-	}
-	const QString content = names.isEmpty() ? QString() : tr("Patterns: %1.").arg(names.join(", "))+" ";
-	reply(_pExercises->ask(tr("The assistant wants to make a song for YARG"), getReason(arguments)+"<p>"+tr("New song <b>%1</b> at %2 bpm in the folder %3. %4Fills to read: %5.").arg(options.title.toHtmlEscaped()).arg(options.tempo)
-		.arg(QDir::toNativeSeparators(pSongs->getTrainingDirectory()).toHtmlEscaped(), content).arg(options.fillCount)+"</p>", true, [this, pSongs, options]()
-	{
-		pSongs->makeTrainingSong(options, this, [this](const QString& error, const QString& text, const TrainingSong::Result& result)
+		// Without a call to prepare_yarg_exercise: what eProDrums proposes by default
+		prepareYargExercise(QJsonObject(), [this, arguments, reply](const QJsonObject&, const QString& error)
 		{
-			_trainingSong = error.isEmpty() ? QJsonObject{{"folder", result.directory}, {"notes", result.noteCount}, {"seconds", int(std::lround(result.length))}, {"text", text}} : QJsonObject{{"error", error}};
-			emit _pWindow->_pSongs->signalSetlist(error.isEmpty() ? text : error); // In the status bar
+			if (error.isEmpty())
+			{
+				writeYargExercise(arguments, reply, true);
+			}
+			else
+			{
+				reply(QJsonObject(), error);
+			}
 		});
-		return QString();
+		return;
+	}
+	YargExercise::Recipe recipe = _yargProposal.recipe;
+	QString replaced;
+	std::vector<YargExercise::Part> known = _yargProposal.recipe.parts;
+	known.insert(known.end(), _yargProposal.others.begin(), _yargProposal.others.end());
+	if (bReplace)
+	{
+		const std::vector<Songs::WrittenExercise>& exercises = pSongs->getWrittenExercises();
+		const Songs::WrittenExercise* pExercise = findExercise(exercises, arguments["replace"].toString());
+		if (!pExercise || !pExercise->info.bRecipe)
+		{
+			refuse(pExercise ? "This exercise was made by an older version of eProDrums: it can't be changed." : "No exercise has this title: see list_yarg_exercises.");
+			return;
+		}
+		recipe = pExercise->info.recipe;
+		recipe.title = pExercise->info.title;
+		replaced = pExercise->info.directory;
+		known.insert(known.begin(), recipe.parts.begin(), recipe.parts.end());
+	}
+	else if (!arguments.contains("title"))
+	{
+		recipe.title = pSongs->getNewExerciseTitle();
+	}
+	if (arguments.contains("parts"))
+	{
+		recipe.parts.clear();
+		for (const QJsonValue& value : arguments["parts"].toArray())
+		{
+			const QString key = value.toObject()["key"].toString();
+			const auto it = std::find_if(known.begin(), known.end(), [&key](const YargExercise::Part& part) {return part.key==key;});
+			if (it==known.end())
+			{
+				refuse(QString("No part has the key \"%1\": see prepare_yarg_exercise.").arg(key));
+				return;
+			}
+			YargExercise::Part part = *it;
+			part.repeatCount = value.toObject()["repeat"].toInt(part.repeatCount);
+			if (part.repeatCount<1 || part.repeatCount>YargExercise::MAX_REPEATS)
+			{
+				refuse(QString("repeat of a part: 1 to %1.").arg(int(YargExercise::MAX_REPEATS)));
+				return;
+			}
+			recipe.parts.push_back(part);
+		}
+	}
+	recipe.title = arguments["title"].toString(recipe.title).trimmed();
+	recipe.tempo = arguments["tempo"].toInt(recipe.tempo);
+	recipe.link = arguments.contains("between_parts") ? int(LINKS.indexOf(arguments["between_parts"].toString())) : recipe.link;
+	recipe.linkBars = arguments["between_bars"].toInt(recipe.linkBars);
+	recipe.repeatCount = arguments["repeat"].toInt(recipe.repeatCount);
+	recipe.randomCount = arguments["random_parts"].toInt(recipe.randomCount);
+	recipe.bSolos = arguments["percentage_after_each_part"].toBool(recipe.bSolos);
+	recipe.tempoStep = arguments["tempo_step"].toInt(recipe.tempoStep);
+	recipe.bListen = arguments["listen_first"].toBool(recipe.bListen);
+	const bool bSeparate = arguments["one_for_each"].toBool(false);
+	const QString soundsName = arguments["sounds"].toString();
+	if (recipe.parts.empty() || recipe.parts.size()>size_t(YargExercise::MAX_PARTS))
+	{
+		refuse(recipe.parts.empty() ? "There is nothing to play: no pattern is missed yet. Give parts, or exercises of the list to prepare_yarg_exercise." : QString("%1 parts at most.").arg(int(YargExercise::MAX_PARTS)));
+		return;
+	}
+	if (recipe.title.isEmpty() || recipe.tempo<YargExercise::MIN_TEMPO || recipe.tempo>YargExercise::MAX_TEMPO || recipe.link<0 || (recipe.linkBars!=1 && recipe.linkBars!=2 && recipe.linkBars!=4)
+		|| recipe.repeatCount<1 || recipe.repeatCount>YargExercise::MAX_REPEATS || recipe.randomCount<0 || recipe.randomCount>YargExercise::MAX_RANDOM || recipe.tempoStep<0 || recipe.tempoStep>YargExercise::MAX_TEMPO_STEP
+		|| (!soundsName.isEmpty() && soundsName!="yarg" && soundsName!="simple") || (bSeparate && bReplace))
+	{
+		refuse("A value is not possible: see the limits of the title, tempo, between_parts, between_bars, repeat, random_parts, tempo_step and sounds. one_for_each can't be used with replace.");
+		return;
+	}
+
+	// One exercise, or one for each part with its own tempo
+	std::vector<YargExercise::Recipe> recipes;
+	if (bSeparate)
+	{
+		for (const YargExercise::Part& part : recipe.parts)
+		{
+			YargExercise::Recipe one = recipe;
+			one.parts = {part};
+			one.title = part.name;
+			one.tempo = arguments.contains("tempo") || part.tempo<=0 ? recipe.tempo : std::max(int(YargExercise::MIN_TEMPO), std::min(int(YargExercise::MAX_TEMPO), qRound(part.tempo)));
+			recipes.push_back(one);
+		}
+	}
+	else
+	{
+		recipes.push_back(recipe);
+	}
+	double length = 0;
+	for (const YargExercise::Recipe& one : recipes)
+	{
+		const double oneLength = YargExercise::createLayout(one).length;
+		if (oneLength>YargExercise::MAX_MINUTES*60)
+		{
+			refuse(QString("The exercise \"%1\" would last %2: %3 minutes at most. Remove parts or repetitions.").arg(one.title, YargExercise::getLengthText(oneLength)).arg(int(YargExercise::MAX_MINUTES)));
+			return;
+		}
+		length += oneLength;
+	}
+
+	// The sounds are read before the user is asked: nothing is written with other sounds than the chosen ones
+	const QString sounds = soundsName.isEmpty() ? pSongs->getExerciseSounds() : soundsName=="simple" ? QString(Songs::SIMPLE_SOUNDS) : QString();
+	const QString yargFolder = pSongs->getYargFolder();
+	const bool bFilled = !soundsName.isEmpty() ? false : pSongs->isFilledWithYarg();
+	QtConcurrent::run([sounds, yargFolder, bFilled]() {return Songs::readSounds(sounds, yargFolder, bFilled);}).then(this, [=](const Songs::ExerciseSounds& loaded)
+	{
+		if (!loaded.bFound)
+		{
+			reply(QJsonObject(), loaded.source==Songs::ExerciseSounds::YARG
+				? "The sounds of YARG are not found on this computer: nothing is written. Use sounds \"simple\", or tell the user to show where YARG is in the window Exercise for YARG."
+				: QString("%1 Nothing is written. Use sounds \"simple\" or \"yarg\".").arg(loaded.error));
+			return;
+		}
+		QStringList names;
+		for (const YargExercise::Part& part : recipe.parts)
+		{
+			names << part.name.toHtmlEscaped()+(part.repeatCount>1 ? QString(" %1 %2").arg(QChar(0xD7)).arg(part.repeatCount) : QString());
+		}
+		const QString directory = QDir::toNativeSeparators(pSongs->getExerciseDirectory()).toHtmlEscaped();
+		const QString what = bSeparate ? tr("%1 exercises for YARG in the folder %2, one for each part, about %3 in all.").arg(recipes.size()).arg(directory, YargExercise::getLengthText(length))
+			: !replaced.isEmpty() ? tr("The exercise <b>%1</b> is written again at %2 bpm, about %3. The previous one goes to the recycle bin.").arg(recipe.title.toHtmlEscaped()).arg(recipe.tempo).arg(YargExercise::getLengthText(length))
+			: tr("New exercise <b>%1</b> at %2 bpm in the folder %3, about %4.").arg(recipe.title.toHtmlEscaped()).arg(recipe.tempo).arg(directory, YargExercise::getLengthText(length));
+		reply(_pExercises->ask(tr("The assistant wants to write an exercise for YARG"), getReason(arguments)+"<p>"+what+"</p><p>"+tr("Parts: %1.").arg(names.join(", "))+" "
+			+tr("Sounds: %1.").arg(loaded.getName().toHtmlEscaped())+"</p>", true, [this, pSongs, recipes, replaced, soundsName, sounds]()
+		{
+			if (!soundsName.isEmpty())
+			{
+				pSongs->setExerciseSounds(sounds);
+				pSongs->setFilledWithYarg(false);
+			}
+			struct Writer
+			{
+				std::vector<YargExercise::Recipe>	recipes;	///< The next one is the last one
+				QJsonArray							written;
+				std::function<void()>				next;
+			};
+			const std::shared_ptr<Writer> pWriter = std::make_shared<Writer>();
+			pWriter->recipes.assign(recipes.rbegin(), recipes.rend());
+			pWriter->next = [this, pSongs, pWriter, replaced]()
+			{
+				const YargExercise::Recipe one = pWriter->recipes.back();
+				pWriter->recipes.pop_back();
+				pSongs->writeExercise(one, replaced, this, [this, pWriter](const QString& error, const QString& text, const YargExercise::Result& result)
+				{
+					if (error.isEmpty())
+					{
+						pWriter->written.append(QJsonObject{{"title", result.title}, {"folder", QDir::toNativeSeparators(result.directory)}, {"notes", result.noteCount}, {"seconds", int(std::lround(result.length))}});
+					}
+					if (!error.isEmpty() || pWriter->recipes.empty())
+					{
+						_bYargWriting = false;
+						_yargExercise = QJsonObject{{"exercises", pWriter->written}};
+						_yargExercise[error.isEmpty() ? "text" : "error"] = error.isEmpty() ? text : error;
+						emit _pWindow->_pSongs->signalSetlist(error.isEmpty() ? text : error); // In the status bar
+						pWriter->next = nullptr; // It holds itself
+						return;
+					}
+					pWriter->next();
+				});
+			};
+			if (_bYargWriting)
+			{
+				return tr("Another exercise for YARG is being written.");
+			}
+			_bYargWriting = true;
+			pWriter->next();
+			return QString();
+		}), QString());
+	});
+}
+
+void ApplicationTools::listYargExercises(const QJsonObject& arguments, const Reply& reply)
+{
+	Songs* pSongs = _pWindow->_pSongs;
+	const std::vector<Songs::WrittenExercise>& exercises = pSongs->getWrittenExercises();
+	const QString directory = pSongs->getExerciseDirectory();
+	if (!arguments.contains("title"))
+	{
+		QJsonArray list;
+		for (const Songs::WrittenExercise& exercise : exercises)
+		{
+			list.append(exerciseToJson(exercise));
+		}
+		reply(QJsonObject{{"exercises", list}, {"folder", QDir::toNativeSeparators(directory)}, {"folder_read_by_yarg", pSongs->isKnownByYarg(directory)}}, QString());
+		return;
+	}
+	const Songs::WrittenExercise* pExercise = findExercise(exercises, arguments["title"].toString());
+	if (!pExercise)
+	{
+		reply(QJsonObject(), "No exercise has this title: call list_yarg_exercises without a title.");
+		return;
+	}
+	QJsonObject result = exerciseToJson(*pExercise);
+	const YargExercise::Info info = pExercise->info;
+	if (info.bRecipe)
+	{
+		result["recipe"] = recipeToJson(info.recipe);
+		if (arguments["score"].toBool(false))
+		{
+			QString error;
+			const QString& score = YargExercise::createScore(info.recipe, &error);
+			result[score.isEmpty() ? "score_error" : "score"] = score.isEmpty() ? error : score;
+		}
+	}
+	pSongs->readExerciseResults(*pExercise, this, [reply, result, info](const std::vector<YargExercise::PartResult>& results) mutable
+	{
+		if (results.size()==info.recipe.parts.size() && !results.empty())
+		{
+			QJsonArray parts;
+			for (size_t i=0; i<results.size(); ++i)
+			{
+				parts.append(QJsonObject{{"key", info.recipe.parts[i].key}, {"name", info.recipe.parts[i].name}, {"notes", results[i].noteCount}, {"missed", results[i].missedCount},
+					{"percent", results[i].getPercent()}, {"mastered", results[i].isGood()}});
+			}
+			result["last_play_part_by_part"] = parts;
+		}
+		reply(result, QString());
+	});
+}
+
+void ApplicationTools::removeYargExercises(const QJsonObject& arguments, const Reply& reply)
+{
+	Songs* pSongs = _pWindow->_pSongs;
+	const std::vector<Songs::WrittenExercise>& exercises = pSongs->getWrittenExercises();
+	QStringList directories;
+	QStringList titles;
+	if (arguments["all"].toBool(false))
+	{
+		for (const Songs::WrittenExercise& exercise : exercises)
+		{
+			directories << exercise.info.directory;
+			titles << exercise.info.title;
+		}
+	}
+	for (const QString& title : toTexts(arguments["titles"]))
+	{
+		const Songs::WrittenExercise* pExercise = findExercise(exercises, title);
+		if (!pExercise)
+		{
+			reply(QJsonObject(), QString("No exercise has the title \"%1\": see list_yarg_exercises.").arg(title));
+			return;
+		}
+		if (!directories.contains(pExercise->info.directory))
+		{
+			directories << pExercise->info.directory;
+			titles << pExercise->info.title;
+		}
+	}
+	if (directories.isEmpty())
+	{
+		reply(QJsonObject(), "Nothing to remove: give titles, or all.");
+		return;
+	}
+	reply(_pExercises->ask(tr("The assistant wants to remove exercises from YARG"), getReason(arguments)+"<p>"+(titles.size()==1 ? tr("The exercise <b>%1</b> goes to the recycle bin.").arg(titles[0].toHtmlEscaped())
+		: tr("%1 exercises go to the recycle bin: %2.").arg(titles.size()).arg(titles.join(", ").toHtmlEscaped()))+" "+tr("Your scores of these exercises stay in YARG.")+"</p>", true, [pSongs, directories]()
+	{
+		return pSongs->removeExercises(directories);
 	}), QString());
 }

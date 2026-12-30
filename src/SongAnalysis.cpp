@@ -773,7 +773,7 @@ std::vector<SongAnalysis::Confusion> SongAnalysis::findConfusions(const Plays& p
 	{
 		if (item.second.first>=MIN_CONFUSIONS && item.second.second.size()>1)
 		{
-			result.push_back({item.first.first, item.first.second, item.second.first, int(item.second.second.size())});
+			result.push_back({item.first.first, item.first.second, item.second.first, int(item.second.second.size()), QStringList(item.second.second.begin(), item.second.second.end())});
 		}
 	}
 	std::stable_sort(result.begin(), result.end(), [](const Confusion& a, const Confusion& b) {return a.count>b.count;});

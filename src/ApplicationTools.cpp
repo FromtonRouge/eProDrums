@@ -444,7 +444,7 @@ QString ApplicationTools::Parameter::check(const QJsonValue& value) const
 	return value.isString() ? QString() : QString("%1 must be a text.").arg(key);
 }
 
-ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWindow(pWindow), _pExercises(pWindow->_pExercises), _lastWaiterId(0), _undoRevision(0)
+ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWindow(pWindow), _pExercises(pWindow->_pExercises), _lastWaiterId(0), _bYargWriting(false), _undoRevision(0)
 {
 	connect(pWindow->_pUndoStack, &QUndoStack::indexChanged, this, [this]() {++_undoRevision;});
 	McpServer& rServer = _pExercises->getServer();
@@ -571,9 +571,13 @@ QJsonObject ApplicationTools::getState() const
 			state["setlist"] = QJsonObject{{"name", setlist.name}, {"next_song", setlist.items[size_t(setlist.getNext())].title}};
 		}
 	}
-	if (!_trainingSong.isEmpty())
+	if (_bYargWriting)
 	{
-		state["last_training_song"] = _trainingSong;
+		state["yarg_exercise_being_written"] = true;
+	}
+	else if (!_yargExercise.isEmpty())
+	{
+		state["last_yarg_exercise"] = _yargExercise;
 	}
 	state["undo"] = w._pUndoStack->undoText();
 	state["redo"] = w._pUndoStack->redoText();
@@ -3789,12 +3793,14 @@ void ApplicationTools::addViewTools()
 
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
 		"change_lilypond: if the LilyPond of the user is too old to draw a score. "
+		"yarg_exercise: the window which prepares an exercise for YARG, for a user who wants to choose the parts themself (exercises: ids of list_exercises to begin with them); yarg_exercises: the exercises written for YARG. "
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "help", "about"})},
-			{"pad", text("learn_flams: for example \"Snare\"")}
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "about"})},
+			{"pad", text("learn_flams: for example \"Snare\"")},
+			{"exercises", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "yarg_exercise: ids of exercises or folders of list_exercises"}}}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
 
 	add("read_help", "Manual of eProDrums, in English. Without arguments: list of the pages.",
@@ -3983,6 +3989,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"save_exercise_result", [pExercises]() {emit pExercises->signalSave();}},
 		{"print_score", [pExercises]() {emit pExercises->signalPrint();}},
 		{"change_lilypond", [this]() {_pExercises->changeLilypond();}},
+		{"yarg_exercises", [pWindow]() {pWindow->_pSongs->showExerciseWindow({}, true);}},
 		{"help", [pWindow]() {pWindow->on_actionAssistant_triggered();}},
 		{"about", [pWindow]() {pWindow->on_actionAbout_triggered();}}
 	};
@@ -4002,6 +4009,20 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 			const AnyProperty::Ptr pProperty = pSlot->getPads()[type]->funcFlams;
 			open = [pWindow, pProperty]() {pWindow->learnFlams(pProperty);};
 		}
+	}
+	else if (name=="yarg_exercise")
+	{
+		std::vector<int> ids;
+		for (const QJsonValue& id : arguments["exercises"].toArray())
+		{
+			ids.push_back(id.toInt(-1));
+		}
+		int fullScores = 0;
+		if (!ids.empty() && _pExercises->getListedExercises(ids, &fullScores).empty())
+		{
+			error = fullScores>0 ? QString("The full score of a song can't be an exercise for YARG: this song is already in YARG.") : QString("These exercises are not found: see list_exercises.");
+		}
+		open = [pWindow, ids]() {pWindow->_pSongs->showExerciseWindow(ids, false);};
 	}
 	else
 	{

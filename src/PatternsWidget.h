@@ -61,6 +61,8 @@ private:
 	void addTask(const Songs::Task& task);
 	void addPattern(const SongAnalysis::WeakPattern& pattern);
 	void addPractice(const SongHistory::Practice& practice);
+	void addYargExercise();
+	QString getSongNames(const QStringList& songIds) const;
 	QPushButton* createPracticeButton(const QString& family, QWidget* pParent);
 	void practice(const QString& family);
 
