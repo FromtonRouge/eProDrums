@@ -117,7 +117,7 @@ namespace
 	double roundTime(double time) {return std::round(1000*time)/1000;}
 
 	/// @param pBeats Null for the report of one song: its files can be searched
-	SongReport read(const SongResult& result, const QString& songPath, SongBeats* pBeats)
+	SongReport readReport(const SongResult& result, const QString& songPath, SongBeats* pBeats) // Not read(): with ::, it would be the one of the system on Linux and macOS
 	{
 		SongReport report;
 		report.result = result;
@@ -243,12 +243,12 @@ QString SongReport::findSong(const QStringList& directories, const QByteArray& c
 	return QString();
 }
 
-SongReport SongReport::create(const SongResult& result, const QString& songPath) {return ::read(result, songPath, nullptr);}
+SongReport SongReport::create(const SongResult& result, const QString& songPath) {return readReport(result, songPath, nullptr);}
 
 SongReport SongReport::createBeats(const SongResult& result, const QString& songPath, SongBeats& rBeats)
 {
 	rBeats = SongBeats();
-	return ::read(result, songPath, &rBeats);
+	return readReport(result, songPath, &rBeats);
 }
 
 SongReport SongReport::create(const SongResult& result, const SongChart& chart, const YargReplay& replay, SongBeats* pBeats)
