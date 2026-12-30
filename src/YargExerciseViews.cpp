@@ -78,6 +78,11 @@ void YargPartView::paintEvent(QPaintEvent*)
 	paint(painter, rect(), _part, color, lineColor);
 }
 
+size_t YargPartView::getFirstBar(const YargExercise::Part& part)
+{
+	return part.kind==YargExercise::Part::FILL && !part.bars.empty() ? part.bars.size()-1 : 0;
+}
+
 /**
  * The hands have their stems up and the feet down. The notes of a beat are under one beam: the lengths are not written, the staff is too small.
  */
@@ -98,8 +103,11 @@ void YargPartView::paint(QPainter& rPainter, const QRectF& area, const YargExerc
 	size_t barCount = 0;
 	int tickCount = 0;
 	int minStep = 4*YargExercise::RESOLUTION;
-	for (const YargExercise::Bar& bar : part.bars)
+	const size_t first = getFirstBar(part);
+	const double inset = first>0 ? 4.5*half : 0;	// Room for the dots which tell that the part begins before
+	for (size_t index=first; index<part.bars.size(); ++index)
 	{
+		const YargExercise::Bar& bar = part.bars[index];
 		int step = minStep;
 		int previous = -1;
 		for (const YargExercise::Note& note : bar.notes)
@@ -112,7 +120,7 @@ void YargPartView::paint(QPainter& rPainter, const QRectF& area, const YargExerc
 		}
 		step = std::max(step, YargExercise::RESOLUTION/4);
 		const int ticks = tickCount+bar.getLength();
-		if (barCount>0 && (area.width()-2*half)*step/ticks<MIN_GAP)
+		if (barCount>0 && (area.width()-2*half-inset)*step/ticks<MIN_GAP)
 		{
 			break;
 		}
@@ -120,8 +128,8 @@ void YargPartView::paint(QPainter& rPainter, const QRectF& area, const YargExerc
 		tickCount = ticks;
 		++barCount;
 	}
-	const double left = area.left()+half;
-	const double width = area.width()-2*half;
+	const double left = area.left()+half+inset;
+	const double width = area.width()-2*half-inset;
 	const auto getX = [=](int tick) {return left+width*(tick+YargExercise::RESOLUTION/4.)/(tickCount+YargExercise::RESOLUTION/4.);};
 
 	rPainter.setPen(QPen(lineColor, std::max(1., half/5)));
@@ -132,10 +140,10 @@ void YargPartView::paint(QPainter& rPainter, const QRectF& area, const YargExerc
 
 	const double stemWidth = std::max(1.1, half*0.3);
 	int barStart = 0;
-	for (size_t index=0; index<barCount; ++index)
+	for (size_t index=first; index<first+barCount; ++index)
 	{
 		const YargExercise::Bar& bar = part.bars[index];
-		if (index>0)
+		if (index>first)
 		{
 			const double x = getX(barStart)-1.6*half;
 			rPainter.setPen(QPen(lineColor, std::max(1., half/5)));
@@ -241,12 +249,16 @@ void YargPartView::paint(QPainter& rPainter, const QRectF& area, const YargExerc
 		}
 		barStart += bar.getLength();
 	}
-	if (barCount<part.bars.size())
+	// The part begins before, or it goes on
+	rPainter.setPen(Qt::NoPen);
+	rPainter.setBrush(lineColor);
+	for (int i=0; i<3; ++i)
 	{
-		// The part goes on
-		rPainter.setPen(Qt::NoPen);
-		rPainter.setBrush(lineColor);
-		for (int i=0; i<3; ++i)
+		if (first>0)
+		{
+			rPainter.drawEllipse(QPointF(area.left()+(1+1.6*i)*half, getY(-7.5)), half*0.4, half*0.4);
+		}
+		if (first+barCount<part.bars.size())
 		{
 			rPainter.drawEllipse(QPointF(area.right()-(1+1.6*i)*half, getY(-7.5)), half*0.4, half*0.4);
 		}

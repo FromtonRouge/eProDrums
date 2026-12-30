@@ -103,6 +103,7 @@
 #include "DrumSamples.h"
 #include "YargExerciseDlg.h"
 #include "YargExercisesPage.h"
+#include "YargExerciseViews.h"
 #include "YargListener.h"
 #include "ZipWriter.h"
 
@@ -4841,6 +4842,37 @@ namespace
 /**
  * An exercise for YARG: the window which prepares it, the exercises which are written, and the tools of the assistant.
  */
+TEST(yargexercise, "the small score of an invented fill shows its fill")
+{
+	// All the fills begin with the same bar of groove: their small scores must not be the same
+	const std::vector<YargExercise::Part>& fills = YargExercise::createFills({{SongChart::YELLOW, SongChart::BLUE}}, 4, 1);
+	const auto draw = [](const YargExercise::Part& part)
+	{
+		QImage image(190, 62, QImage::Format_ARGB32);
+		image.fill(Qt::white);
+		QPainter painter(&image);
+		YargPartView::paint(painter, image.rect(), part, Qt::black, Qt::gray);
+		return image;
+	};
+	CHECK_EQUAL(int(fills.size()), 4);
+	for (size_t i=0; i<fills.size(); ++i)
+	{
+		CHECK_EQUAL(int(YargPartView::getFirstBar(fills[i])), 1);
+		for (size_t j=0; j<i; ++j)
+		{
+			CHECK(draw(fills[i])!=draw(fills[j]));
+		}
+	}
+
+	// The other parts are drawn from their first bar
+	YargExercise::Part pattern = fills[0];
+	pattern.kind = YargExercise::Part::PATTERN;
+	CHECK_EQUAL(int(YargPartView::getFirstBar(pattern)), 0);
+	CHECK(draw(pattern)!=draw(fills[0]));
+	pattern.bars[1] = fills[1].bars[1];
+	CHECK(draw(pattern)==draw([&]() {YargExercise::Part other = fills[1]; other.kind = YargExercise::Part::PATTERN; return other;}()));
+}
+
 TEST(yargexercise, "window, manager and assistant")
 {
 	const QTemporaryDir dir;
