@@ -23,6 +23,7 @@
 #include "ExercisePlayer.h"
 #include "SlotParameter.h"
 
+#include <functional>
 #include <vector>
 
 /**
@@ -70,4 +71,10 @@ struct SettingsProposal
 	 * @return Without changes if nothing is better
 	 */
 	static SettingsProposal findHiHat(const ExerciseTake& take, DrumKitMidiMap& rKit, const Slot::Ptr& pSlot, int buffer);
+
+	/**
+	 * The same search with any way to count the right notes, for example in several exercises.
+	 * @param getRight Right notes with a slot
+	 */
+	static SettingsProposal findHiHat(const Slot::Ptr& pSlot, const std::function<int(const Slot&)>& getRight);
 };

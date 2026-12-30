@@ -23,7 +23,7 @@
 <h3><a name="learn"></a>Learn the settings by playing</h3>
 <p>eProDrums can find these settings from your own hits. Click on <b>Start</b> in the main window, open the settings, page Triggers, select the drum or the cymbal that has a problem, then click on <b>Learn Double Hits...</b> (also in the menu of the list, right-click). Its name stays at the top of the window, on its color.</p>
 <ol>
-<li>Click on <b>Start</b>. The metronome counts 4, 3, 2, 1, then play <b>one strong hit on each beat</b> (the loud clicks), 12 times. The soft clicks between them only help you to stay on the beat. Everything received after your hit is a false hit.</li>
+<li>Click on <b>Start</b>. The metronome counts 4, 3, 2, 1, then play <b>one strong hit on each beat</b> (the loud clicks), 12 times. The soft clicks between them only help you to stay on the beat. A small score shows what to play, and its blue cursor follows the metronome. Everything received after your hit is a false hit.</li>
 <li>Stop, the metronome counts 4, 3, 2, 1 again. Then it is silent: play a <b>fast and regular roll</b>, at your own speed, until the bar is full. It shows what must <i>not</i> be ignored. To do without it, click on <b>Skip the roll</b>. If there is no false hit, there is no roll and nothing to correct.<br />With the foot (bass drum, hi-hat pedal) there is no roll: play some <b>double strokes</b>, two quick hits, a pause, and again.</li>
 <li>Look at the result, then click on <b>Apply</b>, or on <b>Retry</b> if it is not good. Nothing changes before Apply, and the game uses the new settings after a click on <b>OK</b> in the settings.</li>
 </ol>
@@ -52,17 +52,31 @@ The ignored hits have a red cross. The settings are applied at once to the hits 
 <p>In the graph of the hits: wheel = zoom on the time around the mouse, drag = move, double-click = back to the initial zoom around the mouse, click on a hit = select its trigger. When you play again, the graph and the list go back to the last hits. The column "Ignored" shows how many hits are ignored for each trigger.</p>
 <p>First check the sensitivity settings of your drum module, if it has some: a problem removed at the source does not need a correction here.</p>
 
+<h2><a name="minimum-velocity"></a>Remove the false hits that come alone</h2>
+<p>Some false hits do not follow a real one: the bass drum trigger receives a small hit when you move your foot on the pedal, or a pad vibrates when you hit its neighbour. The mask time and the retrig can't recognize them, but they are always very soft.</p>
+<p>All the hits <b>under</b> the <b>Min velocity</b> of the trigger are ignored, for all the games and all the slots. "Off" = no limit. Choose a value between the strongest false hit and your softest real one.</p>
+<p>Click on <b>Learn Min Velocity...</b> to find it by playing. As above, click on <b>Start</b> in the main window first and select the trigger.</p>
+<ol>
+<li>After a count of 4 beats, play a <b>normal hit on the loud clicks</b>, and on the soft clicks <b>the softest hit that must not be ignored</b>. Everything else is a false hit, before or after yours.</li>
+<li>Stop. The text says what comes next, then a new count begins. Play <b>everything except this element</b>, as strongly as in your songs: all that it sends is false. For a pedal, also move your foot on it without playing. <b>Skip</b> goes to the result.</li>
+<li>Look at the result, then click on <b>Apply</b>, or on <b>Retry</b>.</li>
+</ol>
+<p align="center"><img src="images/screen-min-velocity-learn.png" alt="Result of the learning: the false hits are under the limit" /></p>
+<p>Each green circle is one of your hits, each red cross a false hit. The yellow zone is ignored: it never contains one of your hits. If some false hits are as strong as your soft hits, eProDrums says it: use <b>Learn Double Hits...</b> if they come just after your hits, otherwise change the sensitivity or the crosstalk in your drum module.</p>
+<p>Your real ghost notes are not false hits. To hide them from one game only, use the <a href="crashes-flams-ghosts.html">ghost notes</a> of its slot.</p>
+
 <h2>The list of the triggers</h2>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Column</th><th>Meaning</th></tr>
 <tr><td>Trigger</td><td>Name of the element. Double-click to change it.</td></tr>
 <tr><td>Pad</td><td>What it plays. Several triggers can play the same pad. "Next slot" and "Previous slot" play nothing: they change the slot, see <a href="slots.html">Slots</a>.</td></tr>
 <tr><td>Input notes</td><td>Midi notes sent by this element, usually one per zone. If two triggers have the same note, the first one of the list is used.</td></tr>
-<tr><td>Mask time, Retrig window, Retrig level</td><td>Correction of the double hits, see above.</td></tr>
+<tr><td>Min velocity</td><td>The hits under this velocity are ignored, see <a href="#minimum-velocity">above</a>.</td></tr>
+<tr><td>Mask time, Retrig window, Retrig level</td><td>Correction of the double hits, see <a href="#learn">above</a>.</td></tr>
 <tr><td>Ignored</td><td>Ignored hits / all the hits of this trigger.</td></tr>
 </table>
 <p>Right-click on the list to add, copy, paste, move or remove a trigger. A trigger that you don't use can stay in the list.</p>
-<p><b>Hi-Hat control CC#</b> is the midi control that gives the position of the hi-hat pedal, 4 on most drum kits.</p>
+<p><b>Hi-Hat control CC#</b> is the midi control that gives the position of the hi-hat pedal, 4 on most drum kits. Uncheck it if your hi-hat has no pedal which sends its position: the hi-hat is then always closed, and the <a href="exercises.html#no-pedal">exercises</a> do not check if it is open or closed.</p>
 
 <h2>Several drum kits with the same computer</h2>
 <p>The triggers are saved in their own file (.triggers). Click on <b>Save As...</b> to create one file per drum kit, and on <b>Save</b> after a change: the button is disabled when there is nothing to save. OK also saves the changes. When you change your drum kit, click on <b>Open...</b>, choose its file, then click on OK. The colors, the output notes and the slots stay the same.</p>

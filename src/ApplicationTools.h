@@ -23,6 +23,9 @@
 #include "McpServer.h"
 #include "SessionReplay.h"
 #include "Slot.h"
+#include "SongHistory.h"
+#include "SongReport.h"
+#include "Songs.h"
 
 #include <QtCore/QJsonObject>
 #include <QtCore/QObject>
@@ -44,6 +47,8 @@ class MainWindow;
  */
 class ApplicationTools : public QObject
 {
+	friend class MainWindow; ///< The analysis of the session changes the triggers in the same way
+
 	Q_OBJECT
 
 public:
@@ -90,6 +95,7 @@ private:
 	void addSettingTools();
 	void addDrumKitTools();
 	void addSessionTools();
+	void addSongTools();	///< In ApplicationSongTools.cpp
 	void addPlayTools();
 	void addViewTools();
 	void addEvents();
@@ -139,7 +145,30 @@ private:
 	void exportEverything(const QJsonObject& arguments, const Reply& reply);
 
 	void getStatistics(const QJsonObject& arguments, const Reply& reply);
+	void requestReport(const QJsonObject& arguments, const std::function<void(const SongReport&)>& answer);
+	void practiceSong(const QJsonObject& arguments, const Reply& reply);
+	void showSong(const SongReport& report, bool bFull, int firstBar, int lastBar, const Reply& reply);
+
+	/// By id or by title. @return Ids, empty if there is an error
+	static QStringList findSongs(const SongHistory::Data& data, const QStringList& names, QString& rError);
+
+	/// @param function Called when the history of the songs is known
+	void useSongs(const std::function<void()>& function);
+	void listSongs(const QJsonObject& arguments, const Reply& reply);
+	QJsonArray getObjectives();	///< With where the user is, see MainWindow::getObjectiveStates()
+	void suggestSongs(const QJsonObject& arguments, const Reply& reply);
+	void findPatterns(const QJsonObject& arguments, const Reply& reply);
+	void practicePattern(const QJsonObject& arguments, const Reply& reply);
+	void editSetlist(const QJsonObject& arguments, const Reply& reply);
+	void addYargExerciseTools();
+	void prepareYargExercise(const QJsonObject& arguments, const Reply& reply);
+	/// @param bPrepared The proposal of eProDrums was already asked for this call
+	void writeYargExercise(const QJsonObject& arguments, const Reply& reply, bool bPrepared);
+	void listYargExercises(const QJsonObject& arguments, const Reply& reply);
+	void removeYargExercises(const QJsonObject& arguments, const Reply& reply);
+
 	void openExercise(const QJsonObject& arguments, const Reply& reply);
+	void exportScores(const QJsonObject& arguments, const Reply& reply);
 	void editExerciseList(const QJsonObject& arguments, const Reply& reply);
 	void useExerciseListFile(const QJsonObject& arguments, const Reply& reply);
 	void showView(const QJsonObject& arguments, const Reply& reply);
@@ -161,6 +190,10 @@ private:
 	Exercises*					_pExercises;
 	std::vector<Waiter>			_waiters;
 	int							_lastWaiterId;
+	QJsonObject					_yargExercise;	///< Last exercises written for YARG, for the assistant
+	bool						_bYargWriting;	///< An exercise for YARG is being written
+	Songs::ExerciseProposal		_yargProposal;	///< Of the last prepare_yarg_exercise: the keys of its parts are used to write
+	std::vector<std::pair<YargExercise::Part, bool>> _yargFills;	///< Its invented fills, and if they are in the exercise: the same ones the next time
 	int							_undoRevision;	///< Changes with each command, undo or redo
 	QTimer						_updateTimer;
 	std::map<QString, QByteArray>	_snapshots;	///< By uri, for the assistants which follow it

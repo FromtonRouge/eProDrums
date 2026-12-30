@@ -58,6 +58,8 @@
     <addaction name="actionReplay_Session"/>
     <addaction name="actionShow_Recordings"/>
     <addaction name="actionExport"/>
+    <addaction name="actionOpen_Export"/>
+    <addaction name="actionHistory"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
@@ -135,6 +137,15 @@
    </attribute>
    <widget class="QWidget" name="dockWidgetContents_6"/>
   </widget>
+  <widget class="QDockWidget" name="dockWidgetSong">
+   <property name="windowTitle">
+    <string>Song</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_8"/>
+  </widget>
   <widget class="QDockWidget" name="dockWidgetExercises">
    <property name="windowTitle">
     <string>Exercises</string>
@@ -143,6 +154,24 @@
     <number>1</number>
    </attribute>
    <widget class="QWidget" name="dockWidgetContents_7"/>
+  </widget>
+  <widget class="QDockWidget" name="dockWidgetAnalysis">
+   <property name="windowTitle">
+    <string>Analysis</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_9"/>
+  </widget>
+  <widget class="QDockWidget" name="dockWidgetWeek">
+   <property name="windowTitle">
+    <string>Progress</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_10"/>
   </widget>
   <widget class="QDockWidget" name="dockWidgetUndo">
    <property name="windowTitle">
@@ -277,6 +306,22 @@
    </property>
    <property name="statusTip">
     <string>One file with the sessions, the results of the exercises and all the settings, to study them on another computer</string>
+   </property>
+  </action>
+  <action name="actionOpen_Export">
+   <property name="text">
+    <string>Open Export...</string>
+   </property>
+   <property name="statusTip">
+    <string>Look at a file written by Export Everything in another eProDrums: your settings and your files are not changed</string>
+   </property>
+  </action>
+  <action name="actionHistory">
+   <property name="text">
+    <string>Backups and Import...</string>
+   </property>
+   <property name="statusTip">
+    <string>The copies of your statistics made each day, and what you have played on another computer to add to your history</string>
    </property>
   </action>
   <action name="actionReplay_Session">

@@ -8,6 +8,7 @@
 %% The moments are in whole notes, as they are drawn: the repeats are written once.
 %%   music                     beginning of the notes of a score, then its "written" lines
 %%   written <moment> <index> <0, or the length since the drawing of a percent repeat> <1 for a grace note> <drum> <articulations>...
+%%                             "ghost", "second-hit" and "roll=<length>" are written like articulations
 %%   length <moment>
 %%   score                     beginning of the drawing of a score, then the other lines
 %%   signature <moment> <beat count> <beat unit>
@@ -21,7 +22,8 @@
 %%   repeat <moment> segno | coda | fine
 %%   repeat <moment> dal-segno <count of returns>
 
-#(define epd-port (open-output-file "eprodrums.notes"))
+%% Nothing is written for a score read without eProDrums: see Lilypond::getDocument()
+#(define epd-port (if (defined? 'epd-standalone) (%make-void-port "w") (open-output-file "eprodrums.notes")))
 #(define epd-count 0)
 #(define (epd-print . values)
    (for-each (lambda (value) (display value epd-port) (display " " epd-port)) values)
@@ -67,26 +69,59 @@ ghost = #(define-music-function (music) (ly:music?)
    (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
         (ly:music-property note 'articulations '())))
 
+%% One slash on the stem: the same hand plays two hits. With more of them it is a roll, played freely: only one note.
+%% A chord is played once: the slash is often for only one of its instruments
+%% @return true if the note must be played two times
+#(define (epd-double? music)
+   (let ((duration (ly:music-property music 'duration #f)))
+     (and (ly:duration? duration)
+          (>= (ly:duration-log duration) 2)
+          (= (ly:duration-dot-count duration) 0)
+          (any (lambda (event)
+                 (and (music-is-of-type? event 'tremolo-event)
+                      (= (ly:music-property event 'tremolo-type 0) (* 2 (expt 2 (ly:duration-log duration))))))
+               (ly:music-property music 'articulations '())))))
+
+%% @return Length of a roll played freely, or #f
+#(define (epd-get-roll music)
+   (and (or (music-is-of-type? music 'tremolo-repeated-music)
+            (any (lambda (event) (music-is-of-type? event 'tremolo-event))
+                 (append (ly:music-property music 'articulations '()) (ly:music-property music 'elements '()))))
+        (not (epd-double? music))
+        (epd-length music)))
+
+%% @param roll Length, or #f
+#(define (epd-write-note music start shift grace second roll)
+   (apply epd-print "written" (exact->inexact start) (ly:music-property music 'epd-index -1) (exact->inexact shift)
+          (if grace 1 0) (ly:music-property music 'drum-type "none")
+          (append
+           (if (epd-get-ghost music) '(ghost) '())
+           (if roll (list (format #f "roll=~a" (exact->inexact roll))) '())
+           (if second
+               (cons 'second-hit (delete 'accent (delete 'marcato (epd-articulations music)))) ; Only the first hit is accented
+               (epd-articulations music)))))
+
 %% @param shift Between the drawing and the first drawing of the note: the percent repeats are not drawn again
-#(define (epd-walk music start shift grace)
+#(define (epd-walk music start shift grace roll)
    (let ((element (ly:music-property music 'element))
          (elements (ly:music-property music 'elements)))
      (cond
       ((music-is-of-type? music 'note-event)
-       (apply epd-print "written" (exact->inexact start) (ly:music-property music 'epd-index -1) (exact->inexact shift)
-              (if grace 1 0) (ly:music-property music 'drum-type "none") (epd-articulations music)))
+       (epd-write-note music start shift grace #f (or roll (epd-get-roll music)))
+       (if (and (not grace) (epd-double? music))
+           (epd-write-note music (+ start (/ (epd-length music) 2)) shift grace #t #f)))
       ((music-is-of-type? music 'percent-repeated-music)
        (let ((length (epd-length element)))
-         (for-each (lambda (i) (epd-walk element (+ start (* i length)) (+ shift (* i length)) grace))
+         (for-each (lambda (i) (epd-walk element (+ start (* i length)) (+ shift (* i length)) grace roll))
                    (iota (ly:music-property music 'repeat-count 1)))))
       ((music-is-of-type? music 'tremolo-repeated-music) ; A roll is only one note
-       (epd-walk element start shift grace))
+       (epd-walk element start shift grace (epd-get-roll music)))
       ((or (music-is-of-type? music 'simultaneous-music) (music-is-of-type? music 'event-chord))
-       (for-each (lambda (m) (epd-walk m start shift grace)) elements))
+       (for-each (lambda (m) (epd-walk m start shift grace (or roll (and (music-is-of-type? music 'event-chord) (epd-get-roll music))))) elements))
       (else
        (let ((grace (or grace (music-is-of-type? music 'grace-music))))
-         (if (ly:music? element) (epd-walk element start shift grace))
-         (fold (lambda (m time) (epd-walk m time shift grace) (+ time (epd-length m)))
+         (if (ly:music? element) (epd-walk element start shift grace roll))
+         (fold (lambda (m time) (epd-walk m time shift grace roll) (+ time (epd-length m)))
                (if (ly:music? element) (+ start (epd-length element)) start) ; The endings are after the repeated part
                elements))))))
 
@@ -137,7 +172,7 @@ ghost = #(define-music-function (music) (ly:music?)
         #f)
       music)
      (epd-print "music")
-     (epd-walk music 0 0 #f)
+     (epd-walk music 0 0 #f #f)
      (epd-print "length" (exact->inexact (epd-length music)))
      music))
 
@@ -151,6 +186,22 @@ ghost = #(define-music-function (music) (ly:music?)
      (cond ((or (memq drum '(openhihat halfopenhihat)) (member sign '("open" "halfopen"))) 'open)
            ((or (memq drum '(closedhihat pedalhihat)) (string=? sign "stopped")) 'closed)
            (else #f))))
+
+%% A ghost note of the hi-hat: the parentheses are around the note, not around the sign that the notation gives to it. The parentheses written around a sign are kept.
+%% Also for the legend
+#(define (epd-parentheses-engraver context)
+   (make-engraver
+    (acknowledgers
+     ((parentheses-interface engraver grob source)
+      (let ((elements (ly:grob-object grob 'elements)))
+        (if (and (ly:grob-array? elements)
+                 (any (lambda (element)
+                        (let ((event (ly:grob-property element 'cause)))
+                          (and (grob::has-interface element 'script-interface)
+                               (ly:stream-event? event)
+                               (ly:in-event-class? event 'note-event))))
+                      (ly:grob-array->list elements)))
+            (ly:grob-suicide! grob)))))))
 
 #(define (epd-engraver context)
    (let ((first #t)
@@ -244,17 +295,28 @@ ghost = #(define-music-function (music) (ly:music?)
     (map (lambda (count)
            (cons (cons count 2)
                  (list (cons 'beatBase 1/4)
-                       (cons 'baseMoment (ly:make-moment 1/4)) ; Before LilyPond 2.26
                        (cons 'beatStructure (make-list (* 2 count) 1))
                        (cons 'beamExceptions '()))))
          '(2 3 4))
     default-time-signature-settings))
 
+%% The slash of a double stroke looks like one more beam: it is oblique, and not so near the beams
+#(define (epd-slash-offset grob)
+   (- (ly:stem-tremolo::calc-y-offset grob)
+      (if (= (ly:grob-property grob 'flag-count 0) 1)
+          (* 0.35 (ly:grob-property (ly:grob-parent grob X) 'direction DOWN))
+          0)))
+
 \layout {
   \context {
     \Score
     \consists #epd-engraver
+    \consists #epd-parentheses-engraver
     timeSignatureSettings = #epd-time-settings
+    \override StemTremolo.slope = #0.5
+    \override StemTremolo.beam-width = #1.5
+    \override StemTremolo.shape = #'beam-like
+    \override StemTremolo.Y-offset = #epd-slash-offset
   }
   \context {
     \DrumStaff
@@ -335,6 +397,7 @@ ghost = #(define-music-function (music) (ly:music?)
                  \context {
                    \Score
                    \remove #epd-engraver
+                   \remove "Bar_number_engraver" % A long legend has two lines
                  }
                }
              }
@@ -352,9 +415,20 @@ ghost = #(define-music-function (music) (ly:music?)
 
 %% What the player must do, under the title. The value is written by eProDrums at the end of this file
 #(define epd-instructions "")
+%% @return The words of each paragraph
+#(define (epd-split text)
+   (let loop ((lines (string-split text #\newline)) (words '()) (paragraphs '()))
+     (let ((add (lambda () (if (null? words) paragraphs (cons words paragraphs)))))
+       (if (null? lines)
+           (reverse (add))
+           (let ((next (string-tokenize (car lines))))
+             (if (null? next)
+                 (loop (cdr lines) '() (add))
+                 (loop (cdr lines) (append words next) paragraphs)))))))
+
 #(define (epd-add-instructions)
    (if (not (string-null? epd-instructions))
-       (let ((text (make-override-markup '(line-width . 100) (make-small-markup (make-wordwrap-string-markup epd-instructions)))))
+       (let ((text (make-override-markup '(line-width . 100) (make-small-markup (make-column-markup (append-map make-wordwrap-lines-markup-list (epd-split epd-instructions)))))))
          (ly:parser-define! 'toplevel-scores
                             (append (ly:parser-lookup 'toplevel-scores)
                                     (list (list (make-fill-line-markup (list (make-italic-markup text))))
@@ -380,13 +454,47 @@ ghost = #(define-music-function (music) (ly:music?)
   page-breaking = #ly:one-page-breaking
 }
 
+%% A title which is longer than the page is written on several lines, each one in the middle of the page: on one line, LilyPond
+%% cuts it on both sides. Nothing changes for the other titles
+#(define-markup-command (epd-title layout props) ()
+   (let ((title (chain-assoc-get 'header:title props #f))
+         (width (chain-assoc-get 'line-width props #f)))
+     (if (markup? title)
+         (let ((line (interpret-markup layout props title)))
+           (if (and (string? title) (number? width) (> (interval-length (ly:stencil-extent line X)) width))
+               (interpret-markup layout props (make-center-column-markup (make-wordwrap-lines-markup-list (string-tokenize title))))
+               line))
+         empty-stencil)))
+
+%% The titles of LilyPond, with this title
+\paper {
+  bookTitleMarkup = \markup {
+    \override #'(baseline-skip . 3.5)
+    \column {
+      \fill-line { \fromproperty #'header:dedication }
+      \override #'(baseline-skip . 3.5)
+      \column {
+        \fill-line { \huge \larger \larger \bold \override #'(baseline-skip . 4.8) \epd-title }
+        \fill-line { \large \bold \fromproperty #'header:subtitle }
+        \fill-line { \smaller \bold \fromproperty #'header:subsubtitle }
+        \fill-line {
+          \fromproperty #'header:poet
+          { \large \bold \fromproperty #'header:instrument }
+          \fromproperty #'header:composer
+        }
+        \fill-line {
+          \fromproperty #'header:meter
+          \fromproperty #'header:arranger
+        }
+      }
+    }
+  }
+}
+
 %% For a SVG file, LilyPond measures the texts with the fonts of the computer: the words would not be at the right place. The
 %% texts are replaced by the outlines of these fonts in SvgText.cpp
-#(if (ly:version? >= '(2 25 4))
-     (ly:parser-include-string "
-\\paper {
-  property-defaults.fonts.serif = \"LilyPond Serif\"
-  property-defaults.fonts.sans = \"LilyPond Sans Serif\"
-  property-defaults.fonts.typewriter = \"LilyPond Monospace\"
+\paper {
+  property-defaults.fonts.serif = "LilyPond Serif"
+  property-defaults.fonts.sans = "LilyPond Sans Serif"
+  property-defaults.fonts.typewriter = "LilyPond Monospace"
 }
-"))

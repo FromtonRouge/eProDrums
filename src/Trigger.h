@@ -39,6 +39,7 @@ struct Trigger
 
 	enum Default
 	{
+		DEFAULT_MINIMUM_VELOCITY = 0,	// Disabled
 		DEFAULT_MASK_TIME = 0,			// Disabled
 		DEFAULT_RETRIG_WINDOW = 200,
 		DEFAULT_RETRIG_LEVEL = 0		// Disabled
@@ -47,6 +48,7 @@ struct Trigger
 	explicit Trigger(const QString& name = QString(), Pad::Type padType = Pad::SNARE):
 		name(name),
 		padType(padType),
+		minimumVelocity(DEFAULT_MINIMUM_VELOCITY),
 		maskTime(DEFAULT_MASK_TIME),
 		retrigWindow(DEFAULT_RETRIG_WINDOW),
 		retrigLevel(DEFAULT_RETRIG_LEVEL)
@@ -78,13 +80,14 @@ struct Trigger
 	QString		name;
 	Pad::Type	padType;
 	DrumNotes	inputNotes;		///< One note per hit zone
+	int			minimumVelocity;	///< The hits under this velocity are ignored
 	int			maskTime;		///< In ms, all the hits are ignored during this time after a hit
 	int			retrigWindow;	///< In ms, the weak hits are ignored during this time after a hit
 	int			retrigLevel;	///< In % of the velocity of the previous hit, a hit under this level is weak. Decreases to 0 at the end of the window
 
 private:
 	friend class boost::serialization::access;
-	template<class Archive> void serialize(Archive & ar, const unsigned int)
+	template<class Archive> void serialize(Archive & ar, const unsigned int fileVersion)
 	{
 		ar  & BOOST_SERIALIZATION_NVP(name);
 		ar  & BOOST_SERIALIZATION_NVP(padType);
@@ -92,7 +95,11 @@ private:
 		ar  & BOOST_SERIALIZATION_NVP(maskTime);
 		ar  & BOOST_SERIALIZATION_NVP(retrigWindow);
 		ar  & BOOST_SERIALIZATION_NVP(retrigLevel);
+		if (fileVersion>0)
+		{
+			ar  & BOOST_SERIALIZATION_NVP(minimumVelocity);
+		}
 	}
 };
 
-BOOST_CLASS_VERSION(Trigger, 0)
+BOOST_CLASS_VERSION(Trigger, 1)

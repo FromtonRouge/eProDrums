@@ -40,6 +40,8 @@
 #include <qwt_plot_canvas.h>
 
 #include <qwt_text.h>
+#include <qwt_plot_zoneitem.h>
+#include <qwt_plot_marker.h>
 #include <qwt_scale_map.h>
 #include <QtGui/QAction>
 #include <QtWidgets/QMenu>
@@ -55,6 +57,8 @@
 
 namespace
 {
+	const int MOMENT_LENGTH(2000);				// ms, see showMoment()
+	const char* const ANALYSIS_COLOR("#c9a227");	// Lines and parts of the analyses of the session
 	/// State of the hi-hat and the setting that decided it, saved with the points of the curves
 	struct HiHatInfo
 	{
@@ -114,7 +118,7 @@ GraphSubWindow::GraphSubWindow(UserSettings* pUserSettings, QWidget* pParent):QW
 	_bRedrawState(true),
 	_bReplay(false),
 	_replayStartTime(0),
-	_bContinuousScrolling(false),
+	_bContinuousScrolling(true),
 	_latestTime(0),
 	_redrawPeriod(25)
 {
@@ -353,6 +357,56 @@ void GraphSubWindow::endReplay(int startTime)
 void GraphSubWindow::showZone(int begin, int end)
 {
 	_pPlot->setAxisScale(QwtPlot::xBottom, begin, end);
+	replot();
+}
+
+void GraphSubWindow::showMoment(int time)
+{
+	_pPlot->setAxisScale(QwtPlot::xBottom, time-MOMENT_LENGTH/2, time+MOMENT_LENGTH/2);
+	_pPlotMarker->setValue(time, 0);
+	_pPlotMarker->setVisible(true);
+	replot();
+}
+
+void GraphSubWindow::setAnalyses(const std::vector<std::pair<int, QString>>& marks, int zoneBegin, int zoneEnd)
+{
+	for (QwtPlotItem* pItem : _analysisItems)
+	{
+		pItem->detach();
+		delete pItem;
+	}
+	_analysisItems.clear();
+	if (zoneEnd>zoneBegin)
+	{
+		QwtPlotZoneItem* pZone = new QwtPlotZoneItem;
+		pZone->setOrientation(Qt::Vertical);
+		pZone->setInterval(zoneBegin, zoneEnd);
+		QColor fill(ANALYSIS_COLOR);
+		fill.setAlpha(22);
+		pZone->setBrush(fill);
+		pZone->setPen(QPen(Qt::NoPen));
+		pZone->setZ(-100); // Behind everything
+		pZone->attach(_pPlot);
+		_analysisItems.push_back(pZone);
+	}
+	for (const std::pair<int, QString>& mark : marks)
+	{
+		QwtPlotMarker* pMarker = new QwtPlotMarker;
+		pMarker->setLineStyle(QwtPlotMarker::VLine);
+		pMarker->setLinePen(QPen(QColor(ANALYSIS_COLOR), 2, Qt::DashLine));
+		QwtText text(' '+mark.second+' ');
+		text.setColor(QColor(20, 20, 20));
+		text.setBackgroundBrush(QColor(ANALYSIS_COLOR));
+		QFont bold = font();
+		bold.setBold(true);
+		text.setFont(bold);
+		pMarker->setLabel(text);
+		pMarker->setLabelAlignment(Qt::AlignLeft|Qt::AlignTop); // On the side of what was analyzed
+		pMarker->setXValue(mark.first);
+		pMarker->setZ(100);
+		pMarker->attach(_pPlot);
+		_analysisItems.push_back(pMarker);
+	}
 	replot();
 }
 
@@ -674,6 +728,15 @@ void GraphSubWindow::onRhythm(int time, const SongRhythm& rhythm)
 void GraphSubWindow::onSection(int time, int type)
 {
 	_curveBeats->addSection(time, type);
+	if (_curveBeats->isVisible())
+	{
+		showLastTime(time);
+	}
+}
+
+void GraphSubWindow::onResult(int time, const QString& text)
+{
+	_curveBeats->addResult(time, text);
 	if (_curveBeats->isVisible())
 	{
 		showLastTime(time);

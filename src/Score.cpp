@@ -52,6 +52,17 @@ namespace
 		return next==changes.begin() ? *next : *std::prev(next);
 	}
 
+	Score::Force getForce(const QStringList& articulations)
+	{
+		return articulations.contains("ghost") ? Score::FORCE_GHOST : articulations.contains("accent") || articulations.contains("marcato") ? Score::FORCE_ACCENT : Score::FORCE_ANY;
+	}
+
+	double getRoll(const QStringList& articulations)
+	{
+		const QStringList& rolls = articulations.filter(QRegularExpression("^roll="));
+		return rolls.isEmpty() ? 0 : rolls[0].mid(5).toDouble();
+	}
+
 	/// Other changes at the same moment are ignored
 	void addChange(std::vector<Change>& rChanges, const Change& change)
 	{
@@ -163,6 +174,31 @@ namespace
 	}
 
 	/// An object drawn in several parts has the same id everywhere
+	/// LilyPond writes rgba(94.1%, 47.1%, 0%, 100%): Qt does not know it, and the notes would be black
+	QByteArray convertColors(const QByteArray& svg)
+	{
+		static const QRegularExpression COLOR("\"rgba\\(\\s*([\\d.]+)%\\s*,\\s*([\\d.]+)%\\s*,\\s*([\\d.]+)%\\s*,[^)\"]*\\)\"");
+		if (!svg.contains("\"rgba("))
+		{
+			return svg;
+		}
+		const QString text = QString::fromUtf8(svg);
+		QString result;
+		qsizetype position = 0;
+		for (const QRegularExpressionMatch& match : COLOR.globalMatch(text))
+		{
+			result += text.mid(position, match.capturedStart()-position)+'"';
+			result += '#';
+			for (int i=1; i<=3; ++i)
+			{
+				result += QString("%1").arg(std::min(255, int(std::lround(match.captured(i).toDouble()*2.55))), 2, 16, QChar('0'));
+			}
+			result += '"';
+			position = match.capturedEnd();
+		}
+		return (result+text.mid(position)).toUtf8();
+	}
+
 	QByteArray makeUniqueIds(const QByteArray& svg)
 	{
 		static const QByteArray BEGIN(" id=\"");
@@ -302,7 +338,8 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 	// Measures of the drawing, then the ones of the performance: a repeat can begin in the middle of a measure
 	const double firstLength = double(signatures.front().beatCount)/signatures.front().beatUnit;
 	const double offset = drawing->pickup>0 && drawing->pickup<firstLength ? firstLength-drawing->pickup : 0;
-	const std::vector<Segment> segments = computeSegments(removeCopies(drawing->repeats), music->length);
+	std::vector<Round> rounds;
+	const std::vector<Segment> segments = computeSegments(removeCopies(drawing->repeats), music->length, rounds);
 	const auto createMeasures = [&](const std::vector<Segment>& parts, std::vector<Measure>& rMeasures)
 	{
 		double length = 0;
@@ -339,12 +376,13 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 		return tr("A measure is not complete before a new time signature: the metronome can't follow it.");
 	}
 
-	_svg = makeUniqueIds(svg);
+	_svg = convertColors(makeUniqueIds(svg));
 	_text = text;
 	_measures = measures;
 	_drawnMeasures = drawnMeasures;
 	_drawnNotes = drawing->notes;
 	_segments = segments;
+	_rounds = rounds;
 
 	std::set<int> drawnIndexes;
 	for (const DrawnNote& note : _drawnNotes) {drawnIndexes.insert(note.index);}
@@ -363,7 +401,8 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 			{
 				const int padType = getPadType(written.drum);
 				_notes.push_back(Note{_length+written.moment-segment.begin, written.moment, written.index, padType,
-						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace});
+						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace, written.articulations.contains("second-hit"),
+						getForce(written.articulations), getRoll(written.articulations)});
 			}
 		}
 		_length += segment.end-segment.begin;
@@ -402,13 +441,14 @@ std::vector<Score::Repeat> Score::removeCopies(const std::vector<Repeat>& repeat
 /**
  * Same jumps as a musician: repeats, endings, D.S., coda and fine.
  */
-std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& repeats, double length)
+std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& repeats, double length, std::vector<Round>& rRounds)
 {
 	struct Frame
 	{
 		double	start;
 		int		count;
 		int		pass;
+		int		repeat;
 	};
 
 	const std::vector<Segment> linear(1, Segment{0, length});
@@ -431,6 +471,19 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 		}
 		begin = to;
 	};
+	int repeatCount = 0;
+	rRounds.clear();
+	const auto addRound = [&](double drawnMoment) // From here, the current repeat is another one, or it is played another time
+	{
+		double moment = std::max(0., drawnMoment-begin);
+		for (const Segment& segment : segments) {moment += segment.end-segment.begin;}
+		const Round round = frames.empty() ? Round{moment, 0, 1, 1} : Round{moment, frames.back().repeat, frames.back().pass, frames.back().count};
+		if (!rRounds.empty() && std::abs(rRounds.back().begin-moment)<EPSILON)
+		{
+			rRounds.pop_back();
+		}
+		rRounds.push_back(round);
+	};
 	const auto find = [&repeats](double moment) // First event at this moment
 	{
 		return size_t(std::lower_bound(repeats.begin(), repeats.end(), moment-EPSILON, [](const Repeat& r, double m) {return r.moment<m;})-repeats.begin());
@@ -442,6 +495,7 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 	{
 		if (segments.size()>MAX_SEGMENTS)
 		{
+			rRounds.clear();
 			return linear;
 		}
 
@@ -455,7 +509,8 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 			}
 			else
 			{
-				frames.push_back(Frame{repeat.moment, repeat.value, 1});
+				frames.push_back(Frame{repeat.moment, repeat.value, 1, ++repeatCount});
+				addRound(repeat.moment);
 			}
 			break;
 		case Repeat::END:
@@ -466,6 +521,7 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 				{
 					++rFrame.pass;
 					jump(repeat.moment, rFrame.start);
+					addRound(begin);
 					bReturned = true;
 					for (i=find(rFrame.start); i<repeats.size() && repeats[i].type!=Repeat::START; ++i) {}
 					continue;
@@ -477,6 +533,7 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 				if (!bEndings)
 				{
 					frames.pop_back();
+					addRound(repeat.moment);
 				}
 			}
 			break;
@@ -486,6 +543,7 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 				if (!frames.empty())
 				{
 					frames.pop_back();
+					addRound(repeat.moment);
 				}
 			}
 			else
@@ -517,6 +575,7 @@ std::vector<Score::Segment> Score::computeSegments(const std::vector<Repeat>& re
 				++segnoPass;
 				jump(repeat.moment, segno);
 				frames.clear();
+				addRound(begin);
 				i = find(segno);
 				continue;
 			}
@@ -591,6 +650,47 @@ double Score::getDrawnMoment(double moment) const
 		begin += length;
 	}
 	return _segments.empty() ? moment : _segments.back().end;
+}
+
+double Score::getPassageEnd(double moment) const
+{
+	double begin = 0;
+	for (size_t i=0; i<_segments.size(); ++i)
+	{
+		const Segment& segment = _segments[i];
+		begin += segment.end-segment.begin;
+		const bool bJump = i+1==_segments.size() || std::abs(_segments[i+1].begin-segment.end)>EPSILON;
+		if (moment<begin-EPSILON && bJump)
+		{
+			return segment.end;
+		}
+	}
+	return _segments.empty() ? _length : _segments.back().end;
+}
+
+Score::Round Score::getRound(double moment, int firstMeasure, int lastMeasure) const
+{
+	const Round none = {0, 0, 1, 1};
+	const auto next = std::upper_bound(_rounds.begin(), _rounds.end(), moment+EPSILON, [](double value, const Round& round) {return value<round.begin;});
+	if (next==_rounds.begin() || std::prev(next)->count<2 || firstMeasure<0 || firstMeasure>=getMeasureCount())
+	{
+		return none;
+	}
+	const Round& round = *std::prev(next);
+
+	// If only some bars are played, perhaps they are not repeated
+	const Measure& last = _measures[std::clamp(lastMeasure, firstMeasure, getMeasureCount()-1)];
+	const double begin = _measures[firstMeasure].begin;
+	const double end = last.begin+last.length;
+	for (size_t i=0; i<_rounds.size(); ++i)
+	{
+		const double roundEnd = i+1<_rounds.size() ? _rounds[i+1].begin : _length;
+		if (_rounds[i].repeat==round.repeat && _rounds[i].number!=round.number && _rounds[i].begin<end-EPSILON && roundEnd>begin+EPSILON)
+		{
+			return round;
+		}
+	}
+	return none;
 }
 
 QJsonObject Score::toJson() const

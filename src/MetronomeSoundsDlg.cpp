@@ -93,8 +93,6 @@ MetronomeSoundsDlg::MetronomeSoundsDlg(const MetronomeSounds& sounds, QWidget* p
 		connect(rRow.pFrequency, &QSpinBox::valueChanged, this, &MetronomeSoundsDlg::onChanged);
 		connect(pBrowse, &QPushButton::clicked, this, [this, i]() {browse(i);});
 		connect(rRow.pRemove, &QPushButton::clicked, this, [this, i]() {setFile(i, QString());});
-		rRow.pGain->installEventFilter(this);
-		rRow.pFrequency->installEventFilter(this);
 	}
 
 	_pLabelError = new QLabel(this);
@@ -115,8 +113,6 @@ MetronomeSoundsDlg::MetronomeSoundsDlg(const MetronomeSounds& sounds, QWidget* p
 	pLayout->addWidget(_pSpinBoxLength, 6, 4);
 	connect(_pComboBoxShape, &QComboBox::currentIndexChanged, this, &MetronomeSoundsDlg::onChanged);
 	connect(_pSpinBoxLength, &QSpinBox::valueChanged, this, &MetronomeSoundsDlg::onChanged);
-	_pComboBoxShape->installEventFilter(this);
-	_pSpinBoxLength->installEventFilter(this);
 
 	QDialogButtonBox* pButtons = new QDialogButtonBox(QDialogButtonBox::RestoreDefaults|QDialogButtonBox::Close, this);
 	pButtons->button(QDialogButtonBox::RestoreDefaults)->setAutoDefault(false); // Not with the Enter key
@@ -141,16 +137,6 @@ MetronomeSoundsDlg::MetronomeSoundsDlg(const MetronomeSounds& sounds, QWidget* p
 			_pLabelError->setText(tr("%1: this file can't be read, the frequency is used").arg(QChar('A'+i)));
 		}
 	}
-}
-
-bool MetronomeSoundsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
-{
-	if (pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore();
-		return true;
-	}
-	return QDialog::eventFilter(pObject, pEvent);
 }
 
 void MetronomeSoundsDlg::updateControls()

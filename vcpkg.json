@@ -37,6 +37,7 @@
           "platform": "linux"
         },
         "png",
+        "jpeg",
         "harfbuzz"
       ]
     },
@@ -48,10 +49,12 @@
     "qwt",
     "portmidi",
     "miniaudio",
-        {
-          "name": "sqlite3",
-          "default-features": false
-        },
+    {
+      "name": "sqlite3",
+      "default-features": false
+    },
+    "libogg",
+    "opus",
     "boost-filesystem",
     "boost-serialization",
     "boost-thread",

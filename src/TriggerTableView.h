@@ -53,6 +53,9 @@ signals:
 	/// Find the correction of the double hits of the selected trigger
 	void learnRequested();
 
+	/// Find the minimum velocity of the selected trigger
+	void learnMinimumRequested();
+
 protected:
 	virtual void contextMenuEvent(QContextMenuEvent* pEvent);
 
@@ -71,6 +74,7 @@ private:
 
 private:
 	QAction*	_pActionLearn;
+	QAction*	_pActionLearnMinimum;
 	QAction*	_pActionAdd;
 	QAction*	_pActionCopy;
 	QAction*	_pActionPaste;

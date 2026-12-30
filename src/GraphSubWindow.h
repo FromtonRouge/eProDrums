@@ -41,6 +41,7 @@ class QTimer;
 class DrumKitMidiMap;
 struct UserSettings;
 class QwtPlotMarker;
+class QwtPlotItem;
 
 /**
  * GraphSubWindow.
@@ -82,6 +83,16 @@ public:
 	/// Zone of the time axis, in ms
 	void showZone(int begin, int end);
 
+	/// One second around this time, with the line of the cursor on it
+	void showMoment(int time);
+
+	/**
+	 * Analyses of the session: a line with the name of each one, and the part of the session of the one which is displayed.
+	 * @param marks Time in ms and name
+	 * @param zoneEnd No zone if it is not after zoneBegin
+	 */
+	void setAnalyses(const std::vector<std::pair<int, QString>>& marks, int zoneBegin, int zoneEnd);
+
 	void loadCurveVisibility();
 	void saveCurveVisibility();
 
@@ -121,6 +132,7 @@ public Q_SLOTS:
 	void onSong(int time, const QString& name);
 	void onRhythm(int time, const SongRhythm&);
 	void onSection(int time, int type);
+	void onResult(int time, const QString& text); ///< At the end of a song
 	void onLeftMouseClicked(const QPoint&);
 	void onLeftMouseReleased(const QPoint&);
 	void onRedrawCurves();
@@ -173,4 +185,5 @@ private:
 	EProPlotCurve::Dict	_curves;
 
 	QwtPlotMarker*		_pPlotMarker;
+	std::vector<QwtPlotItem*>	_analysisItems;	///< See setAnalyses()
 };

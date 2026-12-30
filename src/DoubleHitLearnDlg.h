@@ -29,6 +29,7 @@
 #include <QtGui/QColor>
 #include <QtWidgets/QDialog>
 
+class LearnScore;
 class MidiMessage;
 class QDoubleSpinBox;
 class QLabel;
@@ -110,6 +111,7 @@ private:
 	const QString				_name;
 	const bool					_bFoot;			///< Played with the foot: double strokes instead of a roll
 	Step						_step;
+	int							_beat;			///< Beats since the beginning of the hits
 	int							_count;			///< Beats or seconds before the hits or the roll, more than BEAT_COUNT if it is not started
 	int							_lastTime;		///< Of the last hit of the trigger, -1 if there is none
 	bool						_bWaiting;		///< The pad still vibrates
@@ -124,6 +126,7 @@ private:
 	QLabel*						_pLabelTitle;
 	QLabel*						_pLabelText;
 	QLabel*						_pLabelHint;
+	LearnScore*					_pScore;
 	QProgressBar*				_pProgress;
 	QLabel*						_pLabelTempo;
 	QDoubleSpinBox*				_pSpinBoxTempo;

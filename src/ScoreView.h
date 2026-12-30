@@ -27,6 +27,7 @@
 #include <QtGui/QPixmap>
 #include <QtWidgets/QAbstractScrollArea>
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <vector>
@@ -47,6 +48,7 @@ class ScoreView : public QAbstractScrollArea
 signals:
 	/// See setMessage()
 	void signalButton();
+	void signalOtherButton();
 
 	/// The score must be added to the list, see setAddVisible()
 	void signalAdd();
@@ -67,6 +69,9 @@ public:
 	virtual ~ScoreView();
 
 	/// Colors of the notes during the exercise. They are always visible when it is finished
+	/// @return Place of the red cross, in the view
+	QRectF getRestHitRect(const ExercisePlayer::RestHit& hit) const;
+
 	void setLiveColors(bool state);
 
 	/// The drawing uses the whole width, but the next lines stay visible
@@ -79,7 +84,7 @@ public:
 	/// Displayed only if there is no score
 	/// @param text Empty for the default one
 	/// @param button Under the text, empty if there is none
-	void setMessage(const QString& text, const QString& button);
+	void setMessage(const QString& text, const QString& button, const QString& otherButton);
 
 	/// A score is being drawn: in the center, with the time and a button to cancel, even if there is a score
 	/// @param text Empty when it is finished
@@ -116,8 +121,27 @@ public:
 
 	void print(QPrinter& rPrinter) const;
 
+	/// @param end In the drawing: the cursor stops at this bar line
 	/// @return Line of the cursor in the drawing, null if this moment is not found
-	QLineF getCursor(double drawnMoment) const;
+	QLineF getCursor(double drawnMoment, double end=std::numeric_limits<double>::max()) const;
+
+	/// @param moment Of the performance
+	/// @return Cursor while playing: it does not go towards the next bar if it is not the next one to play
+	QLineF getPlayedCursor(double moment) const;
+
+	/**
+	 * What is displayed on the cursor: "2/4" for the second time of the same bar.
+	 * @return Repetition of the exercise and repeat in the score, empty if they are played once
+	 */
+	std::pair<QString, QString> getCounters(const ExercisePlayer::Position& position) const;
+
+	/// Place of the exercise in its folder, only on the full screen
+	void setNumber(const QString& text);
+	const QString& getNumber() const {return _number;}
+
+	/// Small text on the score, empty for none
+	void setHint(const QString& text);
+	const QString& getHint() const {return _hint;}
 
 	static QColor getColor(ScoreMatcher::Status status);
 
@@ -142,6 +166,7 @@ private:
 		double						begin;	///< Moments
 		double						end;
 		std::vector<QPointF>		points;	///< x: moment, y: horizontal position
+		std::vector<QPointF>		bars;	///< Same thing for the bar lines
 	};
 
 	/// Where the result of a played note is displayed, in the drawing
@@ -158,6 +183,8 @@ private:
 	void updateReport();
 	void createProgress();
 	void updateProgress();
+	std::pair<int, int> getPlayedMeasures() const;	///< Of the performance
+	void drawCounters(QPainter& rPainter, const QRectF& cursor, const ExercisePlayer::Position& position) const;
 	void drawBars(QPainter& rPainter, int firstBar, int lastBar, const QColor& color) const;
 	void drawSelection(QPainter& rPainter) const;
 	int getBarAt(const QPointF& position) const;	///< -1 if there is none, or if the user plays
@@ -166,6 +193,7 @@ private:
 	int getPadding() const;							///< In the paper
 	int getSystem(double drawnMoment) const;
 	QRectF toView(const QRectF& rect) const;	///< From the drawing
+	void drawRestHits(QPainter& rPainter) const;
 	const QPixmap& getColoredNote(int index, ScoreMatcher::Status status);
 	void showSystem(int system);
 	QString getToolTip(const QPoint& position) const;
@@ -173,7 +201,10 @@ private:
 private:
 	ExercisePlayer*					_pPlayer;
 	QString							_message;
+	QString							_number;
+	QString							_hint;
 	QPushButton*					_pButton;
+	QPushButton*					_pOtherButton;
 	QFrame*							_pProgress;
 	QLabel*							_pLabelProgress;
 	QLabel*							_pLabelElapsed;
@@ -183,10 +214,12 @@ private:
 	bool							_bAdd;
 	ExerciseReportView*				_pReport;
 	bool							_bReport;
+	bool							_bMargins;	///< Being changed
 	std::unique_ptr<QSvgRenderer>	_pRenderer;
 	std::map<int, QRectF>			_notes;		///< Position of the note heads, by index
 	std::vector<Place>				_places;	///< Of each note of the score
 	std::vector<System>				_systems;
+	std::map<int, double>			_heights;	///< Of the notes of each instrument, from the middle of the staff
 	QPixmap							_page;
 	std::map<std::pair<int, int>, QPixmap> _coloredNotes;
 	QTimer							_timer;

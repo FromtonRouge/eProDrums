@@ -1,5 +1,5 @@
 %% title: Hands: strong and soft
-%% instructions: The sign > above a note is an accent: hit these notes strongly, and the other ones softly: raise the stick only for the strong ones. eProDrums checks the time, not the force: listen to yourself. Goal: 90 % at 85 bpm.
+%% instructions: The sign > above a note is an accent: hit these notes strongly, and the other ones softly: raise the stick only for the strong ones. An accent which is not loud enough is purple. Goal: 90 % at 85 bpm.
 \version "2.24.0"
 \score {
   \new DrumStaff \drummode {

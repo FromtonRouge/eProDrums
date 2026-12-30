@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ExerciseList.h"
+#include "SongPassage.h"
 #include "ScoreCache.h"
 
 #include <QtCore/QCryptographicHash>
@@ -31,6 +32,7 @@
 #include <QtCore/QSaveFile>
 
 #include <algorithm>
+#include <map>
 
 namespace
 {
@@ -90,10 +92,32 @@ namespace
 		return std::any_of(nodes.begin(), nodes.end(), [&name](const ExerciseList::Node* pNode) {return pNode->provided==name;});
 	}
 
-	QString toName(const QString& text)
+	QString getFullText(const ExerciseList::Node& folder)
 	{
-		const QString name = text.simplified().left(MAX_NAME);
-		return name.isEmpty() ? QString("?") : name;
+		return ExerciseList::isScore(folder) ? QObject::tr("\"My Scores\" is full: %1 folders and scores at most.").arg(MAX_COUNT)
+				: QObject::tr("The pack is full: %1 folders and exercises at most.").arg(MAX_COUNT);
+	}
+
+	QString writeJson(const QString& path, const QJsonObject& object)
+	{
+		const QByteArray& data = QJsonDocument(object).toJson(QJsonDocument::Indented);
+		QSaveFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(data)==data.size() && file.commit() ? QString() : file.errorString();
+	}
+
+	QString readJson(const QString& path, QJsonObject& rObject)
+	{
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly))
+		{
+			return file.errorString();
+		}
+		if (file.size()>MAX_FILE_SIZE)
+		{
+			return QObject::tr("This file is too big.");
+		}
+		rObject = QJsonDocument::fromJson(file.readAll()).object();
+		return QString();
 	}
 
 	void addExercises(const ExerciseList::Node& folder, std::vector<ExerciseList::Node*>& rNodes)
@@ -115,6 +139,12 @@ namespace
 const char* const ExerciseList::SUFFIX = "exercisepack";
 const char* const ExerciseList::OLD_SUFFIX = "exerciselist";
 
+QString ExerciseList::toName(const QString& text)
+{
+	const QString name = text.simplified().left(MAX_NAME);
+	return name.isEmpty() ? QString("?") : name;
+}
+
 bool ExerciseList::isListFile(const QString& path)
 {
 	const QString suffix = QFileInfo(path).suffix().toLower();
@@ -130,7 +160,7 @@ ExerciseList::Node::Node():
 	attemptId(0),
 	oldAttemptId(0)
 {
-	static int lastId = ROOT;
+	static int lastId = SCORES;
 	id = ++lastId;
 }
 
@@ -154,7 +184,7 @@ QString ExerciseList::Node::load()
 
 QString ExerciseList::Node::getKey() const
 {
-	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : score.source).toUtf8()) : "eprodrums:"+provided;
+	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : SongPassage::removeMarks(score.source)).toUtf8()) : "eprodrums:"+provided;
 }
 
 Score ExerciseList::Node::getTexts() const
@@ -196,15 +226,69 @@ bool ExerciseList::Node::contains(const Node* pNode) const
 	return pNode==this;
 }
 
-ExerciseList::ExerciseList(): _pRoot(new Node)
+ExerciseList::ExerciseList(): _pRoot(new Node), _pScores(new Node)
 {
 	_pRoot->id = ROOT;
 	_pRoot->bFolder = true;
+	_pScores->id = SCORES;
+	_pScores->bFolder = true;
+}
+
+const ExerciseList::Node& ExerciseList::getTop(const Node& node)
+{
+	return node.pParent ? getTop(*node.pParent) : node;
+}
+
+bool ExerciseList::isScore(const Node& node)
+{
+	return getTop(node).id==SCORES;
+}
+
+bool ExerciseList::isOutOfReach(const Node& node, bool bNoPedal, bool bNoControl)
+{
+	if (node.bFolder || node.provided.isEmpty() || (!bNoPedal && !bNoControl))
+	{
+		return false;
+	}
+	struct Counts
+	{
+		int all;
+		int pedal;
+		int open;
+	};
+	static std::map<QString, Counts> cache;
+	auto it = cache.find(node.provided);
+	if (it==cache.end())
+	{
+		// The notes as they are written: a repeat is counted once
+		static const QRegularExpression COMMENT("^%[^\n]*$", QRegularExpression::MultilineOption);
+		static const QRegularExpression NOTE("(?<![\\\\A-Za-z])(bda?|sn|ss|hh(?:c|o|ho|p)?|tom(?:h|mh|ml|l|fh|fl)|cym(?:c[ab]?|r[ab]?|s|ch)|rb|cb)(?![A-Za-z])");
+		static const QRegularExpression OPEN("\\\\(open|halfopen)(?![A-Za-z])");
+		const QString source = node.getTexts().source.remove(COMMENT);
+		Counts counts = {0, 0, 0};
+		QRegularExpressionMatchIterator notes = NOTE.globalMatch(source);
+		while (notes.hasNext())
+		{
+			const QString name = notes.next().captured(1);
+			++counts.all;
+			counts.pedal += name=="hhp";
+			counts.open += name=="hho" || name=="hhho";
+		}
+		QRegularExpressionMatchIterator marks = OPEN.globalMatch(source);
+		while (marks.hasNext())
+		{
+			marks.next();
+			++counts.open;
+		}
+		it = cache.insert(std::make_pair(node.provided, counts)).first;
+	}
+	const int count = std::min(it->second.all, (bNoPedal ? it->second.pedal : 0)+(bNoControl ? it->second.open : 0));
+	return count>0 && 100*count>=OUT_OF_REACH_PERCENT*it->second.all;
 }
 
 ExerciseList::Node* ExerciseList::find(int id) const
 {
-	std::vector<Node*> nodes = {_pRoot.get()};
+	std::vector<Node*> nodes = {_pScores.get(), _pRoot.get()};
 	while (!nodes.empty())
 	{
 		Node* pNode = nodes.back();
@@ -225,6 +309,7 @@ std::vector<ExerciseList::Node*> ExerciseList::getExercises() const
 {
 	std::vector<Node*> nodes;
 	addExercises(*_pRoot, nodes);
+	addExercises(*_pScores, nodes);
 	return nodes;
 }
 
@@ -257,9 +342,9 @@ QString ExerciseList::add(Node::Ptr pNode, int folder, int position)
 {
 	Node* pFolder = find(folder);
 	pFolder = pFolder && pFolder->bFolder ? pFolder : _pRoot.get();
-	if (count(*_pRoot)+count(*pNode)>MAX_COUNT+1)
+	if (count(getTop(*pFolder))+count(*pNode)>MAX_COUNT+1)
 	{
-		return QObject::tr("The pack is full: %1 folders and exercises at most.").arg(MAX_COUNT);
+		return getFullText(*pFolder);
 	}
 	if (getDepth(*pFolder)+getHeight(*pNode)>MAX_DEPTH)
 	{
@@ -283,13 +368,17 @@ QString ExerciseList::move(const std::vector<int>& ids, int folder, int position
 	for (int id : ids)
 	{
 		Node* pNode = find(id);
-		if (!pNode || id==ROOT)
+		if (!pNode || !pNode->pParent)
 		{
 			return QObject::tr("This exercise or folder does not exist.");
 		}
 		if (pNode->contains(pFolder))
 		{
 			return QObject::tr("A folder can't be moved into itself.");
+		}
+		if (&getTop(*pNode)!=&getTop(*pFolder) && count(getTop(*pFolder))+count(*pNode)>MAX_COUNT+1) // From a list to the other one
+		{
+			return getFullText(*pFolder);
 		}
 		if (getDepth(*pFolder)+getHeight(*pNode)>MAX_DEPTH)
 		{
@@ -363,6 +452,11 @@ ExerciseList::Shape ExerciseList::getShape() const
 	return getShape(*_pRoot);
 }
 
+ExerciseList::Shape ExerciseList::getScoresShape() const
+{
+	return getShape(*_pScores);
+}
+
 void ExerciseList::setShape(Node& rFolder, const Shape& shape, Nodes& rNodes)
 {
 	for (const Shape& child : shape.children)
@@ -381,12 +475,60 @@ void ExerciseList::setShape(Node& rFolder, const Shape& shape, Nodes& rNodes)
 	}
 }
 
-void ExerciseList::setShape(const Shape& shape, Nodes& rOthers)
+void ExerciseList::setShape(const Shape& shape, const Shape& scores, Nodes& rOthers)
 {
-	std::vector<Node::Ptr> children;
-	children.swap(_pRoot->children);
-	for (Node::Ptr& pChild : children) {separate(std::move(pChild), rOthers);}
+	// Everything is taken out first: a node can go from a list to the other one
+	for (Node* pTop : {_pRoot.get(), _pScores.get()})
+	{
+		std::vector<Node::Ptr> children;
+		children.swap(pTop->children);
+		for (Node::Ptr& pChild : children) {separate(std::move(pChild), rOthers);}
+	}
 	setShape(*_pRoot, shape, rOthers);
+	setShape(*_pScores, scores, rOthers);
+}
+
+void ExerciseList::takePack(ExerciseList& rOther)
+{
+	_pRoot.swap(rOther._pRoot);
+	title.swap(rOther.title);
+	description.swap(rOther.description);
+}
+
+bool ExerciseList::moveToScores(const QStringList& names)
+{
+	std::vector<int> ids;
+	for (const Node::Ptr& pChild : _pRoot->children)
+	{
+		if (pChild->bFolder && names.contains(pChild->name))
+		{
+			ids.push_back(pChild->id);
+		}
+	}
+	return !ids.empty() && move(ids, SCORES).isEmpty();
+}
+
+bool ExerciseList::isSame(const Node& folder, const Node& other)
+{
+	if (folder.children.size()!=other.children.size())
+	{
+		return false;
+	}
+	for (size_t i=0; i<folder.children.size(); ++i)
+	{
+		const Node& node = *folder.children[i];
+		const Node& otherNode = *other.children[i];
+		if (node.bFolder!=otherNode.bFolder || node.name!=otherNode.name || node.provided!=otherNode.provided || (!node.bFolder && node.provided.isEmpty()) || !isSame(node, otherNode))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ExerciseList::isSamePack(const ExerciseList& other) const
+{
+	return description==other.description && isSame(*_pRoot, *other._pRoot);
 }
 
 QStringList ExerciseList::getProvidedFiles()
@@ -421,7 +563,7 @@ QString ExerciseList::readProvidedList(const QString& providedTitle)
 	list.title = providedTitle;
 	list.description = content["description"].toString();
 	list.addProvided(providedTitle);
-	*this = std::move(list);
+	takePack(list);
 	return QString();
 }
 
@@ -550,9 +692,14 @@ QJsonArray ExerciseList::toArray(const Node& folder, const QDir* pDir)
 	return items;
 }
 
+QJsonObject ExerciseList::toJson(const Node& folder, const QString& listTitle, const QString& listDescription, const QDir* pDir)
+{
+	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"title", listTitle}, {"description", listDescription}, {"items", toArray(folder, pDir)}};
+}
+
 QJsonObject ExerciseList::toJson(const QDir* pDir) const
 {
-	return QJsonObject{{"format", FORMAT}, {"version", VERSION}, {"title", title}, {"description", description}, {"items", toArray(*_pRoot, pDir)}};
+	return toJson(*_pRoot, title, description, pDir);
 }
 
 QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const QDir& dir, int depth, int& rCount)
@@ -598,7 +745,7 @@ QString ExerciseList::addChildren(Node& rFolder, const QJsonArray& items, const 
 	return QString();
 }
 
-QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
+QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir, Node& rFolder)
 {
 	if (object["format"].toString()!=FORMAT)
 	{
@@ -608,12 +755,22 @@ QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
 	{
 		return QObject::tr("This pack was written by a newer version of eProDrums.");
 	}
-	ExerciseList list;
+	Node folder;
 	int newCount = 0;
-	const QString& error = addChildren(*list._pRoot, object["items"].toArray(), dir, 0, newCount);
+	const QString& error = addChildren(folder, object["items"].toArray(), dir, 0, newCount);
 	if (error.isEmpty())
 	{
-		_pRoot.swap(list._pRoot);
+		rFolder.children.swap(folder.children);
+		for (const Node::Ptr& pChild : rFolder.children) {pChild->pParent = &rFolder;}
+	}
+	return error;
+}
+
+QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
+{
+	const QString& error = fromJson(object, dir, *_pRoot);
+	if (error.isEmpty())
+	{
 		title = object["title"].toString().simplified().left(MAX_NAME);
 		description = object["description"].toString().left(MAX_DESCRIPTION);
 	}
@@ -623,17 +780,25 @@ QString ExerciseList::fromJson(const QJsonObject& object, const QDir& dir)
 QString ExerciseList::write(const QString& path) const
 {
 	const QDir dir = QFileInfo(path).absoluteDir();
-	const QByteArray& data = QJsonDocument(toJson(&dir)).toJson(QJsonDocument::Indented);
-	QSaveFile file(path);
-	return file.open(QIODevice::WriteOnly) && file.write(data)==data.size() && file.commit() ? QString() : file.errorString();
+	return writeJson(path, toJson(&dir));
 }
 
 QString ExerciseList::read(const QString& path)
 {
-	QFile file(path);
-	if (!file.open(QIODevice::ReadOnly))
-	{
-		return file.errorString();
-	}
-	return file.size()>MAX_FILE_SIZE ? QObject::tr("This file is too big.") : fromJson(QJsonDocument::fromJson(file.readAll()).object(), QFileInfo(path).absoluteDir());
+	QJsonObject object;
+	const QString& error = readJson(path, object);
+	return error.isEmpty() ? fromJson(object, QFileInfo(path).absoluteDir()) : error;
+}
+
+QString ExerciseList::writeScores(const QString& path) const
+{
+	const QDir dir = QFileInfo(path).absoluteDir();
+	return writeJson(path, toJson(*_pScores, "My Scores", QString(), &dir));
+}
+
+QString ExerciseList::readScores(const QString& path)
+{
+	QJsonObject object;
+	const QString& error = readJson(path, object);
+	return error.isEmpty() ? fromJson(object, QFileInfo(path).absoluteDir(), *_pScores) : error;
 }

@@ -218,19 +218,20 @@ namespace
 	};
 }
 
-bool AudioOutput::decode(const void* pData, size_t size, int rate, double maxDuration, std::vector<float>& rSamples)
+bool AudioOutput::decode(const void* pData, size_t size, int rate, double maxDuration, std::vector<float>& rSamples, int channelCount)
 {
-	const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 1, ma_uint32(rate));
+	const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, ma_uint32(channelCount), ma_uint32(rate));
 	ma_decoder decoder;
 	if (ma_decoder_init_memory(pData, size, &config, &decoder)!=MA_SUCCESS)
 	{
 		return false;
 	}
-	rSamples.resize(size_t(maxDuration*rate));
+	const size_t maxCount = size_t(maxDuration*rate);
+	rSamples.resize(maxCount*size_t(channelCount));
 	ma_uint64 count = 0;
-	ma_decoder_read_pcm_frames(&decoder, rSamples.data(), rSamples.size(), &count);
+	ma_decoder_read_pcm_frames(&decoder, rSamples.data(), maxCount, &count);
 	ma_decoder_uninit(&decoder);
-	rSamples.resize(size_t(count));
+	rSamples.resize(size_t(count)*size_t(channelCount));
 	return count>0;
 }
 

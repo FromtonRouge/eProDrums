@@ -45,6 +45,7 @@ public:
 		COLUMN_NAME=0,
 		COLUMN_PAD,
 		COLUMN_NOTES,
+		COLUMN_MINIMUM_VELOCITY,
 		COLUMN_MASK_TIME,
 		COLUMN_RETRIG_WINDOW,
 		COLUMN_RETRIG_LEVEL,
@@ -93,6 +94,7 @@ public:
 
 	/// Correction of the double hits
 	void setCorrection(int row, int maskTime, int retrigWindow, int retrigLevel);
+	void setMinimumVelocity(int row, int velocity);
 	void clearAllNotes();
 	Conflicts getConflicts(int row) const;
 	void setStatistics(const Statistics& statistics);

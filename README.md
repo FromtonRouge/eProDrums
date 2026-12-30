@@ -3,7 +3,7 @@ eProDrums
 
 Play **Rock Band** and **YARG** like on a real drum kit.
 
-eProDrums sits between your electronic drum kit and the game. It receives what you play, corrects it, and sends the result to the game.
+eProDrums sits between your electronic drum kit and the game. It receives what you play, corrects it, and sends the result to the game. It also helps you to practice, with exercises and with the songs that you play in YARG.
 
 ![The drum kit sends midi notes to eProDrums, which sends corrected notes to the game](src/doc/images/diagram-flow.png)
 
@@ -12,29 +12,83 @@ eProDrums sits between your electronic drum kit and the game. It receives what y
 Features
 --------
 
-- **No more double hits**: the small false hits that follow a strong hit are ignored, with separate settings for each drum and cymbal. eProDrums can find these settings while you play with the metronome. You see your hits and the effect of the settings at once. One file per drum kit, if you have several.
+### Your drum kit in the game
 
-  ![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
+- **No more double hits**: the small false hits after a strong hit are ignored, with settings for each drum and cymbal.
+- **Real hi-hat**: closed, half-open or open, from the position and the speed of the pedal.
+- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo.
+- **One slot per game**: settings ready for Rock Band and for YARG Elite Drums. Change the slot from the keyboard or from the drum kit.
+- **It learns your kit**: play with the metronome, and eProDrums finds the settings of your pads, of your hi-hat pedal and of your flams.
 
-- **Real hi-hat**: closed, half-open or open, from the position, the speed and the acceleration of the pedal. eProDrums can find the settings of your pedal and of your foot while you play with the metronome.
+![Hits of a snare, the false ones have a red cross](src/doc/images/readme-double-hits.png)
 
-  ![Hi-hat opened quickly, then slowly](src/doc/images/readme-hi-hat.png)
+![Hi-hat opened quickly, then slowly](src/doc/images/readme-hi-hat.png)
 
-- **One slot per game**: ready-to-use settings for Rock Band and for YARG Elite Drums. Change the slot without leaving the game, with the keyboard or with the drum kit.
-- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo. eProDrums can find the settings of your flams while you play them with the metronome.
-- **Sessions**: everything you play is recorded. Replay a song with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it. **Export Everything** puts the sessions, the results of the exercises and all the settings in one file, to study them on another computer.
-- **Metronome**: tempo, time signature, tap tempo, pattern of clicks with your own sounds, silent measures to practice your timing, or the midi clock of another device. Its clicks are displayed behind your hits.
-- **Timing**: are you early or late? The average and the regularity of your hits, for each pad.
+### See what you play
 
-  ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
+- **Sessions**: everything you play is recorded. Replay it with other settings, without the drum kit. Click on an ignored hit to see why.
+- **Metronome**: tap tempo, your own sounds, silent measures, or the midi clock of another device.
+- **Timing**: early or late, and how regular, for each pad.
+- **Analysis**: one click proposes the settings to change. Each value is tried with your own hits first. It also finds the freezes of the computer, and the pads that get worse.
+- **Export Everything**: one file with your sessions, settings and results, to open on another computer or to add to your history there.
 
-- **Exercises**: play a score with the metronome, and see each note that was not right. A report shows the bars and the pads to work on, and the color of each exercise shows your progress. Between two exercises, hit a pad instead of a button. eProDrums can then look for better hi-hat settings with your own hits. 120 exercises are included in three packs: drum lessons from the first note to read, with a folder of fills, rock and metal, double pedal. You can also open your own LilyPond drum scores. LilyPond is a free program that draws all these scores: eProDrums can download it for you. Sort them in folders, search them, and share the pack with its description and its scores in one file. The score can take the full screen, with a legend of its pads.
+![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)
 
-  ![Score of an exercise after it was played: the right notes are green, the wrong ones are red](src/doc/images/readme-exercises.png)
+![Tab Analysis: two settings to change, checked with the same hits](src/doc/images/readme-analysis.png)
 
-- **Your assistant can help** (Claude, ChatGPT, Gemini... with the MCP protocol): it can use all the features of eProDrums: show you a score or an exercise, read what you played in a recorded session, try other settings (many values at once) with the same hits, prepare a slot or the metronome... It knows when you have finished to play, without a word from you. Your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open, on the port of your choice.
-- **Songs and beats of YARG**: the beats of the song you are playing are displayed behind your hits, with its tempo, its time signature, its verses and its choruses, even if YARG is on another computer. You failed a song? Practice it at the same tempo with the metronome.
+### Exercises
+
+- **Play a score** with the metronome: each note becomes green or orange, also the accents and the ghost notes.
+- **A report** shows the bars and the pads to work on.
+- **The tempo rises by itself**: faster after each right attempt, up to the goal.
+- **Statistics** of each exercise: time spent, attempts, bars that you miss. They tell when you are stuck, and what to do.
+- **120 exercises** are included: drum lessons from the first note, rock and metal, double pedal.
+- **Your own scores**: open LilyPond drum scores, export any score as a PDF. LilyPond is free, and eProDrums can download it.
+
+![An exercise after it was played: right notes in green, missing ones in orange, with the report](src/doc/images/readme-exercises.png)
+
+![A score in full screen, with rolls, flams, accents and ghost notes](src/doc/images/readme-exercises-full-screen.png)
+
+![Statistics of an exercise which is stuck at 100 bpm](src/doc/images/screen-exercise-statistics.png)
+
+### Your songs of YARG
+
+- **Beats of the song** behind your hits while you play, even if YARG is on another computer. The result is saved at the end.
+- **Report of each song**: missed notes, extra hits, bars to work on, and two attempts compared.
+- **Exercises from a song**: the bars that you miss, or the score of the whole song. The Elite Drums track is used when the song has one.
+- **All your songs**: sort them by result, difficulty, tempo or style. Icons show what is in each one: fills, snare rolls, double pedal...
+- **Patterns that you miss** in several songs, and the pads that you mix up, with exercises that come back until you know them.
+- **Exercise for YARG**: eProDrums writes an exercise that you play in the game, to read these patterns on the highway. Drums and metronome only, with your result part by part.
+- **New songs to try**: the probable result of a song never played, and the ones that will help you to progress.
+- **Setlists**: yours or proposed, followed while you play. A setlist can become a playlist of YARG.
+
+Songs in folders (`notes.mid` or `notes.chart`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.
+
+![Report of a song: result, bars to work on, timing, last attempts, each pad and each part](src/doc/images/readme-song.png)
+
+![List of the songs, with the pattern that three selected songs have in common](src/doc/images/readme-songs.png)
+
+### Your progress
+
+- **A week, a month, a year**: time played, records, full combos, and the patterns which are better or worse, with charts.
+- **Objectives**: a full combo or a percentage in a song, a folder of exercises to finish.
+- **Fastest tempo of each technique**: hi-hat and ride, snare, fills on the toms, bass drum.
+
+![Fastest tempo of each technique, their curves over a year, and songs a little faster to try](src/doc/images/screen-progress-speeds.png)
+
+### Your assistant can help
+
+Claude, ChatGPT, Gemini... can use all the features of eProDrums, with the MCP protocol.
+
+- **Your drum teacher**: it reads your results, chooses or writes your next exercise, and tells you what to improve.
+- **Your settings**: it reads a recorded session, and tries other settings with the same hits.
+- **You decide**: your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open.
+
+### And also
+
 - **Light and dark themes**, or the same as your system.
+- **One file per drum kit**, if you have several.
+- **Backups**: your statistics are copied each day, and a copy can be restored.
 
 Documentation
 -------------
@@ -47,3 +101,8 @@ Installation
 There is no installer to download at the moment. [INSTALL.md](INSTALL.md) explains how to build the application and its Windows installer from the source code.
 
 For a game on the same computer, such as YARG, you also need a virtual midi cable: [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
+
+About
+-----
+
+eProDrums was written by hand from 2012 to 2015. Since 2026 it is developed with the help of Claude, an AI assistant by Anthropic.

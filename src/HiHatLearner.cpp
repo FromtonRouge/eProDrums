@@ -59,6 +59,7 @@ public:
 		for (Trigger& rTrigger : triggers)
 		{
 			rTrigger.inputNotes = DrumNotes();
+			rTrigger.minimumVelocity = 0;
 			rTrigger.maskTime = 0;
 			rTrigger.retrigLevel = 0;
 			if (rTrigger.padType==Pad::HIHAT)

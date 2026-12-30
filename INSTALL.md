@@ -20,7 +20,7 @@ $env:VCPKG_ROOT = "D:\Dev\vcpkg"
 Build
 -----
 
-Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
+Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio, SQLite, Ogg, Opus) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
 
 ```powershell
 cd D:\Dev\eProDrums

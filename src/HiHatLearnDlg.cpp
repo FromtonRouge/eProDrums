@@ -22,6 +22,7 @@
 #include "EProPlot.h"
 #include "HiHatPedalElement.h"
 #include "Icons.h"
+#include "LearnScore.h"
 #include "MidiMessage.h"
 #include "MidiSession.h"
 #include "PadLabel.h"
@@ -90,7 +91,7 @@ HiHatLearnDlg::HiHatLearnDlg(const Slot::Ptr& pSlot, Metronome* pMetronome, int 
 	_lastTime(-MIN_INTERVAL)
 {
 	setWindowTitle(tr("Learn the hi-hat: %1").arg(pSlot->getName()));
-	resize(620, 580);
+	resize(620, 680);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	const Pad::Ptr pPad = pSlot->getPads()[Pad::HIHAT];
 	pLayout->addWidget(new PadLabel(pPad->getName(), QColor(pPad->color->get()), this));
@@ -110,6 +111,8 @@ HiHatLearnDlg::HiHatLearnDlg(const Slot::Ptr& pSlot, Metronome* pMetronome, int 
 	_pLabelText->setAlignment(Qt::AlignTop|Qt::AlignLeft);
 	_pLabelText->setMinimumHeight(5*fontMetrics().lineSpacing()); // The plot does not move
 	pLayout->addWidget(_pLabelText);
+	_pScore = new LearnScore(this);
+	pLayout->addWidget(_pScore);
 
 	_pProgress = new QProgressBar(this);
 	_pProgress->setObjectName("progress");
@@ -283,9 +286,13 @@ void HiHatLearnDlg::onBeat(int time, int type, int source)
 			_startTimer.start(_learnMetronome.getHalfBeat());
 		}
 	}
-	else if (_step==STEP_RHYTHM && int(_beats.size())==BEAT_COUNT)
+	else
 	{
-		_measureTimer.start(int(2*MEASURE_END*_learnMetronome.getHalfBeat()));
+		_pScore->setBeat(_beat, 2*_learnMetronome.getHalfBeat());
+		if (_step==STEP_RHYTHM && int(_beats.size())==BEAT_COUNT)
+		{
+			_measureTimer.start(int(2*MEASURE_END*_learnMetronome.getHalfBeat()));
+		}
 	}
 	showInstructions();
 	_displayTimer.start();
@@ -451,6 +458,18 @@ void HiHatLearnDlg::setStep(Step step)
 	_pCheckBoxAllSlots->setEnabled(step==STEP_RESULT && _result.bFound);
 	updateApply();
 	_pButtonStart->setDefault(step==STEP_READY);
+	if (step==STEP_RESULT)
+	{
+		_pScore->clear();
+	}
+	else
+	{
+		_pScore->setPattern(step==STEP_COUNT_RHYTHM || step==STEP_RHYTHM ? LearnScore::OPEN_FOURTH : LearnScore::QUARTERS, step==STEP_COUNT_OPEN || step==STEP_OPEN ? Pad::OPEN_HIHAT : Pad::HIHAT);
+	}
+	if (isCount(step) || (step!=STEP_READY && _pMetronome->isRunning()))
+	{
+		_pScore->setBeat(0, 0); // The first note to play
+	}
 	showInstructions();
 	showProgress();
 	showPedal();

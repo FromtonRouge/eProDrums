@@ -51,6 +51,11 @@ public:
 	int getSongCount() const;
 	QString getSongName(int index) const;
 
+	/// End of a song, displayed like its beginning
+	void addResult(int time, const QString& text);
+	int getResultCount() const;
+	QString getResult(int index) const;
+
 	/// Tempo and time signature from this measure, displayed at the top of its line and at the top of the first finished measure of the graph
 	void addRhythm(int time, const SongRhythm& rhythm);
 

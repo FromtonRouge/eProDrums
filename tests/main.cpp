@@ -19,9 +19,12 @@
 // 
 // ============================================================ 
 
+#include "DrumSamples.h"
 #include "FakeLilypond.h"
 #include "Test.h"
+#include "YargExercise.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -35,7 +38,7 @@ int main(int argc, char** argv)
 {
 	if (FakeLilypond::isStarted(argc, argv))
 	{
-		return FakeLilypond::run();
+		return FakeLilypond::run(std::string(argv[1])=="--pdf");
 	}
 
 	// No window on the screen. The "offscreen" platform has no font on Windows.
@@ -60,6 +63,12 @@ int main(int argc, char** argv)
 	QSettings().setValue("ExerciseList/Copy", settingsDir.filePath("last.exerciselist")); // The tests run at the same time
 	QSettings().setValue("ExerciseList/Cache", settingsDir.filePath("scores"));
 	QSettings().setValue("StatisticsFile", settingsDir.filePath("statistics.db"));
+	QSettings().setValue("PadHistoryFile", settingsDir.filePath("pad-history.json"));
+	QSettings().setValue("TrainingSongs/Directory", settingsDir.filePath("YARG Songs"));
+	DrumSamples::yargDirectory = settingsDir.filePath("No YARG"); // The sounds of YARG of this computer are not read
+	DrumSamples::launcherSettings = settingsDir.filePath("No YARG/settings.json");
+	YargExercise::moveToTrash = [](const QString& path) {return QDir(path).removeRecursively();}; // Nothing of the tests in the recycle bin of the user
+	QSettings().setValue("SongHistoryFile", settingsDir.filePath("songs.db"));
 	QSettings().setValue("LilypondProgram", QCoreApplication::applicationFilePath());
 	ScoreCache::setDirectory(settingsDir.filePath("scores"));
 	FakeLilypond::fillCache();

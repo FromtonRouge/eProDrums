@@ -25,8 +25,10 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QVersionNumber>
 
 namespace
 {
@@ -36,6 +38,22 @@ namespace
 	const char* const PROGRAM("lilypond");
 #endif
 	const int MAX_ERRORS(6);
+
+	/// After the settings of the drawings: pages of the usual size, to print. The lines have the same width, so the same measures.
+	/// A score which chooses its lines (\autoBreaksOff) would be on only one page: the pages stay free
+	const char* const PDF_PAPER(
+		"\n\\paper {\n"
+		"  paper-width = 210\\mm\n"
+		"  left-margin = 12\\mm\n"
+		"  top-margin = 10\\mm\n"
+		"  bottom-margin = 10\\mm\n"
+		"  page-breaking = #ly:optimal-breaking\n"
+		"}\n"
+		"\nautoBreaksOff = \\autoLineBreaksOff\n");
+
+	/// Around the settings in a score written for another program, see getDocument()
+	const char* const SETTINGS_BEGIN("%% eProDrums: beginning of the settings");
+	const char* const SETTINGS_END("%% eProDrums: end of the settings");
 
 	bool write(const QString& path, const QByteArray& data)
 	{
@@ -92,17 +110,27 @@ namespace
 	/// @param dir Temporary folder, not interesting for the user
 	QString getErrors(const QString& output, const QString& dir)
 	{
+		static const QRegularExpression REASON("^(Unbound variable|Wrong type|Wrong number)"); // After "Guile signaled an error"
 		QStringList errors;
 		for (const QString& line : output.split('\n'))
 		{
-			if (line.contains("error:", Qt::CaseInsensitive) && errors.size()<MAX_ERRORS)
+			if ((line.contains("error:", Qt::CaseInsensitive) || line.contains(REASON)) && errors.size()<MAX_ERRORS)
 			{
 				errors << line.trimmed().remove(dir+'/', Qt::CaseInsensitive);
 			}
 		}
 		return errors.join('\n');
 	}
+
+	/// What LilyPond reads before a score: the notation of eProDrums, the texts above the score and the paper
+	/// @param bPages Pages to print, not one page as high as the score
+	QByteArray getSettings(const QString& title, const QString& instructions, bool bPages)
+	{
+		return read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()+(bPages ? PDF_PAPER : "");
+	}
 }
+
+const char* const Lilypond::OLDEST_VERSION("2.26.0");
 
 Lilypond::Lilypond(QObject* pParent): QObject(pParent), _pProcess(nullptr), _bRetried(false)
 {
@@ -152,6 +180,12 @@ QString Lilypond::getProgram() const
 	return path;
 }
 
+QString Lilypond::getVersion(const QString& program)
+{
+	const QString& version = SvgText::findFontDir(program).section('/', -3, -3); // share/lilypond/<version>/fonts/otf
+	return QVersionNumber::fromString(version).segmentCount()>1 ? version : QString();
+}
+
 QString Lilypond::getCancelText()
 {
 	return tr("Cancelled.");
@@ -167,6 +201,31 @@ void Lilypond::cancel()
 
 void Lilypond::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const Callback& callback)
 {
+	run(source, title, instructions, includeDir, QString(), callback);
+}
+
+void Lilypond::writePdf(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& path, const FileCallback& callback)
+{
+	run(source, title, instructions, includeDir, path, [callback](const Score&, const QString& error) {callback(error);});
+}
+
+QString Lilypond::getDocument(const QString& source, const QString& title, const QString& instructions)
+{
+	const QString settings = QString::fromUtf8(getSettings(title, instructions, true));
+	return QString("%1. eProDrums writes them in each score that it exports, so that LilyPond can read this file alone:\n"
+			"%% the score is after them, at the end of the file. They are removed when eProDrums opens the file again.\n"
+			"#(define epd-standalone #t)\n\\pointAndClickOff %% No link to this file in the document\n\n%2%3%4\n\n%5").arg(SETTINGS_BEGIN, settings, settings.endsWith('\n') ? "" : "\n", SETTINGS_END, removeSettings(source));
+}
+
+QString Lilypond::removeSettings(const QString& source)
+{
+	static const QRegularExpression SETTINGS(QString("^%1.*?^%2[^\n]*(\r?\n)*").arg(QRegularExpression::escape(SETTINGS_BEGIN), QRegularExpression::escape(SETTINGS_END)),
+			QRegularExpression::MultilineOption | QRegularExpression::DotMatchesEverythingOption);
+	return QString(source).remove(SETTINGS);
+}
+
+void Lilypond::run(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, const QString& pdfPath, const Callback& callback)
+{
 	cancel();
 
 	const QString& program = getProgram();
@@ -177,7 +236,13 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 		callback(Score(), tr("LilyPond is not installed."));
 		return;
 	}
-	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), read(":/lilypond/eprodrums.ily")+getHeader(title, instructions).toUtf8()))
+	const QString& version = getVersion(program);
+	if (!version.isEmpty() && QVersionNumber::fromString(version)<QVersionNumber::fromString(QString(OLDEST_VERSION)))
+	{
+		callback(Score(), tr("This version of LilyPond is too old: eProDrums needs LilyPond %1 or newer.").arg(QString(OLDEST_VERSION).section('.', 0, 1)));
+		return;
+	}
+	if (!_pDir->isValid() || !write(dir.filePath("score.ly"), source.toUtf8()) || !write(dir.filePath("eprodrums.ily"), getSettings(title, instructions, !pdfPath.isEmpty())))
 	{
 		callback(Score(), tr("The temporary files can't be written."));
 		return;
@@ -187,6 +252,7 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	_title = title;
 	_instructions = instructions;
 	_fontDir = SvgText::findFontDir(program);
+	_pdfPath = pdfPath;
 	_callback = callback;
 	_pProcess = new QProcess(this);
 	_pProcess->setWorkingDirectory(dir.path());
@@ -198,7 +264,7 @@ void Lilypond::draw(const QString& source, const QString& title, const QString& 
 	}
 	_pProcess->setProcessEnvironment(environment);
 
-	QStringList arguments = {"--svg", "-dno-point-and-click", "-dinclude-settings=eprodrums.ily", "-I", QDir::fromNativeSeparators(dir.path())};
+	QStringList arguments = {pdfPath.isEmpty() ? "--svg" : "--pdf", "-dno-point-and-click", "-dinclude-settings=eprodrums.ily", "-I", QDir::fromNativeSeparators(dir.path())};
 	if (!includeDir.isEmpty())
 	{
 		arguments << "-I" << QDir::fromNativeSeparators(includeDir);
@@ -237,6 +303,14 @@ void Lilypond::onFinished(int exitCode)
 			return;
 		}
 		finish(Score(), errors.isEmpty() ? tr("LilyPond has failed (%1).").arg(exitCode) : errors);
+		return;
+	}
+
+	if (!_pdfPath.isEmpty())
+	{
+		QDir().mkpath(QFileInfo(_pdfPath).absolutePath());
+		QFile::remove(_pdfPath);
+		finish(Score(), QFile::copy(dir.filePath("score.pdf"), _pdfPath) ? QString() : tr("This file can't be written: %1").arg(QDir::toNativeSeparators(_pdfPath)));
 		return;
 	}
 

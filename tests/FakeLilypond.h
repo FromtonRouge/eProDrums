@@ -75,10 +75,11 @@ struct FakeLilypond
 		}
 	}
 
-	static bool isStarted(int argc, char** argv) {return argc>1 && std::string(argv[1])=="--svg";}
+	static bool isStarted(int argc, char** argv) {return argc>1 && (std::string(argv[1])=="--svg" || std::string(argv[1])=="--pdf");}
 
 	/// The drawing is always the same one, except if the source contains "sn4 error" or "sn4 crash": the instructions can contain these words
-	static int run()
+	/// @param bPdf A document is asked: it contains the text of the score and the settings of eProDrums, to check them
+	static int run(bool bPdf)
 	{
 		const auto write = [](const char* pName, const QByteArray& data) {QFile file(pName); return file.open(QIODevice::WriteOnly) && file.write(data)==data.size();};
 		QFile source("score.ly");
@@ -89,13 +90,18 @@ struct FakeLilypond
 		const QByteArray text = source.readAll();
 		if (text.contains("sn4 error"))
 		{
-			std::cout << "score.ly:1:1: error: this is not music" << std::endl;
+			std::cout << "score.ly:1:1: error: this is not music\nsn4 } }\nUnbound variable: ly:unknown" << std::endl;
 			return EXIT_FAILURE;
 		}
 		if (text.contains("sn4 crash") && !QFile::exists("crash.txt"))
 		{
 			write("crash.txt", "Only the first time");
 			return 3;
+		}
+		if (bPdf)
+		{
+			QFile settings("eprodrums.ily");
+			return settings.open(QIODevice::ReadOnly) && write("score.pdf", "%PDF-1.4 fake\n"+text+"\n"+settings.readAll()) ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		QFile drawn(getFiles().back());
 		if (!drawn.open(QIODevice::ReadOnly))

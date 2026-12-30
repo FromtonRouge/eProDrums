@@ -48,6 +48,7 @@ public:
 		IGNORED_BECAUSE_OPEN,		///< Cancel while open
 		IGNORED_BECAUSE_MASK_TIME,	///< False hit
 		IGNORED_BECAUSE_RETRIG,		///< False hit
+		IGNORED_BECAUSE_MINIMUM_VELOCITY,	///< False hit
 		IGNORED
 	};
 
@@ -102,6 +103,9 @@ public:
 
 	bool isIgnored() const {return _ignore!=NOT_IGNORED;}
 	IgnoreReason getIgnoreReason() const {return _ignore;}
+
+	/// Removed by the settings of its trigger: the user has not played it
+	bool isFalseHit() const {return _ignore==IGNORED_BECAUSE_MASK_TIME || _ignore==IGNORED_BECAUSE_RETRIG || _ignore==IGNORED_BECAUSE_MINIMUM_VELOCITY;}
 	void ignore(IgnoreReason reason) {_ignore = reason;}
 	bool isAlreadyModified() const {return _alreadyModified;}
 

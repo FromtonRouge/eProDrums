@@ -68,13 +68,18 @@ QWidget* TriggerItemDelegate::createEditor(QWidget* pParent, const QStyleOptionV
 			connect(pEditor, SIGNAL(editFinished(QWidget*)), this, SIGNAL(commitData(QWidget*)));
 			return pEditor;
 		}
+	case TriggerItemModel::COLUMN_MINIMUM_VELOCITY:
 	case TriggerItemModel::COLUMN_MASK_TIME:
 	case TriggerItemModel::COLUMN_RETRIG_WINDOW:
 	case TriggerItemModel::COLUMN_RETRIG_LEVEL:
 		{
 			QSpinBox* pSpinBox = new QSpinBox(pParent);
 			pSpinBox->setContextMenuPolicy(Qt::NoContextMenu); // Use the menu of the list
-			if (index.column()==TriggerItemModel::COLUMN_MASK_TIME)
+			if (index.column()==TriggerItemModel::COLUMN_MINIMUM_VELOCITY)
+			{
+				pSpinBox->setRange(0, 127);
+			}
+			else if (index.column()==TriggerItemModel::COLUMN_MASK_TIME)
 			{
 				pSpinBox->setRange(0, 200);
 				pSpinBox->setSuffix(tr(" ms"));
@@ -133,6 +138,7 @@ void TriggerItemDelegate::setEditorData(QWidget* pEditor, const QModelIndex& ind
 			static_cast<PadNotesWidget*>(pEditor)->setNotes(trigger.name, trigger.padType, trigger.inputNotes, pModel->getConflicts(index.row()));
 			break;
 		}
+	case TriggerItemModel::COLUMN_MINIMUM_VELOCITY:
 	case TriggerItemModel::COLUMN_MASK_TIME:
 	case TriggerItemModel::COLUMN_RETRIG_WINDOW:
 	case TriggerItemModel::COLUMN_RETRIG_LEVEL:
@@ -168,6 +174,7 @@ void TriggerItemDelegate::setModelData(QWidget* pEditor, QAbstractItemModel* pMo
 			static_cast<TriggerItemModel*>(pModel)->setNotes(index.row(), static_cast<PadNotesWidget*>(pEditor)->getNotes());
 			break;
 		}
+	case TriggerItemModel::COLUMN_MINIMUM_VELOCITY:
 	case TriggerItemModel::COLUMN_MASK_TIME:
 	case TriggerItemModel::COLUMN_RETRIG_WINDOW:
 	case TriggerItemModel::COLUMN_RETRIG_LEVEL:
@@ -192,17 +199,8 @@ void TriggerItemDelegate::initStyleOption(QStyleOptionViewItem* pOption, const Q
 	}
 }
 
-/**
- * The wheel scrolls the view, it never changes a value.
- */
 bool TriggerItemDelegate::eventFilter(QObject* pObject, QEvent* pEvent)
 {
-	if (pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore(); // Forwarded to the parent
-		return true;
-	}
-
 	if (pEvent->type()==QEvent::FocusIn)
 	{
 		// Select the edited trigger

@@ -43,7 +43,7 @@ class Statistics
 public:
 	struct Attempt
 	{
-		Attempt(): id(0), firstMeasure(0), lastMeasure(-1), duration(0) {}
+		Attempt(): id(0), firstMeasure(0), lastMeasure(-1), duration(0), bIgnored(false) {}
 
 		qint64					id;
 		QString					exercise;		///< Same key for the same score, see Exercises::getKey()
@@ -56,8 +56,24 @@ public:
 		QString					slot;
 		ExerciseGoal			goal;
 		ExerciseReport::Played	played;			///< No pass if it was stopped before the end
+		bool					bIgnored;		///< Comes from another computer, where it was before a "Reset the Result". See isCounted()
 
 		bool isPractice() const {return lastMeasure>=0;}
+	};
+
+	/// Notes of an attempt which were played at the same speed, see TechniqueSpeed
+	struct Speed
+	{
+		QString	technique;
+		int		speed;
+		int		count;
+		int		missed;
+	};
+
+	struct AttemptSpeed
+	{
+		qint64	attempt;
+		Speed	speed;
 	};
 
 	/// One expected note
@@ -86,6 +102,40 @@ public:
 	};
 	typedef std::map<QString, Mark> Marks;	///< By exercise
 
+	/// What the user wants to reach, see Objective. Only kept here
+	struct ObjectiveRow
+	{
+		qint64		id = 0;		///< 0 until it is written
+		QString		kind;
+		QString		name;
+		QString		data;		///< JSON
+		QDateTime	created;
+		QDate		reached;	///< Not valid until it is reached
+	};
+
+	/// A copy of the file
+	struct Backup
+	{
+		QString		path;
+		QDateTime	date;
+		qint64		size;
+	};
+
+	/// What import() has found in the file of another computer
+	struct Import
+	{
+		int		attemptCount = 0;	///< New ones
+		int		knownCount = 0;		///< Already here
+		int		ignoredCount = 0;	///< New ones which do not count for the result of their exercise: they are before a "Reset the Result"
+		int		exerciseCount = 0;	///< Exercises of the new attempts
+		int		doneCount = 0;		///< Exercises which are now "marked as done"
+		QDate	first;				///< Of the new attempts
+		QDate	last;
+	};
+
+	static const int KEPT_BACKUPS = 10;	///< The most recent ones
+	static const int KEPT_MONTHS = 12;	///< Then the oldest one of each month
+
 	struct Day
 	{
 		QDate	date;
@@ -102,6 +152,15 @@ public:
 		double	deviation;
 	};
 
+	/// The notes of a bar in some attempts
+	struct BarStats
+	{
+		int	bar;			///< Number written on the score
+		int	attemptCount;	///< Attempts with an error in this bar: a note which is not right, or a hit on a rest
+		int	count;			///< Notes
+		int	errorCount;
+	};
+
 	Statistics();
 	~Statistics();
 
@@ -115,7 +174,52 @@ public:
 
 	/// @param[in,out] rAttempt Replaces the previous one if it has an id, or receives its new id
 	/// @return Error message, empty if it is written
-	QString write(Attempt& rAttempt, const std::vector<Note>& notes);
+	QString write(Attempt& rAttempt, const std::vector<Note>& notes, const std::vector<Speed>& speeds=std::vector<Speed>());
+
+	/// false after a "Reset the Result": the attempt is kept, but it is not in the result of its exercise anymore
+	bool isCounted(const Attempt& attempt) const;
+
+	/// The expected notes and the hits on the rests
+	std::vector<Note> getNotes(qint64 attempt) const;
+
+	/// Of all the attempts
+	std::vector<AttemptSpeed> getSpeeds() const;
+
+	/// The attempts written by a previous version: their speeds can be computed with getNotes()
+	std::vector<qint64> getAttemptsWithoutSpeeds() const;
+	QString setSpeeds(const std::map<qint64, std::vector<Speed>>& speeds);
+
+	const std::vector<ObjectiveRow>& getObjectives() const {return _objectives;}
+
+	/// @param[in,out] rRow Replaces the one with the same id, or receives its new id
+	QString writeObjective(ObjectiveRow& rRow);
+	QString removeObjective(qint64 id);
+
+	/// Folder of the copies, beside the file
+	QString getBackupDirectory() const;
+
+	/// The most recent one first
+	std::vector<Backup> getBackups() const;
+
+	/**
+	 * Copies the file in getBackupDirectory(), then removes the oldest copies. Nothing is done if the last copy is the same file.
+	 * @param bAlways false for the copy made when eProDrums starts: once a day at most
+	 * @param pPath Receives the path of the copy, empty if nothing was written
+	 * @return Error message, empty if there is no error
+	 */
+	QString backup(bool bAlways, const QDateTime& now=QDateTime::currentDateTime(), QString* pPath=nullptr);
+
+	/// The current file is copied first: see backup(). @return Error message, empty if the backup is now the file
+	QString restore(const QString& backupPath);
+
+	/**
+	 * Adds the attempts of another computer. The ones which are already here are skipped: the same file can be given twice.
+	 * A copy of the current file is made first.
+	 * @param path File of statistics, for example the one of an export. It is not modified
+	 * @param bWrite false to know what would be added, without any change
+	 * @return Error message, empty if it is done
+	 */
+	QString import(const QString& path, Import& rImport, bool bWrite=true);
 
 	/// All the attempts, the oldest one first
 	const std::vector<Attempt>& getAttempts() const {return _attempts;}
@@ -136,6 +240,12 @@ public:
 	/// @param exercise Empty for all the exercises
 	std::vector<PadStats> getPads(const QDate& since, const QString& exercise=QString()) const;
 
+	/// The bars of these attempts, the first bar first
+	std::vector<BarStats> getBars(const std::vector<qint64>& attempts) const;
+
+	/// Same as getPads(), with the notes of these attempts
+	std::vector<PadStats> getPads(const std::vector<qint64>& attempts) const;
+
 	/// @return Copy of the file for another computer, empty if there is nothing
 	QByteArray getContent() const;
 
@@ -147,9 +257,16 @@ private:
 	bool openFile(const QString& path, QString& rError);
 	void readAttempts();
 	QString getError() const;
+	QByteArray serialize() const;
+
+	/// Without a transaction. @param bSpeeds The speeds are known: false for an attempt of a previous version
+	bool insert(Attempt& rAttempt, const std::vector<Note>& notes, const std::vector<Speed>& speeds, bool bSpeeds);
+	bool insertSpeeds(qint64 attempt, const std::vector<Speed>& speeds);
 
 private:
-	sqlite3*				_pDatabase;
-	std::vector<Attempt>	_attempts;
-	Marks					_marks;
+	sqlite3*					_pDatabase;
+	QString						_path;
+	std::vector<Attempt>		_attempts;
+	Marks						_marks;
+	std::vector<ObjectiveRow>	_objectives;
 };

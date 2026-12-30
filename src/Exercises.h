@@ -21,14 +21,19 @@
 #pragma once
 
 #include "ExercisePlayer.h"
+#include "ExerciseReportView.h"
+#include "ExerciseStats.h"
 #include "Lilypond.h"
 #include "ExerciseList.h"
 #include "McpServer.h"
 #include "SettingsProposal.h"
+#include "SongPassage.h"
 #include "Statistics.h"
+#include "Objective.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QUndoStack>
 
@@ -38,9 +43,11 @@
 #include <utility>
 #include <vector>
 
+class ExerciseStatsWidget;
 class ExercisesWidget;
 class ProposalBanner;
 class ScoreView;
+class QDialog;
 class QSettings;
 
 /**
@@ -52,6 +59,9 @@ class Exercises : public QObject
 	Q_OBJECT
 
 signals:
+	/// The user wants an exercise for YARG with these exercises and folders of the list
+	void signalPlayInYarg(const std::vector<int>& ids);
+
 	/// The score must be visible
 	void signalShown();
 
@@ -60,6 +70,12 @@ signals:
 
 	/// The server for an assistant is started or stopped
 	void signalAssistantChanged();
+
+	/// An attempt is written in the statistics
+	void signalAttemptRecorded();
+
+	/// One was added or removed, see Objective
+	void signalObjectivesChanged();
 
 public:
 	/// What the exercises need from the application
@@ -102,14 +118,16 @@ public:
 	/// Starts the server for an assistant on this port, only for this time: it is not written in the settings
 	void startServer(int port);
 
-	/// The scores are added to the list, or the list is opened. The errors are shown to the user
-	/// @param folder See ExerciseList
-	void open(const QStringList& paths, int folder=ExerciseList::ROOT, int position=ExerciseList::END);
+	static const int DROPPED = -3;		///< Folder "Dropped scores" of "My Scores", created when it is needed
+
+	/// The scores are added to a list, or the pack is opened. The errors are shown to the user
+	/// @param folder See ExerciseList. The pack is only changed if it is one of its folders
+	void open(const QStringList& paths, int folder=DROPPED, int position=ExerciseList::END);
 
 	/// LilyPond draws a new score: the list must not be replaced. The score of the selected exercise does not count
 	bool isDrawing() const {return (_lilypond.isRunning() && _drawnId==ExerciseList::ROOT) || _bOpening;}
 
-	const ExerciseList& getList() const {return _list;}
+	const ExerciseList& getList() const {return _list;}		///< The pack and "My Scores"
 	const QString& getListPath() const {return _listPath;}	///< Empty if the list has no file
 	bool isListModified() const {return _bListModified;}	///< The last changes are not in the file
 
@@ -136,6 +154,20 @@ public:
 	QString remove(const std::vector<int>& ids);
 	QString addTemporary();									///< See isTemporary()
 
+	/**
+	 * In the folder "My Songs" of "My Scores", with one folder for the song and another one for the bars. The exercises which are already there are not added again.
+	 * The first one is shown.
+	 * @param pIds Exercises of these bars
+	 */
+	QString addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr);
+
+	/// Same thing in the folder "My Patterns"
+	/// @param bSelect false if the first exercise must not be displayed
+	QString addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr, bool bSelect=true);
+
+	/// @param key See ExerciseList::Node::getKey(). @return Null if it is not in the list anymore
+	const ExerciseList::Node* find(const QString& key) const;
+
 	/// The exercises are green, even if they are not played. The folders are accepted
 	QString setDone(const std::vector<int>& ids, bool bDone);
 
@@ -161,6 +193,19 @@ public:
 
 	/// @return false if it is not on this computer and if the user does not want to install it
 	bool findLilypond();
+
+	/// The user can replace the LilyPond which is used, for example if it is too old
+	/// @return false if they keep it
+	bool changeLilypond();
+
+	/// The drum kit has changed. What it can't do with its hi-hat pedal is not checked in the exercises: see ScoreMatcher::Options
+	void updateKit();
+
+	/// @return true if Next Exercise skips it: an exercise of the pack which is about what the drum kit can't do
+	bool isOutOfReach(const ExerciseList::Node& node) const;
+
+	/// While another window uses the hits of the user, the pads are not buttons
+	void suspendDrumCommands(bool state) {_bCommandsSuspended = state;}
 	bool hasLilypond() const {return !_lilypond.getProgram().isEmpty();}
 
 	/// @return true if the LilyPond file of the current exercise is not the one which was drawn
@@ -173,6 +218,28 @@ public:
 	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
 
 	static const int PRACTICE_COUNT = 4;
+
+	/**
+	 * Tempo ladder: after each attempt played until its end, the same thing starts again by itself at the tempo of ExerciseReport::getNextTempo(),
+	 * until the goal is reached. It stops when the user stops the exercise, or plays nothing during one attempt.
+	 */
+	void setTempoLadder(bool state);
+	bool isTempoLadder() const {return _bLadder;}
+
+	/// @return true from the first attempt of a ladder to its end: between two attempts too
+	bool isLadderRunning() const {return _bLadderRunning;}
+
+	/// @return true between two attempts of a ladder: the next one starts by itself
+	bool isLadderWaiting() const {return _timerLadder.isActive();}
+
+	/// Time between two attempts of a ladder, in ms. Only changed by the tests
+	static int ladderPause;
+
+	/// Stops the exercise, and its tempo ladder
+	void stop();
+
+	/// @return Tempo where the tempo ladder begins this exercise: ExerciseReport::getLadderStart() the first time, then the step after its last attempt. 0 if it is not known
+	int getLadderTempo(const ExerciseList::Node& node) const;
 
 	/// Next and previous exercises of the list, without the ones which are hidden by the search
 	/// @return ExerciseList::ROOT if there is none
@@ -191,6 +258,31 @@ public:
 	/// All the attempts of the user
 	const Statistics& getStatistics() const {return _statistics;}
 
+	/// Copy of the statistics, see Statistics::backup(). @param pPath Receives the path of the copy, empty if the last copy is the same file
+	QString backupStatistics(QString* pPath=nullptr);
+
+	/// What the user wants to reach, the oldest one first
+	std::vector<Objective::Item> getObjectives() const;
+
+	/// @param[in,out] rItem Receives its id and its date. @return Error message for the user
+	QString addObjective(Objective::Item& rItem);
+	QString removeObjective(qint64 id);
+
+	/// The first time that it is reached
+	void setObjectiveReached(qint64 id, const QDate& day);
+
+	/// The exercises of these folders and these exercises to do, without the ones that the drum kit can't play. @return Error message
+	QString createObjective(const std::vector<int>& ids, Objective::Item& rItem) const;
+
+	/// @param keys See ExerciseList::Node::getKey(). @return How many of them have reached their goal or are marked as done
+	int countDone(const QStringList& keys) const;
+
+	/// A copy takes the place of the statistics: the results of the list are read again. @return Error message
+	QString restoreStatistics(const QString& backupPath);
+
+	/// The attempts of another computer are added, see Statistics::import()
+	QString importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite=true);
+
 	/// Best attempt of an exercise
 	struct Progress
 	{
@@ -202,8 +294,125 @@ public:
 	Progress getProgress(const ExerciseList::Node& node) const;
 	ExerciseGoal getGoal(const ExerciseList::Node& node) const;
 
+	/**
+	 * What was done with an exercise: time, attempts, progress. The attempts before "Reset the Result" do not count.
+	 * @param bDetails With the bars and the pads of its last whole attempts, read in the file of the statistics
+	 */
+	ExerciseStats getStats(const ExerciseList::Node& node, bool bDetails) const;
+
+	/// @return The statistics of an exercise of the list as they are in its tooltip, without the details. Null if it was never played
+	const ExerciseStats* findListStats(int id) const;
+
+	/// An exercise of the list which can be written for YARG
+	struct ListedExercise
+	{
+		int		id;
+		QString	name;
+		QString	path;	///< Its folders: "Snare alone > Sixteenth notes"
+		double	tempo;	///< The best one of the user, 0 if the exercise was never played until its end
+	};
+
+	/**
+	 * @param ids Exercises and folders, with everything in them
+	 * @param pFullScores Receives how many full scores of songs are left out: these songs are already in YARG
+	 * @return In the order of the list
+	 */
+	std::vector<ListedExercise> getListedExercises(const std::vector<int>& ids, int* pFullScores=nullptr) const;
+
+	/// @return true for the full score of a song
+	bool isFullScore(int id) const;
+
+	/**
+	 * The score of an exercise of the list, for another window: LilyPond draws it if it is not drawn yet. One score after the other.
+	 * @param pContext The callback is not called if this object is deleted before the end
+	 */
+	void requestScore(int id, QObject* pContext, const Lilypond::Callback& callback);
+
+	/// Same thing for a score which is not in the list: only its source, its title and its instructions are needed
+	void requestScore(const Score& texts, QObject* pContext, const Lilypond::Callback& callback);
+
+	/// Window with the statistics of the exercise which is displayed: it follows the selection
+	void showStatistics(bool state);
+	bool isStatisticsVisible() const;
+	QWidget* getStatisticsWindow() const;	///< Null if it was never shown
+
+	/**
+	 * Plays alone some bars of the exercise which is displayed, at the tempo of the tab.
+	 * @param firstBar Number written on the score
+	 * @return Message for the user, empty if they are played
+	 */
+	QString practiceBars(int firstBar, int lastBar);
+
+	/// Things to do from the drum kit, when no exercise is played
+	enum DrumCommand
+	{
+		COMMAND_UP,
+		COMMAND_DOWN,
+		COMMAND_CHOOSE,
+		COMMAND_CANCEL,		///< Closes the report
+		COMMAND_COUNT
+	};
+
+	/// @return Pads which can be used, in the order of a list. The crashes are only one instrument
+	static const std::vector<int>& getCommandPads();
+	static QString getCommandPadName(int padType);
+	static int getDefaultPad(DrumCommand command);	///< Same pads as in the menus of Rock Band
+
+	int getPad(DrumCommand command) const {return _commandPads[command];}
+
+	/// If another command has this pad, they are exchanged
+	void setPad(DrumCommand command, int padType);
+
 	/// @return Error message, empty if the last result is saved
 	QString save(const QString& path);
+
+	enum ScoreFormat
+	{
+		LILYPOND_FORMAT,	///< Text of the score (.ly)
+		PDF_FORMAT			///< Document to print, made by LilyPond
+	};
+	static const char* getSuffix(ScoreFormat format);	///< Without the dot
+
+	/// File of the score of an exercise
+	struct ExportedScore
+	{
+		int		id;
+		QString	path;
+	};
+
+	/**
+	 * A score of a song has the name of the song first, then its folders: "Song - Artist - Bars 5 to 8 - 1. Hands only". Its name alone
+	 * ("Full score") does not tell what it is when the file is out of its folder.
+	 * @return Name of the file of an exercise without its suffix, empty if it does not exist
+	 */
+	QString getExportName(int id) const;
+
+	/**
+	 * @param ids Exercises, and folders with everything in them
+	 * @return Files to write in this folder of the computer: they have the names of getExportName(), and each folder of the list is a sub-folder
+	 */
+	std::vector<ExportedScore> getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const;
+
+	/// @param error Empty if all the files are written. @param count Files which are written
+	typedef std::function<void(const QString& error, int count)> ExportCallback;
+
+	/**
+	 * Writes the scores of some exercises. The PDF documents are made by LilyPond, one after the other, in the background.
+	 * The existing files are replaced.
+	 * @param callback Everything is finished: at once for the LilyPond texts
+	 * @return Error message, empty if it is started
+	 */
+	QString exportScores(const std::vector<ExportedScore>& files, ScoreFormat format, const ExportCallback& callback);
+
+	/**
+	 * LilyPond reads a score to write its PDF document: the user is asked before, if some scores contain a program that they have not accepted yet.
+	 * Without it, these scores are not written.
+	 * @return false if the user does not want to export them
+	 */
+	bool acceptPrograms(const std::vector<ExportedScore>& files);
+
+	/// @return true if LilyPond writes the documents of exportScores()
+	bool isExporting() const {return bool(_pExport);}
 
 	/// @return Title and content of the last result of each exercise, same content as the files of save()
 	std::vector<std::pair<QString, QByteArray>> getResults() const;
@@ -245,6 +454,10 @@ public:
 	/// @return Changes for the slot, empty if nothing is better with the hits of the last result
 	SettingsProposal findHiHatSettings();
 
+	/// The last exercises played with the drum kit, with their names: what should have been played is known, for the analysis of the session
+	const std::vector<std::pair<QString, ExerciseTake>>& getPlayedTakes() const {return _playedTakes;}
+	void addPlayedTake(const QString& name, const ExerciseTake& take);
+
 	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
 	void setTabVisible(bool state);
 
@@ -277,6 +490,7 @@ private:
 		bool	bTrusted;
 		int		id;
 		bool	bOpened;	///< The user has opened this file, and looks at another exercise meanwhile
+		QString	pdfPath;	///< Document to write in the place of the drawing, see exportScores()
 	};
 
 	/// Asked to the user, who has accepted it or not
@@ -294,10 +508,22 @@ private:
 	Attempts getAttempts() const;
 	Progress getProgress(const ExerciseList::Node& node, const Attempts& attempts) const;
 
+	/// All the attempts of each exercise, by key: also the bars played alone and the attempts stopped before the end
+	Attempts getRecordedAttempts() const;
+	ExerciseStats getStats(const ExerciseList::Node& node, const Attempts& recorded) const;
+	void updateStatistics();	///< The window of the statistics, if it is visible
+	void onStatisticsReplaced();	///< After a restore or an import
+	void computeSpeeds();		///< Of the attempts written before the speeds were kept
+	void updatePracticeButton();	///< Of this window: not while an exercise is played, or while the tempo ladder waits
+
+	/// @param folders From the first level, they are created if they do not exist
+	QString addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect=true);
+
 	/// What Undo restores
 	struct ListState
 	{
-		ExerciseList::Shape	shape;
+		ExerciseList::Shape	shape;		///< Of the pack
+		ExerciseList::Shape	scores;		///< Of "My Scores"
 		QString				description;
 		int					current;
 		int					revision;	///< Another one after each change
@@ -335,10 +561,27 @@ private:
 	void openStatistics();
 	void work();
 	void playAgain();
-	void setDrumCommands(bool state);
+	void playFaster();	///< The exercise is too easy at this tempo
+	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure);
+	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
+	void playLadderStep();
+	void stopLadder();
+	void showLadderTempo();								///< In the tab, for the exercise which is displayed
+	ExerciseReportView::Neighbor describeNeighbor(int id) const;
+	QString getNumber(const ExerciseList::Node* pNode) const;
+	void closeReport(bool state);
+
+	/// @param wait Before the first hit, in ms
+	void setDrumCommands(bool state, int wait=DEFAULT_WAIT);
+	bool isDrumCommandsUsable() const;
+	ReportActions::Commands getDrumCommands() const;
+	void useCommand(DrumCommand command);
 	void onDrumHit(const MidiMessage& message);
+	void onForceCheck();
+	void learnForce();
 	void showProgress(const QString& name);
-	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>());
+	void setMessage(const QString& text, const QString& button=QString(), const std::function<void()>& action=std::function<void()>(),
+			const QString& otherButton=QString(), const std::function<void()>& otherAction=std::function<void()>());
 	void finishSelection(const QString& error);
 	void cancelSelection(const QString& reason, bool bContinue=false);
 	void drawCurrent();
@@ -354,9 +597,16 @@ private:
 	void setListModified(bool state=true);
 	QString add(ExerciseList::Node::Ptr pNode, int folder, int position);
 	int getAssistantFolder();
+	int getFolder(const QString& name, int parent=ExerciseList::ROOT);	///< Created if it does not exist
+	QString getStatisticsName(const ExerciseList::Node& node) const;
 	void keepResult(const ExerciseTake& take);
 	void keepResults(const ExerciseList::Node& node);
 	void restoreList();
+	void restorePack();
+	void exportDialog(const std::vector<int>& ids, ScoreFormat format);
+	void finishExport(bool bCancelled);
+	QString getScoresPath() const;
+	void setModified(const ExerciseList::Node& node);
 	void saveCopy();
 	QString getCopyPath() const;
 	void addRecentList(const QString& path);
@@ -389,8 +639,30 @@ private:
 	Environment			_environment;
 	Lilypond			_lilypond;
 	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
+	Lilypond			_requestLilypond;	///< Only for requestScore()
+
+	struct Request
+	{
+		Score				texts;
+		QString				includeDir;
+		QString				error;		///< Why it can not be drawn
+		QPointer<QObject>	pContext;
+		Lilypond::Callback	callback;
+	};
+	std::vector<Request>	_requests;	///< The first one is being drawn
+	void drawRequest();
 	std::vector<Drawing> _drawings;			///< Of drawFolder(), empty if it is finished
 	size_t				_drawingIndex;
+
+	/// PDF documents that LilyPond writes, they are in _drawings
+	struct Export
+	{
+		ExportCallback	callback;
+		int				written;
+		QStringList		errors;
+	};
+	std::unique_ptr<Export>	_pExport;
+	QJsonObject			_lastExport;			///< Result of the last documents, for an assistant which has not waited
 	QStringList			_notDrawn;
 	bool				_bSkipped;				///< The current one of these scores is cancelled
 	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
@@ -412,13 +684,16 @@ private:
 	QString				_listPath;
 	bool				_bListModified;
 	bool				_bCopyNeeded;	///< The copy of the list is older than the list
+	bool				_bScoresFileKept;	///< The file of "My Scores" can't be read, and it can't be put aside: it is never replaced
 	QTimer				_timerCopy;
 	int					_current;
 	int					_drawnId;		///< Selected exercise which is being drawn, ExerciseList::ROOT if there is none
 	Callback			_selectionCallback;
 	QString				_message;		///< In the place of the score
 	std::function<void()> _messageAction;
+	std::function<void()> _otherAction;
 	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
+	std::vector<std::pair<QString, ExerciseTake>> _playedTakes;	///< See getPlayedTakes()
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;
 	bool				_bOpening;
@@ -427,11 +702,42 @@ private:
 	bool				_bDialog;
 	bool				_bPlaying;
 	MidiEngine*			_pEngine;
+	Metronome*			_pMetronome;
 	Statistics			_statistics;
 	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
 	bool				_bReportClosed;		///< By the user
+	bool				_bRecordBetter;		///< The same hits with better settings replace the result
 	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
-	QTimer				_timerCommands;		///< The pads can be used as buttons until the end
-	QElapsedTimer		_lastHit;			///< Or end of the exercise
+
+	/// Next attempt of the tempo ladder
+	struct LadderStep
+	{
+		int	exercise;
+		int	tempo;
+		int	repeatCount;
+		int	firstMeasure;
+		int	lastMeasure;	///< -1 for the whole exercise
+	};
+	bool				_bLadder;			///< Choice of the user
+	bool				_bLadderRunning;
+	int					_ladderStuck;		///< Attempts in a row at the same tempo which are not right
+	LadderStep			_ladderStep;
+	QString				_ladderText;		///< Displayed on the score
+	QTimer				_timerLadder;		///< Before the next attempt
+	std::map<int, ExerciseStats> _listStats;	///< Of the exercises which were played, see updateResults()
+	QDialog*			_pStatsWindow = nullptr;	///< See showStatistics()
+	ExerciseStatsWidget* _pStatsWidget = nullptr;
+	static const int DEFAULT_WAIT = 1500;
+	int					_commandPads[COMMAND_COUNT];
+	bool				_bCommands;			///< The pads can be used as buttons
+	bool				_bCommandsSuspended;	///< See suspendDrumCommands()
+	QTimer				_timerCommands;		///< Displays their state
+	QElapsedTimer		_commandsTime;		///< From the end of the exercise
+	int					_commandsWait;		///< The hits before this time are not commands
+	QElapsedTimer		_lastHit;
+	int					_lastPad;
+	int					_lastVelocity;
+	DrumCommand			_softCommand;
+	QTimer				_timerSoftCommand;	///< A soft hit is a command if no stronger one follows
 };

@@ -31,18 +31,22 @@ class QProgressBar;
 class QPushButton;
 
 /**
- * LilyPond is not found: the user can download it or choose it.
+ * LilyPond is not found, or its version is too old: the user can download it or choose it.
  */
 class LilypondDlg : public QDialog
 {
 	Q_OBJECT
 
 public:
-	explicit LilypondDlg(QWidget* pParent=nullptr);
+	/// @param used Program to replace, empty if there is none
+	explicit LilypondDlg(QWidget* pParent=nullptr, const QString& used=QString());
 	virtual ~LilypondDlg();
 
 	/// @return Empty if it is in the folder of eProDrums
 	const QString& getProgram() const {return _program;}
+
+	/// @return true if it is older than the version that can be downloaded, or if its version is not known
+	static bool isOld(const QString& program);
 
 	/// @return Archive for this computer, empty if there is none
 	static QString getArchiveName();

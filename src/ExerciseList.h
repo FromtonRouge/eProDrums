@@ -35,6 +35,9 @@
 /**
  * Exercises in folders and sub-folders, with a description. The file contains the LilyPond text of the scores, without their drawing: it is
  * small, and it can be given to someone else without the files of the scores. The results are not in the file.
+ *
+ * A second list, "My Scores", has the scores that the user adds for themselves: the songs, the patterns, the dropped files. It is in no pack,
+ * and it stays when another pack is read, see writeScores().
  */
 class ExerciseList
 {
@@ -86,11 +89,15 @@ public:
 		bool contains(const Node* pNode) const;
 	};
 
-	static const int ROOT = 0;		///< Id of the first level
+	static const int ROOT = 0;		///< Id of the first level of the pack
+	static const int SCORES = 1;	///< Id of the first level of "My Scores"
 	static const int END = -1;		///< Position after the last one
 
 	static const char* const SUFFIX;	///< Of the files, without the dot
 	static const char* const OLD_SUFFIX;	///< They can still be opened
+
+	/// Name written in the list for this text
+	static QString toName(const QString& text);
 
 	/// @return true if it is the name of a file of exercises
 	static bool isListFile(const QString& path);
@@ -101,6 +108,8 @@ public:
 		int					id;
 		QString				name;
 		std::vector<Shape>	children;
+
+		bool operator==(const Shape& other) const {return id==other.id && name==other.name && children==other.children;}
 	};
 
 	typedef std::map<int, Node::Ptr> Nodes;	///< By id
@@ -109,14 +118,28 @@ public:
 	ExerciseList();
 
 	const Node& getRoot() const {return *_pRoot;}
+	const Node& getScores() const {return *_pScores;}	///< First level of "My Scores"
 
-	/// @return Null if it does not exist
+	/// @return true if it is in "My Scores", false if it is in the pack or in no list
+	static bool isScore(const Node& node);
+
+	/// In %. An exercise is about what a drum kit can't do from this share of its written notes
+	static const int OUT_OF_REACH_PERCENT = 30;
+
+	/**
+	 * @param bNoPedal The drum kit has no trigger for the hi-hat pedal: it can't play its notes
+	 * @param bNoControl The drum kit does not tell if the hi-hat is open: it can't play an open note
+	 * @return true for an exercise of eProDrums which is about what this drum kit can't do. Never for a score of the user
+	 */
+	static bool isOutOfReach(const Node& node, bool bNoPedal, bool bNoControl);
+
+	/// @return Null if it does not exist. The two lists are searched
 	Node* find(int id) const;
 
-	/// Without the folders, in the order of the list
+	/// Without the folders, in the order of the pack, then of "My Scores"
 	std::vector<Node*> getExercises() const;
 
-	/// @param folder The first level is used if it does not exist
+	/// @param folder The first level of the pack is used if it does not exist
 	/// @return Error message, empty if it is added
 	QString add(Node::Ptr pNode, int folder=ROOT, int position=END);
 
@@ -127,10 +150,21 @@ public:
 	/// @param[in,out] rOthers Receives what was removed, see setShape()
 	void remove(int id, Nodes& rOthers);
 
-	Shape getShape() const;
+	Shape getShape() const;				///< Of the pack
+	Shape getScoresShape() const;
 
-	/// @param[in,out] rOthers Nodes which are not in the list. They come back if they are in this shape, and the ones which are not in it anymore are added
-	void setShape(const Shape& shape, Nodes& rOthers);
+	/// @param[in,out] rOthers Nodes which are not in the lists. They come back if they are in these shapes, and the ones which are not in them anymore are added
+	void setShape(const Shape& shape, const Shape& scores, Nodes& rOthers);
+
+	/// The pack of the other list replaces the one of this list, with its title and its description. "My Scores" does not change
+	void takePack(ExerciseList& rOther);
+
+	/// Folders of the first level of the pack with one of these names go to "My Scores", with their results
+	/// @return false if there is none
+	bool moveToScores(const QStringList& names);
+
+	/// @return true if the two packs have the same folders and the same exercises of eProDrums, and nothing else
+	bool isSamePack(const ExerciseList& other) const;
 
 	/// Titles of the lists of eProDrums, the first one is the default one
 	static QStringList getProvidedLists();
@@ -155,15 +189,19 @@ public:
 	/// @return Error message, empty if the file is written
 	QString write(const QString& path) const;
 
-	/// @return Error message, empty if the file is read. The list is not changed if there is an error
+	/// @return Error message, empty if the file is read. The pack is not changed if there is an error
 	QString read(const QString& path);
+
+	/// "My Scores", in a file of the same kind as a pack
+	QString writeScores(const QString& path) const;
+	QString readScores(const QString& path);
 
 	/// @param pDir The files of the scores in this folder have a relative path, null: always the complete path
 	QJsonObject toJson(const QDir* pDir) const;
 	QString fromJson(const QJsonObject& object, const QDir& dir);
 
-	QString title;			///< Name if it has no file: the one of the list of eProDrums it comes from
-	QString description;
+	QString title;			///< Of the pack. Name if it has no file: the one of the list of eProDrums it comes from
+	QString description;	///< Of the pack
 
 private:
 	/// @return Id of the folder with this name, created if it does not exist
@@ -175,6 +213,12 @@ private:
 	/// The folder and its content are not in a list anymore
 	static void separate(Node::Ptr pNode, Nodes& rNodes);
 	static Shape getShape(const Node& node);
+	static const Node& getTop(const Node& node);	///< First level of its list, itself if it is in no list
+	static bool isSame(const Node& folder, const Node& other);
+	static QJsonObject toJson(const Node& folder, const QString& listTitle, const QString& listDescription, const QDir* pDir);
+
+	/// @param[in,out] rFolder Receives the items of the file. It is not changed if there is an error
+	static QString fromJson(const QJsonObject& object, const QDir& dir, Node& rFolder);
 	static void setShape(Node& rFolder, const Shape& shape, Nodes& rNodes);
 
 	/// @return true if all the exercises are in nodes
@@ -189,4 +233,5 @@ private:
 
 private:
 	std::unique_ptr<Node> _pRoot;
+	std::unique_ptr<Node> _pScores;
 };

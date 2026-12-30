@@ -116,6 +116,17 @@ TEST(triggers, "mask time")
 	CHECK_EQUAL(play(createCrashKit(), {{1000, LEFT_BOW, 60}, {1019, LEFT_BOW, 127}, {1020, LEFT_BOW, 100}}), Velocities{60, 100});
 }
 
+TEST(triggers, "minimum velocity")
+{
+	DrumKitMidiMap kit = createCrashKit(60, 200, 40);
+	Trigger::List triggers = kit.getTriggers();
+	triggers[0].minimumVelocity = 25;
+	kit.setTriggers(triggers);
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 24}, {2000, LEFT_BOW, 25}, {3000, RIGHT_BOW, 1}}), Velocities{25, 1});
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 5}, {1031, LEFT_BOW, 127}}), Velocities{127}); // Just before the real hit, which is not masked
+	CHECK_EQUAL(play(kit, {{1000, LEFT_BOW, 120}, {1040, LEFT_BOW, 10}, {1062, LEFT_BOW, 100}}), Velocities{120, 100});
+}
+
 TEST(triggers, "no note stays on when a hit is ignored")
 {
 	const DrumKitMidiMap kit = createCrashKit();
@@ -154,13 +165,18 @@ TEST(triggers, "an ignored hit does not change a chameleon crash")
 TEST(triggers, "random hits: engine = preview in the settings = direct computation")
 {
 	std::mt19937 random(5);
+	std::mt19937 randomMinimum(6);
 	for (int round=0; round<200; ++round)
 	{
 		const int maskTime = random()%40;
 		const int window = random()%400;
 		const int level = random()%101;
 		const int buffer = round%3?0:25;
-		const DrumKitMidiMap kit = createCrashKit(maskTime, window, level);
+		DrumKitMidiMap kit = createCrashKit(maskTime, window, level);
+		Trigger::List triggers = kit.getTriggers();
+		const int minimum = round%2 ? randomMinimum()%60 : 0;
+		triggers[0].minimumVelocity = minimum;
+		kit.setTriggers(triggers);
 		Player player(createSlot(), buffer, kit);
 		HitHistory history;
 		QObject::connect(&player.engine, SIGNAL(signalMidiIn(const MidiMessage&)), &history, SLOT(onMidiIn(const MidiMessage&)));
@@ -183,7 +199,7 @@ TEST(triggers, "random hits: engine = preview in the settings = direct computati
 					threshold = std::max(threshold, hit.velocity*(level/100.f)*(1.f-float(time-hit.time)/window));
 				}
 			}
-			if ((kept.empty() || time-kept.back().time>=maskTime) && velocity>=threshold)
+			if ((kept.empty() || time-kept.back().time>=maskTime) && velocity>=threshold && velocity>=minimum)
 			{
 				kept.push_back({time, note, velocity});
 				expected.push_back(velocity);
@@ -260,13 +276,27 @@ TEST(triggers, "file of the triggers")
 {
 	const QTemporaryDir dir;
 	const QString path = dir.filePath(QString::fromUtf8("Batterie \xC3\xA9t\xC3\xA9.triggers"));
-	const TriggerConfig saved(7, createCrashKit().getTriggers());
+	TriggerConfig saved(7, createCrashKit().getTriggers());
+	saved.triggers[1].minimumVelocity = 33;
 	CHECK(saved.save(path).isEmpty());
 
 	TriggerConfig loaded;
 	CHECK(loaded.load(path).isEmpty());
 	CHECK(loaded.toXml()==saved.toXml());
+	CHECK_EQUAL(loaded.triggers[1].minimumVelocity, 33);
 	CHECK_EQUAL(int(loaded.hiHatControlCC), 7);
+
+	// A hi-hat without a pedal which sends its position
+	TriggerConfig noControl(DrumKitMidiMap::NO_HIHAT_CONTROL, createCrashKit().getTriggers());
+	const QString noControlPath = dir.filePath("no-control.triggers");
+	CHECK(noControl.save(noControlPath).isEmpty());
+	TriggerConfig loadedNoControl;
+	CHECK(loadedNoControl.load(noControlPath).isEmpty());
+	CHECK_EQUAL(int(loadedNoControl.hiHatControlCC), int(DrumKitMidiMap::NO_HIHAT_CONTROL));
+	DrumKitMidiMap kit = createCrashKit();
+	CHECK(kit.hasHiHatControl());
+	loadedNoControl.applyTo(kit);
+	CHECK(!kit.hasHiHatControl());
 
 	// Nothing changes if the file can't be read
 	CHECK(!loaded.load(dir.filePath("missing.triggers")).isEmpty());
@@ -279,7 +309,8 @@ TEST(triggers, "file of the triggers")
 	CHECK(!loaded.load(damagedPath).isEmpty());
 	CHECK(loaded.toXml()==saved.toXml());
 
-	CHECK(loaded.load(SAMPLES_DIR "/simulated-hits.triggers").isEmpty());
+	CHECK(loaded.load(SAMPLES_DIR "/simulated-hits.triggers").isEmpty()); // Older version, without the minimum velocity
+	CHECK(std::all_of(loaded.triggers.begin(), loaded.triggers.end(), [](const Trigger& trigger) {return trigger.minimumVelocity==0;}));
 	CHECK(loaded.hasInputNotes());
 }
 

@@ -23,6 +23,8 @@
 #include "ExerciseList.h"
 #include "ExerciseReport.h"
 
+#include <QtCore/QDate>
+
 #include <QtWidgets/QTreeWidget>
 
 #include <map>
@@ -48,7 +50,14 @@ public:
 	virtual ~ExerciseTree();
 
 	/// The selection does not change if it is still in the list
-	void setList(const ExerciseList& list);
+	/// @param root First level of the pack or of "My Scores"
+	void setList(const ExerciseList::Node& root);
+
+	/// @return Id of the first level which is displayed
+	int getRoot() const {return _root;}
+
+	/// @return Id of this folder, the first level if there is no item
+	int getFolderId(const QTreeWidgetItem* pItem) const {return pItem ? getId(pItem) : _root;}
 
 	/// Best attempt of an exercise
 	struct Result
@@ -61,12 +70,33 @@ public:
 	/// Color of each exercise, and number of the ones which are done in each folder
 	void setResults(const std::map<int, Result>& results);
 
+	/// What was played of an exercise
+	struct Stats
+	{
+		int					attemptCount = 0;
+		int					seconds = 0;
+		std::vector<QDate>	days;				///< With an attempt
+		QStringList			lines;				///< For its tooltip, see ExerciseStats::getSummary()
+		bool				bStuck = false;
+		bool				bPlayAgain = false;
+	};
+
+	/// Tooltip of each exercise which was played, and totals in the one of each folder. Before setResults()
+	void setStats(const std::map<int, Stats>& stats);
+
+	/// Exercises that the drum kit can't play: gray, and not counted in their folder. Before setResults()
+	/// @param reason For the user
+	void setSkipped(const std::set<int>& ids, const QString& reason);
+	bool isSkipped(int id) const {return _skipped.count(id)>0;}
+
 	enum StateFilter
 	{
 		ALL,
 		TO_WORK_ON,		///< Red or orange
 		NOT_PLAYED,
-		DONE
+		DONE,
+		STUCK,			///< See ExerciseStats::bStuck
+		PLAY_AGAIN		///< See ExerciseStats::bPlayAgain
 	};
 
 	/// Hides the other exercises, and opens the folders. They are closed again without a filter
@@ -125,12 +155,24 @@ private:
 	bool applyFilter(QTreeWidgetItem* pFolder, bool bChanged, std::set<int>& rListed);
 	bool isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const;
 
-	/// @return Number of exercises in this folder and in its sub-folders, and of the ones which are done
-	std::pair<int, int> updateFolder(QTreeWidgetItem* pFolder);
+	/// Exercises of a folder and of its sub-folders
+	struct Totals
+	{
+		int				count = 0;
+		int				doneCount = 0;
+		int				attemptCount = 0;
+		int				seconds = 0;
+		std::set<QDate>	days;
+	};
+	Totals updateFolder(QTreeWidgetItem* pFolder);
 
 private:
+	int						_root;
 	int						_current;
 	std::map<int, Result>	_results;
+	std::map<int, Stats>	_stats;			///< See setStats()
+	std::set<int>			_skipped;		///< See setSkipped()
+	QString					_skipReason;
 	QStringList				_words;			///< Of the filter
 	StateFilter				_stateFilter;
 	std::set<int>			_listed;		///< Visible exercises

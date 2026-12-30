@@ -44,7 +44,6 @@ public:
 	MetronomeSoundsDlg(const MetronomeSounds& sounds, QWidget* pParent);
 
 	/// The wheel never changes a value
-	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);
 
 	/// @param path Empty to use the frequency
 	void setFile(int sound, const QString& path);

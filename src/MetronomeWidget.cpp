@@ -114,7 +114,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 		_pComboBoxPause->addItem(tr("%1 s").arg(pause), pause);
 	}
 	_pComboBoxPause->setCurrentIndex(_pComboBoxPause->findData(int(_tapTempo.getPause())));
-	_pComboBoxPause->installEventFilter(this);
 	QPushButton* pButtonReset = new QPushButton(tr("Reset"), _pTapPanel);
 	pButtonReset->setObjectName("pushButtonTapReset");
 	pButtonReset->setToolTip(tr("Forget the taps (Escape)"));
@@ -262,7 +261,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 		pSpinBox->setValue(value);
 		pSpinBox->setKeyboardTracking(false);
 		pSpinBox->setToolTip(toolTip);
-		pSpinBox->installEventFilter(this);
 		connect(pSpinBox, SIGNAL(valueChanged(int)), this, SLOT(onChanged()));
 		return pSpinBox;
 	};
@@ -296,9 +294,14 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pButtonDelay = new QPushButton(tr("Use my average"), this);
 	_pButtonDelay->setObjectName("pushButtonDelay");
 	_pButtonDelay->setToolTip(tr("Play a simple rhythm, exactly on the clicks that you hear, then click here: your average becomes 0. Do not use it to hide a real delay of your hits"));
-	pLayout->addWidget(_pButtonDelay, 13, 2);
+	_pButtonLearnDelay = new QPushButton(tr("Learn..."), this);
+	_pButtonLearnDelay->setObjectName("pushButtonLearnDelay");
+	_pButtonLearnDelay->setToolTip(tr("Play on the clicks at two tempos, eProDrums finds the sound delay and tells if the value can be trusted"));
+	pLayout->addWidget(_pButtonLearnDelay, 13, 2);
+	pLayout->addWidget(_pButtonDelay, 14, 1, 1, 2);
 	connect(_pButtonDelay, &QPushButton::clicked, this, &MetronomeWidget::signalAverageRequested);
-	pLayout->addWidget(_pCheckBoxStop, 14, 0, 1, 3);
+	connect(_pButtonLearnDelay, &QPushButton::clicked, this, &MetronomeWidget::signalLearnRequested);
+	pLayout->addWidget(_pCheckBoxStop, 15, 0, 1, 3);
 	const auto emitOptions = [this]() {emit signalOptionsChanged(_pSpinBoxDelay->value(), _pCheckBoxStop->isChecked());};
 	connect(_pSpinBoxDelay, &QSpinBox::valueChanged, this, emitOptions);
 	connect(_pCheckBoxStop, &QCheckBox::toggled, this, emitOptions);
@@ -330,7 +333,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pLayout->addWidget(_pButtonSong, 3, 2);
 	connect(_pButtonSong, SIGNAL(clicked()), this, SLOT(onUseSong()));
 
-	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pButtonDelay, _pCheckBoxStop};
+	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pButtonLearnDelay, _pButtonDelay, _pCheckBoxStop};
 	for (size_t i=1; i<order.size(); ++i)
 	{
 		setTabOrder(order[i-1], order[i]);
@@ -341,11 +344,6 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	setClockDevices(QStringList(), QString());
 	showPattern();
 	onRunning(pMetronome->isRunning());
-
-	for (QWidget* pWidget : std::vector<QWidget*>{_pSpinBoxBpm, _pSliderBpm, _pComboBoxBasis, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pComboBoxDivision, _pSliderVolume, _pComboBoxMuting, _pComboBoxClock, _pSpinBoxDelay})
-	{
-		pWidget->installEventFilter(this);
-	}
 
 	connect(_pButtonPlay, SIGNAL(toggled(bool)), pMetronome, SLOT(setRunning(bool)));
 	connect(pMetronome, SIGNAL(signalRunning(bool)), this, SLOT(onRunning(bool)));
@@ -377,11 +375,6 @@ MetronomeWidget::~MetronomeWidget()
 
 bool MetronomeWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 {
-	if (pEvent->type()==QEvent::Wheel && pObject!=_pPatternArea)
-	{
-		pEvent->ignore();
-		return true;
-	}
 	if (pObject==_pButtonTap && (pEvent->type()==QEvent::KeyPress || pEvent->type()==QEvent::ShortcutOverride))
 	{
 		const QKeyEvent* pKeyEvent = static_cast<QKeyEvent*>(pEvent);

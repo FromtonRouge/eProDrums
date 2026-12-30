@@ -43,6 +43,14 @@ public:
 		HIHAT_OPEN
 	};
 
+	/// How strong the hit must be
+	enum Force
+	{
+		FORCE_ANY,
+		FORCE_GHOST,	///< Very soft
+		FORCE_ACCENT	///< Louder than the notes around
+	};
+
 	struct Note
 	{
 		double	moment;		///< In the performance, with the repeats
@@ -51,6 +59,9 @@ public:
 		int		padType;	///< Pad::UNKNOWN if this instrument is not on the drum kit
 		HiHat	hiHat;
 		bool	bGrace;		///< First hit of a flam, just before the next note
+		bool	bSecond;	///< Second hit of a note with a slash on its stem
+		Force	force;
+		double	roll;		///< Length of a roll: the user chooses the number of hits. 0 for the other notes
 	};
 
 	/// Part of the drawing played without a jump
@@ -122,6 +133,22 @@ public:
 	/// @return Moment in the drawing
 	double getDrawnMoment(double moment) const;
 
+	/// @return End in the drawing of the passage played at this moment, before a repeat, a D.S...: the next notes are somewhere else
+	double getPassageEnd(double moment) const;
+
+	/// Part of the performance in the same time of a repeat, with its endings
+	struct Round
+	{
+		double	begin;	///< Until the next one
+		int		repeat;	///< Another one if the repeat is played again after a D.S. or a D.C., 0 without a repeat
+		int		number;	///< From 1
+		int		count;	///< Written on the score
+	};
+
+	/// @param firstMeasure Of the performance, the other ones are not played
+	/// @return The count is 1 if nothing is repeated in these measures at this moment
+	Round getRound(double moment, int firstMeasure, int lastMeasure) const;
+
 	static QString getNoteId(int index) {return QString("note%1").arg(index);}
 
 	QString title;
@@ -156,7 +183,7 @@ private:
 	};
 
 	static std::vector<Repeat> removeCopies(const std::vector<Repeat>& repeats);
-	static std::vector<Segment> computeSegments(const std::vector<Repeat>& repeats, double length);
+	static std::vector<Segment> computeSegments(const std::vector<Repeat>& repeats, double length, std::vector<Round>& rRounds);
 	static int find(const std::vector<Measure>& measures, double moment);
 
 private:
@@ -165,6 +192,7 @@ private:
 	std::vector<Note>		_notes;
 	std::vector<DrawnNote>	_drawnNotes;
 	std::vector<Segment>	_segments;
+	std::vector<Round>		_rounds;	///< Empty without a repeat
 	std::vector<Measure>	_measures;
 	std::vector<Measure>	_drawnMeasures;
 	double					_length;

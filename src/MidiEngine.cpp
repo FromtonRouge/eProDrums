@@ -39,7 +39,36 @@
 #include <boost/shared_ptr.hpp>
 #include <boost/format.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+#define PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION 0x4 // Windows 11
+#endif
+#endif
+
 namespace {
+
+/**
+ * Since Windows 11, the timers of an application which is minimized, or hidden by the window of a game, are not exact anymore:
+ * the drum kit would be read every 15 ms instead of every millisecond. Windows is asked to keep them exact, and not to slow the application down.
+ */
+void keepExactTimers()
+{
+#ifdef _WIN32
+	PROCESS_POWER_THROTTLING_STATE state = {};
+	state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED|PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+	state.StateMask = 0; // None of them
+	if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state)))
+	{
+		state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED; // Before Windows 11 the timers are always exact
+		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state));
+	}
+#endif
+}
 
 bool deviceMatches(const PmDeviceInfo* pInfo, const QString& deviceName, bool wantInput)
 {
@@ -150,6 +179,7 @@ MidiEngine::MidiEngine():
 	_previousMeasure(-1)
 {
 	qRegisterMetaType<MidiMessage>();
+	keepExactTimers();
 
 	_pollTimer.setTimerType(Qt::PreciseTimer);
 	_pollTimer.setInterval(1);
@@ -327,6 +357,15 @@ void MidiEngine::replay(const MidiSession::List& messages)
 				emit signalBeat(message.time, message.data1, message.data2);
 				continue;
 			}
+			if (message.status==MidiSession::STATUS_SONG && message.data1==MidiSession::SONG_RESULT)
+			{
+				SongResult result;
+				if (SongResult::parse(message.text, result))
+				{
+					emit signalResult(message.time, result);
+				}
+				continue;
+			}
 			if (message.status==MidiSession::STATUS_SONG)
 			{
 				emit signalSong(message.time, message.text);
@@ -482,6 +521,14 @@ void MidiEngine::onSection(int type)
 	if (_running)
 	{
 		emit signalSection(getCurrentTime(), type);
+	}
+}
+
+void MidiEngine::onResult(const SongResult& result)
+{
+	if (_running)
+	{
+		emit signalResult(getCurrentTime(), result);
 	}
 }
 
@@ -906,6 +953,10 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 
 void MidiEngine::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path&)
 {
+	if (pDrumKit->getHiHatControlCC()!=_hiHatControlCC && _pCurrentSlot.get())
+	{
+		resetHiHat(); // The pedal was known by another controller: without it, an open hi-hat would never close
+	}
 	_hiHatControlCC = pDrumKit->getHiHatControlCC();
 	_hitFilter.setTriggers(pDrumKit->getTriggers());
 }
@@ -923,7 +974,8 @@ bool MidiEngine::isFalseHit(MidiMessage& midiMessage)
 			return false;
 		}
 
-		midiMessage.ignore(result==HitFilter::IGNORED_MASK_TIME ? MidiMessage::IGNORED_BECAUSE_MASK_TIME : MidiMessage::IGNORED_BECAUSE_RETRIG);
+		midiMessage.ignore(result==HitFilter::IGNORED_MINIMUM_VELOCITY ? MidiMessage::IGNORED_BECAUSE_MINIMUM_VELOCITY
+				: result==HitFilter::IGNORED_MASK_TIME ? MidiMessage::IGNORED_BECAUSE_MASK_TIME : MidiMessage::IGNORED_BECAUSE_RETRIG);
 		_falseHits.push_back(midiMessage);
 		return true;
 	}

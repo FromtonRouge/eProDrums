@@ -44,5 +44,4 @@ public:
 
 protected:
 	virtual StepEnabled stepEnabled() const override;
-	virtual void wheelEvent(QWheelEvent* pEvent) override;
 };

@@ -20,13 +20,17 @@
 // ============================================================ 
 
 #include "CommandLine.h"
+#include "ExportVisit.h"
 #include "MainWindow.h"
 #include "Theme.h"
 
 #include <QtWidgets/QApplication>
+#include <QtCore/QTemporaryDir>
 #include <QtWidgets/QMessageBox>
 
+#include <cstring>
 #include <iostream>
+#include <memory>
 
 #ifndef EPRODRUMS_VERSION
 #define EPRODRUMS_VERSION "2.0.0"
@@ -58,10 +62,39 @@ int main(int argc, char** argv)
 		return EXIT_SUCCESS;
 	}
 
+	// An export is opened in its own copy, with its own settings: removed at the end
+	std::unique_ptr<QTemporaryDir> pExportDir;
+	if (commandLine.bExport)
+	{
+		pExportDir.reset(new QTemporaryDir);
+		// The arguments of Qt have all the characters of the name
+		QString archive = QString::fromLocal8Bit(commandLine.exportPath.c_str());
+		const QStringList& arguments = QApplication::arguments();
+		for (int i=1; i<arguments.size(); ++i)
+		{
+			if (arguments[i]=="--export" && i+1<arguments.size())
+			{
+				archive = arguments[i+1];
+			}
+			else if (arguments[i].startsWith("--export="))
+			{
+				archive = arguments[i].mid(int(strlen("--export=")));
+			}
+		}
+		const QString& error = pExportDir->isValid() ? ExportVisit::open(archive, pExportDir->path()) : pExportDir->errorString();
+		if (!error.isEmpty())
+		{
+			std::cerr << error.toStdString() << std::endl;
+			QMessageBox::critical(nullptr, "eProDrums", error);
+			return EXIT_FAILURE;
+		}
+	}
+
 	Theme::apply(Theme::getSelected());
 
 	MainWindow mainWindow;
 	mainWindow.show();
+	mainWindow.showExportVisit();
 	if (commandLine.mcpPort>0)
 	{
 		mainWindow.startMcpServer(commandLine.mcpPort);

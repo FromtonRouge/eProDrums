@@ -41,6 +41,8 @@ namespace
 			("help", "This help message")
 			("mcp", po::value<int>()->implicit_value(int(McpServer::DEFAULT_PORT), port)->value_name("port"),
 				("Start the MCP server: an assistant can connect to http://127.0.0.1:<port>/mcp. Without a number the port is "+port).c_str())
+			("export", po::value<std::string>()->value_name("file"),
+				"Open a file written by Export Everything: its sessions, its settings and its songs, without changing your own settings")
 			;
 		return description;
 	}
@@ -71,6 +73,15 @@ CommandLine CommandLine::parse(const std::vector<std::string>& arguments)
 		po::store(po::command_line_parser(joined).options(description).run(), options);
 		po::notify(options);
 		commandLine.bHelp = options.count("help")>0;
+		if (options.count("export"))
+		{
+			commandLine.bExport = true;
+			commandLine.exportPath = options["export"].as<std::string>();
+			if (commandLine.exportPath.empty())
+			{
+				commandLine.error = "the option '--export' needs a file";
+			}
+		}
 		if (options.count("mcp"))
 		{
 			const int port = options["mcp"].as<int>();

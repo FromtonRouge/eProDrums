@@ -28,7 +28,7 @@
  */
 struct CommandLine
 {
-	CommandLine(): bHelp(false), mcpPort(0) {}
+	CommandLine(): bHelp(false), mcpPort(0), bExport(false) {}
 
 	/// @param arguments Without the name of the program
 	static CommandLine parse(const std::vector<std::string>& arguments);
@@ -38,4 +38,6 @@ struct CommandLine
 	std::string	error;		///< Empty if the options are right
 	bool		bHelp;
 	int			mcpPort;	///< Start the MCP server on this port, 0 if the option is not used
+	bool		bExport;	///< Open an export, see ExportVisit
+	std::string	exportPath;	///< In the encoding of the command line: read it in the arguments of Qt for the other characters
 };

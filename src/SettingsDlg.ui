@@ -154,9 +154,15 @@
                <item>
                 <layout class="QHBoxLayout" name="horizontalLayoutTriggers">
                  <item>
-                  <widget class="QLabel" name="labelCC">
+                  <widget class="QCheckBox" name="checkBoxCC">
+                   <property name="toolTip">
+                    <string>Uncheck it if your hi-hat has no pedal which sends its position: the hi-hat is always closed, and the exercises do not check if it is open or closed</string>
+                   </property>
                    <property name="text">
                     <string>Hi-Hat control CC#</string>
+                   </property>
+                   <property name="checked">
+                    <bool>true</bool>
                    </property>
                   </widget>
                  </item>
@@ -182,6 +188,32 @@
                     </size>
                    </property>
                   </spacer>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonLearn">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list: eProDrums finds the correction of its double hits</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Double Hits...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonLearnMinimum">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list, then on the other ones: eProDrums finds its minimum velocity</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Min Velocity...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
                  </item>
                  <item>
                   <widget class="QPushButton" name="pushButtonSetupNotes">
@@ -258,19 +290,6 @@
                     </size>
                    </property>
                   </spacer>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonLearn">
-                   <property name="toolTip">
-                    <string>Play on the trigger selected above: eProDrums finds the correction of its double hits</string>
-                   </property>
-                   <property name="text">
-                    <string>Learn Double Hits...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
                  </item>
                  <item>
                   <widget class="QPushButton" name="pushButtonLoadHits">
@@ -668,6 +687,19 @@ Leave this field empty if YARG is on this computer. If it is on another computer
              </property>
             </widget>
            </item>
+           <item row="3" column="2">
+            <widget class="QPushButton" name="pushButtonBeatOffset">
+             <property name="toolTip">
+              <string>If your hits are always late or early in a song: moves the beats so that your average becomes 0. Play a song first, or open its session.</string>
+             </property>
+             <property name="text">
+              <string>Use my average</string>
+             </property>
+             <property name="autoDefault">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
            <item row="4" column="0">
             <widget class="QLabel" name="labelSongDisplay">
              <property name="text">
@@ -696,6 +728,23 @@ Leave this field empty if YARG is on this computer. If it is on another computer
             </widget>
            </item>
            <item row="6" column="0">
+            <widget class="QLabel" name="labelSongEnd">
+             <property name="text">
+              <string>At the end of a song</string>
+             </property>
+            </widget>
+           </item>
+           <item row="6" column="1" colspan="2">
+            <widget class="QCheckBox" name="checkBoxSongTab">
+             <property name="toolTip">
+              <string>When YARG has saved your score, the tab Song comes in front of the other tabs with the report of the song.</string>
+             </property>
+             <property name="text">
+              <string>Show the tab Song</string>
+             </property>
+            </widget>
+           </item>
+           <item row="7" column="0">
             <spacer name="verticalSpacerYarg">
              <property name="orientation">
               <enum>Qt::Vertical</enum>

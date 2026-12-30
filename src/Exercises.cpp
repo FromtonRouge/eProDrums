@@ -19,15 +19,21 @@
 // 
 // ============================================================ 
 #include "Exercises.h"
+#include "CommandPadsDlg.h"
+#include "ForceLearnDlg.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStatsWidget.h"
 #include "DrumKitMidiMap.h"
 #include "ExercisesWidget.h"
+#include "ExportVisit.h"
+#include "TechniqueSpeed.h"
 #include "LilypondDlg.h"
 #include "MidiEngine.h"
 #include "Pad.h"
 #include "ProposalBanner.h"
 #include "ScoreCache.h"
 #include "ScoreView.h"
+#include "SongScore.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -41,12 +47,16 @@
 #include <QtCore/QTimer>
 #include <QtPrintSupport/QPrintDialog>
 #include <QtPrintSupport/QPrinter>
+#include <QtGui/QShortcut>
 #include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -64,15 +74,31 @@ namespace
 	const char* const KEY_DIRECT("ExerciseAssistantDirect");
 	const char* const KEY_TRUST("ExerciseTrustScores");
 	const char* const KEY_DIR("ExerciseDir");
+	const char* const KEY_EXPORT_DIR("ExerciseExportDir");
 	const char* const KEY_LIST_FILE("ExerciseList/File");
 	const char* const KEY_LIST_MODIFIED("ExerciseList/Modified");
 	const char* const KEY_LIST_COPY("ExerciseList/Copy");		// Only for the tests
 	const char* const KEY_CACHE("ExerciseList/Cache");			// Only for the tests
 	const char* const KEY_STATISTICS("StatisticsFile");			// Only for the tests
+	const char* const KEY_FORCE("ExerciseCheckForce");
+	const char* const KEY_GHOSTS("ExerciseGhostLimit");
+	const char* const KEY_ACCENTS("ExerciseAccentPercent");
+	const char* const KEY_PRECISE("ExercisePreciseTime");
+	const char* const KEY_LADDER("ExerciseTempoLadder");
+	const char* const KEY_STATS_GEOMETRY("ExerciseStatisticsGeometry");
+	const int LADDER_STEP(5);			// bpm, slower after two attempts at the same tempo which are not right
+	const int LADDER_MAX_STUCK(2);
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
 	const char* const KEY_FOLDED("ExerciseDescriptionFolded");
-	const int COMMANDS_TIME(60000);		// ms, after the end of the exercise
-	const int COMMANDS_SILENCE(1500);	// ms, before the hit
+	const char* const KEY_COMMAND_PADS("ExerciseCommandPads");
+	const int COMMANDS_PERIOD(100);		// ms
+	const int NEXT_WAIT(600);			// ms, before the commands of an exercise chosen from the drum kit: the user does not play
+	const int MAX_WAIT(5000);			// ms, even if the user goes on playing
+	const int MIN_COMMAND_DELAY(100);	// ms, between two commands on the same pad
+	const int MIN_OTHER_DELAY(300);		// ms, after another pad: somebody who plays does not give commands
+	const int VIBRATION_RATIO(3);		// A hit so much softer than another one is a vibration or a rebound, if it is close. The other soft hits are commands
+	const int MAX_VELOCITY(127);
+	const int SOFT_COMMAND_DELAY(40);	// ms, the vibration of another pad can be received before its hit
 	const int MAX_HIT_DELAY(500);		// ms, an older hit is a session which is played again
 	const char* const KEY_LIST_DIR("ExerciseList/Dir");
 	const char* const KEY_LIST_RECENT("ExerciseList/Recent");
@@ -80,7 +106,10 @@ namespace
 	const size_t MAX_OLD_RESULTS(60);
 	const int MAX_RECENT(8);
 	const int COPY_DELAY(2000);			// ms
-	const int ASSISTANT_FOLDER(-1);		// Folder of the scores of the assistant
+	const char* const SONG_FOLDER = QT_TRANSLATE_NOOP("Exercises", "My Songs");
+	const char* const PATTERN_FOLDER = QT_TRANSLATE_NOOP("Exercises", "My Patterns");
+	const int ASSISTANT_FOLDER(-1);		// Folder of the scores of the assistant, in "My Scores"
+	const char* const ASSISTANT_NAME = QT_TRANSLATE_NOOP("Exercises", "Assistant");
 	const int NO_FOLDER(-2);			// The score is not added to the list
 	const int MAX_UNDO(100);
 	const int MAX_ERRORS(150);			// Sent to the assistant
@@ -89,6 +118,122 @@ namespace
 	const int MAX_REPEATS(99);
 	const int DEFAULT_TEMPO(90);
 	const int MAX_NAMES(5);				// Of the scores which are not drawn
+	const int MAX_FILE_NAME(120);
+	const size_t MAX_PLAYED_TAKES(40);	// For the analysis of the session
+
+	/// @return Name which can be the one of a file or of a folder, on any computer
+	QString toFileName(const QString& name)
+	{
+		static const QRegularExpression RESERVED("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$", QRegularExpression::CaseInsensitiveOption);
+		QString text = name;
+		text.replace(QRegularExpression("[\\\\/:*?\"<>|\\x00-\\x1f]"), "-");
+		text = text.simplified().left(MAX_FILE_NAME);
+		while (text.endsWith('.') || text.endsWith(' ')) {text.chop(1);}
+		return text.isEmpty() || RESERVED.match(text).hasMatch() ? "_"+text : text;
+	}
+
+	/// @return The notes of a score: without its title, its instructions and the marks of the missed notes
+	QString getMusic(const QString& source)
+	{
+		static const QRegularExpression TEXTS("^%+\\s*(?:title|instructions):.*$", QRegularExpression::MultilineOption);
+		return SongPassage::removeMarks(source).remove(TEXTS);
+	}
+
+	/// @return true if it is in these folders of "My Scores", from the first level
+	bool isIn(const ExerciseList::Node& node, const QStringList& folders)
+	{
+		const ExerciseList::Node* pFolder = node.pParent;
+		for (int i=int(folders.size())-1; i>=0; --i)
+		{
+			if (!pFolder || !pFolder->pParent || pFolder->name!=ExerciseList::toName(folders[i]))
+			{
+				return false;
+			}
+			pFolder = pFolder->pParent;
+		}
+		return pFolder && !pFolder->pParent && ExerciseList::isScore(node);
+	}
+
+	/// A file which can't be read gets another name: the next copy does not replace it
+	/// @return Its new path, empty if it still has its name
+	QString putAside(const QString& path)
+	{
+		const QFileInfo info(path);
+		for (int number=1; number<100; ++number)
+		{
+			const QString other = info.dir().filePath(QString("%1.unreadable%2.%3").arg(info.completeBaseName(), number>1 ? QString("-%1").arg(number) : QString(), info.suffix()));
+			if (!QFileInfo::exists(other))
+			{
+				return QFile::rename(path, other) ? other : QString();
+			}
+		}
+		return QString();
+	}
+
+	/// See Exercises::getExportName()
+	QString getFileName(const ExerciseList::Node& node)
+	{
+		QStringList names;
+		const ExerciseList::Node* pTop = &node; // Folder of the first level
+		for (; pTop->pParent && pTop->pParent->pParent; pTop = pTop->pParent)
+		{
+			names.prepend(pTop->name);
+		}
+		const bool bSong = !node.bFolder && names.size()>1 && ExerciseList::isScore(node) && pTop->name==Exercises::tr(SONG_FOLDER);
+		return toFileName(bSong ? names.join(" - ") : node.name);
+	}
+
+	/// @param[in,out] rUsed Paths which are already taken, in lower case: two exercises can have the same name
+	void addExported(const ExerciseList::Node& node, const QString& directory, const QString& suffix, std::set<QString>& rUsed, std::vector<Exercises::ExportedScore>& rFiles)
+	{
+		QString path = directory;
+		if (node.pParent) // The first level of a list is not a sub-folder
+		{
+			int number = 1;
+			do
+			{
+				path = QDir(directory).filePath(getFileName(node)+(number>1 ? QString(" (%1)").arg(number) : QString())+(node.bFolder ? QString() : "."+suffix));
+				++number;
+			}
+			while (rUsed.count(path.toLower())>0);
+			rUsed.insert(path.toLower());
+		}
+		if (!node.bFolder)
+		{
+			rFiles.push_back(Exercises::ExportedScore{node.id, path});
+			return;
+		}
+		for (const ExerciseList::Node::Ptr& pChild : node.children)
+		{
+			addExported(*pChild, path, suffix, rUsed, rFiles);
+		}
+	}
+
+	/// Text of a score that LilyPond can read alone, with its title and its instructions, which are not always in it
+	QString writeLilypond(const ExerciseList::Node& node, const QString& path)
+	{
+		const Score texts = node.getTexts();
+		if (texts.source.isEmpty())
+		{
+			return QObject::tr("it is not in this version of eProDrums");
+		}
+		Score written;
+		written.source = texts.source;
+		written.readTexts();
+		QString header;
+		if (!texts.title.isEmpty() && written.title!=texts.title)
+		{
+			header += "%% title: "+texts.title.simplified()+"\n";
+		}
+		if (!texts.instructions.isEmpty() && written.instructions!=texts.instructions.simplified())
+		{
+			header += "%% instructions: "+texts.instructions.simplified()+"\n";
+		}
+		const QByteArray data = (header+Lilypond::getDocument(texts.source, texts.title, texts.instructions)).toUtf8();
+		QDir().mkpath(QFileInfo(path).path());
+		QSaveFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(data)==data.size() && file.commit() ? QString() : file.errorString();
+	}
 	const int MAX_DURATION(30);			// Minutes
 	const int PEDAL_TIMES[] = {-100, -50, -25, 0, 25, 50, 100}; // ms around a hit
 
@@ -96,6 +241,25 @@ namespace
 
 	/// @return From 1
 	double getBeat(const Score::Measure& measure, double moment) {return (moment-measure.begin)*measure.beatUnit+1;}
+
+	/// Unit of the beats of a score, read in its LilyPond source: the 8 of 6/8.
+	/// @return 4 without any time signature, 0 if the score has several units
+	int getBeatUnit(const QString& source)
+	{
+		static const QRegularExpression TIME("\\\\time\\s+\\d+/(\\d+)");
+		int unit = 0;
+		QRegularExpressionMatchIterator it = TIME.globalMatch(source);
+		while (it.hasNext())
+		{
+			const int found = it.next().captured(1).toInt();
+			if (unit!=0 && found!=unit)
+			{
+				return 0;
+			}
+			unit = found;
+		}
+		return unit>0 ? unit : 4;
+	}
 
 	/// @return Measure of a hit from 1, it goes on with the repetitions of the exercise
 	double getMeasurePosition(const ExerciseTake& take, int time)
@@ -254,6 +418,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_pParent(pParent),
 	_bListModified(false),
 	_bCopyNeeded(false),
+	_bScoresFileKept(false),
 	_descriptionSession(1),
 	_revision(0),
 	_lastRevision(0),
@@ -265,13 +430,25 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bDialog(false),
 	_bPlaying(false),
 	_pEngine(pEngine),
+	_pMetronome(pMetronome),
 	_bReportClosed(false),
+	_bRecordBetter(true),
 	_bTabVisible(false),
-	_bReady(false)
+	_bReady(false),
+	_bLadder(false),
+	_bLadderRunning(false),
+	_ladderStuck(0),
+	_ladderStep{ExerciseList::ROOT, 0, 0, 0, -1},
+	_bCommands(false),
+	_bCommandsSuspended(false),
+	_commandsWait(0),
+	_lastPad(Pad::UNKNOWN),
+	_lastVelocity(0),
+	_softCommand(COMMAND_COUNT)
 {
 	_player.setPatternFunction(_environment.getPattern);
 	openStatistics();
-	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond})
+	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond, &_requestLilypond})
 	{
 		pLilypond->setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
 	}
@@ -282,6 +459,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_undoStack.setUndoLimit(MAX_UNDO);
 	connect(&_undoStack, &QUndoStack::indexChanged, this, &Exercises::updateUndo);
 	restoreList();
+	computeSpeeds(); // After the list: the time signature of a score is read there
 	updateList();
 	setListModified(_bListModified);
 	updateUndo();
@@ -307,6 +485,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalOpen, this, [this]() {openDialog(_pWidget->getSelectedFolder());});
 	connect(_pWidget, &ExercisesWidget::signalAddFiles, this, &Exercises::openDialog);
 	connect(_pWidget, &ExercisesWidget::signalFilesDropped, this, &Exercises::open);
+	connect(_pWidget, &ExercisesWidget::signalDropped, this, [this](const QStringList& paths) {open(paths);});
 	connect(_pWidget, &ExercisesWidget::signalAddFolder, this, [this, TITLE](int folder)
 	{
 		_pWidget->clearFilter(); // The new folder must be visible
@@ -328,6 +507,12 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalMarkDone, this, [this, TITLE](const std::vector<int>& ids, bool bDone) {showError(TITLE, setDone(ids, bDone));});
 	connect(_pWidget, &ExercisesWidget::signalReset, this, &Exercises::resetDialog);
+	connect(_pWidget, &ExercisesWidget::signalObjective, this, [this](const std::vector<int>& ids)
+	{
+		Objective::Item item;
+		const QString& error = createObjective(ids, item);
+		showError(tr("Objective"), error.isEmpty() ? addObjective(item) : error);
+	});
 	connect(_pWidget, &ExercisesWidget::signalUndo, this, [this, TITLE]() {showError(TITLE, _undoStack.canUndo() ? undo() : QString());});
 	connect(_pWidget, &ExercisesWidget::signalRedo, this, [this, TITLE]() {showError(TITLE, _undoStack.canRedo() ? redo() : QString());});
 	connect(_pWidget, &ExercisesWidget::signalNext, this, [this]() {goTo(getNext());});
@@ -346,6 +531,9 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		}
 	});
 	connect(_pWidget, &ExercisesWidget::signalCancelDrawing, this, &Exercises::cancelDrawing);
+	connect(_pWidget, &ExercisesWidget::signalExport, this, [this](const std::vector<int>& ids, bool bPdf) {exportDialog(ids, bPdf ? PDF_FORMAT : LILYPOND_FORMAT);});
+	connect(_pWidget, &ExercisesWidget::signalPlayInYarg, this, &Exercises::signalPlayInYarg);
+	_pWidget->canPlayInYarg = [this](const std::vector<int>& ids) {return !getListedExercises(ids).empty();};
 	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this, TITLE]()
 	{
 		if (isReplacementAccepted())
@@ -366,8 +554,15 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		}
 	});
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
+	connect(_pWidget, &ExercisesWidget::signalStatistics, this, [this]() {showStatistics(true);});
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
+	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
+	_timerLadder.setSingleShot(true);
+	connect(&_timerLadder, &QTimer::timeout, this, &Exercises::playLadderStep);
+	_bLadder = _environment.pSettings->value(KEY_LADDER, false).toBool();
+	_pWidget->setTempoLadder(_bLadder);
+	connect(_pWidget, &ExercisesWidget::signalTempoLadder, this, &Exercises::setTempoLadder);
 	connect(_pWidget, &ExercisesWidget::signalFindSettings, this, &Exercises::findHiHat);
 	connect(_pBanner, &ProposalBanner::signalAnswered, this, &Exercises::answerProposal);
 	connect(_pView, &ScoreView::signalAdd, this, [this, TITLE]() {showError(TITLE, addTemporary());});
@@ -383,50 +578,160 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		{
 			action();
 		}
+	});	connect(_pView, &ScoreView::signalOtherButton, this, [this]()
+	{
+		const std::function<void()> action = _otherAction;
+		if (action)
+		{
+			action();
+		}
 	});
 	connect(_pView, &ScoreView::signalCancel, this, &Exercises::cancelScore);
 	connect(_pView, &ScoreView::signalSelectionChanged, this, &Exercises::updateSelection);
 	connect(_pView, &ScoreView::signalFullScreenChanged, this, [this]()
 	{
 		updateReport(false);
-		setDrumCommands(_timerCommands.isActive() || (_pView->isFullScreen() && _player.getState()==ExercisePlayer::READY));
+		setDrumCommands(_bCommands || (_pView->isFullScreen() && _player.getState()==ExercisePlayer::READY), NEXT_WAIT);
 	});
 	const bool bColors = _environment.pSettings->value(KEY_COLORS, true).toBool();
 	_pWidget->setLiveColors(bColors);
 	_pView->setLiveColors(bColors);
 	connect(&_player, &ExercisePlayer::signalStateChanged, this, &Exercises::onStateChanged);
 
+	// In the main window and on the full screen: the shortcut follows the score
+	QShortcut* pPlay = new QShortcut(QKeySequence(Qt::Key_Space), _pView);
+	pPlay->setAutoRepeat(false);
+	connect(pPlay, &QShortcut::activated, _pWidget, &ExercisesWidget::togglePlay);
+
 	// Report, and pads used as buttons
 	ExerciseReportView* pReport = _pView->getReportView();
 	connect(pReport, &ExerciseReportView::signalWork, this, &Exercises::work);
 	connect(pReport, &ExerciseReportView::signalAgain, this, &Exercises::playAgain);
+	connect(pReport, &ExerciseReportView::signalFaster, this, &Exercises::playFaster);
 	connect(pReport, &ExerciseReportView::signalNext, this, [this]() {goTo(getNext());});
-	connect(pReport, &ExerciseReportView::signalClosed, this, [this]()
+	connect(pReport, &ExerciseReportView::signalPrevious, this, [this]() {goTo(getPrevious());});
+	connect(pReport, &ExerciseReportView::signalClosed, this, [this]() {closeReport(true);});
+	const QStringList& names = _environment.pSettings->value(KEY_COMMAND_PADS).toStringList();
+	for (int i=0; i<COMMAND_COUNT; ++i)
 	{
-		_bReportClosed = true;
-		_pView->setReportVisible(false);
-		setDrumCommands(false);
-	});
-	_timerCommands.setSingleShot(true);
-	_timerCommands.setInterval(COMMANDS_TIME);
-	connect(&_timerCommands, &QTimer::timeout, this, [this]() {setDrumCommands(false);});
+		_commandPads[i] = getDefaultPad(DrumCommand(i));
+	}
+	for (int i=0; i<std::min(int(names.size()), int(COMMAND_COUNT)); ++i)
+	{
+		for (const int padType : getCommandPads())
+		{
+			if (getCommandPadName(padType)==names[i])
+			{
+				setPad(DrumCommand(i), padType);
+			}
+		}
+	}
+	_timerCommands.setInterval(COMMANDS_PERIOD);
+	connect(&_timerCommands, &QTimer::timeout, this, &Exercises::updateCommands);
+	_timerSoftCommand.setSingleShot(true);
+	_timerSoftCommand.setInterval(SOFT_COMMAND_DELAY);
+	connect(&_timerSoftCommand, &QTimer::timeout, this, [this]() {useCommand(_softCommand);});
 	connect(pEngine, &MidiEngine::signalMidiOut, this, &Exercises::onDrumHit);
+	const ScoreMatcher::ForceCheck defaultCheck;
+	ScoreMatcher::ForceCheck check;
+	check.bChecked = _environment.pSettings->value(KEY_FORCE, defaultCheck.bChecked).toBool();
+	check.ghostLimit = _environment.pSettings->value(KEY_GHOSTS, defaultCheck.ghostLimit).toInt();
+	check.accentPercent = _environment.pSettings->value(KEY_ACCENTS, defaultCheck.accentPercent).toInt();
+	_pWidget->setForceCheck(check);
+	_player.setForceCheck(_pWidget->getForceCheck());
+	connect(_pWidget, &ExercisesWidget::signalForceCheck, this, &Exercises::onForceCheck);
+	connect(_pWidget, &ExercisesWidget::signalLearnForce, this, &Exercises::learnForce);
+	_pWidget->setPreciseTime(_environment.pSettings->value(KEY_PRECISE, false).toBool());
+	_player.setPreciseTime(_pWidget->isPreciseTime());
+	connect(_pWidget, &ExercisesWidget::signalPreciseTime, this, [this](bool state)
+	{
+		_environment.pSettings->setValue(KEY_PRECISE, state);
+		_bRecordBetter = false; // As in onForceCheck()
+		_player.setPreciseTime(state);
+		_bRecordBetter = true;
+	});
+	updateKit();
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
+	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
 	{
 		_environment.pSettings->setValue(KEY_COMMANDS, state);
-		if (!state)
-		{
-			setDrumCommands(false);
-		}
+		setDrumCommands(state && !_player.isPlaying() && (_pView->isReportVisible() || _pView->isFullScreen()));
 	});
 
 	addTools();
 }
 
+void Exercises::onForceCheck()
+{
+	const ScoreMatcher::ForceCheck check = _pWidget->getForceCheck();
+	_environment.pSettings->setValue(KEY_FORCE, check.bChecked);
+	_environment.pSettings->setValue(KEY_GHOSTS, check.ghostLimit);
+	_environment.pSettings->setValue(KEY_ACCENTS, check.accentPercent);
+	_bRecordBetter = false; // An exercise does not become done with a change of these settings
+	_player.setForceCheck(check);
+	_bRecordBetter = true;
+}
+
+/**
+ * Finds the settings of the accents and of the ghost notes from what the user plays.
+ */
+void Exercises::learnForce()
+{
+	if (!_player.isEngineRunning())
+	{
+		QMessageBox::information(_pWidget, tr("Learn the accents and the ghost notes"), tr("eProDrums does not receive your drum kit: click on Start first."));
+		return;
+	}
+	const bool bCommands = _bCommands;
+	setDrumCommands(false); // The hits of the user are for the assistant
+	ScoreMatcher::ForceCheck check = _pWidget->getForceCheck();
+	bool bAccepted = false;
+	{
+		ForceLearnDlg dialog(_pMetronome, check, _pWidget);
+		connect(_pEngine, &MidiEngine::signalMidiOut, &dialog, &ForceLearnDlg::onHit);
+		connect(_pEngine, &MidiEngine::signalHitIgnored, &dialog, &ForceLearnDlg::onHit);
+		connect(_pEngine, &MidiEngine::signalBeat, &dialog, &ForceLearnDlg::onBeat);
+		bAccepted = dialog.exec()==QDialog::Accepted;
+		check = dialog.getResult().check;
+	}
+	if (bAccepted)
+	{
+		_pWidget->setForceCheck(check);
+	}
+	if (bCommands)
+	{
+		setDrumCommands(true);
+	}
+}
+
+void Exercises::updateKit()
+{
+	const DrumKitMidiMap& kit = _environment.getKit();
+	_bRecordBetter = false; // As in onForceCheck()
+	const bool bNoPedal = _player.isNoHiHatPedal();
+	const bool bNoControl = _player.isNoHiHatControl();
+	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl());
+	_bRecordBetter = true;
+	if (bNoPedal!=_player.isNoHiHatPedal() || bNoControl!=_player.isNoHiHatControl())
+	{
+		updateResults(); // Other exercises are out of reach
+	}
+	updateNeighbors();
+}
+
+bool Exercises::isOutOfReach(const ExerciseList::Node& node) const
+{
+	return ExerciseList::isOutOfReach(node, _player.isNoHiHatPedal(), _player.isNoHiHatControl());
+}
+
 Exercises::~Exercises()
 {
 	saveCopy();
+	if (_pStatsWindow && _pStatsWindow->isVisible())
+	{
+		_environment.pSettings->setValue(KEY_STATS_GEOMETRY, _pStatsWindow->saveGeometry());
+	}
 	_pEngine->disconnect(this);
 	_player.disconnect(this);
 	_player.disconnect(_pWidget);
@@ -490,7 +795,7 @@ void Exercises::setListModified(bool state)
 
 Exercises::ListState Exercises::getListState() const
 {
-	return ListState{_list.getShape(), _list.description, _pTemporary ? int(ExerciseList::ROOT) : _current, _revision};
+	return ListState{_list.getShape(), _list.getScoresShape(), _list.description, _pTemporary ? int(ExerciseList::ROOT) : _current, _revision};
 }
 
 /**
@@ -499,14 +804,17 @@ Exercises::ListState Exercises::getListState() const
  */
 void Exercises::push(const QString& text, const ListState& before, int descriptionSession)
 {
-	_revision = ++_lastRevision;
+	// A change of "My Scores" is not to save in the file of the pack
+	const bool bPack = !(before.shape==_list.getShape()) || before.description!=_list.description;
+	_revision = bPack ? ++_lastRevision : _revision;
 	_undoStack.push(new ListCommand(this, text, before, getListState(), descriptionSession));
 	showModified();
 }
 
 void Exercises::applyListState(const ListState& state)
 {
-	_list.setShape(state.shape, _removed);
+	const bool bScores = !(state.scores==_list.getScoresShape());
+	_list.setShape(state.shape, state.scores, _removed);
 	_list.description = state.description;
 	_revision = state.revision;
 	if (!getNode())
@@ -515,6 +823,7 @@ void Exercises::applyListState(const ListState& state)
 	}
 	showModified();
 	updateList();
+	_pWidget->showScores(bScores); // The user sees what has changed
 	if (_current==ExerciseList::ROOT && state.current!=ExerciseList::ROOT && _list.find(state.current))
 	{
 		select(state.current);
@@ -580,8 +889,28 @@ QString Exercises::getCopyPath() const
 	return path.isEmpty() ? QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath(QString("last.")+ExerciseList::SUFFIX) : path; // See restoreList()
 }
 
+/// File of "My Scores", beside the copy of the pack
+QString Exercises::getScoresPath() const
+{
+	return QFileInfo(getCopyPath()).dir().filePath(QString("my-scores.")+ExerciseList::SUFFIX);
+}
+
+/// The content of an exercise has changed, without an undo
+void Exercises::setModified(const ExerciseList::Node& node)
+{
+	if (ExerciseList::isScore(node))
+	{
+		_bCopyNeeded = true;
+		_timerCopy.start();
+	}
+	else
+	{
+		setListModified();
+	}
+}
+
 /**
- * The list is written in the folder of eProDrums: nothing is lost if the user forgets to save it.
+ * The pack is written in the folder of eProDrums: nothing is lost if the user forgets to save it. "My Scores" is beside it, it has no other file.
  */
 void Exercises::saveCopy()
 {
@@ -598,15 +927,50 @@ void Exercises::saveCopy()
 		std::cout << "The exercise pack can't be written in " << path.toStdString() << ": " << error.toStdString() << std::endl;
 		return;
 	}
+	const QString& scoresError = _bScoresFileKept ? QString() : _list.writeScores(getScoresPath());
+	if (!scoresError.isEmpty())
+	{
+		std::cout << "\"My Scores\" can't be written in " << getScoresPath().toStdString() << ": " << scoresError.toStdString() << std::endl;
+		return;
+	}
 	_bCopyNeeded = false;
 	_environment.pSettings->setValue(KEY_LIST_FILE, _listPath);
 	_environment.pSettings->setValue(KEY_LIST_MODIFIED, _bListModified);
 }
 
 /**
- * List of the last time. The file is read if it has all the changes: it can come from another computer meanwhile.
+ * Pack and "My Scores" of the last time.
  */
 void Exercises::restoreList()
+{
+	restorePack();
+	const QString path = getScoresPath();
+	if (QFileInfo(path).exists())
+	{
+		const QString& error = _list.readScores(path);
+		if (!error.isEmpty())
+		{
+			// Damaged, or written by a newer version: the empty list of this time must not replace it
+			const QString& kept = putAside(path);
+			_bScoresFileKept = kept.isEmpty();
+			std::cout << "\"My Scores\" can't be read in " << path.toStdString() << ": " << error.toStdString() << ". This file is kept"
+				<< (kept.isEmpty() ? std::string(", the scores of this time are not written") : " as "+kept.toStdString()) << std::endl;
+		}
+		return;
+	}
+
+	// First time with "My Scores": what eProDrums has added to the pack goes there, and the pack is as it was before
+	if (_list.moveToScores({tr(SONG_FOLDER), tr(PATTERN_FOLDER), tr(ASSISTANT_NAME)}))
+	{
+		ExerciseList provided;
+		_bListModified = !_listPath.isEmpty() || !provided.readProvidedList(_list.title).isEmpty() || !_list.isSamePack(provided);
+	}
+}
+
+/**
+ * The file is read if it has all the changes: it can come from another computer meanwhile.
+ */
+void Exercises::restorePack()
 {
 	if (_environment.pSettings->contains(KEY_LIST_MODIFIED))
 	{
@@ -709,6 +1073,7 @@ QString Exercises::select(int id, const Callback& callback)
 	}
 	cancelSelection(tr("Another exercise was selected."), true);
 
+	stopLadder();
 	_bReportClosed = false;
 	_bReady = false;
 	setDrumCommands(false);
@@ -757,15 +1122,17 @@ void Exercises::removeCurrent(const QString& reason)
 	_pView->setAddVisible(false);
 	_pWidget->showSourceChanged(QString());
 	cancelSelection(reason);
+	updateStatistics();
 }
 
 /// In the place of the score
-void Exercises::setMessage(const QString& text, const QString& button, const std::function<void()>& action)
+void Exercises::setMessage(const QString& text, const QString& button, const std::function<void()>& action, const QString& otherButton, const std::function<void()>& otherAction)
 {
 	_message = text;
 	_messageAction = action;
+	_otherAction = otherAction;
 	_pView->showProgress(QString());
-	_pView->setMessage(text, button);
+	_pView->setMessage(text, button, otherButton);
 }
 
 void Exercises::showProgress(const QString& name)
@@ -780,7 +1147,9 @@ void Exercises::finishSelection(const QString& error)
 	if (error.isEmpty())
 	{
 		setMessage(QString());
+		showLadderTempo();
 	}
+	updateStatistics();
 	Callback callback;
 	callback.swap(_selectionCallback);
 	if (callback)
@@ -888,7 +1257,7 @@ void Exercises::onDrawn(const Score& score, const QString& error)
 {
 	if (!error.isEmpty())
 	{
-		setMessage(tr("LilyPond can't draw this score:\n\n%1").arg(error), tr("Try Again"), [this]()
+		const auto tryAgain = [this]()
 		{
 			if (isSourceChanged()) // The user has corrected the file
 			{
@@ -897,6 +1266,16 @@ void Exercises::onDrawn(const Score& score, const QString& error)
 			else
 			{
 				drawCurrent();
+			}
+		};
+		const QString& program = _lilypond.getProgram();
+		const bool bOld = !program.isEmpty() && LilypondDlg::isOld(program);
+		const QString name = "LilyPond "+(bOld ? Lilypond::getVersion(program) : QString());
+		setMessage(tr("%1 can't draw this score:\n\n%2").arg(name.trimmed(), error), tr("Try Again"), tryAgain, bOld ? tr("Use Another LilyPond...") : QString(), [this, tryAgain]()
+		{
+			if (changeLilypond())
+			{
+				tryAgain();
 			}
 		});
 		finishSelection(_message);
@@ -909,7 +1288,7 @@ void Exercises::onDrawn(const Score& score, const QString& error)
 
 bool Exercises::isDrawnInBackground(int id) const
 {
-	return _folderLilypond.isRunning() && !_bSkipped && _drawingIndex<_drawings.size() && _drawings[_drawingIndex].id==id;
+	return _folderLilypond.isRunning() && !_bSkipped && _drawingIndex<_drawings.size() && _drawings[_drawingIndex].id==id && _drawings[_drawingIndex].pdfPath.isEmpty();
 }
 
 bool Exercises::isCurrentDrawn() const
@@ -983,7 +1362,13 @@ QString Exercises::add(ExerciseList::Node::Ptr pNode, int folder, int position)
 	const int id = pNode->id;
 	const QString text = tr("Add \"%1\"").arg(pNode->name);
 	const ListState before = getListState();
-	const QString& error = _list.add(std::move(pNode), folder==ASSISTANT_FOLDER ? getAssistantFolder() : folder, position);
+	int target = folder==ASSISTANT_FOLDER ? getAssistantFolder() : folder==DROPPED ? getFolder(tr("Dropped scores"), ExerciseList::SCORES) : folder;
+	if (!isFolder(target))
+	{
+		target = ExerciseList::SCORES; // Removed while LilyPond was drawing: the pack does not receive it
+		position = ExerciseList::END;
+	}
+	const QString& error = _list.add(std::move(pNode), target, position);
 	if (!error.isEmpty())
 	{
 		return error;
@@ -997,7 +1382,7 @@ QString Exercises::addTemporary()
 {
 	if (!isTemporary() || _player.isPlaying())
 	{
-		return _player.isPlaying() ? tr("Another exercise is being played.") : tr("This exercise is already in the pack.");
+		return _player.isPlaying() ? tr("Another exercise is being played.") : tr("This exercise is already in your scores.");
 	}
 	ExerciseList::Node::Ptr pNode = std::move(_pTemporary);
 	_current = ExerciseList::ROOT;
@@ -1041,29 +1426,127 @@ QString Exercises::addFolder(const QString& name, int folder, int position, int*
 }
 
 /// They are not mixed with the exercises of the user
-int Exercises::getAssistantFolder()
+int Exercises::getAssistantFolder() {return getFolder(tr(ASSISTANT_NAME), ExerciseList::SCORES);}
+
+/// Without an undo: there is only one with the exercise
+int Exercises::getFolder(const QString& name, int parent)
 {
-	const QString NAME = tr("Assistant");
-	int id = ExerciseList::ROOT;
-	for (const ExerciseList::Node::Ptr& pNode : _list.getRoot().children)
+	ExerciseList::Node::Ptr pFolder(new ExerciseList::Node);
+	pFolder->bFolder = true;
+	pFolder->name = name;
+	const int newId = pFolder->id;
+	const ExerciseList::Node* pParent = _list.find(parent);
+	for (const ExerciseList::Node::Ptr& pNode : pParent->children)
 	{
-		id = pNode->bFolder && pNode->name==NAME ? pNode->id : id;
+		if (pNode->bFolder && pNode->name==ExerciseList::toName(name))
+		{
+			return pNode->id;
+		}
 	}
-	if (id==ExerciseList::ROOT)
+	return _list.add(std::move(pFolder), parent).isEmpty() ? newId : parent;
+}
+
+QString Exercises::addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds)
+{
+	return addWritten(bars.isEmpty() ? QStringList({tr(SONG_FOLDER), song}) : QStringList({tr(SONG_FOLDER), song, bars}), exercises, callback, pIds);
+}
+
+QString Exercises::addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
+{
+	return addWritten({tr(PATTERN_FOLDER), name}, exercises, callback, pIds, bSelect);
+}
+
+const ExerciseList::Node* Exercises::find(const QString& key) const
+{
+	const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
+	const auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pNode) {return pNode->getKey()==key;});
+	return it!=nodes.end() ? *it : nullptr;
+}
+
+QString Exercises::addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
+{
+	if (_player.isPlaying())
 	{
-		ExerciseList::Node::Ptr pFolder(new ExerciseList::Node);
-		pFolder->bFolder = true;
-		pFolder->name = NAME;
-		id = pFolder->id;
-		_list.add(std::move(pFolder)); // Only one undo with the exercise
+		return tr("Another exercise is being played.");
 	}
-	return id;
+	const ListState before = getListState();
+	std::vector<int> ids;
+	bool bAdded = false;
+	QString error;
+	for (const SongPassage::Exercise& exercise : exercises)
+	{
+		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+		pNode->name = exercise.name;
+		pNode->repeatCount = exercise.repeatCount;
+		pNode->score.source = exercise.text;
+		pNode->score.readTexts();
+		const QString key = pNode->getKey();
+		const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
+		auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pOther) {return pOther->getKey()==key;});
+		if (it==nodes.end())
+		{
+			// The same notes at the same place, with other words under the title: it is not added twice
+			const QString name = ExerciseList::toName(exercise.name);
+			const QString music = getMusic(exercise.text);
+			it = std::find_if(nodes.begin(), nodes.end(), [&](const ExerciseList::Node* pOther) {return pOther->name==name && isIn(*pOther, folders) && getMusic(pOther->score.source)==music;});
+		}
+		if (it!=nodes.end())
+		{
+			ids.push_back((*it)->id);
+			if ((*it)->take.isEmpty() && (*it)->score.source!=exercise.text)
+			{
+				(*it)->score = pNode->score; // Not the same missed notes as the last time
+				setModified(**it);
+			}
+			continue;
+		}
+		ids.push_back(pNode->id);
+		int folder = ExerciseList::SCORES;
+		for (const QString& name : folders)
+		{
+			folder = getFolder(name, folder);
+		}
+		error = _list.add(std::move(pNode), folder);
+		if (!error.isEmpty())
+		{
+			break;
+		}
+		bAdded = true;
+	}
+	const ExerciseList::Node* pFirst = ids.empty() ? nullptr : _list.find(ids[0]);
+	for (ExerciseList::Node* pParent=pFirst ? pFirst->pParent : nullptr; pParent; pParent=pParent->pParent)
+	{
+		pParent->bExpanded = true; // The user must see them
+	}
+	if (bAdded)
+	{
+		push(tr("Practice \"%1\"").arg(folders.value(1)), before);
+	}
+	updateList();
+	if (pIds)
+	{
+		*pIds = ids;
+	}
+	return !error.isEmpty() ? error : !pFirst ? tr("There is no exercise.") : bSelect ? select(ids[0], callback) : QString();
+}
+
+/// The exercises of the songs have the same names
+QString Exercises::getStatisticsName(const ExerciseList::Node& node) const
+{
+	QStringList names(node.name);
+	const ExerciseList::Node* pTop = &node;
+	while (pTop->pParent && pTop->pParent->pParent) // Until the first level
+	{
+		pTop = pTop->pParent;
+		names.prepend(pTop->name);
+	}
+	return pTop!=&node && (pTop->name==tr(SONG_FOLDER) || pTop->name==tr(PATTERN_FOLDER)) ? names.mid(1).join(", ") : node.name;
 }
 
 QString Exercises::rename(int id, const QString& name)
 {
 	ExerciseList::Node* pNode = _list.find(id);
-	if (!pNode || id==ExerciseList::ROOT)
+	if (!pNode || !pNode->pParent)
 	{
 		return tr("This exercise or folder does not exist.");
 	}
@@ -1105,7 +1588,8 @@ QString Exercises::remove(const std::vector<int>& ids)
 	}
 	for (int id : ids)
 	{
-		if (id==ExerciseList::ROOT || !_list.find(id))
+		const ExerciseList::Node* pNode = _list.find(id);
+		if (!pNode || !pNode->pParent)
 		{
 			return tr("This exercise or folder does not exist.");
 		}
@@ -1128,9 +1612,11 @@ QString Exercises::remove(const std::vector<int>& ids)
 void Exercises::removeDialog(const std::vector<int>& ids)
 {
 	const std::vector<ExerciseList::Node*> nodes = getExercises(ids);
+	const bool bScores = !nodes.empty() && ExerciseList::isScore(*nodes.front());
+	const QString TITLE = bScores ? tr("Remove from My Scores") : tr("Remove from the Pack");
 	if (nodes.size()>1)
 	{
-		QMessageBox box(QMessageBox::Question, tr("Remove from the Pack"), tr("Remove %1 exercises from the pack?").arg(nodes.size())+"\n\n"+tr("Ctrl+Z restores them. The files of the scores are not deleted."),
+		QMessageBox box(QMessageBox::Question, TITLE, (bScores ? tr("Remove %1 scores from My Scores?") : tr("Remove %1 exercises from the pack?")).arg(nodes.size())+"\n\n"+tr("Ctrl+Z restores them. The files of the scores are not deleted."),
 				QMessageBox::Cancel, _pParent);
 		box.setTextFormat(Qt::PlainText);
 		QPushButton* pButtonRemove = box.addButton(tr("Remove"), QMessageBox::AcceptRole);
@@ -1141,7 +1627,7 @@ void Exercises::removeDialog(const std::vector<int>& ids)
 			return;
 		}
 	}
-	showError(tr("Remove from the Pack"), remove(ids));
+	showError(TITLE, remove(ids));
 }
 
 /// @param ids Exercises, and folders with everything in them
@@ -1245,7 +1731,7 @@ QString Exercises::setDone(const std::vector<int>& ids, bool bDone)
 
 QString Exercises::resetResults(const std::vector<int>& ids)
 {
-	const Attempts attempts = getAttempts();
+	const Attempts attempts = getRecordedAttempts(); // Also the bars played alone: the statistics begin again
 	Statistics::Marks marks;
 	for (const ExerciseList::Node* pNode : getExercises(ids))
 	{
@@ -1315,9 +1801,14 @@ QString Exercises::newList()
 		_pTemporary.reset();
 	}
 	keepResults(_list.getRoot());
-	_list = ExerciseList();
+	ExerciseList empty;
+	_list.takePack(empty);
 	_listPath.clear();
-	removeCurrent(tr("Another exercise pack is open."));
+	const ExerciseList::Node* pCurrent = _list.find(_current);
+	if (!pCurrent || pCurrent->bFolder) // An exercise of "My Scores" stays
+	{
+		removeCurrent(tr("Another exercise pack is open."));
+	}
 	clearUndo();
 	_pWidget->clearFilter();
 	setListModified(false);
@@ -1332,7 +1823,7 @@ QString Exercises::openProvidedList(const QString& title)
 	error = error.isEmpty() ? newList() : error;
 	if (error.isEmpty())
 	{
-		_list = std::move(list);
+		_list.takePack(list);
 		setListModified(false);
 		updateList();
 	}
@@ -1350,7 +1841,7 @@ QString Exercises::openList(const QString& path)
 	if (error.isEmpty())
 	{
 		newList();
-		_list = std::move(list);
+		_list.takePack(list);
 		_listPath = QFileInfo(path).absoluteFilePath();
 		addRecentList(_listPath);
 		setListModified(false);
@@ -1468,6 +1959,10 @@ void Exercises::cancelDrawing()
 	_folderLilypond.cancel();
 	_pWidget->hideDrawing();
 	updateDrawn();
+	if (_pExport)
+	{
+		finishExport(true);
+	}
 	if (bCurrent) // The user looks at this one
 	{
 		drawCurrent();
@@ -1486,7 +1981,8 @@ void Exercises::drawNext()
 	for (; _drawingIndex<_drawings.size(); ++_drawingIndex)
 	{
 		const Drawing drawing = _drawings[_drawingIndex];
-		if (ScoreCache::contains(drawing.texts) || (drawing.bOpened && (drawing.id==_drawnId || !findNode(drawing.id))))
+		const bool bDocument = !drawing.pdfPath.isEmpty();
+		if (!bDocument && (ScoreCache::contains(drawing.texts) || (drawing.bOpened && (drawing.id==_drawnId || !findNode(drawing.id)))))
 		{
 			continue;
 		}
@@ -1499,6 +1995,25 @@ void Exercises::drawNext()
 		if (_player.isPlaying())
 		{
 			_pWidget->showDrawing(tr("The other scores are drawn when you have finished to play."), int(_drawingIndex), count); // See onStateChanged()
+			return;
+		}
+		if (bDocument)
+		{
+			_pWidget->showDrawing(tr("LilyPond writes the PDF documents..."), int(_drawingIndex), count);
+			_folderLilypond.writePdf(drawing.texts.source, drawing.texts.title, drawing.texts.instructions, drawing.includeDir, drawing.pdfPath, [this, name=drawing.name](const QString& error)
+			{
+				if (_drawings.empty() || !_pExport)
+				{
+					return; // Cancelled
+				}
+				++_drawingIndex;
+				_pExport->written += error.isEmpty() ? 1 : 0;
+				if (!error.isEmpty())
+				{
+					_pExport->errors << QString("%1: %2").arg(name, error.section('\n', 0, 0));
+				}
+				QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
+			});
 			return;
 		}
 		_pWidget->showDrawing(tr("LilyPond draws the scores..."), int(_drawingIndex), count);
@@ -1531,37 +2046,71 @@ void Exercises::drawNext()
 		return;
 	}
 
-	const int right = int(std::count_if(_drawings.begin(), _drawings.end(), [](const Drawing& drawing) {return ScoreCache::contains(drawing.texts);}));
-	QString text = tr("Scores ready: %1.").arg(right);
+	const int right = int(std::count_if(_drawings.begin(), _drawings.end(), [](const Drawing& drawing) {return drawing.pdfPath.isEmpty() && ScoreCache::contains(drawing.texts);}));
+	const bool bOnlyDocuments = std::all_of(_drawings.begin(), _drawings.end(), [](const Drawing& drawing) {return !drawing.pdfPath.isEmpty();});
+	QStringList texts;
+	if (!bOnlyDocuments)
+	{
+		texts << tr("Scores ready: %1.").arg(right);
+	}
+	if (_pExport)
+	{
+		texts << tr("PDF documents written: %1.").arg(_pExport->written);
+	}
 	if (!_notDrawn.isEmpty())
 	{
-		text += " "+tr("Not drawn, open them to see why: %1").arg(_notDrawn.mid(0, MAX_NAMES).join(", ")+(_notDrawn.size()>MAX_NAMES ? "..." : ""));
+		texts << tr("Not drawn, open them to see why: %1").arg(_notDrawn.mid(0, MAX_NAMES).join(", ")+(_notDrawn.size()>MAX_NAMES ? "..." : ""));
 	}
+	const bool bRight = _notDrawn.isEmpty() && (!_pExport || _pExport->errors.isEmpty());
 	_drawings.clear();
 	updateDrawn();
-	_pWidget->showDrawingResult(text, _notDrawn.isEmpty());
+	_pWidget->showDrawingResult(texts.join(" "), bRight);
+	if (_pExport)
+	{
+		for (const QString& name : _notDrawn)
+		{
+			_pExport->errors << tr("%1: LilyPond has not drawn it, open it to see why").arg(name);
+		}
+		finishExport(false);
+	}
+}
+
+/// End of the PDF documents of exportScores()
+void Exercises::finishExport(bool bCancelled)
+{
+	const std::unique_ptr<Export> pExport = std::move(_pExport);
+	const QString& error = bCancelled ? Lilypond::getCancelText() : pExport->errors.join("\n");
+	_lastExport = QJsonObject{{"written", pExport->written}};
+	if (!error.isEmpty())
+	{
+		_lastExport["not_written"] = error;
+	}
+	pExport->callback(error, pExport->written);
 }
 
 bool Exercises::findLilypond()
 {
-	if (!_lilypond.getProgram().isEmpty())
-	{
-		return true;
-	}
+	return !_lilypond.getProgram().isEmpty() || changeLilypond();
+}
+
+bool Exercises::changeLilypond()
+{
 	if (_bDialog)
 	{
 		return false;
 	}
 	_bDialog = true;
-	LilypondDlg dialog(_pParent);
-	if (dialog.exec()==QDialog::Accepted)
+	LilypondDlg dialog(_pParent, _lilypond.getProgram());
+	const bool bChanged = dialog.exec()==QDialog::Accepted;
+	if (bChanged)
 	{
 		_environment.pSettings->setValue(KEY_PROGRAM, dialog.getProgram());
 		_lilypond.setProgram(dialog.getProgram());
 		_folderLilypond.setProgram(dialog.getProgram());
+		_requestLilypond.setProgram(dialog.getProgram());
 	}
 	_bDialog = false;
-	return !_lilypond.getProgram().isEmpty();
+	return bChanged && !_lilypond.getProgram().isEmpty();
 }
 
 void Exercises::draw(const QString& source, const QString& title, const QString& instructions, const QString& includeDir, int tempo, int repeatCount, const Target& target, const Callback& callback)
@@ -1611,7 +2160,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 			pReplaced->take = ExerciseTake();
 			pReplaced->setScore(score);
 			pReplaced->digest = target.digest;
-			setListModified();
+			setModified(*pReplaced);
 			if (target.replacedId!=_current) // The user has chosen another one meanwhile
 			{
 				updateResults();
@@ -1658,7 +2207,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 
 void Exercises::openDialog(int folder)
 {
-	const QStringList& paths = QFileDialog::getOpenFileNames(_pParent, tr("Open exercises"), _environment.pSettings->value(KEY_DIR).toString(),
+	const QStringList& paths = QFileDialog::getOpenFileNames(_pParent, tr("Add scores"), _environment.pSettings->value(KEY_DIR).toString(),
 			tr("Exercises (*.ly *.%1);;LilyPond scores (*.ly);;Saved results (*.%1)").arg(EXTENSION));
 	open(paths, folder);
 }
@@ -1712,7 +2261,7 @@ void Exercises::openNext()
 		drawNext();
 		const QString errors = _fileErrors.join("\n\n");
 		_fileErrors.clear();
-		showError(tr("Open exercises"), errors);
+		showError(tr("Add scores"), errors);
 		return;
 	}
 	const File file = _files.front();
@@ -1777,6 +2326,7 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 	{
 		source = QString::fromLatin1(data);
 	}
+	source = Lilypond::removeSettings(source); // A score exported by eProDrums
 	const QString& program = Score::findProgram(source);
 	bool bAccepted = false;
 	if (!program.isEmpty() && !_environment.pSettings->value(KEY_TRUST, false).toBool())
@@ -1837,7 +2387,7 @@ void Exercises::openFile(const File& openedFile, const Callback& callback)
 	}
 	if (pReplaced)
 	{
-		setListModified();
+		setModified(*pReplaced);
 		callback(select(id));
 		return;
 	}
@@ -1861,6 +2411,342 @@ void Exercises::print()
 	{
 		_pView->print(printer);
 	}
+}
+
+const char* Exercises::getSuffix(ScoreFormat format)
+{
+	return format==PDF_FORMAT ? "pdf" : "ly";
+}
+
+QString Exercises::getExportName(int id) const
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	return pNode && pNode->pParent && !pNode->bFolder ? getFileName(*pNode) : QString();
+}
+
+bool Exercises::isFullScore(int id) const
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	if (!pNode || pNode->bFolder || !pNode->pParent || !ExerciseList::isScore(*pNode))
+	{
+		return false;
+	}
+	const ExerciseList::Node* pTop = pNode;
+	while (pTop->pParent && pTop->pParent->pParent)
+	{
+		pTop = pTop->pParent;
+	}
+	return pTop!=pNode && pTop->name==tr(SONG_FOLDER) && pNode->name.startsWith(SongScore::tr("Full score"));
+}
+
+std::vector<Exercises::ListedExercise> Exercises::getListedExercises(const std::vector<int>& ids, int* pFullScores) const
+{
+	std::vector<ListedExercise> exercises;
+	int fullScores = 0;
+	const std::function<void(const ExerciseList::Node&)> add = [&](const ExerciseList::Node& node)
+	{
+		if (node.bFolder)
+		{
+			for (const ExerciseList::Node::Ptr& pChild : node.children)
+			{
+				add(*pChild);
+			}
+		}
+		else if (isFullScore(node.id))
+		{
+			++fullScores;
+		}
+		else if (std::none_of(exercises.begin(), exercises.end(), [&node](const ListedExercise& exercise) {return exercise.id==node.id;}))
+		{
+			QStringList folders;
+			for (const ExerciseList::Node* pFolder = node.pParent; pFolder && pFolder->pParent; pFolder = pFolder->pParent)
+			{
+				folders.prepend(pFolder->name);
+			}
+			const ExerciseStats* pStats = findListStats(node.id);
+			exercises.push_back({node.id, node.name, folders.join(" > "), pStats && pStats->getBest() ? pStats->getBest()->tempo : 0});
+		}
+	};
+	for (int id : ids)
+	{
+		const ExerciseList::Node* pNode = _list.find(id);
+		if (pNode)
+		{
+			add(*pNode);
+		}
+	}
+	if (pFullScores)
+	{
+		*pFullScores = fullScores;
+	}
+	return exercises;
+}
+
+void Exercises::requestScore(int id, QObject* pContext, const Lilypond::Callback& callback)
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	Request request{Score(), QString(), QString(), pContext, callback};
+	if (!pNode || pNode->bFolder)
+	{
+		request.error = tr("This exercise is not in the list anymore.");
+	}
+	else
+	{
+		request.texts = pNode->getTexts();
+		request.includeDir = getIncludeDir(*pNode);
+		if (request.texts.source.isEmpty())
+		{
+			request.error = tr("The exercise \"%1\" is not in this version of eProDrums.").arg(pNode->name);
+		}
+		else if (!isTrusted(*pNode) && !Score::findProgram(request.texts.source).isEmpty())
+		{
+			request.error = tr("The score of \"%1\" contains a program: open this exercise once, to say that you trust it.").arg(pNode->name);
+		}
+	}
+	_requests.push_back(request);
+	if (_requests.size()==1)
+	{
+		drawRequest();
+	}
+}
+
+void Exercises::requestScore(const Score& texts, QObject* pContext, const Lilypond::Callback& callback)
+{
+	_requests.push_back(Request{texts, QString(), QString(), pContext, callback});
+	if (_requests.size()==1)
+	{
+		drawRequest();
+	}
+}
+
+/**
+ * The first request is answered, then the next one: never in the function which has asked for it.
+ */
+void Exercises::drawRequest()
+{
+	if (_requests.empty())
+	{
+		return;
+	}
+	const auto finish = [this](const Score& score, const QString& error, bool bDrawn)
+	{
+		if (_requests.empty())
+		{
+			return;
+		}
+		const Request request = _requests.front();
+		_requests.erase(_requests.begin());
+		if (error.isEmpty() && bDrawn)
+		{
+			ScoreCache::write(score);
+		}
+		if (request.pContext)
+		{
+			request.callback(score, error);
+		}
+		drawRequest();
+	};
+	const Request& request = _requests.front();
+	Score score = request.texts;
+	if (!request.pContext || !request.error.isEmpty() || ScoreCache::read(score))
+	{
+		const QString error = request.error;
+		QTimer::singleShot(0, this, [finish, score, error]() {finish(score, error, false);});
+		return;
+	}
+	if (_requestLilypond.getProgram().isEmpty())
+	{
+		QTimer::singleShot(0, this, [finish, score]() {finish(score, tr("LilyPond is needed to draw this score: choose it in the tab Exercises."), false);});
+		return;
+	}
+	_requestLilypond.draw(request.texts.source, request.texts.title, request.texts.instructions, request.includeDir, [finish](const Score& score, const QString& error) {finish(score, error, true);});
+}
+
+std::vector<Exercises::ExportedScore> Exercises::getExportedScores(const std::vector<int>& ids, const QString& directory, ScoreFormat format) const
+{
+	std::vector<const ExerciseList::Node*> chosen;
+	for (int id : ids)
+	{
+		const ExerciseList::Node* pNode = _list.find(id);
+		if (pNode && std::find(chosen.begin(), chosen.end(), pNode)==chosen.end())
+		{
+			chosen.push_back(pNode);
+		}
+	}
+	std::vector<ExportedScore> files;
+	std::set<QString> used;
+	for (const ExerciseList::Node* pNode : chosen)
+	{
+		// Not twice if its folder is also chosen
+		if (std::none_of(chosen.begin(), chosen.end(), [pNode](const ExerciseList::Node* pOther) {return pOther!=pNode && pOther->contains(pNode);}))
+		{
+			addExported(*pNode, QDir::cleanPath(directory), getSuffix(format), used, files);
+		}
+	}
+	return files;
+}
+
+QString Exercises::exportScores(const std::vector<ExportedScore>& files, ScoreFormat format, const ExportCallback& callback)
+{
+	if (files.empty())
+	{
+		return tr("There is no exercise.");
+	}
+	if (_pExport)
+	{
+		return tr("Other scores are being exported.");
+	}
+	if (format==LILYPOND_FORMAT)
+	{
+		QStringList errors;
+		int count = 0;
+		for (const ExportedScore& file : files)
+		{
+			const ExerciseList::Node* pNode = findNode(file.id);
+			const QString& error = pNode && !pNode->bFolder ? writeLilypond(*pNode, file.path) : tr("it does not exist");
+			count += error.isEmpty() ? 1 : 0;
+			if (!error.isEmpty())
+			{
+				errors << QString("%1: %2").arg(pNode ? pNode->name : QString::number(file.id), error);
+			}
+		}
+		callback(errors.join("\n"), count);
+		return QString();
+	}
+
+	// LilyPond writes them, one after the other: see drawNext()
+	if (!hasLilypond())
+	{
+		return tr("LilyPond is not on this computer.");
+	}
+	if (_drawings.empty())
+	{
+		_drawingIndex = 0;
+		_notDrawn.clear();
+	}
+	_pExport.reset(new Export{callback, 0, QStringList()});
+	_lastExport = QJsonObject();
+	bool bAdded = false;
+	for (const ExportedScore& file : files)
+	{
+		const ExerciseList::Node* pNode = findNode(file.id);
+		const bool bExercise = pNode && !pNode->bFolder;
+		const Score texts = bExercise ? pNode->getTexts() : Score();
+		const QString& reason = !bExercise ? tr("it does not exist") : texts.source.isEmpty() ? tr("it is not in this version of eProDrums")
+				: !isTrusted(*pNode) && !Score::findProgram(texts.source).isEmpty() ? tr("its score contains a program, and only the user can accept it: they export it with a right click on it") : QString(); // See acceptPrograms()
+		if (reason.isEmpty())
+		{
+			_drawings.push_back(Drawing{pNode->name, texts, getIncludeDir(*pNode), true, pNode->id, false, file.path});
+			bAdded = true;
+		}
+		else
+		{
+			_pExport->errors << QString("%1: %2").arg(pNode ? pNode->name : QString::number(file.id), reason);
+		}
+	}
+	if (!bAdded)
+	{
+		finishExport(false); // Nothing to wait for
+		return QString();
+	}
+	drawNext();
+	return QString();
+}
+
+bool Exercises::acceptPrograms(const std::vector<ExportedScore>& files)
+{
+	QStringList names;
+	std::vector<int> ids;
+	for (const ExportedScore& file : files)
+	{
+		const ExerciseList::Node* pNode = findNode(file.id);
+		if (pNode && !pNode->bFolder && !isTrusted(*pNode) && !Score::findProgram(pNode->getTexts().source).isEmpty())
+		{
+			names << pNode->name;
+			ids.push_back(pNode->id);
+		}
+	}
+	if (names.isEmpty())
+	{
+		return true;
+	}
+	QMessageBox box(QMessageBox::Warning, tr("Export the scores"), tr("LilyPond reads the scores to write the documents, and these ones contain a program, or read another file:\n\n%1\n\n"
+			"It is usual in a LilyPond score, but this program can do anything on your computer. Only export the scores that you have written or that come from someone you trust.")
+			.arg(names.mid(0, MAX_NAMES).join("\n")+(names.size()>MAX_NAMES ? "\n..." : "")), QMessageBox::NoButton, _pParent);
+	box.setTextFormat(Qt::PlainText);
+	QPushButton* pButtonExport = box.addButton(tr("Export"), QMessageBox::AcceptRole);
+	box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+	box.exec();
+	if (box.clickedButton()!=pButtonExport)
+	{
+		return false;
+	}
+	_trustedIds.insert(ids.begin(), ids.end());
+	return true;
+}
+
+/**
+ * One exercise: the user chooses the file. Several ones, or a folder: they choose the folder where the files are written.
+ */
+void Exercises::exportDialog(const std::vector<int>& ids, ScoreFormat format)
+{
+	const QString TITLE = tr("Export the scores");
+	const std::vector<ExerciseList::Node*> nodes = getExercises(ids);
+	if (nodes.empty())
+	{
+		showError(TITLE, tr("There is no exercise."));
+		return;
+	}
+	const QString last = _environment.pSettings->value(KEY_EXPORT_DIR, _environment.pSettings->value(KEY_DIR)).toString();
+	std::vector<ExportedScore> files;
+	QString directory;
+	if (ids.size()==1 && nodes.front()->id==ids.front())
+	{
+		const QString& path = QFileDialog::getSaveFileName(_pParent, TITLE, QDir(last).filePath(getFileName(*nodes.front())+"."+getSuffix(format)),
+				format==PDF_FORMAT ? tr("PDF documents (*.pdf)") : tr("LilyPond scores (*.ly)"));
+		if (path.isEmpty())
+		{
+			return;
+		}
+		files.push_back(ExportedScore{ids.front(), path});
+		directory = QFileInfo(path).absolutePath();
+	}
+	else
+	{
+		directory = QFileDialog::getExistingDirectory(_pParent, tr("Folder where the %1 scores are written").arg(nodes.size()), last);
+		if (directory.isEmpty())
+		{
+			return;
+		}
+		files = getExportedScores(ids, directory, format);
+		const int existing = int(std::count_if(files.begin(), files.end(), [](const ExportedScore& file) {return QFileInfo::exists(file.path);}));
+		if (existing>0)
+		{
+			QMessageBox box(QMessageBox::Question, TITLE, tr("%1 of these %2 files already exist in this folder. Replace them?").arg(existing).arg(files.size()), QMessageBox::Cancel, _pParent);
+			box.setTextFormat(Qt::PlainText);
+			QPushButton* pButtonReplace = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
+			box.setDefaultButton(QMessageBox::Cancel);
+			box.exec();
+			if (box.clickedButton()!=pButtonReplace)
+			{
+				return;
+			}
+		}
+	}
+	_environment.pSettings->setValue(KEY_EXPORT_DIR, directory);
+	if (format==PDF_FORMAT && (!findLilypond() || !acceptPrograms(files)))
+	{
+		return;
+	}
+	showError(TITLE, exportScores(files, format, [this, TITLE, directory](const QString& error, int count)
+	{
+		if (count>0)
+		{
+			const QString place = QDir::toNativeSeparators(directory);
+			_pWidget->showDrawingResult(count==1 ? tr("1 score written in %1").arg(place) : tr("%1 scores written in %2").arg(count).arg(place), error.isEmpty());
+		}
+		showError(TITLE, error.isEmpty() || error==Lilypond::getCancelText() ? QString() : tr("Not written:")+"\n"+error);
+	}));
 }
 
 void Exercises::saveDialog()
@@ -1948,10 +2834,171 @@ void Exercises::play(int tempo, int repeatCount)
 		practice(measures.first, measures.second, tempo, repeatCount);
 		return;
 	}
+	_bLadderRunning = _bLadder && repeatCount>0;
+	_ladderStuck = 0;
+	start(tempo, repeatCount, 0, -1);
+}
+
+/// @param lastMeasure -1 for the whole exercise
+void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeasure)
+{
+	_timerLadder.stop();
+	_pWidget->setChaining(false);
+	_ladderText.clear();
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
-	_player.start(tempo, repeatCount);
+	updateKit();
+	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
+	if (!_player.isPlaying())
+	{
+		stopLadder(); // The metronome has no sound
+	}
 	emit signalShown();
+}
+
+int Exercises::ladderPause = 1500;
+
+void Exercises::stop()
+{
+	const bool bWaiting = isLadderWaiting();
+	stopLadder();
+	_player.stop();
+	if (bWaiting)
+	{
+		updateReport(); // The one of the last attempt
+		setDrumCommands(true);
+	}
+}
+
+void Exercises::setTempoLadder(bool state)
+{
+	if (state==_bLadder)
+	{
+		return;
+	}
+	_bLadder = state;
+	_environment.pSettings->setValue(KEY_LADDER, state);
+	_pWidget->setTempoLadder(state);
+	if (!state && _bLadderRunning)
+	{
+		const bool bWaiting = isLadderWaiting();
+		stopLadder(); // The attempt which is played goes on, but it is the last one
+		if (bWaiting)
+		{
+			updateReport();
+			setDrumCommands(true);
+		}
+	}
+	else if (state && !_player.isPlaying())
+	{
+		showLadderTempo();
+	}
+}
+
+int Exercises::getLadderTempo(const ExerciseList::Node& node) const
+{
+	const ExerciseGoal goal = getGoal(node);
+	const Attempts& attempts = getAttempts();
+	const auto it = attempts.find(node.getKey());
+	if (it==attempts.end() || it->second.empty())
+	{
+		return ExerciseReport::getLadderStart(goal);
+	}
+	const Statistics::Attempt& last = *it->second.back();
+	return ExerciseReport::getNextTempo(goal.bWritten || goal.tempo>0 ? goal : last.goal, last.played);
+}
+
+void Exercises::showLadderTempo()
+{
+	const ExerciseList::Node* pNode = getNode();
+	const int tempo = _bLadder && pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? getLadderTempo(*pNode) : 0;
+	if (tempo>0)
+	{
+		_pWidget->setTempo(tempo);
+	}
+}
+
+void Exercises::stopLadder()
+{
+	_timerLadder.stop();
+	_pWidget->setChaining(false);
+	if (_bLadderRunning || !_ladderText.isEmpty())
+	{
+		_bLadderRunning = false;
+		_ladderText.clear();
+		_pView->setHint(QString());
+	}
+	updatePracticeButton(); // The pause can end without any change of the player
+}
+
+/**
+ * After an attempt of the tempo ladder: faster if it is right, slower if it is far from it, the same tempo otherwise, and slower
+ * the second time. The goal ends the ladder.
+ */
+bool Exercises::continueLadder(const ExerciseReport& report)
+{
+	const ExerciseReport::Played& played = report.played;
+	const ExerciseTake& take = _player.getTake();
+	if (!_bLadderRunning || _player.isStopped() || !report.bHits || played.passCount==0 || played.count==0)
+	{
+		stopLadder();
+		return false;
+	}
+	const bool bRight = played.getPercent()>=report.goal.right;
+	const bool bGoalTempo = played.tempo>=report.goal.tempo-0.5;
+	// Right at the tempo of the goal without being done: too many extra hits. The report says it, the same attempt would come again for ever
+	const bool bEnd = bRight && bGoalTempo && played.passCount>=report.goal.passCount;
+	if (report.bPractice ? bRight && bGoalTempo : report.grade==ExerciseReport::DONE || bEnd)
+	{
+		stopLadder();
+		return false;
+	}
+
+	const int tempo = qRound(played.tempo);
+	int next = ExerciseReport::getNextTempo(report.goal, played);
+	int repeatCount = _player.getPassCount();
+	if (!report.bPractice && report.againPassCount>0)
+	{
+		repeatCount = report.againPassCount;
+	}
+	if (next!=tempo || bRight)
+	{
+		_ladderStuck = 0;
+	}
+	else if (++_ladderStuck>=LADDER_MAX_STUCK)
+	{
+		next = std::max(int(ExercisePlayer::MIN_TEMPO), tempo-LADDER_STEP);
+		_ladderStuck = 0;
+	}
+	_ladderStep = LadderStep{_current, next, repeatCount, take.firstMeasure, take.lastMeasure};
+	const QString result = tr("%1 % at %2 bpm").arg(played.getPercent()).arg(tempo);
+	_ladderText = next==tempo ? tr("%1: once more").arg(result) : next>tempo ? tr("%1: now faster, %2 bpm").arg(result).arg(next) : tr("%1: now slower, %2 bpm").arg(result).arg(next);
+	_timerLadder.start(ladderPause);
+	_pWidget->setChaining(true);
+	updatePracticeButton();
+	return true;
+}
+
+void Exercises::playLadderStep()
+{
+	const LadderStep step = _ladderStep;
+	if (!_bLadderRunning || _player.isPlaying() || _player.getState()!=ExercisePlayer::FINISHED || _current!=step.exercise || QApplication::activeModalWidget())
+	{
+		stopLadder();
+		updateReport();
+		setDrumCommands(true);
+		return;
+	}
+	if (step.lastMeasure<0)
+	{
+		_pWidget->setTempo(step.tempo);
+		_pWidget->setRepeatCount(step.repeatCount);
+		if (ExerciseList::Node* pNode = getNode())
+		{
+			pNode->repeatCount = step.repeatCount;
+		}
+	}
+	start(step.tempo, step.repeatCount, step.firstMeasure, step.lastMeasure);
 }
 
 /// Of the performance, -1 for the whole score
@@ -1980,10 +3027,9 @@ void Exercises::updateSelection()
 
 void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount)
 {
-	removeHiHatProposal();
-	_player.setMetronomeDelay(_environment.getMetronomeDelay());
-	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
-	emit signalShown();
+	_bLadderRunning = _bLadder && repeatCount>0;
+	_ladderStuck = 0;
+	start(tempo, repeatCount, firstMeasure, lastMeasure);
 }
 
 void Exercises::openStatistics()
@@ -1994,6 +3040,323 @@ void Exercises::openStatistics()
 	{
 		std::cout << error.toStdString() << std::endl; // The exercises can still be played
 	}
+	if (_statistics.isOpen() && !ExportVisit::isActive())
+	{
+		// Once a day: this file has everything that was played, and nothing else can write it again
+		const QString& backupError = _statistics.backup(false);
+		if (!backupError.isEmpty())
+		{
+			std::cout << backupError.toStdString() << std::endl;
+		}
+	}
+}
+
+void Exercises::computeSpeeds()
+{
+	const std::vector<qint64>& ids = _statistics.getAttemptsWithoutSpeeds();
+	if (ids.empty())
+	{
+		return;
+	}
+
+	// The beats of these attempts are counted in the unit of the time signature, which was not kept: it is read in the score
+	std::map<QString, int> units;
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		units.emplace(pNode->getKey(), getBeatUnit(pNode->getTexts().source));
+	}
+	std::map<qint64, std::vector<Statistics::Speed>> speeds;
+	for (qint64 id : ids)
+	{
+		const Statistics::Attempt* pAttempt = _statistics.find(id);
+		const auto itUnit = pAttempt ? units.find(pAttempt->exercise) : units.end();
+		const int unit = itUnit==units.end() ? 4 : itUnit->second; // Not in the list anymore: the most usual one
+		speeds[id] = pAttempt ? TechniqueSpeed::fromNotes(_statistics.getNotes(id), pAttempt->played.tempo, unit) : std::vector<Statistics::Speed>();
+	}
+	_statistics.setSpeeds(speeds); // Not said if it fails: they are computed again the next time
+}
+
+QString Exercises::backupStatistics(QString* pPath)
+{
+	return _statistics.backup(true, QDateTime::currentDateTime(), pPath);
+}
+
+QString Exercises::restoreStatistics(const QString& backupPath)
+{
+	if (_player.isPlaying())
+	{
+		return tr("An exercise is being played.");
+	}
+	const QString& error = _statistics.restore(backupPath);
+	onStatisticsReplaced();
+	return error;
+}
+
+QString Exercises::importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite)
+{
+	if (bWrite && _player.isPlaying())
+	{
+		return tr("An exercise is being played.");
+	}
+	const QString& error = _statistics.import(path, rImport, bWrite);
+	if (bWrite && error.isEmpty())
+	{
+		onStatisticsReplaced();
+	}
+	return error;
+}
+
+void Exercises::onStatisticsReplaced()
+{
+	// The attempts do not have the same numbers anymore: a result which is played again is a new attempt
+	for (const ExerciseList::Node* pExercise : _list.getExercises())
+	{
+		if (ExerciseList::Node* pNode = _list.find(pExercise->id))
+		{
+			pNode->attemptId = 0;
+			pNode->oldAttemptId = 0;
+		}
+	}
+	computeSpeeds();
+	updateResults();
+	emit signalAttemptRecorded();
+	emit signalObjectivesChanged();
+}
+
+std::vector<Objective::Item> Exercises::getObjectives() const
+{
+	std::vector<Objective::Item> items;
+	for (const Statistics::ObjectiveRow& row : _statistics.getObjectives())
+	{
+		items.push_back(Objective::fromRow(row));
+	}
+	return items;
+}
+
+QString Exercises::addObjective(Objective::Item& rItem)
+{
+	const QString& error = Objective::check(rItem);
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+	const std::vector<Objective::Item>& items = getObjectives();
+	if (std::any_of(items.begin(), items.end(), [&rItem](const Objective::Item& item) {return item.isSame(rItem);}))
+	{
+		return tr("It is already one of your objectives.");
+	}
+	if (items.size()>=size_t(Objective::MAX_COUNT))
+	{
+		return tr("You already have %1 objectives: remove one in the tab Progress first.").arg(int(Objective::MAX_COUNT));
+	}
+	rItem.id = 0;
+	rItem.created = QDate::currentDate();
+	rItem.reached = QDate();
+	Statistics::ObjectiveRow row = Objective::toRow(rItem);
+	const QString& writeError = _statistics.writeObjective(row);
+	if (writeError.isEmpty())
+	{
+		rItem.id = row.id;
+		emit signalObjectivesChanged();
+	}
+	return writeError;
+}
+
+QString Exercises::removeObjective(qint64 id)
+{
+	const std::vector<Statistics::ObjectiveRow>& rows = _statistics.getObjectives();
+	if (std::none_of(rows.begin(), rows.end(), [id](const Statistics::ObjectiveRow& row) {return row.id==id;}))
+	{
+		return tr("This objective does not exist.");
+	}
+	const QString& error = _statistics.removeObjective(id);
+	if (error.isEmpty())
+	{
+		emit signalObjectivesChanged();
+	}
+	return error;
+}
+
+void Exercises::setObjectiveReached(qint64 id, const QDate& day)
+{
+	for (Statistics::ObjectiveRow row : _statistics.getObjectives())
+	{
+		if (row.id==id && !row.reached.isValid())
+		{
+			row.reached = day;
+			_statistics.writeObjective(row); // Not said if it fails: it is computed again the next time
+			return;
+		}
+	}
+}
+
+QString Exercises::createObjective(const std::vector<int>& ids, Objective::Item& rItem) const
+{
+	rItem = Objective::Item();
+	rItem.kind = Objective::EXERCISES;
+	QString first;
+	for (const ExerciseList::Node* pNode : getExercises(ids))
+	{
+		const QString& key = pNode->getKey();
+		if (!isOutOfReach(*pNode) && !rItem.exercises.contains(key))
+		{
+			rItem.exercises << key;
+			first = first.isEmpty() ? pNode->name : first;
+		}
+	}
+	const ExerciseList::Node* pOnly = ids.size()==1 ? _list.find(ids[0]) : nullptr;
+	rItem.name = pOnly && pOnly->bFolder ? pOnly->name : rItem.exercises.size()==1 ? first : tr("%1 and %2 other exercises").arg(first).arg(rItem.exercises.size()-1);
+	return Objective::check(rItem);
+}
+
+int Exercises::countDone(const QStringList& keys) const
+{
+	const Attempts attempts = getAttempts();
+	std::map<QString, const ExerciseList::Node*> nodes;
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		nodes.emplace(pNode->getKey(), pNode);
+	}
+	int count = 0;
+	for (const QString& key : keys)
+	{
+		const auto itNode = nodes.find(key);
+		if (itNode!=nodes.end())
+		{
+			count += getProgress(*itNode->second, attempts).grade==ExerciseReport::DONE ? 1 : 0;
+			continue;
+		}
+
+		// Not in the pack anymore: with the goal of each attempt
+		const auto it = attempts.find(key);
+		const bool bDone = _statistics.getMark(key).bDone || (it!=attempts.end() && std::any_of(it->second.begin(), it->second.end(), [](const Statistics::Attempt* pAttempt)
+		{
+			return ExerciseReport::getGrade(pAttempt->goal, pAttempt->played)==ExerciseReport::DONE;
+		}));
+		count += bDone ? 1 : 0;
+	}
+	return count;
+}
+
+Exercises::Attempts Exercises::getRecordedAttempts() const
+{
+	Attempts attempts;
+	for (const Statistics::Attempt& attempt : _statistics.getAttempts())
+	{
+		if (_statistics.isCounted(attempt))
+		{
+			attempts[attempt.exercise].push_back(&attempt);
+		}
+	}
+	return attempts;
+}
+
+ExerciseStats Exercises::getStats(const ExerciseList::Node& node, const Attempts& recorded) const
+{
+	const QString& key = node.getKey();
+	const auto it = recorded.find(key);
+	return ExerciseStats::create(it==recorded.end() ? std::vector<const Statistics::Attempt*>() : it->second, getGoal(node), _statistics.getMark(key).bDone, QDate::currentDate());
+}
+
+ExerciseStats Exercises::getStats(const ExerciseList::Node& node, bool bDetails) const
+{
+	ExerciseStats stats = getStats(node, getRecordedAttempts());
+	if (bDetails)
+	{
+		stats.readDetails(_statistics);
+	}
+	return stats;
+}
+
+const ExerciseStats* Exercises::findListStats(int id) const
+{
+	const auto it = _listStats.find(id);
+	return it==_listStats.end() ? nullptr : &it->second;
+}
+
+void Exercises::showStatistics(bool state)
+{
+	if (!state)
+	{
+		if (_pStatsWindow)
+		{
+			_pStatsWindow->close(); // Its place is kept
+		}
+		return;
+	}
+	if (!_pStatsWindow)
+	{
+		// Not modal: the user chooses other exercises while it is open
+		_pStatsWindow = new QDialog(_pParent);
+		_pStatsWindow->setObjectName("windowExerciseStatistics");
+		_pStatsWindow->setWindowTitle(tr("Statistics of the Exercise"));
+		QVBoxLayout* pLayout = new QVBoxLayout(_pStatsWindow);
+		pLayout->setContentsMargins(0, 0, 0, 0);
+		QScrollArea* pScroll = new QScrollArea(_pStatsWindow);
+		pScroll->setFrameShape(QFrame::NoFrame);
+		pScroll->setWidgetResizable(true);
+		pScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		_pStatsWidget = new ExerciseStatsWidget(pScroll);
+		pScroll->setWidget(_pStatsWidget);
+		pLayout->addWidget(pScroll);
+		_pStatsWindow->resize(480, 680);
+		_pStatsWindow->restoreGeometry(_environment.pSettings->value(KEY_STATS_GEOMETRY).toByteArray());
+		connect(_pStatsWidget, &ExerciseStatsWidget::signalPractice, this, [this](int firstBar, int lastBar) {showError(tr("Statistics of the Exercise"), practiceBars(firstBar, lastBar));});
+		connect(_pStatsWindow, &QDialog::finished, this, [this]() {_environment.pSettings->setValue(KEY_STATS_GEOMETRY, _pStatsWindow->saveGeometry());});
+	}
+	_pStatsWindow->show();
+	_pStatsWindow->raise();
+	updateStatistics();
+}
+
+bool Exercises::isStatisticsVisible() const
+{
+	return _pStatsWindow && _pStatsWindow->isVisible();
+}
+
+QWidget* Exercises::getStatisticsWindow() const
+{
+	return _pStatsWindow;
+}
+
+void Exercises::updateStatistics()
+{
+	if (!isStatisticsVisible())
+	{
+		return;
+	}
+	const ExerciseList::Node* pNode = getNode();
+	_pStatsWidget->setStats(pNode ? pNode->name : QString(), pNode ? getStats(*pNode, true) : ExerciseStats());
+	updatePracticeButton();
+}
+
+void Exercises::updatePracticeButton()
+{
+	if (isStatisticsVisible())
+	{
+		_pStatsWidget->setPracticeEnabled(!_player.isPlaying() && !isLadderWaiting() && _player.getState()!=ExercisePlayer::EMPTY);
+	}
+}
+
+QString Exercises::practiceBars(int firstBar, int lastBar)
+{
+	if (_player.isPlaying() || isLadderWaiting())
+	{
+		return tr("An exercise is being played.");
+	}
+	if (_player.getState()==ExercisePlayer::EMPTY)
+	{
+		return tr("The score is not drawn yet.");
+	}
+	const Score& score = _player.getScore();
+	const int offset = ExerciseReport::getBarNumber(score, 0);
+	const std::pair<int, int> measures = firstBar>=offset && lastBar>=firstBar ? ExerciseReport::findMeasures(score, firstBar-offset, lastBar-offset) : std::make_pair(-1, -1);
+	if (measures.first<0 || measures.second-measures.first!=lastBar-firstBar)
+	{
+		return tr("These bars can't be played alone: they are not in the score, or a repeat is between them.");
+	}
+	practice(measures.first, measures.second, _pWidget->getTempo());
+	return QString();
 }
 
 Exercises::Attempts Exercises::getAttempts() const
@@ -2001,7 +3364,7 @@ Exercises::Attempts Exercises::getAttempts() const
 	Attempts attempts;
 	for (const Statistics::Attempt& attempt : _statistics.getAttempts())
 	{
-		if (!attempt.isPractice() && attempt.played.passCount>0 && attempt.id>_statistics.getMark(attempt.exercise).lastIgnored)
+		if (!attempt.isPractice() && attempt.played.passCount>0 && _statistics.isCounted(attempt))
 		{
 			attempts[attempt.exercise].push_back(&attempt);
 		}
@@ -2064,9 +3427,23 @@ Exercises::Progress Exercises::getProgress(const ExerciseList::Node& node) const
 void Exercises::updateResults()
 {
 	const Attempts attempts = getAttempts();
+	const Attempts recorded = getRecordedAttempts();
 	std::map<int, ExerciseTree::Result> results;
+	std::map<int, ExerciseTree::Stats> stats;
+	_listStats.clear();
+	std::set<int> skipped;
 	for (const ExerciseList::Node* pNode : _list.getExercises())
 	{
+		if (isOutOfReach(*pNode))
+		{
+			skipped.insert(pNode->id);
+		}
+		const ExerciseStats one = getStats(*pNode, recorded);
+		if (one.isPlayed())
+		{
+			stats[pNode->id] = ExerciseTree::Stats{one.attemptCount, one.seconds, one.days, one.getSummary(), one.bStuck, one.bPlayAgain};
+			_listStats[pNode->id] = one;
+		}
 		const Progress progress = getProgress(*pNode, attempts);
 		if (progress.pBest || progress.bMarked)
 		{
@@ -2074,7 +3451,10 @@ void Exercises::updateResults()
 			results[pNode->id] = ExerciseTree::Result{progress.grade, text, progress.bMarked};
 		}
 	}
+	_pWidget->setSkipped(skipped);
+	_pWidget->setStats(stats);
 	_pWidget->setResults(results);
+	updateStatistics();
 }
 
 ExerciseReport Exercises::getReport() const
@@ -2093,6 +3473,10 @@ QJsonObject Exercises::toJson(const ExerciseReport& report)
 	QJsonObject object{{"state", ExerciseReport::getGradeKey(report.grade)}, {"percent", report.played.getPercent()}, {"complete_times", report.played.passCount}, {"only_some_bars", report.bPractice},
 		{"goal", QJsonObject{{"percent", report.goal.right}, {"tempo", report.goal.tempo}, {"times", report.goal.passCount}, {"written_in_instructions", report.goal.bWritten}}},
 		{"verdict", report.verdict}, {"advice", QJsonArray::fromStringList(report.advice)}, {"bars", bars}};
+	if (report.fasterTempo>0)
+	{
+		object["easy_faster_tempo"] = report.fasterTempo;
+	}
 	if (report.firstWorkBar>=0 && !report.isShortPractice())
 	{
 		const int offset = report.bars.front().number-report.bars.front().index;
@@ -2103,14 +3487,23 @@ QJsonObject Exercises::toJson(const ExerciseReport& report)
 
 int Exercises::getNeighbor(int step) const
 {
-	const std::vector<ExerciseList::Node*>& exercises = _list.getExercises();
-	const auto it = std::find_if(exercises.begin(), exercises.end(), [this](const ExerciseList::Node* pNode) {return pNode->id==_current;});
+	// The pack and "My Scores" are two lists: the next one is not in the other list
+	const ExerciseList::Node* pCurrent = _list.find(_current);
+	std::vector<ExerciseList::Node*> exercises;
+	for (ExerciseList::Node* pNode : _list.getExercises())
+	{
+		if (pCurrent && ExerciseList::isScore(*pNode)==ExerciseList::isScore(*pCurrent))
+		{
+			exercises.push_back(pNode);
+		}
+	}
+	const auto it = std::find(exercises.begin(), exercises.end(), pCurrent);
 	if (it==exercises.end())
 	{
 		return ExerciseList::ROOT;
 	}
 	int index = int(it-exercises.begin())+step;
-	while (index>=0 && index<int(exercises.size()) && !_pWidget->isListed(exercises[index]->id)) {index += step;}
+	while (index>=0 && index<int(exercises.size()) && (!_pWidget->isListed(exercises[index]->id) || isOutOfReach(*exercises[index]))) {index += step;}
 	return index>=0 && index<int(exercises.size()) ? exercises[index]->id : int(ExerciseList::ROOT);
 }
 
@@ -2119,6 +3512,52 @@ void Exercises::updateNeighbors()
 	const ExerciseList::Node* pPrevious = findNode(getPrevious());
 	const ExerciseList::Node* pNext = findNode(getNext());
 	_pWidget->setNeighbors(pPrevious ? pPrevious->name : QString(), pNext ? pNext->name : QString());
+
+	_pView->setNumber(getNumber(_list.find(_current)));
+	const ExerciseList::Node* pNode = getNode();
+	_pWidget->setHiHatLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode));
+}
+
+/// @return Place in the folder, without the other folders
+QString Exercises::getNumber(const ExerciseList::Node* pNode) const
+{
+	int number = 0;
+	int count = 0;
+	if (pNode && pNode->pParent)
+	{
+		for (const ExerciseList::Node::Ptr& pChild : pNode->pParent->children)
+		{
+			count += pChild->bFolder ? 0 : 1;
+			number = pChild.get()==pNode ? count : number;
+		}
+	}
+	return count>1 && number>0 ? QString("%1 / %2").arg(number).arg(count) : QString();
+}
+
+ExerciseReportView::Neighbor Exercises::describeNeighbor(int id) const
+{
+	const ExerciseList::Node* pNode = findNode(id);
+	if (!pNode)
+	{
+		return ExerciseReportView::Neighbor();
+	}
+	ExerciseReportView::Neighbor neighbor = {pNode->name, getNumber(pNode), QString()};
+	const Progress& progress = getProgress(*pNode);
+	const ExerciseGoal& goal = getGoal(*pNode);
+	if (progress.grade==ExerciseReport::DONE)
+	{
+		neighbor.state = tr("the goal is reached");
+	}
+	else if (!progress.pBest)
+	{
+		neighbor.state = tr("not played yet");
+	}
+	else if (goal.tempo>0)
+	{
+		const std::vector<int>& tempos = ExerciseReport::getTempos(ExerciseReport::getNextTempo(goal, progress.pBest->played), goal.tempo);
+		neighbor.state = tempos.size()==1 ? tr("one tempo left: %1 bpm").arg(tempos[0]) : tr("%1 tempos left: %2 to %3 bpm").arg(tempos.size()).arg(tempos.front()).arg(tempos.back());
+	}
+	return neighbor;
 }
 
 /**
@@ -2135,7 +3574,7 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		attempt = *pPrevious;
 	}
 	attempt.exercise = pNode->getKey();
-	attempt.name = pNode->name;
+	attempt.name = getStatisticsName(*pNode);
 	attempt.date = attempt.date.isValid() ? attempt.date : QDateTime::currentDateTime();
 	attempt.firstMeasure = take.firstMeasure;
 	attempt.lastMeasure = take.lastMeasure;
@@ -2146,17 +3585,26 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 	attempt.played = report.played;
 
 	std::vector<Statistics::Note> notes;
+	std::vector<Statistics::Speed> speeds;
+	std::vector<TechniqueSpeed::Hit> speedHits; // Of one repetition
 	const std::vector<Score::Note>& scoreNotes = take.score.getNotes();
 	const std::vector<ScoreMatcher::Hit>& hits = _player.getHits();
 	const std::vector<ScoreMatcher::Result>& results = _player.getReport().notes;
 	for (size_t i=0; i<results.size(); ++i)
 	{
+		if (i%scoreNotes.size()==0)
+		{
+			TechniqueSpeed::add(speedHits, take.tempo, speeds);
+			speedHits.clear();
+		}
 		const ScoreMatcher::Result& result = results[i];
 		if (result.status==ScoreMatcher::PENDING)
 		{
 			continue;
 		}
 		const Score::Note& scoreNote = scoreNotes[i%scoreNotes.size()];
+		const bool bMissed = result.status==ScoreMatcher::MISSING || result.status==ScoreMatcher::WRONG_PAD || result.status==ScoreMatcher::REMOVED;
+		speedHits.push_back(TechniqueSpeed::Hit{scoreNote.moment*4, TechniqueSpeed::getGroup(Pad::Type(ScoreMatcher::getInstrument(scoreNote.padType))), bMissed});
 		const int bar = ExerciseReport::getBar(take.score, scoreNote.drawnMoment);
 		Statistics::Note note = {int(i/scoreNotes.size())+1, ExerciseReport::getBarNumber(take.score, bar), getBeat(take.score.getDrawnMeasures()[bar], scoreNote.drawnMoment), Pad::DICT_NAMES[ScoreMatcher::getInstrument(scoreNote.padType)],
 				scoreNote.hiHat==Score::HIHAT_ANY ? QString() : ScoreMatcher::getHiHatName(scoreNote.hiHat), ScoreMatcher::getStatusKey(result.status), result.hit>=0, result.difference, 0, QString(), QString()};
@@ -2170,7 +3618,19 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		notes.push_back(note);
 	}
 
-	const QString& error = _statistics.write(attempt, notes);
+	for (int i : _player.getReport().restHits)
+	{
+		const ScoreMatcher::Hit& hit = hits[i];
+		int pass = 0;
+		const double moment = take.score.getDrawnMoment(take.getMoment(hit.time-take.begin, &pass));
+		const int bar = ExerciseReport::getBar(take.score, moment);
+		const QString& pad = Pad::DICT_NAMES[hit.padType];
+		notes.push_back(Statistics::Note{pass+1, ExerciseReport::getBarNumber(take.score, bar), getBeat(take.score.getDrawnMeasures()[bar], moment), pad, QString(), ScoreMatcher::getRestKey(), true, 0, hit.velocity,
+				pad, hit.hiHat==Score::HIHAT_ANY ? QString() : ScoreMatcher::getHiHatName(hit.hiHat)});
+	}
+
+	TechniqueSpeed::add(speedHits, take.tempo, speeds);
+	const QString& error = _statistics.write(attempt, notes, speeds);
 	if (!error.isEmpty())
 	{
 		std::cout << "The result can't be written in the statistics: " << error.toStdString() << std::endl;
@@ -2181,6 +3641,7 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		pNode->attemptId = attempt.id;
 	}
 	updateResults();
+	emit signalAttemptRecorded();
 }
 
 bool Exercises::isTabVisible() const
@@ -2202,13 +3663,12 @@ void Exercises::updateReport(bool bScroll)
 {
 	ExerciseReportView* pReport = _pView->getReportView();
 	const ExerciseList::Node* pNode = getNode();
-	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode;
+	const bool bLadder = isLadderWaiting(); // The next attempt starts by itself: the report would only flash
+	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode && !bLadder;
 	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode;
 	const bool bTab = isTabVisible();
 	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
 	pReport->setTab(bTab, _pWidget->getTempo());
-	const ExerciseList::Node* pNext = findNode(getNext());
-	const QString nextTitle = pNext ? pNext->name : QString();
 	if (bFinished && !_bReportClosed)
 	{
 		std::vector<Statistics::Attempt> attempts;
@@ -2218,13 +3678,14 @@ void Exercises::updateReport(bool bScroll)
 		{
 			for (const Statistics::Attempt* pAttempt : it->second) {attempts.push_back(*pAttempt);}
 		}
-		pReport->showReport(getReport(), attempts, nextTitle);
+		pReport->showReport(getReport(), attempts, describeNeighbor(getPrevious()), describeNeighbor(getNext()));
 	}
 	else if (bReady)
 	{
-		pReport->showReady(pNode->name, getGoal(*pNode), nextTitle); // Even if it is hidden: the pads use its buttons
+		pReport->showReady(pNode->name, getGoal(*pNode), describeNeighbor(getPrevious()), describeNeighbor(getNext())); // Even if it is hidden: the pads use its buttons
 	}
-	_pView->setReportVisible(!_bReportClosed && (bFinished || (bReady && !bTab)), bScroll);
+	pReport->setCommands(getDrumCommands()); // The height of the report depends on them
+	_pView->setReportVisible(!_bReportClosed && (bFinished || (bReady && (!bTab || isDrumCommandsUsable()))), bScroll);
 	updateCommands();
 }
 
@@ -2261,6 +3722,17 @@ void Exercises::playAgain()
 	play(_pWidget->getTempo(), _pWidget->getRepeatCount());
 }
 
+void Exercises::playFaster()
+{
+	const int tempo = _pView->getReportView()->getReport().fasterTempo;
+	if (!_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY && tempo>0)
+	{
+		_pView->setSelection(-1, -1); // The whole exercise
+		_pWidget->setTempo(tempo);
+		play(tempo, _pWidget->getRepeatCount());
+	}
+}
+
 /// The exercise can then be started from the drum kit
 void Exercises::goTo(int id)
 {
@@ -2274,77 +3746,211 @@ void Exercises::goTo(int id)
 		{
 			_bReady = true;
 			updateReport();
-			setDrumCommands(true);
+			setDrumCommands(true, NEXT_WAIT);
 		}
 	});
 	showError(tr("Exercises"), error);
 }
 
-/**
- * The buttons show the pads as long as they can be used.
- */
-void Exercises::setDrumCommands(bool state)
+/// It can be opened again from the drum kit
+void Exercises::closeReport(bool state)
 {
-	ExerciseReportView::Commands commands;
-	const bool bUsable = _pView->isReportVisible() || (_bReady && !_bReportClosed && _player.getState()==ExercisePlayer::READY);
-	if (state && _pWidget->isDrumCommands() && bUsable && _player.isEngineRunning())
+	_bReportClosed = state;
+	updateReport(false);
+	_pView->getReportView()->getActions()->selectBest();
+}
+
+const std::vector<int>& Exercises::getCommandPads()
+{
+	static const std::vector<int> PADS = {Pad::SNARE, Pad::TOM1, Pad::TOM2, Pad::TOM3, Pad::HIHAT, Pad::RIDE, ScoreMatcher::getInstrument(Pad::RIGHT_CRASH), Pad::BASS_DRUM};
+	return PADS;
+}
+
+QString Exercises::getCommandPadName(int padType)
+{
+	return Pad::isCrash(padType) ? QString("Crash") : Pad::DICT_NAMES[padType];
+}
+
+int Exercises::getDefaultPad(DrumCommand command)
+{
+	static const int PADS[COMMAND_COUNT] = {Pad::TOM1, Pad::TOM2, Pad::TOM3, Pad::SNARE};
+	return PADS[command];
+}
+
+void Exercises::setPad(DrumCommand command, int padType)
+{
+	const int previous = _commandPads[command];
+	if (padType==previous)
 	{
-		const DrumKitMidiMap::Description& kit = _environment.getKit().getDescription();
-		const auto getName = [&kit](Pad::Type type)
-		{
-			const bool bFound = std::any_of(kit.pads.begin(), kit.pads.end(), [type](const Pad::MidiDescription& pad) {return pad.type==type && pad.inputNotes.size()>0;});
-			return bFound ? Pad::DICT_NAMES[type] : QString();
-		};
-		commands = {getName(Pad::TOM1), getName(Pad::SNARE), getName(Pad::RIDE)};
+		return;
+	}
+	std::replace(std::begin(_commandPads), std::end(_commandPads), padType, previous);
+	_commandPads[command] = padType;
+	QStringList names;
+	for (const int pad : _commandPads) {names << getCommandPadName(pad);}
+	_environment.pSettings->setValue(KEY_COMMAND_PADS, names);
+	updateCommands();
+}
+
+/**
+ * The report shows the pads as long as they can be used.
+ */
+void Exercises::setDrumCommands(bool state, int wait)
+{
+	_bCommands = state && _pWidget->isDrumCommands();
+	_timerSoftCommand.stop();
+	if (_bCommands)
+	{
+		_commandsTime.start();
+		_commandsWait = wait;
 		_lastHit.start();
+		_lastPad = Pad::UNKNOWN;
+		_lastVelocity = 0;
 		_timerCommands.start();
 	}
 	else
 	{
 		_timerCommands.stop();
 	}
-	_pView->getReportView()->setCommands(commands);
-	updateCommands();
+	_pView->getReportView()->getActions()->selectBest();
+	updateReport(false);
 }
 
-/// The buttons of the tab replace the ones of the report
+bool Exercises::isDrumCommandsUsable() const
+{
+	return _bCommands && !_bCommandsSuspended && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
+}
+
+ReportActions::Commands Exercises::getDrumCommands() const
+{
+	ReportActions::Commands commands;
+	if (!isDrumCommandsUsable())
+	{
+		return commands;
+	}
+	const DrumKitMidiMap::Description& kit = _environment.getKit().getDescription();
+	const auto getPadOf = [this, &kit](DrumCommand command)
+	{
+		const int type = _commandPads[command];
+		const bool bFound = std::any_of(kit.pads.begin(), kit.pads.end(), [type](const Pad::MidiDescription& pad) {return ScoreMatcher::getInstrument(pad.type)==type && pad.inputNotes.size()>0;});
+		return bFound ? ReportActions::Commands::Pad{getCommandPadName(type), QColor(Pad::getDefaultColor(Pad::Type(type)))} : ReportActions::Commands::Pad();
+	};
+	commands.up = getPadOf(COMMAND_UP);
+	commands.down = getPadOf(COMMAND_DOWN);
+	commands.choose = getPadOf(COMMAND_CHOOSE);
+	commands.cancel = getPadOf(COMMAND_CANCEL);
+	const int left = _commandsWait-int(_commandsTime.elapsed());
+	commands.state = !_environment.isActive() ? ReportActions::Commands::INACTIVE : left>0 ? ReportActions::Commands::WAITING : ReportActions::Commands::READY;
+	commands.seconds = commands.state==ReportActions::Commands::WAITING ? (left+999)/1000 : 0;
+	return commands;
+}
+
+/// The buttons of the tab replace the ones of the report if the pads are not used
 void Exercises::updateCommands()
 {
-	const ExerciseReportView* pReport = _pView->getReportView();
-	const bool bAgain = _pView->isReportVisible() && pReport->isAgainVisible();
+	ExerciseReportView* pReport = _pView->getReportView();
+	const ReportActions::Commands& commands = getDrumCommands();
+	const bool bUsable = commands.state!=ReportActions::Commands::OFF;
+	if (bUsable!=(pReport->getCommands().state!=ReportActions::Commands::OFF)) // The drum kit is started or stopped
+	{
+		updateReport(false);
+		return;
+	}
+	pReport->setCommands(commands);
+	_pView->setHint(!_ladderText.isEmpty() ? _ladderText
+		: bUsable && _bReportClosed && commands.state==ReportActions::Commands::READY && !commands.choose.name.isEmpty() ? tr("%1: open the report").arg(commands.choose.name) : QString());
+
 	const bool bResult = _pView->isReportVisible() && isTabVisible() && _player.getState()==ExercisePlayer::FINISHED;
 	const ExerciseReport::Next next = pReport->getReport().next;
-	_pWidget->setCommands(bAgain ? QString() : pReport->getCommands().again, pReport->getCommands().next, bResult && !bAgain && next==ExerciseReport::NEXT_AGAIN, bResult && next==ExerciseReport::NEXT_EXERCISE);
+	_pWidget->setBest(bResult && !pReport->isAgainVisible() && next==ExerciseReport::NEXT_AGAIN, bResult && !bUsable && next==ExerciseReport::NEXT_EXERCISE);
 }
 
 void Exercises::onDrumHit(const MidiMessage& message)
 {
 	ScoreMatcher::Hit hit;
-	if (!_timerCommands.isActive() || _player.isPlaying() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL
-			|| !_pEngine->isRunning() || std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
+	if (!isDrumCommandsUsable() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL || hit.ignoreReason!=MidiMessage::NOT_IGNORED
+			|| std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
 	{
 		return;
 	}
-	const bool bSilence = _lastHit.elapsed()>=COMMANDS_SILENCE; // The last hits of the user are not commands
+	const int delay = int(_lastHit.elapsed());
+	if (delay<MIN_OTHER_DELAY && hit.velocity*VIBRATION_RATIO<=_lastVelocity)
+	{
+		return; // It does not change what the user can hit next
+	}
+	const bool bSamePad = hit.padType==_lastPad;
+	const bool bVibrationBefore = !bSamePad && _timerSoftCommand.isActive() && _lastVelocity*VIBRATION_RATIO<=hit.velocity;
+	if (bVibrationBefore)
+	{
+		_timerSoftCommand.stop();
+	}
 	_lastHit.start();
-	if (!bSilence || !_environment.isActive())
+	_lastPad = hit.padType;
+	_lastVelocity = hit.velocity;
+	const int now = int(_commandsTime.elapsed());
+	if (!_environment.isActive())
 	{
 		return;
 	}
-	ExerciseReportView* pReport = _pView->getReportView();
-	switch (hit.padType)
+	if (now<_commandsWait) // The last hits of the user are not commands. This does not last: the user must not wait for nothing
 	{
-	case Pad::TOM1:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalWork, Qt::QueuedConnection);
+		_commandsWait = std::max(_commandsWait, std::min(now+DEFAULT_WAIT, MAX_WAIT));
+		updateCommands();
+		return;
+	}
+	const int* pPad = std::find(std::begin(_commandPads), std::end(_commandPads), hit.padType);
+	if (pPad==std::end(_commandPads) || (!bVibrationBefore && delay<(bSamePad ? MIN_COMMAND_DELAY : MIN_OTHER_DELAY)))
+	{
+		return;
+	}
+	const DrumCommand command = DrumCommand(pPad-std::begin(_commandPads));
+	if (hit.velocity*VIBRATION_RATIO<=MAX_VELOCITY)
+	{
+		_softCommand = command;
+		_timerSoftCommand.start();
+		return;
+	}
+	QMetaObject::invokeMethod(this, [this, command]() {useCommand(command);}, Qt::QueuedConnection);
+}
+
+void Exercises::useCommand(DrumCommand command)
+{
+	if (!isDrumCommandsUsable())
+	{
+		return;
+	}
+	if (_bReportClosed)
+	{
+		if (command==COMMAND_CHOOSE)
+		{
+			closeReport(false);
+		}
+		return;
+	}
+	ReportActions* pActions = _pView->getReportView()->getActions();
+	switch (command)
+	{
+	case COMMAND_UP:
+		pActions->move(-1);
 		break;
-	case Pad::SNARE:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalAgain, Qt::QueuedConnection);
+	case COMMAND_DOWN:
+		pActions->move(1);
 		break;
-	case Pad::RIDE:
-		QMetaObject::invokeMethod(pReport, &ExerciseReportView::signalNext, Qt::QueuedConnection);
+	case COMMAND_CHOOSE:
+		pActions->choose();
 		break;
 	default:
+		closeReport(true);
 		break;
+	}
+}
+
+void Exercises::addPlayedTake(const QString& name, const ExerciseTake& take)
+{
+	_playedTakes.push_back(std::make_pair(name, take));
+	if (_playedTakes.size()>MAX_PLAYED_TAKES)
+	{
+		_playedTakes.erase(_playedTakes.begin());
 	}
 }
 
@@ -2367,6 +3973,10 @@ void Exercises::onStateChanged()
 			pNode->take = _player.getTake();
 			pNode->attemptId = bFinished ? 0 : pNode->attemptId;
 		}
+		if (bFinished && report.bHits && report.played.count>0)
+		{
+			addPlayedTake(_player.getScore().title, _player.getTake());
+		}
 		if (bFinished)
 		{
 			_bReportClosed = false;
@@ -2374,18 +3984,24 @@ void Exercises::onStateChanged()
 			{
 				recordAttempt(report, 0);
 			}
+			continueLadder(report);
 		}
-		else if (pPrevious && pPrevious->played.count==report.played.count && report.played.right>pPrevious->played.right)
+		else if (pPrevious && _bRecordBetter && qint64(report.played.right)*pPrevious->played.count>qint64(pPrevious->played.right)*report.played.count)
 		{
 			recordAttempt(report, pPrevious->id); // Other settings are better for the same hits
 		}
 	}
+	if (bFinished && !isLadderWaiting())
+	{
+		stopLadder(); // Stopped in the count, or without the drum kit
+	}
+	updatePracticeButton();
 	const bool bStoppedInCount = bFinished && _player.getState()==ExercisePlayer::READY && _player.isEngineRunning();
 	_bReady = (_bReady || bStoppedInCount) && !_bPlaying; // It can still be started from the drum kit
 	updateReport();
-	if (bStoppedInCount || (bFinished && _player.getState()==ExercisePlayer::FINISHED))
+	if ((bStoppedInCount || (bFinished && _player.getState()==ExercisePlayer::FINISHED)) && !isLadderWaiting())
 	{
-		setDrumCommands(true);
+		setDrumCommands(true); // Not between two attempts of the tempo ladder: the user still plays
 	}
 	if (bFinished)
 	{
@@ -2398,6 +4014,10 @@ void Exercises::onStateChanged()
 			data["right"] = report.all.right;
 			data["notes"] = report.all.count;
 			data["state"] = ExerciseReport::getGradeKey(getReport().grade);
+		}
+		if (isLadderWaiting())
+		{
+			data["tempo_ladder"] = QJsonObject{{"next_tempo", _ladderStep.tempo}, {"help", "The same thing starts again by itself at this tempo: wait for the next exercise_finished. stop_exercise ends it."}};
 		}
 		_server.emitEvent("exercise_finished", data);
 	}
@@ -2660,6 +4280,16 @@ QJsonObject Exercises::getState() const
 		object["exercise"] = _player.getScore().title;
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
+		QJsonObject ladder{{"enabled", _bLadder}};
+		if (_bLadderRunning)
+		{
+			ladder["running"] = true;
+		}
+		if (isLadderWaiting())
+		{
+			ladder["next_tempo"] = _ladderStep.tempo; // The next attempt starts by itself
+		}
+		object["tempo_ladder"] = ladder;
 		if (_pView->getFirstBar()>=0)
 		{
 			const Score& score = _player.getScore();
@@ -2674,6 +4304,14 @@ QJsonObject Exercises::getState() const
 	if (!_drawings.empty())
 	{
 		object["scores_being_drawn"] = QJsonObject{{"done", int(_drawingIndex)}, {"count", int(_drawings.size())}};
+		if (_pExport)
+		{
+			object["export_in_progress"] = true; // See exportScores()
+		}
+	}
+	if (!_lastExport.isEmpty())
+	{
+		object["last_export"] = _lastExport;
 	}
 	QJsonArray changes;
 	for (const Change& change : _changes)
@@ -2687,6 +4325,11 @@ QJsonObject Exercises::getState() const
 	if (isTemporary())
 	{
 		object["not_in_pack"] = true;
+	}
+	const ExerciseList::Node* pCurrent = _list.find(_current);
+	if (pCurrent && !pCurrent->bFolder && ExerciseList::isScore(*pCurrent))
+	{
+		object["in_my_scores"] = true;
 	}
 	object["exercise_pack"] = QJsonObject{{"file", _listPath}, {"not_saved_in_file", _bListModified}};
 	return object;
@@ -2720,7 +4363,13 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	std::vector<QPoint> pedal;
 	const std::vector<ScoreMatcher::Hit>& hits = take.play(_environment.getKit(), slot, buffer, &pedal);
 	const ScoreMatcher::Report& report = take.compare(hits);
-	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"extra_hits", int(report.extraHits.size())}};
+	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"percent", qRound(report.getPercent())},
+		{"extra_hits", int(report.extraHits.size())}, {"on_a_rest", int(report.restHits.size())}, {"force_checked", take.force.bChecked},
+		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}, {"hihat_pedal_notes_counted", !take.bNoPedal}, {"hihat_state_checked", !take.bNoControl}};
+	if (report.saturatedCount>0)
+	{
+		object["accents_not_checked"] = report.saturatedCount; // See the help of get_result
+	}
 	for (int status=ScoreMatcher::WRONG_HIHAT; status<ScoreMatcher::STATUS_COUNT; ++status)
 	{
 		object[ScoreMatcher::getStatusKey(ScoreMatcher::Status(status)).replace(' ', '_')] = report.counts[status];
@@ -2831,7 +4480,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 			if (extraHits.size()<MAX_ERRORS)
 			{
 				extraHits.append(QJsonObject{{"pad", Pad::DICT_NAMES[hits[hit].padType]}, {"velocity", hits[hit].velocity}, {"measure_position", getMeasurePosition(take, hits[hit].time)},
-						{"removed", hits[hit].ignoreReason!=0}});
+						{"removed", hits[hit].ignoreReason!=0}, {"on_a_rest", std::find(report.restHits.begin(), report.restHits.end(), hit)!=report.restHits.end()}});
 			}
 		}
 		object["extra_hit_list"] = extraHits;
@@ -2843,8 +4492,8 @@ void Exercises::addTools()
 {
 	const QString CHANGES = "Values by key, see list_settings. For example {\"hihat.position.threshold\": 40}";
 
-	_server.addTool("show_score", "Shows a drum score to the user, only to look at it or to try it: it is not added to the exercise pack, its results are not recorded, and it disappears when another exercise is opened. "
-		"Only the notes are required, written as for show_exercise. The user can add it to the pack with a button, and so can you: add_shown in edit_exercise_pack. "
+	_server.addTool("show_score", "Shows a drum score to the user, only to look at it or to try it: it is not added to a list, its results are not recorded, and it disappears when another exercise is opened. "
+		"Only the notes are required, written as for show_exercise. The user can add it to My Scores with a button, and so can you: add_shown in edit_exercise_pack. "
 		"Use show_exercise for something to work on.",
 		createSchema(QJsonObject
 		{
@@ -2864,10 +4513,10 @@ void Exercises::addTools()
 			drawForAssistant(texts, true, reply);
 		});
 
-	_server.addTool("show_exercise", "Draws a drum score in eProDrums, and adds it to the exercise pack: something to work on. See show_score only to show some notes. The user plays it with a metronome, after one measure of count which is added: do not write it. "
+	_server.addTool("show_exercise", "Draws a drum score in eProDrums, and adds it to My Scores (my_scores in list_exercises; the exercise pack does not change): something to work on. See show_score only to show some notes. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
 		"Drums: bd (right foot), bda (left foot, only with a double pedal), sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
-		"Flam: \\acciaccatura sn8 sn4. Ghost note, on any drum: \\ghost sn (the force of the hits is not checked). Repeat: \\repeat volta 2 { ... } draws repeat bars, with \\alternative for the endings; \\repeat unfold 4 { ... } writes everything. The time signature and the tempo can change (\\time 7/4, \\tempo 4 = 90). One page, no Scheme code (#), no \\include. "
+		"Flam: \\acciaccatura sn8 sn4. Double stroke, one slash on the stem: sn16:32 (or sn8:16, sn4:8), two hits are expected; with more slashes it is a free roll, one hit. Ghost note, on any drum: \\ghost sn (the velocity of the hit must be under exercises.ghost_limit, 64 by default). Accent: sn-> (louder than the notes without accent around it on the same drum, at least by exercises.accent_percent, 20 % by default). The user can disable these two checks: exercises.check_force. A hit where nothing is written is an error. Repeat: \\repeat volta 2 { ... } draws repeat bars, with \\alternative for the endings; \\repeat unfold 4 { ... } writes everything. The time signature and the tempo can change (\\time 7/4, \\tempo 4 = 90). One page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject
 		{
@@ -2877,7 +4526,7 @@ void Exercises::addTools()
 			{"tempo", QJsonObject{{"type", "integer"}, {"minimum", int(ExercisePlayer::MIN_TEMPO)}, {"maximum", int(ExercisePlayer::MAX_TEMPO)}, {"description", "Quarter notes per minute"}}},
 			{"time_signature", QJsonObject{{"type", "string"}, {"description", "4/4 by default"}}},
 			{"times", QJsonObject{{"type", "integer"}, {"minimum", 1}, {"maximum", MAX_REPEATS}, {"description", "How many times the score is played, 1 by default"}}},
-			{"folder", QJsonObject{{"type", "integer"}, {"description", "Id of a folder in list_exercises, 0 for the first level. The folder \"Assistant\" by default"}}}
+			{"folder", QJsonObject{{"type", "integer"}, {"description", "Id of a folder in list_exercises: 0 for the first level of the pack, 1 for the one of My Scores. The folder \"Assistant\" of My Scores by default"}}}
 		}, {"title", "instructions", "lilypond", "tempo"}), false,
 		[this](const QJsonObject& arguments, const McpServer::Reply& reply) {drawForAssistant(arguments, false, reply);});
 
@@ -2920,7 +4569,7 @@ void Exercises::addTools()
 void Exercises::drawForAssistant(const QJsonObject& arguments, bool bTemporary, const McpServer::Reply& reply)
 {
 	const auto refuse = [&reply](const QString& error) {reply(QJsonObject(), error);};
-	const QString source = arguments["lilypond"].toString().trimmed();
+	const QString source = Lilypond::removeSettings(arguments["lilypond"].toString()).trimmed();
 	const QString program = Score::findProgram(source);
 	const int tempo = arguments["tempo"].toInt();
 	const int repeatCount = arguments["times"].toInt(1);

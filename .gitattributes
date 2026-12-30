@@ -1,0 +1,2 @@
+# The checksum of a song is the one of its file: the end of the lines must not change
+tests/songs/** -text

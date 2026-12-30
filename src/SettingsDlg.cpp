@@ -24,6 +24,7 @@
 #include "DrumKitItemDelegate.h"
 #include "AddMidiNote.h"
 #include "DoubleHitLearnDlg.h"
+#include "MinimumVelocityLearnDlg.h"
 #include "HitHistoryItemModel.h"
 #include "TriggerItemDelegate.h"
 #include "TriggerItemModel.h"
@@ -46,6 +47,7 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QToolTip>
 
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/bind.hpp>
@@ -104,12 +106,18 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	// Building the trigger view
 	tableViewTriggers->setModel(_pTriggerItemModel.get());
 	tableViewTriggers->setItemDelegate(_pTriggerItemDelegate.get());
-	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 190);
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 172);
+	for (int column : {TriggerItemModel::COLUMN_MINIMUM_VELOCITY, TriggerItemModel::COLUMN_MASK_TIME, TriggerItemModel::COLUMN_RETRIG_LEVEL, TriggerItemModel::COLUMN_IGNORED})
+	{
+		tableViewTriggers->setColumnWidth(column, 84); // More space for the notes
+	}
 	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Stretch);
 	connect(_pTriggerItemModel.get(), SIGNAL(triggersChanged()), this, SLOT(onTriggersChanged()));
 	connect(tableViewTriggers->selectionModel(), SIGNAL(currentRowChanged(const QModelIndex&, const QModelIndex&)), this, SLOT(updateHits()));
 	connect(tableViewTriggers, &TriggerTableView::learnRequested, this, [this]() {on_pushButtonLearn_clicked();});
+	connect(tableViewTriggers, &TriggerTableView::learnMinimumRequested, this, [this]() {on_pushButtonLearnMinimum_clicked();});
 	pushButtonLearn->setIcon(Icons::get(Icons::TRIGGER));
+	pushButtonLearnMinimum->setIcon(Icons::get(Icons::TRIGGER));
 	connect(widgetGraph, SIGNAL(hitClicked(int)), this, SLOT(onHitClicked(int)));
 
 	// Building the hit view, not updated for each hit
@@ -139,8 +147,6 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 		}
 	});
 
-	comboBoxScrolling->installEventFilter(this);
-	spinBoxBeatOffset->installEventFilter(this);
 	_pTimerYargDir->setSingleShot(true);
 	_pTimerYargDir->setInterval(300);
 	connect(_pTimerYargDir, SIGNAL(timeout()), this, SLOT(checkYargDir()));
@@ -168,6 +174,11 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_savedTriggers = getTriggerConfig().toXml();
 	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, &SettingsDlg::updateSaveButtons);
 	connect(spinBoxCC, SIGNAL(valueChanged(int)), this, SLOT(updateSaveButtons()));
+	connect(checkBoxCC, &QCheckBox::toggled, this, [this](bool state)
+	{
+		spinBoxCC->setEnabled(state);
+		updateSaveButtons();
+	});
 	updateSaveButtons();
 }
 
@@ -289,6 +300,7 @@ void SettingsDlg::on_stackedWidget_currentChanged(int index)
 			spinBoxBeatOffset->setValue(_pSettings->getBeatOffset());
 			checkBoxSongRhythms->setChecked(_pSettings->isSongRhythms());
 			checkBoxSongSections->setChecked(_pSettings->isSongSections());
+			checkBoxSongTab->setChecked(_pSettings->isSongTabShown());
 			lineEditYargDir->setText(QDir::toNativeSeparators(_pSettings->getYargDir()));
 			checkYargDir();
 			break;
@@ -319,19 +331,31 @@ void SettingsDlg::on_checkBoxSongSections_clicked(bool state)
 	_pSettings->setSongSections(state);
 }
 
+void SettingsDlg::on_checkBoxSongTab_clicked(bool state)
+{
+	_pSettings->setSongTabShown(state);
+}
+
 void SettingsDlg::on_spinBoxBeatOffset_valueChanged(int value)
 {
 	_pSettings->setBeatOffset(value);
 }
 
-bool SettingsDlg::eventFilter(QObject* pObject, QEvent* pEvent)
+void SettingsDlg::on_pushButtonBeatOffset_clicked(bool)
 {
-	if ((pObject==spinBoxBeatOffset || pObject==comboBoxScrolling) && pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore();
-		return true;
-	}
-	return QDialog::eventFilter(pObject, pEvent);
+	emit signalBeatOffsetRequested();
+}
+
+void SettingsDlg::setBeatOffset(int offset)
+{
+	const int previous = spinBoxBeatOffset->value();
+	spinBoxBeatOffset->setValue(offset);
+	showBeatOffsetMessage(spinBoxBeatOffset->value()==previous ? tr("Your average is already 0, the offset does not change") : tr("Beat offset: %1 ms instead of %2 ms").arg(spinBoxBeatOffset->value()).arg(previous));
+}
+
+void SettingsDlg::showBeatOffsetMessage(const QString& text)
+{
+	QToolTip::showText(pushButtonBeatOffset->mapToGlobal(QPoint(0, pushButtonBeatOffset->height())), text, pushButtonBeatOffset, QRect(), 5000);
 }
 
 void SettingsDlg::on_pushButtonBrowseYargDir_clicked(bool)
@@ -411,6 +435,7 @@ void SettingsDlg::updateHits()
 	}
 
 	pushButtonLearn->setEnabled(selectedTrigger>=0 && _pTriggerItemModel->getTriggers()[selectedTrigger].inputNotes.size()>0);
+	pushButtonLearnMinimum->setEnabled(pushButtonLearn->isEnabled());
 	const bool bHits = !_pHitHistory->getHits().empty();
 	pushButtonSaveHits->setEnabled(bHits);
 	pushButtonClearHits->setEnabled(bHits);
@@ -538,6 +563,30 @@ void SettingsDlg::on_pushButtonLearn_clicked(bool)
 	}
 }
 
+void SettingsDlg::on_pushButtonLearnMinimum_clicked(bool)
+{
+	const int row = tableViewTriggers->getSelectedRow();
+	const Trigger::List& triggers = _pTriggerItemModel->getTriggers();
+	if (row<0 || triggers[row].inputNotes.size()==0)
+	{
+		return;
+	}
+
+	if (!_bHitsReceived)
+	{
+		QMessageBox::information(this, tr("Learn Min Velocity"), tr("eProDrums does not receive your drum kit: close the settings and click on Start first."));
+		return;
+	}
+
+	MinimumVelocityLearnDlg dialog(triggers, row, _pTriggerItemModel->getPadColor(triggers[row].padType), _pMetronome, this);
+	connect(this, &SettingsDlg::onMidiIn, &dialog, &MinimumVelocityLearnDlg::onMidiIn);
+	connect(this, &SettingsDlg::onBeat, &dialog, &MinimumVelocityLearnDlg::onBeat);
+	if (dialog.exec()==QDialog::Accepted && dialog.getResult().bFound)
+	{
+		_pTriggerItemModel->setMinimumVelocity(row, dialog.getResult().minimumVelocity);
+	}
+}
+
 void SettingsDlg::on_pushButtonLoadHits_clicked(bool)
 {
 	if (_pHitHistory->isModified() && QMessageBox::question(this, tr("Load Hits"),
@@ -603,7 +652,12 @@ void SettingsDlg::openDrumKit(const QString& filePath)
 
 TriggerConfig SettingsDlg::getTriggerConfig() const
 {
-	return TriggerConfig(static_cast<unsigned short>(spinBoxCC->value()), _pTriggerItemModel->getTriggers());
+	return TriggerConfig(getControlCC(), _pTriggerItemModel->getTriggers());
+}
+
+unsigned short SettingsDlg::getControlCC() const
+{
+	return checkBoxCC->isChecked() ? static_cast<unsigned short>(spinBoxCC->value()) : DrumKitMidiMap::NO_HIHAT_CONTROL;
 }
 
 void SettingsDlg::setTriggerConfig(const TriggerConfig& triggerConfig)
@@ -758,7 +812,7 @@ QByteArray SettingsDlg::getDrumKitXml() const
 void SettingsDlg::saveDrumKit(const QString& filePath)
 {
 	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
-	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
+	drumKitMidiMap.setHiHatControlCC(getControlCC());
 	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
 	_pSettings->saveDrumKitMidiMap(fs::path(filePath.toStdString()));
 	lineEditPath->setText(filePath);
@@ -791,7 +845,9 @@ void SettingsDlg::on_pushButtonSaveAs_clicked(bool)
 
 void SettingsDlg::onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const fs::path& pathConfig)
 {
-	spinBoxCC->setValue(pDrumKit->getHiHatControlCC());
+	checkBoxCC->setChecked(pDrumKit->hasHiHatControl());
+	spinBoxCC->setValue(pDrumKit->hasHiHatControl() ? int(pDrumKit->getHiHatControlCC()) : int(DrumKitMidiMap::DEFAULT_HIHAT_CONTROL)); // The usual number, if the box is checked again
+	spinBoxCC->setEnabled(pDrumKit->hasHiHatControl());
 	_pDrumKitItemModel->setDrumKit(*pDrumKit);
 
 	// Open persistent editors
@@ -846,7 +902,7 @@ void SettingsDlg::accept()
 {
 	// Accept settings
 	DrumKitMidiMap drumKitMidiMap(_pDrumKitItemModel->getDrumKit());
-	drumKitMidiMap.setHiHatControlCC(spinBoxCC->value());
+	drumKitMidiMap.setHiHatControlCC(getControlCC());
 	_pSettings->setDrumKitMidiMap(drumKitMidiMap);
 	_bKitApplied = true;
 
@@ -922,7 +978,7 @@ void SettingsDlg::selectDescription(size_t id)
 	DrumKitMidiMap drumKit(_pDrumKitItemModel->getDrumKit());
 	if (drumKit.getSelectedId()!=id)
 	{
-		drumKit.setHiHatControlCC(spinBoxCC->value());
+		drumKit.setHiHatControlCC(getControlCC());
 		drumKit.select(id);
 		onDrumKitLoaded(&drumKit);
 	}

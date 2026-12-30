@@ -26,6 +26,8 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QStringList>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
@@ -58,7 +60,9 @@ namespace
 	const int OFFSET_BPM = 9;
 	const int OFFSET_SECTION = 13;
 
+	const int SCENE_MENU = 1;
 	const int SCENE_GAMEPLAY = 2;
+	const int SCENE_SCORE = 3;
 	const int SCENE_PRACTICE = 5;
 	// Names of the lights of the venue, the other sections are not sent
 	const int LIGHTING_CHORUS = 2;
@@ -79,6 +83,29 @@ namespace
 		return version<5 ? 38 : -1;
 	}
 
+	/// @return Folder of the song which is played, empty if it is not known: all the versions of YARG do not write it
+	QString readSongPath(const QString& path)
+	{
+		const int MAX_SIZE = 1048576;
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly))
+		{
+			return QString();
+		}
+		const QJsonObject object = QJsonDocument::fromJson(file.read(MAX_SIZE)).object();
+		for (const char* szKey : {"ActualLocation", "SortBasedLocation"})
+		{
+			const QString location = object[szKey].toString();
+			if (!location.isEmpty() && QFileInfo::exists(location))
+			{
+				const QFileInfo info(location);
+				const bool bNotes = QStringList({"mid", "midi", "chart", "ini"}).contains(info.suffix().toLower());
+				return bNotes ? info.path() : info.filePath(); // A folder, or a package for Rock Band
+			}
+		}
+		return QString();
+	}
+
 	/// Little endian float, the size is already checked
 	float getBpm(const QByteArray& datagram)
 	{
@@ -96,6 +123,7 @@ YargListener::YargListener(QObject* pParent): QObject(pParent),
 	_songRequest(0),
 	_section(0),
 	_bSong(false),
+	_bResultExpected(false),
 	_bVersionLogged(false)
 {
 }
@@ -119,6 +147,7 @@ void YargListener::setEnabled(bool state)
 	if (!state)
 	{
 		_bSong = false;
+		_bResultExpected = false;
 		++_songRequest;
 		delete _pSocket;
 		_pSocket = NULL;
@@ -176,7 +205,7 @@ bool YargListener::isLocal(const QHostAddress& sender)
 YargListener::SongFile YargListener::readSongFile(const QString& directory)
 {
 	const int MAX_SIZE = 4096;
-	SongFile result = {false, QString()};
+	SongFile result = {false, QString(), QString()};
 	if (directory.isEmpty())
 	{
 		return result;
@@ -207,9 +236,172 @@ YargListener::SongFile YargListener::readSongFile(const QString& directory)
 		{
 			result.name = artist.isEmpty() ? name : name+" - "+artist;
 			lastModified = modified;
+			result.path = readSongPath(path+"/currentSong.json");
 		}
 	}
 	return result;
+}
+
+QStringList YargListener::getSavedDirectories() const
+{
+	QStringList directories = {defaultDirectory, _directory};
+	if (!_importDirectory.isEmpty())
+	{
+		for (const QFileInfo& folder : QDir(_importDirectory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot, QDir::Name))
+		{
+			directories << folder.filePath();
+		}
+	}
+	return directories;
+}
+
+bool YargListener::setDirectory(const QString& directory)
+{
+	const bool bChanged = directory!=_directory;
+	_directory = directory;
+	return bChanged;
+}
+
+QStringList YargListener::getDirectories()
+{
+	QStringList directories;
+	if (isLocal(_source))
+	{
+		directories << defaultDirectory;
+	}
+	if (!_directory.isEmpty())
+	{
+		directories << _directory;
+	}
+	return directories;
+}
+
+/**
+ * YARG writes the result just before it displays the score.
+ */
+void YargListener::readResult()
+{
+	const QStringList directories = getDirectories();
+	if (directories.isEmpty())
+	{
+		return;
+	}
+
+	const int CLOCK_DIFFERENCE = 60; // In s, with another computer
+	const int tolerance = isLocal(_source) ? 1 : CLOCK_DIFFERENCE;
+	const QDateTime from = _songDate.addSecs(-tolerance);
+	const QDateTime to = QDateTime::currentDateTime().addSecs(tolerance);
+	const auto read = [directories, from, to]()
+	{
+		const int MAX_TRIES = 5;
+		const int RETRY_DELAY = 400;
+		for (int i=0; i<MAX_TRIES; ++i)
+		{
+			if (i>0)
+			{
+				QThread::msleep(RETRY_DELAY);
+			}
+			for (const QString& directory : directories)
+			{
+				const SongResult& result = SongResult::read(directory, from, to);
+				if (result.isValid())
+				{
+					return result;
+				}
+			}
+		}
+		return SongResult();
+	};
+	QtConcurrent::run(read).then(this, [this](const SongResult& result)
+	{
+		if (result.isValid())
+		{
+			_lastResult = result;
+			emit signalResult(result);
+			readReport(result);
+		}
+		else
+		{
+			std::cout << tr("Result of the song: YARG has not saved a score for the drums").toStdString() << std::endl;
+		}
+	});
+}
+
+/**
+ * Can be long: the folder of the song may be unknown.
+ */
+void YargListener::readReport(const SongResult& result)
+{
+	const QString songPath = _songPath;
+	QtConcurrent::run([result, songPath]() {return SongReport::create(result, songPath);}).then(this, [this](const SongReport& report)
+	{
+		_lastReport = report;
+		if (!report.bDetailed)
+		{
+			std::cout << tr("Report of the song without details: %1").arg(report.problem).toStdString() << std::endl;
+		}
+		emit signalReport(report, -1);
+	});
+}
+
+void YargListener::requestReport(int play)
+{
+	requestReport(play, [this, play](const SongReport& report) {emit signalReport(report, play);});
+}
+
+void YargListener::requestReport(const SongResult& result)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, result]()
+	{
+		int play = 0;
+		const SongResult& found = SongResult::readPlay(directories, result.getKey(), play); // With the previous attempts
+		return std::make_pair(SongReport::create(found.isValid() ? found : result), play);
+	};
+	QtConcurrent::run(read).then(this, [this, result](const std::pair<SongReport, int>& report) {emit signalReport(report.first, report.second, result.getKey());});
+}
+
+void YargListener::requestReport(const QString& key, const std::function<void(const SongReport&)>& answer)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, key]()
+	{
+		int play = 0;
+		const SongResult& result = SongResult::readPlay(directories, key, play);
+		return result.isValid() ? SongReport::create(result) : SongReport();
+	};
+	QtConcurrent::run(read).then(this, answer);
+}
+
+void YargListener::requestReports(const QStringList& keys, const QString& songPath, const std::function<void(const std::vector<SongReport>&)>& answer)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, keys, songPath]()
+	{
+		std::vector<SongReport> reports;
+		for (const QString& key : keys)
+		{
+			int play = 0;
+			const SongResult& result = SongResult::readPlay(directories, key, play);
+			if (result.isValid())
+			{
+				reports.push_back(SongReport::create(result, songPath));
+			}
+		}
+		return reports;
+	};
+	QtConcurrent::run(read).then(this, answer);
+}
+
+void YargListener::requestReport(int play, const std::function<void(const SongReport&)>& answer)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, play]()
+	{
+		const SongResult& result = SongResult::readPlay(directories, play);
+		return result.isValid() ? SongReport::create(result) : SongReport();
+	};
+	QtConcurrent::run(read).then(this, answer);
 }
 
 /**
@@ -222,16 +414,7 @@ void YargListener::repeatSong()
 		return;
 	}
 
-	QStringList directories;
-	if (isLocal(_source))
-	{
-		directories << defaultDirectory;
-	}
-	if (!_directory.isEmpty())
-	{
-		directories << _directory;
-	}
-
+	const QStringList directories = getDirectories();
 	const int request = ++_songRequest;
 	if (directories.isEmpty())
 	{
@@ -243,7 +426,7 @@ void YargListener::repeatSong()
 	{
 		const int MAX_TRIES = 3;
 		const int RETRY_DELAY = 250;
-		SongFile result = {false, QString()};
+		SongFile result = {false, QString(), QString()};
 		for (int i=0; i<MAX_TRIES && result.name.isEmpty(); ++i)
 		{
 			if (i>0)
@@ -257,6 +440,7 @@ void YargListener::repeatSong()
 				if (!file.name.isEmpty())
 				{
 					result.name = file.name;
+					result.path = file.path;
 					break;
 				}
 			}
@@ -268,6 +452,10 @@ void YargListener::repeatSong()
 		if (!result.bFound)
 		{
 			std::cout << tr("Name of the song: no file currentSong.txt in %1").arg(directories.join(", ")).toStdString() << std::endl;
+		}
+		if (!result.path.isEmpty())
+		{
+			_songPath = result.path; // Also if it is late
 		}
 		finishSong(request, result.name);
 	});
@@ -303,6 +491,7 @@ bool YargListener::isSource(const QHostAddress& sender, qint64 time)
 		_source = sender;
 		_lastBeatTime = -1;
 		_bSong = false;
+		_bResultExpected = false;
 		std::cout << (isLocal(sender) ? tr("YARG found on this computer") : tr("YARG found on another computer: %1").arg(sender.toString())).toStdString() << std::endl;
 	}
 	_sourceTime = time;
@@ -342,6 +531,9 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 		_bSong = bSong;
 		if (bSong)
 		{
+			_songDate = QDateTime::currentDateTime();
+			_songPath.clear();
+			_bResultExpected = scene==SCENE_GAMEPLAY;
 			_section = quint8(datagram[OFFSET_SECTION]); // If the song has already begun, the beginning of this section is not known
 			_tempo.reset();
 			emit signalRhythm(SongRhythm());
@@ -352,6 +544,15 @@ void YargListener::processDatagram(const QByteArray& datagram, const QHostAddres
 			emit signalSongFinished();
 		}
 		repeatSong();
+	}
+
+	if (_bResultExpected && (scene==SCENE_SCORE || scene==SCENE_MENU))
+	{
+		_bResultExpected = false;
+		if (scene==SCENE_SCORE)
+		{
+			readResult();
+		}
 	}
 
 	if (!bSong || pause==PAUSED)

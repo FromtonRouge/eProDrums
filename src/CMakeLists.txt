@@ -27,6 +27,8 @@ find_package(Boost REQUIRED COMPONENTS
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(Ogg CONFIG REQUIRED)
+find_package(Opus CONFIG REQUIRED)
 
 set(EPRODRUMS_HEADERS
     AbstractItemModel.h
@@ -34,7 +36,9 @@ set(EPRODRUMS_HEADERS
     ApplicationTools.h
     AnyProperty.h
     AudioOutput.h
+    BorderFrame.h
     BeatCurve.h
+    ChartView.h
     CmdInsertRows.h
     CmdRemoveRows.h
     CmdMoveSlot.h
@@ -47,17 +51,30 @@ set(EPRODRUMS_HEADERS
     DoubleHitLearnDlg.h
     ExerciseList.h
     ExercisePlayer.h
+    CenteredText.h
     ExerciseReport.h
+    ExerciseStats.h
+    ExerciseStatsWidget.h
+    FieldFilter.h
     ExerciseReportView.h
+    ReportActions.h
+    CommandPadsDlg.h
+    ConFile.h
     Exercises.h
     ExercisesWidget.h
     ExerciseTree.h
     Export.h
     ExportDlg.h
+    YargExport.h
+    ExportVisit.h
+    ZipReader.h
     FlamLearner.h
+    ForceLearner.h
+    SoundDelayLearner.h
     HiHatLearnDlg.h
     HiHatLearner.h
     LearnMetronome.h
+    LearnScore.h
     Lilypond.h
     LilypondDlg.h
     MarkdownView.h
@@ -65,6 +82,8 @@ set(EPRODRUMS_HEADERS
     McpServer.h
     PadLabel.h
     FlamLearnDlg.h
+    ForceLearnDlg.h
+    SoundDelayLearnDlg.h
     GlobalShortcuts.h
     DrumKitItemDelegate.h
     DrumKitItemModel.h
@@ -85,6 +104,12 @@ set(EPRODRUMS_HEADERS
     ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
+    SessionAdvisor.h
+    SongEstimate.h
+    AnalysisWidget.h
+    PadHistory.h
+    WeekReport.h
+    WeekWidget.h
     SlotParameter.h
     Statistics.h
     TimeIndex.h
@@ -94,6 +119,8 @@ set(EPRODRUMS_HEADERS
     GroupData.h
     HiHatDiagram.h
     HiHatPedalCurve.h
+    HistoryDlg.h
+    HistoryImport.h
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
@@ -111,8 +138,38 @@ set(EPRODRUMS_HEADERS
     MetronomeSounds.h
     MetronomeSoundsDlg.h
     MetronomeWidget.h
+    DrumSamples.h
+    Objective.h
+    ObjectiveDlg.h
+    OpusFile.h
+    PatternsWidget.h
+    PatternTraining.h
+    PatternView.h
+    SongAnalysis.h
+    SongCards.h
+    SongChart.h
+    SongComparison.h
+    SongBarStrip.h
+    SongHardSpots.h
+    SongCovers.h
+    SongHistory.h
+    SongInfo.h
+    SongPassage.h
+    SongPattern.h
+    SongTags.h
+    SongTechniques.h
+    SongPreview.h
+    SongPlay.h
+    SongReport.h
+    SongResult.h
+    Songs.h
+    SongScore.h
+    SongsWidget.h
     SongTempo.h
+    SongWidget.h
+    SoundPlayer.h
     TapTempo.h
+    TechniqueSpeed.h
     SvgText.h
     TimingStats.h
     TimingWidget.h
@@ -123,6 +180,8 @@ set(EPRODRUMS_HEADERS
     MidiEngine.h
     MidiMessage.h
     MidiSession.h
+    MinimumVelocityLearnDlg.h
+    MinimumVelocityLearner.h
     ModelIndex.h
     PortMidiLibrary.h
     Pad.h
@@ -159,15 +218,23 @@ set(EPRODRUMS_HEADERS
     UniqueName.h
     UserSettings.h
     YargListener.h
+    YargExercise.h
+    YargExerciseDlg.h
+    YargExercisesPage.h
+    YargExerciseViews.h
+    YargPlaylist.h
+    YargReplay.h
     ZipWriter.h
 )
 
 set(EPRODRUMS_SOURCES
     AbstractItemModel.cpp
     AddMidiNote.cpp
+    ApplicationSongTools.cpp
     ApplicationTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
+    ChartView.cpp
     CmdInsertRows.cpp
     CmdRemoveRows.cpp
     CmdMoveSlot.cpp
@@ -181,17 +248,31 @@ set(EPRODRUMS_SOURCES
     ExerciseList.cpp
     ExercisePlayer.cpp
     ExerciseReport.cpp
+    ExerciseStats.cpp
+    ExerciseStatsWidget.cpp
+    FieldFilter.cpp
     ExerciseReportView.cpp
+    ReportActions.cpp
+    CommandPadsDlg.cpp
+    ConFile.cpp
     Exercises.cpp
     ExercisesWidget.cpp
     ExerciseTree.cpp
     Export.cpp
     ExportDlg.cpp
+    YargExport.cpp
+    ExportVisit.cpp
+    ZipReader.cpp
     FlamLearner.cpp
+    ForceLearner.cpp
+    SoundDelayLearner.cpp
     HiHatLearnDlg.cpp
     HiHatLearner.cpp
     LearnMetronome.cpp
+    LearnScore.cpp
     FlamLearnDlg.cpp
+    ForceLearnDlg.cpp
+    SoundDelayLearnDlg.cpp
     GlobalShortcuts.cpp
     DrumNoteItemEditor.cpp
     EProPlot.cpp
@@ -211,6 +292,15 @@ set(EPRODRUMS_SOURCES
     ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
+    SessionAdvisor.cpp
+    SongEstimate.cpp
+    AnalysisWidget.cpp
+    MainWindowAnalysis.cpp
+    PadHistory.cpp
+    MainWindowHistory.cpp
+    MainWindowWeek.cpp
+    WeekReport.cpp
+    WeekWidget.cpp
     SlotParameter.cpp
     Statistics.cpp
     TimeIndex.cpp
@@ -219,6 +309,8 @@ set(EPRODRUMS_SOURCES
     GraphSubWindow.cpp
     HiHatDiagram.cpp
     HiHatPedalCurve.cpp
+    HistoryDlg.cpp
+    HistoryImport.cpp
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp
@@ -247,6 +339,8 @@ set(EPRODRUMS_SOURCES
     MidiEngine.cpp
     MidiMessage.cpp
     MidiSession.cpp
+    MinimumVelocityLearnDlg.cpp
+    MinimumVelocityLearner.cpp
     Pad.cpp
     PadMonitor.cpp
     PadNotesWidget.cpp
@@ -263,8 +357,38 @@ set(EPRODRUMS_SOURCES
     SlotListView.cpp
     SlotOverlay.cpp
     SlotTemplate.cpp
+    DrumSamples.cpp
+    Objective.cpp
+    ObjectiveDlg.cpp
+    OpusFile.cpp
+    PatternsWidget.cpp
+    PatternTraining.cpp
+    PatternView.cpp
+    SongAnalysis.cpp
+    SongCards.cpp
+    SongChart.cpp
+    SongComparison.cpp
+    SongBarStrip.cpp
+    SongHardSpots.cpp
+    SongCovers.cpp
+    SongHistory.cpp
+    SongInfo.cpp
+    SongPassage.cpp
+    SongPattern.cpp
+    SongTags.cpp
+    SongTechniques.cpp
+    SongPreview.cpp
+    SongPlay.cpp
+    SongReport.cpp
+    SongResult.cpp
+    Songs.cpp
+    SongScore.cpp
+    SongsWidget.cpp
     SongTempo.cpp
+    SongWidget.cpp
+    SoundPlayer.cpp
     Theme.cpp
+    TechniqueSpeed.cpp
     TimeBar.cpp
     ToggleSwitch.cpp
     TimeSlider.cpp
@@ -279,6 +403,12 @@ set(EPRODRUMS_SOURCES
     UniqueName.cpp
     UserSettings.cpp
     YargListener.cpp
+    YargExercise.cpp
+    YargExerciseDlg.cpp
+    YargExercisesPage.cpp
+    YargExerciseViews.cpp
+    YargPlaylist.cpp
+    YargReplay.cpp
     ZipWriter.cpp
 )
 
@@ -342,7 +472,11 @@ target_link_libraries(eProDrums PRIVATE
     PortMidi::portmidi
     unofficial::qwt::qwt
     unofficial::sqlite3::sqlite3
+    Ogg::ogg
+    Opus::opus
     eProDrumsAudio
 )
+
+eprodrums_copy_jpeg(eProDrums)
 
 install(TARGETS eProDrums RUNTIME DESTINATION bin)

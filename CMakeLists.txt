@@ -14,6 +14,16 @@ else()
     target_link_libraries(eProDrumsAudio INTERFACE m)
 endif()
 
+# The covers of the songs are JPEG files: the plugin of Qt needs this library, but it is not copied with the other ones of vcpkg
+if(WIN32 AND DEFINED VCPKG_TARGET_TRIPLET)
+    find_package(libjpeg-turbo CONFIG REQUIRED)
+endif()
+function(eprodrums_copy_jpeg NAME)
+    if(TARGET libjpeg-turbo::jpeg)
+        add_custom_command(TARGET ${NAME} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:libjpeg-turbo::jpeg>" "$<TARGET_FILE_DIR:${NAME}>" VERBATIM)
+    endif()
+endfunction()
+
 add_subdirectory(src)
 
 enable_testing()

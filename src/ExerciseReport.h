@@ -68,17 +68,21 @@ public:
 	/// Less is TO_WORK_ON, in %
 	static const int MIN_ALMOST = 70;
 
+	/// Of the tempo of the goal: where the tempo ladder begins an exercise which was never played, see getLadderStart()
+	static const int LADDER_START_PERCENT = 70;
+
 	/// What was played, enough to know the grade
 	struct Played
 	{
-		Played(): count(0), right(0), extraCount(0), tempo(0), passCount(0) {}
+		Played(): count(0), right(0), extraCount(0), restCount(0), tempo(0), passCount(0) {}
 
 		int getPercent() const;
 		bool hasTooManyExtras(const ExerciseGoal& goal) const;
 
-		int		count;		///< Notes
+		int		count;		///< Notes, and hits on the rests: each one is an error, like a missing note
 		int		right;
 		int		extraCount;	///< Hits which are not in the score
+		int		restCount;	///< The ones on the rests. Not in the statistics
 		double	tempo;
 		int		passCount;	///< Complete ones, in a row
 	};
@@ -126,6 +130,18 @@ public:
 	 */
 	static std::pair<int, int> findPassage(const Score& score, int firstBar, int lastBar);
 
+	/// @return This tempo, then the next ones until the goal, in the order of the advice
+	static std::vector<int> getTempos(double tempo, double goalTempo);
+
+	/// @return Tempo to play now after this result of the whole exercise
+	static int getNextTempo(const ExerciseGoal& goal, const Played& played);
+
+	/// @return First tempo of the tempo ladder for an exercise which was never played, a multiple of the step. 0 if the goal has no tempo
+	static int getLadderStart(const ExerciseGoal& goal);
+
+	/// @return Tempo to play now if this one is too easy: some steps are skipped until the goal, then there is no limit. 0 if it is not too easy
+	static int getFasterTempo(const ExerciseGoal& goal, const Played& played);
+
 	/// @return Measure of the drawing, from 0
 	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
 
@@ -150,11 +166,12 @@ public:
 	int						workTempo;
 	int						againTempo;		///< For the whole exercise, 0: the one of the user
 	int						againPassCount;	///< 0: the one of the user
+	int						fasterTempo;	///< For the whole exercise if it is too easy, 0 if it is not
 	Next					next;			///< Best thing to do now
 
 private:
 	QString getBarsText(int firstBar, int lastBar) const;
-	void readBars(const ExerciseTake& take, const ScoreMatcher::Report& report);
+	void readBars(const ExerciseTake& take, const std::vector<ScoreMatcher::Hit>& hits, const ScoreMatcher::Report& report);
 	void findWorkBars();
 	void findAdvice(const ScoreMatcher::Report& report);
 	void findNext();

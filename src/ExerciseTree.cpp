@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "ExerciseTree.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStats.h"
 #include "Exercises.h"
 #include "Icons.h"
 
@@ -41,7 +42,7 @@
 
 namespace
 {
-	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED, ROLE_PROVIDED};
+	enum Role {ROLE_ID = Qt::UserRole, ROLE_FOLDER, ROLE_GRADE, ROLE_DONE, ROLE_TEXT, ROLE_EXPANDED, ROLE_PROVIDED, ROLE_TIP};
 	enum Column {COLUMN_NAME, COLUMN_RESULT, COLUMN_COUNT};
 	const int ICON_SIZE(16);
 	const int BAR_HEIGHT(3);
@@ -181,14 +182,15 @@ std::vector<int> ExerciseTree::getSelectedIds() const
 	return ids;
 }
 
-void ExerciseTree::setList(const ExerciseList& list)
+void ExerciseTree::setList(const ExerciseList::Node& root)
 {
+	_root = root.id;
 	const QSignalBlocker blocker(this);
 	const int current = getId(currentItem());
 	const std::vector<int> selection = getSelectedIds();
 	const int scroll = verticalScrollBar()->value();
 	clear();
-	addItems(invisibleRootItem(), list.getRoot());
+	addItems(invisibleRootItem(), root);
 	if (QTreeWidgetItem* pItem = findItem(current))
 	{
 		setCurrentItem(pItem, 0, QItemSelectionModel::NoUpdate);
@@ -215,7 +217,8 @@ void ExerciseTree::addItems(QTreeWidgetItem* pParent, const ExerciseList::Node& 
 		pItem->setData(0, ROLE_FOLDER, pNode->bFolder);
 		pItem->setData(0, ROLE_PROVIDED, !pNode->provided.isEmpty());
 		updateIcon(pItem);
-		pItem->setToolTip(0, (pNode->path.isEmpty() ? pNode->name : pNode->name+"\n"+QDir::toNativeSeparators(pNode->path)).toHtmlEscaped().replace('\n', "<br>").prepend("<p>").append("</p>"));
+		pItem->setData(0, ROLE_TIP, (pNode->path.isEmpty() ? pNode->name : pNode->name+"\n"+QDir::toNativeSeparators(pNode->path)).toHtmlEscaped().replace('\n', "<br>").prepend("<p>").append("</p>"));
+		pItem->setToolTip(0, pItem->data(0, ROLE_TIP).toString());
 		pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | (pNode->bFolder ? Qt::ItemIsDropEnabled : Qt::NoItemFlags));
 		pItem->setData(0, ROLE_TEXT, toSearchText(pNode->bFolder ? pNode->name : pNode->name+"\n"+pNode->getTexts().instructions));
 		pItem->setData(0, ROLE_EXPANDED, pNode->bExpanded);
@@ -232,6 +235,17 @@ void ExerciseTree::setResults(const std::map<int, Result>& results)
 	{
 		showItem(pItem); // Its color has changed
 	}
+}
+
+void ExerciseTree::setStats(const std::map<int, Stats>& stats)
+{
+	_stats = stats;
+}
+
+void ExerciseTree::setSkipped(const std::set<int>& ids, const QString& reason)
+{
+	_skipped = ids;
+	_skipReason = reason;
 }
 
 void ExerciseTree::updateResults()
@@ -324,6 +338,10 @@ bool ExerciseTree::isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const
 		return true;
 	}
 	const int grade = pItem->data(0, ROLE_GRADE).toInt();
+	if (_stateFilter!=ALL && _stateFilter!=DONE && isSkipped(getId(pItem)))
+	{
+		return false; // Nothing to do with it
+	}
 	switch (_stateFilter)
 	{
 	case TO_WORK_ON:
@@ -332,6 +350,12 @@ bool ExerciseTree::isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const
 		return grade==ExerciseReport::NOT_PLAYED;
 	case DONE:
 		return grade==ExerciseReport::DONE;
+	case STUCK:
+	case PLAY_AGAIN:
+		{
+			const auto it = _stats.find(getId(pItem));
+			return it!=_stats.end() && (_stateFilter==STUCK ? it->second.bStuck : it->second.bPlayAgain);
+		}
 	default:
 		return true;
 	}
@@ -389,31 +413,70 @@ void ExerciseTree::keyPressEvent(QKeyEvent* pEvent)
 	}
 }
 
-std::pair<int, int> ExerciseTree::updateFolder(QTreeWidgetItem* pFolder)
+ExerciseTree::Totals ExerciseTree::updateFolder(QTreeWidgetItem* pFolder)
 {
-	int count = 0, doneCount = 0;
+	Totals totals;
+	const auto getTip = [](const QTreeWidgetItem* pItem, const QStringList& lines)
+	{
+		QStringList escaped;
+		for (const QString& line : lines)
+		{
+			escaped << line.toHtmlEscaped();
+		}
+		return pItem->data(COLUMN_NAME, ROLE_TIP).toString()+(lines.isEmpty() ? QString() : QString("<p>%1</p>").arg(escaped.join("<br>")));
+	};
 	for (int i=0; i<pFolder->childCount(); ++i)
 	{
 		QTreeWidgetItem* pItem = pFolder->child(i);
 		pItem->setTextAlignment(COLUMN_RESULT, Qt::AlignRight | Qt::AlignVCenter);
 		if (isFolder(pItem))
 		{
-			const std::pair<int, int> counts = updateFolder(pItem);
-			count += counts.first;
-			doneCount += counts.second;
-			pItem->setData(COLUMN_NAME, ROLE_DONE, counts.first>0 ? double(counts.second)/counts.first : 0);
-			pItem->setText(COLUMN_RESULT, counts.first>0 ? QString("%1 / %2").arg(counts.second).arg(counts.first) : QString());
+			const Totals counts = updateFolder(pItem);
+			totals.count += counts.count;
+			totals.doneCount += counts.doneCount;
+			totals.attemptCount += counts.attemptCount;
+			totals.seconds += counts.seconds;
+			totals.days.insert(counts.days.begin(), counts.days.end());
+			pItem->setData(COLUMN_NAME, ROLE_DONE, counts.count>0 ? double(counts.doneCount)/counts.count : 0);
+			pItem->setText(COLUMN_RESULT, counts.count>0 ? QString("%1 / %2").arg(counts.doneCount).arg(counts.count) : QString());
+
+			// What was played in the whole folder
+			QStringList lines;
+			if (counts.count>0)
+			{
+				lines << tr("Exercises done: %1 of %2").arg(counts.doneCount).arg(counts.count);
+			}
+			if (counts.attemptCount>0)
+			{
+				lines << tr("Attempts: %1, in %2").arg(QString::number(counts.attemptCount), ExerciseStats::getDurationText(counts.seconds));
+				lines << tr("Days played: %1").arg(counts.days.size());
+			}
+			pItem->setToolTip(COLUMN_NAME, getTip(pItem, lines));
 			continue;
+		}
+		const auto itStats = _stats.find(getId(pItem));
+		if (itStats!=_stats.end())
+		{
+			totals.attemptCount += itStats->second.attemptCount;
+			totals.seconds += itStats->second.seconds;
+			totals.days.insert(itStats->second.days.begin(), itStats->second.days.end());
 		}
 		const auto it = _results.find(getId(pItem));
 		const ExerciseReport::Grade grade = it==_results.end() ? ExerciseReport::NOT_PLAYED : it->second.grade;
+		const bool bSkipped = isSkipped(getId(pItem));
 		pItem->setData(COLUMN_NAME, ROLE_GRADE, int(grade));
 		pItem->setText(COLUMN_RESULT, it==_results.end() ? QString() : it->second.text);
 		pItem->setIcon(COLUMN_RESULT, grade==ExerciseReport::NOT_PLAYED ? QIcon() : QIcon(ExerciseReportView::createIcon(grade, ICON_SIZE, devicePixelRatioF())));
-		++count;
-		doneCount += grade==ExerciseReport::DONE ? 1 : 0;
+		pItem->setData(COLUMN_NAME, Qt::ForegroundRole, bSkipped ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant());
+		pItem->setToolTip(COLUMN_NAME, getTip(pItem, itStats==_stats.end() ? QStringList() : itStats->second.lines)+(bSkipped ? QString("<p>%1</p>").arg(_skipReason.toHtmlEscaped()) : QString()));
+		if (bSkipped)
+		{
+			continue; // Not an exercise to do
+		}
+		++totals.count;
+		totals.doneCount += grade==ExerciseReport::DONE ? 1 : 0;
 	}
-	return std::make_pair(count, doneCount);
+	return totals;
 }
 
 void ExerciseTree::showItem(QTreeWidgetItem* pItem)
@@ -526,7 +589,7 @@ void ExerciseTree::dropEvent(QDropEvent* pEvent)
 		position = (pFolder ? pFolder : invisibleRootItem())->indexOfChild(pItem)+(indicator==AboveItem ? 0 : 1);
 	}
 
-	const int folder = getId(pFolder);
+	const int folder = getFolderId(pFolder);
 	const std::vector<int> ids = bInside ? getSelectedIds() : std::vector<int>();
 	const QStringList paths = bInside ? QStringList() : getFiles(pEvent->mimeData());
 	pEvent->setDropAction(Qt::CopyAction); // Qt must not remove the items: the owner changes the list

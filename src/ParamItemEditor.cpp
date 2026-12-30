@@ -63,16 +63,6 @@ ParamItemEditor::~ParamItemEditor()
 {
 }
 
-bool ParamItemEditor::eventFilter(QObject* pObject, QEvent* pEvent)
-{
-	if (pEvent->type()==QEvent::Wheel)
-	{
-		pEvent->ignore(); // Forwarded to the parent
-		return true;
-	}
-	return QWidget::eventFilter(pObject, pEvent);
-}
-
 void ParamItemEditor::onCheckBoxValueChanged(int value)
 {
 	bool bChecked = value==Qt::Checked;
@@ -196,7 +186,6 @@ void ParamItemEditor::setData(const Parameter& data)
 			{
 				_pComboBox = new QComboBox(this);
 				_pComboBox->setIconSize(QSize(12, 12));
-				_pComboBox->installEventFilter(this);
 				_pLayout->addWidget(_pComboBox);
 				connect(_pComboBox, SIGNAL(currentIndexChanged(int)), this, SLOT(onComboBoxIndexChanged(int)));
 			}
@@ -234,12 +223,11 @@ void ParamItemEditor::setData(const Parameter& data)
 			if (!_pSlider && !_pSpinBox)
 			{
 				_pSpinBox = new QSpinBox(this);
-				_pSpinBox->installEventFilter(this);
 				_pSpinBox->setFixedWidth(SPIN_BOX_WIDTH);
 				connect(_pSpinBox, SIGNAL(valueChanged(int)), this, SLOT(onSpinBoxValueChanged(int)));
 				_pLayout->addWidget(_pSpinBox);
 
-				_pSlider = new Slider(Qt::Horizontal, this);
+				_pSlider = new QSlider(Qt::Horizontal, this);
 				connect(_pSlider, SIGNAL(valueChanged(int)), this, SLOT(onSliderValueChanged(int)));
 				_pSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 				_pLayout->addWidget(_pSlider);
@@ -267,13 +255,12 @@ void ParamItemEditor::setData(const Parameter& data)
 		if (!_pDoubleSlider && !_pDoubleSpinBox)
 		{
 			_pDoubleSpinBox = new QDoubleSpinBox(this);
-			_pDoubleSpinBox->installEventFilter(this);
 			_pDoubleSpinBox->setFixedWidth(SPIN_BOX_WIDTH);
 			_pDoubleSpinBox->setSingleStep(0.01);
 			connect(_pDoubleSpinBox, SIGNAL(valueChanged(double)), this, SLOT(onDoubleSpinBoxValueChanged(double)));
 			_pLayout->addWidget(_pDoubleSpinBox);
 
-			_pDoubleSlider = new Slider(Qt::Horizontal, this);
+			_pDoubleSlider = new QSlider(Qt::Horizontal, this);
 			connect(_pDoubleSlider, SIGNAL(valueChanged(int)), this, SLOT(onDoubleSliderValueChanged(int)));
 			_pDoubleSlider->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			_pLayout->addWidget(_pDoubleSlider);

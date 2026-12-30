@@ -92,7 +92,11 @@ HitFilter::Hit HitFilter::onNoteOn(int channel, int note, int velocity, int time
 			hit.level = rState.last.velocity?(100*velocity+rState.last.velocity/2)/rState.last.velocity:-1;
 		}
 
-		if (rState.bHasLast && hit.interval<trigger.maskTime)
+		if (velocity<trigger.minimumVelocity) // First: it does not protect the next hit, which can be the real one
+		{
+			hit.result = IGNORED_MINIMUM_VELOCITY;
+		}
+		else if (rState.bHasLast && hit.interval<trigger.maskTime)
 		{
 			hit.result = IGNORED_MASK_TIME;
 		}

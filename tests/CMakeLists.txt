@@ -7,6 +7,8 @@ find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono pr
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(Ogg CONFIG REQUIRED)
+find_package(Opus CONFIG REQUIRED)
 
 # A program with all the sources of the application, on fake midi devices. Also used by doc-images.
 function(eprodrums_add_program NAME)
@@ -29,7 +31,8 @@ function(eprodrums_add_program NAME)
 
     target_compile_definitions(${NAME} PRIVATE
         EPRODRUMS_VERSION="${PROJECT_VERSION}"
-        SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples")
+        SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples"
+        TEST_SONGS_DIR="${CMAKE_SOURCE_DIR}/tests/songs")
     target_include_directories(${NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/tests")
     if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
         target_include_directories(${NAME} PRIVATE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include/qwt")
@@ -47,8 +50,11 @@ function(eprodrums_add_program NAME)
         Boost::filesystem Boost::serialization Boost::thread Boost::chrono Boost::program_options Boost::iostreams
         unofficial::qwt::qwt
         unofficial::sqlite3::sqlite3
+        Ogg::ogg
+        Opus::opus
         eProDrumsAudio
     )
+    eprodrums_copy_jpeg(${NAME})
 
     # With the static Qt of vcpkg (Linux, macOS), only the usual platform plugin is in the program
     get_target_property(QT_TYPE Qt6::Core TYPE)
@@ -59,31 +65,43 @@ endfunction()
 
 eprodrums_add_program(eProDrumsTests
     FakeAudioOutput.h
+    FakeHistory.h
     FakeLilypond.h
     Foot.h
     HiHatLearnDrummer.h
     Test.h
+    YargScores.h
     main.cpp
+    testAdvisor.cpp
+    testAnalysis.cpp
+    testTraining.cpp
     testChameleon.cpp
     testDoubleHitLearner.cpp
+    testMinimumVelocityLearner.cpp
     testExercise.cpp
     testFlamLearner.cpp
     testFlams.cpp
+    testForceLearner.cpp
+    testSoundDelayLearner.cpp
     testHiHat.cpp
     testHiHatLearner.cpp
+    testHistory.cpp
     testIgnoredHits.cpp
     testMetronome.cpp
     testMidiClock.cpp
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
+    testSong.cpp
     testTiming.cpp
     testTriggers.cpp
     testWindow.cpp
     testYarg.cpp
 )
 
-foreach(TEST_NAME chameleon clock doublehits exercise exerciseflow exercisepack exercisewindow export flamlearner flams graphwindow hihat hihatlearner hihatwindow ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow replay report reportmcp reportpads reportwindow slotchange slots timing triggers window yarg)
+foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity objectives patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()
+set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90) # Several attempts of an exercise, played in real time
+set_tests_properties(yargexercise PROPERTIES TIMEOUT 90) # The sounds of several exercises are written

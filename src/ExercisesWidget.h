@@ -26,6 +26,7 @@
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
 
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -41,6 +42,9 @@ class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QStackedWidget;
+class QTabBar;
+class QVBoxLayout;
 class QTableWidget;
 class QToolButton;
 
@@ -55,7 +59,8 @@ signals:
 	void signalExerciseChosen(int id);
 	void signalOpen();
 	void signalAddFiles(int folder);
-	void signalFilesDropped(const QStringList& paths, int folder, int position);
+	void signalFilesDropped(const QStringList& paths, int folder, int position);	///< In "My Scores"
+	void signalDropped(const QStringList& paths);	///< On the pack: they go to "My Scores"
 	void signalAddFolder(int folder);
 	void signalRenamed(int id, const QString& name);
 	void signalMoved(const std::vector<int>& ids, int folder, int position);
@@ -63,6 +68,9 @@ signals:
 	void signalExpanded(int id, bool bExpanded);
 	void signalMarkDone(const std::vector<int>& ids, bool bDone);
 	void signalReset(const std::vector<int>& ids);
+
+	/// These exercises, or the ones of these folders, are an objective of the user
+	void signalObjective(const std::vector<int>& ids);
 	void signalUndo();
 	void signalRedo();
 	void signalNext();
@@ -76,6 +84,8 @@ signals:
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
+	void signalPlayInYarg(const std::vector<int>& ids);			///< An exercise for YARG is wanted with these exercises and folders
+	void signalExport(const std::vector<int>& ids, bool bPdf);	///< Scores of these exercises and folders, as LilyPond files or as PDF files
 	void signalNewList();
 	void signalOpenList();
 	void signalOpenRecentList(const QString& path);
@@ -84,19 +94,34 @@ signals:
 	void signalAddProvided(const QString& title);
 	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
+	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
+	void signalStop();			///< While the next attempt of the tempo ladder is awaited, see setChaining()
+	void signalTempoLadder(bool);
 	void signalTempoChanged(int tempo);
 	void signalFindSettings();
 	void signalLiveColors(bool);
+	void signalForceCheck();	///< Changed by the user, see getForceCheck()
+	void signalLearnForce();
+	void signalPreciseTime(bool);
 	void signalDrumCommands(bool);
+	void signalCommandPads();
 
 public:
+	static const int TEMPO_STEP = 5;
+
+	/// @return Button beside the tempo, to change it by this step
+	static QPushButton* createTempoButton(QSpinBox* pTempo, int step);
+
 	explicit ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent=nullptr);
 	virtual ~ExercisesWidget();
 
 	void setList(const ExerciseList& list);
 	void setDescription(const QString& text);
+
+	/// @return true if these exercises and folders of the list have something to write for YARG: the full score of a song is already there
+	std::function<bool(const std::vector<int>&)> canPlayInYarg;
 
 	void setDescriptionFolded(bool bFolded);
 
@@ -110,19 +135,23 @@ public:
 
 	/// @param text When the user has chosen some bars, empty for the whole exercise
 	void setPlayText(const QString& text);
-	QString getPlayText() const;	///< Without the pad
+	QString getPlayText() const;
 
-	/// Pads which can be hit instead of a click on the buttons, and best thing to do now
-	void setCommands(const QString& playPad, const QString& nextPad, bool bPlayBest, bool bNextBest);
+	/// Best thing to do now
+	void setBest(bool bPlay, bool bNext);
 
 	/// In the place of the result when there is none
 	void setGoal(const QString& text);
 
 	/// Exercises whose score is being drawn, or waits for it
-	void setDrawnExercises(const std::set<int>& ids) {_pTree->setDrawnExercises(ids);}
+	void setDrawnExercises(const std::set<int>& ids);
 
 	/// @return false if the search hides this exercise
-	bool isListed(int id) const {return _pTree->isListed(id);}
+	bool isListed(int id) const;
+
+	/// The tab of "My Scores" is displayed, or the one of the pack
+	void showScores(bool state);
+	bool isScores() const;
 	void clearFilter();
 
 	/// @param id ExerciseList::ROOT if there is none
@@ -135,7 +164,7 @@ public:
 	void setListFile(const QString& path, const QString& title, bool bModified);
 	void setRecentLists(const QStringList& paths);
 
-	/// @return Folder which is selected, or the first level
+	/// @return Folder which is selected in the list which is displayed, or its first level
 	int getSelectedFolder() const;
 
 	/// The file of the current exercise has changed since it was drawn
@@ -145,12 +174,39 @@ public:
 	/// Best attempts, by id
 	void setResults(const std::map<int, ExerciseTree::Result>& results);
 
+	/// What was played of each exercise, by id. Before setResults()
+	void setStats(const std::map<int, ExerciseTree::Stats>& stats);
+
 	/// Some pads are used as buttons at the end of an exercise
 	void setDrumCommands(bool state);
 	bool isDrumCommands() const;
 
+	/// The accents and the ghost notes must have the right force
+	void setForceCheck(const ScoreMatcher::ForceCheck& check);
+	ScoreMatcher::ForceCheck getForceCheck() const;
+
+	/// The time allowed around each note is the one of the profile "Precision" of YARG
+	void setPreciseTime(bool state);
+	bool isPreciseTime() const;
+
+	/// What the drum kit can't do is not checked: the user is told
+	/// @param bNoPedal No trigger is the hi-hat pedal
+	/// @param bNoControl The hi-hat pedal has no midi controller
+	/// @param bSkipped The exercise which is shown is about it: see setSkipped()
+	void setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped);
+
+	/// Exercises of the pack that the drum kit can't play, see ExerciseList::isOutOfReach(). Before setResults()
+	void setSkipped(const std::set<int>& ids);
+
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
+
+	/// The exercise starts again by itself at another tempo after each attempt, see Exercises::setTempoLadder()
+	void setTempoLadder(bool state);
+	bool isTempoLadder() const;
+
+	/// Between two attempts of the tempo ladder: the button to play stops it
+	void setChaining(bool state);
 	void setRepeatCount(int count);	///< 0: until Stop
 	void setTempo(int tempo);
 	int getTempo() const;
@@ -178,7 +234,11 @@ public slots:
 
 private:
 	void createList();
-	void createDescription();
+	ExerciseTree* createTree(const char* pName);
+	ExerciseTree* getTree() const;		///< The one which is displayed
+	ExerciseTree* findTree(int id) const;
+	void updateTab();
+	void createDescription(QVBoxLayout* pParentLayout);
 	void createFilter();
 	void updateFilter();
 	void editDescription(bool state);
@@ -191,10 +251,17 @@ private:
 	void updateReport();
 
 private:
+	void updateForce();
+
+private:
 	ExercisePlayer*	_pPlayer;
-	ExerciseTree*	_pTree;
+	QTabBar*		_pTabs;
+	QWidget*		_pPack;				///< Name, menu and description of the pack
+	QStackedWidget*	_pStack;
+	ExerciseTree*	_pTree;				///< Pack
+	ExerciseTree*	_pTreeScores;		///< "My Scores"
+	QLabel*			_pLabelScores;		///< What "My Scores" is
 	QLabel*			_pLabelList;
-	QPushButton*	_pButtonFolder;
 	QPushButton*	_pButtonList;
 	QToolButton*	_pButtonFold;
 	QWidget*		_pDescription;
@@ -215,8 +282,6 @@ private:
 	QString			_previousName;
 	QString			_nextName;
 	QString			_playText;
-	QString			_playPad;
-	QString			_nextPad;
 	bool			_bPlayBest;
 	bool			_bNextBest;
 	QString			_goal;
@@ -232,8 +297,18 @@ private:
 	QTimer			_timerDrawing;		///< Hides the result
 	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
+	QPushButton*	_pButtonSlower;
+	QPushButton*	_pButtonFaster;
 	QSpinBox*		_pSpinBoxRepeat;
+	QCheckBox*		_pCheckBoxLadder;
+	bool			_bChaining;			///< See setChaining()
 	QCheckBox*		_pCheckBoxColors;
+	QCheckBox*		_pCheckBoxForce;
+	QCheckBox*		_pCheckBoxPrecise;
+	QLabel*			_pLabelHiHatLimits;
+	QSpinBox*		_pSpinBoxGhosts;
+	QSpinBox*		_pSpinBoxAccents;
+	QPushButton*	_pButtonLearnForce;
 	QCheckBox*		_pCheckBoxCommands;
 	QPushButton*	_pButtonPlay;
 	QLabel*			_pLabelResult;

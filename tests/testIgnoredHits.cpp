@@ -53,6 +53,10 @@ public:
 				rTrigger.retrigWindow = 200;
 				rTrigger.retrigLevel = 60;
 			}
+			else if (rTrigger.padType==Pad::BASS_DRUM)
+			{
+				rTrigger.minimumVelocity = 30;
+			}
 		}
 		kit.setTriggers(triggers);
 
@@ -96,6 +100,10 @@ TEST(ignored, "every reason, without and with the buffer")
 		rPlayer.hit(2000, Pad::TOM2, 100);
 		rPlayer.hit(2050, Pad::TOM2, 20);
 		bench.checkLast(Pad::TOM2, 20, MidiMessage::IGNORED_BECAUSE_RETRIG, 2050);
+
+		rPlayer.hit(2500, Pad::BASS_DRUM, 30);
+		rPlayer.hit(2540, Pad::BASS_DRUM, 29);
+		bench.checkLast(Pad::BASS_DRUM, 29, MidiMessage::IGNORED_BECAUSE_MINIMUM_VELOCITY, 2540);
 
 		rPlayer.hit(3000, Pad::SNARE, 100);
 		rPlayer.wait(3200);

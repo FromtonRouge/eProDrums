@@ -40,7 +40,12 @@ namespace
 
 	QJsonObject noteToJson(const ScoreMatcher::Expected& note)
 	{
-		return QJsonObject{{"time", note.time}, {"pad", note.padType}, {"hihat", int(note.hiHat)}, {"grace", note.bGrace}};
+		QJsonObject object{{"time", note.time}, {"pad", note.padType}, {"hihat", int(note.hiHat)}, {"grace", note.bGrace}};
+		if (note.rollEnd>0)
+		{
+			object["roll_end"] = note.rollEnd;
+		}
+		return object;
 	}
 }
 
@@ -93,9 +98,36 @@ std::vector<ScoreMatcher::Hit> ExerciseTake::play(DrumKitMidiMap& rKit, const Sl
 	return hits;
 }
 
+double ExerciseTake::getMoment(double time, int* pPass) const
+{
+	const int count = isPractice() ? lastMeasure-firstMeasure+1 : score.getMeasureCount();
+	double left = std::max(0., time/1000);
+	int measure = 0;
+	double duration = score.getDuration(firstMeasure, tempo);
+	while (left>=duration && duration>0)
+	{
+		left -= duration;
+		++measure;
+		duration = score.getDuration(firstMeasure+measure%count, tempo);
+	}
+	if (pPass)
+	{
+		*pPass = measure/count;
+	}
+	const Score::Measure& scoreMeasure = score.getMeasures()[firstMeasure+measure%count];
+	return std::max(0., scoreMeasure.begin+(duration>0 ? left/duration : 0)*scoreMeasure.length);
+}
+
 ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>& hits) const
 {
-	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW);
+	ScoreMatcher::Options options;
+	options.force = force;
+	options.bPrecise = bPrecise;
+	options.bNoPedal = bNoPedal;
+	options.bNoControl = bNoControl;
+	options.begin = begin;
+	options.end = end;
+	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW, options);
 }
 
 QJsonObject ExerciseTake::toJson() const
@@ -133,7 +165,9 @@ QString ExerciseTake::fromJson(const QJsonObject& object)
 	for (const QJsonValue& note : object["notes"].toArray())
 	{
 		expected.push_back(ScoreMatcher::Expected{note["time"].toDouble(), std::clamp(note["pad"].toInt(), int(Pad::UNKNOWN), Pad::TYPE_COUNT-1),
-				Score::HiHat(std::clamp(note["hihat"].toInt(), int(Score::HIHAT_ANY), int(Score::HIHAT_OPEN))), note["grace"].toBool()});
+				Score::HiHat(std::clamp(note["hihat"].toInt(), int(Score::HIHAT_ANY), int(Score::HIHAT_OPEN))), note["grace"].toBool(),
+				Score::FORCE_ANY, note["roll_end"].toDouble()});
+		expected.back().force = score.getNotes()[(expected.size()-1)%score.getNotes().size()].force; // Also for an older file
 	}
 	messages.clear();
 	int time = 0;
@@ -156,13 +190,17 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_pEngine(pEngine),
 	_state(EMPTY),
 	_bEngine(false),
+	_bStopped(false),
 	_metronomeDelay(0),
 	_tempo(0),
 	_countDuration(0),
 	_passTimes(2, 0),
 	_passCount(0),
 	_startedPasses(0),
-	_bReportDirty(false)
+	_bReportDirty(false),
+	_bPrecise(false),
+	_bNoPedal(false),
+	_bNoControl(false)
 {
 	_timer.setInterval(TIMER_PERIOD);
 	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
@@ -218,6 +256,10 @@ void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMa
 	_startedPasses = int(_take.expected.size()/_score.getNotes().size());
 	_bEngine = true;
 	_state = FINISHED;
+	_take.force = _force;
+	_take.bPrecise = _bPrecise;
+	_take.bNoPedal = _bNoPedal;
+	_take.bNoControl = _bNoControl;
 	_report = _take.compare(_hits);
 	if (!bSameScore)
 	{
@@ -327,6 +369,7 @@ void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int la
 	}
 
 	_tempo = std::clamp(tempo, double(MIN_TEMPO), double(MAX_TEMPO));
+	_bStopped = false;
 	_passCount = passCount;
 	_startedPasses = 0;
 	_measures.clear();
@@ -369,6 +412,7 @@ void ExercisePlayer::stop()
 {
 	if (isPlaying())
 	{
+		_bStopped = true;
 		finish();
 	}
 }
@@ -410,6 +454,10 @@ void ExercisePlayer::finish()
 			_startedPasses = 0;
 			_state = READY;
 		}
+		_take.force = _force;
+		_take.bPrecise = _bPrecise;
+		_take.bNoPedal = _bNoPedal;
+		_take.bNoControl = _bNoControl;
 		_report = _take.compare(_hits);
 	}
 	else
@@ -435,7 +483,8 @@ void ExercisePlayer::addPass()
 		{
 			time -= ScoreMatcher::GRACE_TIME;
 		}
-		_take.expected.push_back(ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace});
+		_take.expected.push_back(ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace, notes[i].force,
+				notes[i].roll>0 && bPlayed ? getTime(_startedPasses, std::min(notes[i].moment+notes[i].roll, end)) : 0});
 	}
 	++_startedPasses;
 }
@@ -485,7 +534,76 @@ void ExercisePlayer::updateReport()
 	_bReportDirty = false;
 	if (_bEngine)
 	{
-		_report = ScoreMatcher::compare(_take.expected, _hits, getNow());
+		ScoreMatcher::Options options;
+		options.force = _force;
+		options.bPrecise = _bPrecise;
+		options.bNoPedal = _bNoPedal;
+		options.bNoControl = _bNoControl;
+		options.begin = _measures.empty() ? options.begin : getMeasureTime(1);
+		options.end = _measures.empty() || _passCount==0 ? options.end : getMeasureTime(1+_passCount*getPassLength());
+		_report = ScoreMatcher::compare(_take.expected, _hits, getNow(), options);
+	}
+}
+
+void ExercisePlayer::setForceCheck(const ScoreMatcher::ForceCheck& check)
+{
+	if (check==_force)
+	{
+		return;
+	}
+	_force = check;
+	if (_state==FINISHED)
+	{
+		_take.force = _force;
+		_report = _take.compare(_hits);
+		emit signalStateChanged();
+		emit signalReportChanged();
+	}
+	else
+	{
+		_bReportDirty = true;
+	}
+}
+
+void ExercisePlayer::setPreciseTime(bool state)
+{
+	if (state==_bPrecise)
+	{
+		return;
+	}
+	_bPrecise = state;
+	if (_state==FINISHED)
+	{
+		_take.bPrecise = _bPrecise;
+		_report = _take.compare(_hits);
+		emit signalStateChanged();
+		emit signalReportChanged();
+	}
+	else
+	{
+		_bReportDirty = true;
+	}
+}
+
+void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl)
+{
+	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl)
+	{
+		return;
+	}
+	_bNoPedal = bNoPedal;
+	_bNoControl = bNoControl;
+	if (_state==FINISHED)
+	{
+		_take.bNoPedal = _bNoPedal;
+		_take.bNoControl = _bNoControl;
+		_report = _take.compare(_hits);
+		emit signalStateChanged();
+		emit signalReportChanged();
+	}
+	else
+	{
+		_bReportDirty = true;
 	}
 }
 
@@ -595,4 +713,27 @@ std::vector<ScoreMatcher::Result> ExercisePlayer::getLastResults() const
 		}
 	}
 	return results;
+}
+
+std::vector<ExercisePlayer::RestHit> ExercisePlayer::getLastRestHits() const
+{
+	std::vector<RestHit> hits;
+	if (_startedPasses==0 || _report.restHits.empty())
+	{
+		return hits;
+	}
+	const bool bLive = isPlaying();
+	const double begin = bLive ? getTime(0, getFirstMoment()) : _take.begin;
+	const int last = _startedPasses-1;
+	const double now = bLive ? getNow() : 0;
+	for (int hit : _report.restHits)
+	{
+		int pass = 0;
+		const double moment = _take.getMoment(_hits[hit].time-begin, &pass);
+		if (pass==last || (bLive && pass==last-1 && now<getTime(last, moment))) // Until this moment is played again
+		{
+			hits.push_back(RestHit{moment, hit});
+		}
+	}
+	return hits;
 }

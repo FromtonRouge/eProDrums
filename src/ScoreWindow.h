@@ -84,6 +84,8 @@ private:
 	QPushButton*		_pButtonPrevious;
 	QPushButton*		_pButtonNext;
 	QSpinBox*			_pSpinBoxTempo;
+	QPushButton*			_pButtonSlower;
+	QPushButton*			_pButtonFaster;
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelResult;
 };

@@ -26,8 +26,14 @@
 #include "StreamSink.h"
 #include "GraphSubWindow.h"
 #include "Export.h"
+#include "YargExport.h"
 #include "UserSettings.h"
 #include "SlotItemModel.h"
+#include "AnalysisWidget.h"
+#include "WeekReport.h"
+#include "HistoryImport.h"
+#include "Objective.h"
+#include "TechniqueSpeed.h"
 
 #include "ui_MainWindow.h"
 
@@ -36,11 +42,18 @@
 
 #include <boost/iostreams/stream_buffer.hpp>
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <vector>
 
 class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
+class Songs;
+class WeekWidget;
+class SongWidget;
+struct SongReport;
 class TimingWidget;
 class ApplicationTools;
 class Exercises;
@@ -82,6 +95,17 @@ public:
 	/// Until eProDrums is closed: the choice of the user in the tab Exercises is not changed
 	void startMcpServer(int port);
 
+	/// When this eProDrums is the one of an export: its settings, its slot and its last session. See ExportVisit
+	void showExportVisit();
+
+	/**
+	 * Opens a file written by Export Everything in another eProDrums: nothing is changed here.
+	 * @param mcpPort For an assistant in the other eProDrums, 0 without it
+	 * @return Error message, empty if it is started
+	 */
+	QString openExport(const QString& filePath, int mcpPort=0);
+	QString importHistory(const QString& archive, HistoryImport::Result& rResult, bool bWrite);
+
 signals:
 	void signalLog(const QString&);
 
@@ -93,6 +117,8 @@ private slots:
 	void on_actionSave_Session_triggered();
 	void on_actionShow_Recordings_triggered();
 	void on_actionExport_triggered();
+	void on_actionOpen_Export_triggered();
+	void on_actionHistory_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
@@ -138,6 +164,9 @@ private:
 	int			getSelectedSlotRow() const;
 	void		selectLastSlot();
 	void		openSession(const QString& filePath);
+
+	/// "eProDrums - [file]", with the name of the export if there is one
+	void		updateTitle(const QString& fileName);
 	void		showSession(const QString& szName);
 	void updateSessionLabel();
 	void saveRecording();
@@ -145,8 +174,9 @@ private:
 	/// @return Error message, empty if everything which was played is in the list
 	QString		findExportItems(Export::List& rItems);
 
+	/// @param pSongs If it is given: the songs played in YARG in the exported sessions are written too, see YargExport
 	/// @return Error message, empty if the file is written. See Export
-	QString		writeExport(const QString& filePath, const Export::List& items);
+	QString		writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs=nullptr);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
@@ -157,13 +187,61 @@ private:
 	void		openSettings(const MidiMessage* pHit = nullptr, int page = -1);
 	void		learnFlams(const AnyProperty::Ptr& pProperty);
 	void		learnHiHat();
+	void		learnSoundDelay();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
+	void		showSongs();			///< List of the songs played, in the center
+	bool		isSongsVisible() const;
+	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+	void		updateYargDirectory();		///< The folder of the settings can have changed
 	void setGraphLanes(bool state);	///< The pads on separate lines, or all together
 	void		showFullScreenScore(bool state);
 	bool		isFullScreenScore() const;
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
+
+	// Report of the week, see MainWindowWeek.cpp
+	void		createWeekTab();
+	void		updateWeek();
+	/// @param period See WeekReport::Period
+	WeekReport	createWeekReport(int period, int ago, const QString& kit) const;
+
+	/// Fastest tempo of each technique in the songs and in the exercises, for the days of this report
+	TechniqueSpeed::Report createSpeedReport(const WeekReport& report) const;
+
+	/// Where the user is for each objective. The ones which are reached for the first time are written
+	std::vector<Objective::State> getObjectiveStates();
+
+	/// @param percent See Objective::Item. @param pItem Receives the new objective. @return Error message
+	QString addSongObjective(const QString& songId, int percent, Objective::Item* pItem=nullptr);
+	void chooseSongObjective(const QString& songId);
+	QStringList	getWeekKits() const;		///< Drum kits of the songs and of the exercises
+
+	// Analysis of the session, see MainWindowAnalysis.cpp
+	void		createAnalysisTab();
+	/// The pads of the session which has just been recorded are counted, with the drum kit and the settings of now
+	void		recordPads(const QString& recordingPath);
+	QString		getKitName() const;			///< Name of the file of the drum kit
+	/// @param kit Empty: the drum kit which is used now
+	PadHistory::State getPadState(const QString& kit=QString()) const;
+	/// @return Why there is no new analysis, empty if it is displayed
+	QString		analyzeSession(bool bWhole);
+	SessionAdvisor::Result runAdvisor(const SessionAnalysis& analysis, int begin, int end);
+	/// The songs of YARG of a part of the session which have a replay and their notes
+	std::vector<SessionAdvisor::Song> findAnalysisSongs(int begin, int end);
+	/// @param id Empty: all the suggestions which are waiting. @return Error message, empty if the settings are changed
+	QString		applyAdvice(const QString& id);
+	QString		revertAdvice(const QString& id);
+	void		ignoreAdvice(const QString& id, bool bIgnored);
+	void		showAdvice(const QString& id);
+	void		selectAnalysis(int index);
+	void		updateAnalyses();
+	QString		applyChanges(const SessionAdvisor::Changes& changes, const Slot::Ptr& pSlot);
+	SessionAnalysis* getAnalysis();	///< The one which is displayed, nullptr if there is none
+	QString		getSessionId() const;	///< Empty if there is no session
+	/// @param bNew A new session begins. Otherwise the analyses are kept if the session is still the same one
+	void		forgetAnalyses(bool bNew);
 
 private:
 	boost::iostreams::stream_buffer<StreamSink> _streamBuffer;
@@ -184,6 +262,8 @@ private:
 	Metronome*				_pMetronome;
 	MetronomeWidget*		_pMetronomeWidget;
 	TimingWidget*			_pTimingWidget;
+	SongWidget*				_pSongWidget;
+	Songs*					_pSongs;
 	Exercises*				_pExercises;
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant
@@ -203,4 +283,25 @@ private:
 	QToolButton*			_pButtonMetronomePlay;
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
+
+	WeekWidget*				_pWeekWidget;
+	int						_weekPeriod;		///< Displayed in the tab Progress, see WeekReport::Period
+	int						_weeksAgo;			///< 0 for the last period
+	QString					_weekKit;			///< Empty for all the drum kits
+	bool					_bWeekDirty;		///< Something was played since the tab Progress was computed
+	mutable int						_speedRevision = -1;	///< Of the songs, for the two next ones
+	mutable TechniqueSpeed::Plays	_songSpeedPlays;		///< Speeds of the songs which were played
+	mutable std::map<QString, TechniqueSpeed::SongSpeeds>	_songSpeeds;	///< Speeds of each song, by id
+
+	AnalysisWidget*			_pAnalysisWidget;
+	PadHistory				_padHistory;		///< Pads of each recorded session
+	std::vector<SessionAnalysis> _analyses;		///< Of the session
+	int						_currentAnalysis;	///< Displayed, -1 if there is none
+	int						_analysisCount;		///< Number of the last one
+	int						_analysisSerial;	///< See SessionAnalysis::serial
+	QString					_analysisSession;	///< First message of the session of the analyses: another session has its own ones
+	QStringList				_ignoredAdvice;		///< Suggestions that the user does not want, see SessionAdvisor::Suggestion::id
+	std::map<QString, int>	_shownAdvice;		///< Next hit to show for each suggestion
+	std::vector<SongReport>	_songReports;		///< The last songs played in YARG: their replays say what YARG has received
+	std::map<QString, SessionAdvisor::Song> _analysisSongs;	///< Already read, by replay
 };

@@ -7,6 +7,8 @@ find_package(Boost REQUIRED COMPONENTS filesystem serialization thread chrono pr
 find_package(PortMidi CONFIG REQUIRED)
 find_package(unofficial-qwt CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(Ogg CONFIG REQUIRED)
+find_package(Opus CONFIG REQUIRED)
 
 eprodrums_add_program(eProDrumsDocImages
     Diagrams.cpp
@@ -15,3 +17,6 @@ eprodrums_add_program(eProDrumsDocImages
     Screens.h
     main.cpp
 )
+
+# Scores of the images which are not in eProDrums
+target_compile_definitions(eProDrumsDocImages PRIVATE DOC_IMAGES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
