@@ -89,6 +89,7 @@ signals:
 	void signalAddProvided(const QString& title);
 	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
+	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
 	void signalStop();			///< While the next attempt of the tempo ladder is awaited, see setChaining()
@@ -164,6 +165,9 @@ public:
 
 	/// Best attempts, by id
 	void setResults(const std::map<int, ExerciseTree::Result>& results);
+
+	/// What was played of each exercise, by id. Before setResults()
+	void setStats(const std::map<int, ExerciseTree::Stats>& stats);
 
 	/// Some pads are used as buttons at the end of an exercise
 	void setDrumCommands(bool state);

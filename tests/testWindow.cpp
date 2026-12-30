@@ -38,6 +38,7 @@
 #include "ZipReader.h"
 #include "Exercises.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStatsWidget.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
@@ -4501,7 +4502,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 51);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 52);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -6993,7 +6994,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 51);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 52);
 	}
 }
 
@@ -11289,4 +11290,254 @@ TEST(scoreview, "each pad of the report has its line on the full screen")
 	pView->hide();
 	pView->setParent(pParent);
 	pView->setFullScreen(false);
+}
+
+TEST(exercisestats, "the statistics of an exercise are in the list, in a window and given to an assistant")
+{
+	ToolBench bench;
+	Exercises& rExercises = bench.rExercises;
+	ExercisePlayer& rPlayer = rExercises.getPlayer();
+	ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+	QComboBox* pState = bench.pWindow->findChild<QComboBox*>("comboBoxState");
+	selectExercise(bench, 4);
+	const int id = rExercises.getCurrent();
+	const QString name = rExercises.getCurrentNode()->name;
+	const auto getTip = [&]() {return pTree->findItem(id)->toolTip(0);};
+	const auto getFolderTip = [&]() {return pTree->findItem(id)->parent()->toolTip(0);};
+	CHECK(!getTip().contains("Attempts:") && !getFolderTip().contains("Attempts:") && getFolderTip().contains("Exercises done: 0 of "));
+
+	// Never played
+	const QJsonObject none = bench.use("get_exercise_statistics");
+	CHECK(none["exercise_id"].toInt()==id && none["exercise"].toString()==name);
+	CHECK(none["attempts"].toInt()==0 && none["state"].toString()=="not played" && !none["stuck"].toBool());
+	CHECK(!none.contains("last_whole_attempts") && !none.contains("best") && none["history"].toArray().isEmpty());
+	CHECK(bench.refuse("get_exercise_statistics", QJsonObject{{"exercise_id", 123456}}).contains("list_exercises"));
+
+	// The window is not modal: the exercises are still chosen and played
+	CHECK(rExercises.getStatisticsWindow()==nullptr && !bench.use("show_view")["exercise_statistics"].toBool());
+	bench.pWindow->findChild<QPushButton*>("buttonExerciseStatistics")->click();
+	QWidget* pStatsWindow = rExercises.getStatisticsWindow();
+	CHECK(pStatsWindow && pStatsWindow->isVisible() && !pStatsWindow->isModal() && rExercises.isStatisticsVisible());
+	const auto getLabel = [&](const char* pName) {return pStatsWindow->findChild<QLabel*>(pName);};
+	ChartView* pChartTempo = pStatsWindow->findChild<ChartView*>("chartStatsTempo");
+	ChartView* pChartPercent = pStatsWindow->findChild<ChartView*>("chartStatsPercent");
+	PadBarsView* pPadBars = pStatsWindow->findChild<PadBarsView*>("barsStatsPads");
+	SongBarStrip* pStrip = pStatsWindow->findChild<SongBarStrip*>("stripStatsBars");
+	QPushButton* pPractice = pStatsWindow->findChild<QPushButton*>("buttonStatsPractice");
+	CHECK_EQUAL(getLabel("labelStatsName")->text().toStdString(), name.toStdString());
+	CHECK(getLabel("labelStatsMessage")->text().startsWith("This exercise was not played yet. Goal: "));
+	CHECK(!getLabel("labelStatsTime")->isVisible() && !pChartTempo->isVisible() && !pPadBars->isVisible() && !pStrip->isVisible() && !getLabel("labelStatsAdvice")->isVisible());
+
+	// Four attempts without the second and the third bars: the first one is the best, the next ones are not better
+	const Score& score = rPlayer.getScore();
+	const double bar = score.getMeasures().front().length;
+	const int number = ExerciseReport::getBarNumber(score, 1);
+	for (int i=0; i<4; ++i)
+	{
+		CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}, {"times", 1}})["playing"].toBool());
+		CHECK(!pPractice->isEnabled());
+		playExercise(bench, bar, 3*bar);
+	}
+	const QJsonObject stats = bench.use("get_exercise_statistics", QJsonObject{{"exercise_id", id}});
+	CHECK(stats["attempts"].toInt()==4 && stats["whole_attempts"].toInt()==4 && stats["days_played"].toInt()==1 && stats["days_since_last"].toInt()==0);
+	CHECK(stats["state"].toString()!="done" && stats["stuck"].toBool() && stats["attempts_without_progress"].toInt()==3 && !stats["to_play_again"].toBool());
+	CHECK(stats["history"].toArray().size()==4 && stats["history"][0]["tempo"].toDouble()==300 && stats["best"]["percent"].toInt()==stats["history"][0]["percent"].toInt());
+	CHECK(stats["advice"].toString().startsWith("Stuck at 300 bpm"));
+	const QJsonObject details = stats["last_whole_attempts"].toObject();
+	CHECK_EQUAL(details["attempts_read"].toInt(), 4);
+	CHECK(details["work_on"]["first_bar"].toInt()==number && details["work_on"]["last_bar"].toInt()==number+1);
+	bool bFound = false;
+	for (const QJsonValue& value : details["bars"].toArray())
+	{
+		CHECK_EQUAL(value["attempts_with_errors"].toInt(), value["bar"].toInt()==number || value["bar"].toInt()==number+1 ? 4 : 0);
+		bFound = bFound || value["bar"].toInt()==number;
+	}
+	CHECK(bFound && !details["pads"].toArray().isEmpty());
+
+	// In the list: tooltip of the exercise, totals of its folder, and the filter
+	CHECK(getTip().contains("Attempts: 4, in less than 1 min") && getTip().contains("Days played: 1, the last time on ") && getTip().contains("Best: ") && getTip().contains("Stuck: the last 3 attempts"));
+	CHECK(getFolderTip().contains("Attempts: 4, in ") && getFolderTip().contains("Days played: 1") && !getFolderTip().contains("Stuck"));
+	const QByteArray tree = QJsonDocument(bench.use("list_exercises")["tree"].toArray()).toJson(QJsonDocument::Compact);
+	CHECK(tree.contains("\"stuck\":true") && tree.contains("\"minutes\":") && !tree.contains("to_play_again"));
+	CHECK(pState->findData(int(ExerciseTree::STUCK))>=0 && pState->findData(int(ExerciseTree::PLAY_AGAIN))>=0);
+	pState->setCurrentIndex(pState->findData(int(ExerciseTree::STUCK)));
+	CHECK_EQUAL(getVisible(pTree).join('|').toStdString(), name.toStdString());
+	pState->setCurrentIndex(pState->findData(int(ExerciseTree::PLAY_AGAIN)));
+	CHECK(getVisible(pTree).isEmpty());
+	pState->setCurrentIndex(0);
+	CHECK(getVisible(pTree).size()>1);
+	pTree->setCurrentItem(pTree->findItem(id));
+	bench.wait(30);
+
+	// The window has followed
+	CHECK(!getLabel("labelStatsMessage")->isVisible() && getLabel("labelStatsTime")->isVisible());
+	CHECK_EQUAL(getLabel("labelStatsAttempts")->text().toStdString(), "4");
+	CHECK_EQUAL(getLabel("labelStatsAttemptsDetail")->text().toStdString(), "Whole exercise: 4");
+	CHECK(getLabel("labelStatsBest")->text().endsWith(" % at 300 bpm") && getLabel("labelStatsBestDetail")->text().startsWith("Goal: "));
+	CHECK_EQUAL(getLabel("labelStatsLastDetail")->text().toStdString(), "Today");
+	CHECK(getLabel("labelStatsAdvice")->isVisible() && getLabel("labelStatsAdvice")->text().startsWith("Stuck at 300 bpm"));
+	CHECK(pChartTempo->isVisible() && pChartTempo->getChart().kind==ChartView::LINES && pChartTempo->getChart().series[0].values==std::vector<double>(4, 300.));
+	CHECK(pChartTempo->getChart().labels==QStringList({"1", "2", "3", "4"}) && pChartTempo->getChart().tips[3].startsWith("Attempt 4, "));
+	CHECK(pChartPercent->isVisible() && pChartPercent->getChart().series[0].values.size()==4 && pChartPercent->getChart().referenceLabel.startsWith("Goal: "));
+	CHECK(pPadBars->isVisible() && !pPadBars->getRows().empty() && pPadBars->getRows().front().percent<=pPadBars->getRows().back().percent);
+	CHECK(pStrip->isVisible() && pStrip->getHardSpots().attemptCount==4 && pStrip->getHardSpots().getCount(number+1)==4 && pStrip->getHardSpots().getCount(number+2)==0);
+	CHECK(getLabel("labelStatsBars")->text().startsWith(QString("Bars %1 to %2: errors in most").arg(number).arg(number+1)));
+	CHECK(!bench.use("take_screenshot", QJsonObject{{"part", "exercise_statistics"}}).contains("error"));
+
+	// The bars which are missed are played alone, then the window counts this attempt
+	CHECK(pPractice->isVisible() && pPractice->isEnabled());
+	pPractice->click();
+	CHECK(rPlayer.isPlaying() && rPlayer.getTake().firstMeasure==1 && rPlayer.getTake().lastMeasure==2 && !pPractice->isEnabled());
+	playExercise(bench);
+	CHECK(pPractice->isEnabled());
+	CHECK_EQUAL(getLabel("labelStatsAttempts")->text().toStdString(), "5");
+	CHECK_EQUAL(getLabel("labelStatsAttemptsDetail")->text().toStdString(), "Whole exercise: 4");
+	CHECK(rExercises.getStats(*rExercises.getCurrentNode(), false).bStuck); // Bars alone are not a result
+
+	// Another exercise, then no result anymore
+	selectExercise(bench, 0);
+	bench.wait(30);
+	CHECK(getLabel("labelStatsName")->text()!=name && getLabel("labelStatsMessage")->isVisible() && !pChartTempo->isVisible() && !pStrip->isVisible());
+	CHECK_EQUAL(rExercises.resetResults({id}).toStdString(), "");
+	CHECK(!getTip().contains("Attempts:") && !getFolderTip().contains("Attempts:"));
+	CHECK_EQUAL(bench.use("get_exercise_statistics", QJsonObject{{"exercise_id", id}})["attempts"].toInt(), 0);
+
+	// Closed by an assistant, and its place is kept
+	const QRect geometry = pStatsWindow->geometry();
+	CHECK(!bench.use("show_view", QJsonObject{{"exercise_statistics", false}})["exercise_statistics"].toBool());
+	CHECK(pStatsWindow->isHidden() && !rExercises.isStatisticsVisible());
+	CHECK(bench.use("show_view", QJsonObject{{"exercise_statistics", true}})["exercise_statistics"].toBool());
+	CHECK(pStatsWindow->isVisible() && pStatsWindow->size()==geometry.size());
+	bench.use("show_view", QJsonObject{{"exercise_statistics", false}});
+}
+
+TEST(exercisestats, "each pad has its name in the statistics, even with many pads")
+{
+	const QStringList NAMES = {"Left Chameleon Crash", "Right Crash", "Hi-hat pedal", "Hi-hat", "Snare", "Tom 1", "Tom 2", "Tom 3", "Ride", "Bass Drum"};
+	ExerciseStats stats;
+	stats.attemptCount = 3;
+	stats.detailIds = {1, 2, 3};
+	for (int i=0; i<NAMES.size(); ++i)
+	{
+		stats.pads.push_back(Statistics::PadStats{NAMES[i], 20, 10+i, i==0 ? 14.4 : i==1 ? -12.6 : 3., 5.});
+	}
+	stats.pads.push_back(Statistics::PadStats{"Never asked", 0, 0, 0, 0});
+	ExerciseStatsWidget widget; // Not shown: the screen of the tests is small. And wide: their font has very wide letters
+	widget.resize(1400, 900);
+	widget.setStats("Fill with all the pads", stats);
+	widget.layout()->activate();
+	PadBarsView* pBars = widget.findChild<PadBarsView*>("barsStatsPads");
+	CHECK(pBars!=nullptr && !pBars->isHidden() && pBars->width()>1300);
+	const std::vector<PadBarsView::Row>& rows = pBars->getRows();
+	CHECK_EQUAL(int(rows.size()), int(NAMES.size()));
+	CHECK(pBars->height()>=int(rows.size())*pBars->fontMetrics().height());
+	for (int i=0; i<int(rows.size()); ++i)
+	{
+		// A row for each pad, high enough for its name
+		CHECK(rows[size_t(i)].name==NAMES[i] && rows[size_t(i)].percent==50+5*i);
+		const QRect name = pBars->getNameRect(i);
+		CHECK(name.width()>=pBars->fontMetrics().horizontalAdvance(NAMES[i]) && name.height()>=pBars->fontMetrics().height() && pBars->rect().contains(name));
+		CHECK_EQUAL(pBars->getRowAt(name.center()), i);
+	}
+	CHECK_EQUAL(rows[0].detail.toStdString(), "14 ms late");
+	CHECK_EQUAL(rows[1].detail.toStdString(), "13 ms early");
+	CHECK(rows[2].detail.isEmpty() && rows[2].tip=="Hi-hat pedal\nRight notes: 12 of 20\nOn average: 3 ms late");
+	CHECK_EQUAL(pBars->getRowAt(QPoint(5, pBars->height()+50)), -1);
+
+	// The name is drawn, and the bar of the best pad is longer than the one of the worst
+	const QImage image = pBars->grab().toImage();
+	const QColor back = image.pixelColor(pBars->getNameRect(0).right()+3, 1);
+	const auto countInk = [&](const QRect& rect)
+	{
+		int count = 0;
+		for (int y=rect.top(); y<=rect.bottom(); ++y)
+		{
+			for (int x=rect.left(); x<=rect.right(); ++x)
+			{
+				count += image.pixelColor(x, y)!=back ? 1 : 0;
+			}
+		}
+		return count;
+	};
+	for (int i=0; i<int(rows.size()); ++i)
+	{
+		CHECK(countInk(pBars->getNameRect(i))>20);
+	}
+	const QColor color = ChartView::getColor(0, pBars->palette().color(QPalette::Window).lightness()<128);
+	const auto getBarLength = [&](int row)
+	{
+		const int y = pBars->getNameRect(row).center().y();
+		int length = 0;
+		for (int x=0; x<image.width(); ++x)
+		{
+			length += image.pixelColor(x, y)==color ? 1 : 0;
+		}
+		return length;
+	};
+	CHECK(getBarLength(0)>40 && getBarLength(9)>getBarLength(0)*3/2);
+}
+
+TEST(exercisestats, "the place of the window of the statistics is kept when eProDrums is closed")
+{
+	QSettings().remove("ExerciseStatisticsGeometry");
+	QByteArray geometry;
+	{
+		WindowBench bench;
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		rExercises.showStatistics(true);
+		rExercises.getStatisticsWindow()->resize(200, 150); // The screen of the tests is small
+		bench.wait(30);
+		geometry = rExercises.getStatisticsWindow()->saveGeometry();
+		bench.pWindow->close(); // The window of the statistics is still open
+	}
+	CHECK(!geometry.isEmpty() && QSettings().value("ExerciseStatisticsGeometry").toByteArray()==geometry);
+	{
+		WindowBench bench;
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		rExercises.showStatistics(true);
+		bench.wait(30);
+		CHECK(rExercises.getStatisticsWindow()->size()==QSize(200, 150));
+		rExercises.showStatistics(false);
+	}
+	QSettings().remove("ExerciseStatisticsGeometry");
+}
+
+TEST(exercisestats, "Practice is ready again when the tempo ladder is stopped during its pause")
+{
+	const int oldPause = Exercises::ladderPause;
+	Exercises::ladderPause = 5000;
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		ExercisePlayer& rPlayer = rExercises.getPlayer();
+		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
+		CHECK(!bench.use("show_exercise", {{"title", "Ladder"}, {"instructions", "Goal: 90 % at 300 bpm"}, {"lilypond", "sn4 bd sn bd"}, {"tempo", 300}}).contains("error"));
+		bench.pWindow->findChild<QSpinBox*>("spinBoxRepeat")->setValue(1);
+		rExercises.showStatistics(true);
+		QPushButton* pPractice = rExercises.getStatisticsWindow()->findChild<QPushButton*>("buttonStatsPractice");
+		CHECK(pPractice->isEnabled());
+		pLadder->setChecked(true);
+		bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->setValue(290);
+		pPlay->click();
+		CHECK(rPlayer.isPlaying() && !pPractice->isEnabled());
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting() && !pPractice->isEnabled());
+
+		// The next attempt does not start: nothing is played anymore
+		pPlay->click();
+		CHECK(!rExercises.isLadderWaiting() && !rPlayer.isPlaying());
+		CHECK(pPractice->isEnabled());
+
+		// Same thing when the ladder is unchecked during the pause
+		pPlay->click();
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting() && !pPractice->isEnabled());
+		pLadder->setChecked(false);
+		CHECK(!rExercises.isLadderWaiting() && pPractice->isEnabled());
+		rExercises.showStatistics(false);
+	}
+	Exercises::ladderPause = oldPause;
+	QSettings().remove("ExerciseTempoLadder");
 }

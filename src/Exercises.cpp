@@ -22,6 +22,7 @@
 #include "CommandPadsDlg.h"
 #include "ForceLearnDlg.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStatsWidget.h"
 #include "DrumKitMidiMap.h"
 #include "ExercisesWidget.h"
 #include "LilypondDlg.h"
@@ -47,9 +48,12 @@
 #include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -78,6 +82,7 @@ namespace
 	const char* const KEY_ACCENTS("ExerciseAccentPercent");
 	const char* const KEY_PRECISE("ExercisePreciseTime");
 	const char* const KEY_LADDER("ExerciseTempoLadder");
+	const char* const KEY_STATS_GEOMETRY("ExerciseStatisticsGeometry");
 	const int LADDER_STEP(5);			// bpm, slower after two attempts at the same tempo which are not right
 	const int LADDER_MAX_STUCK(2);
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
@@ -518,6 +523,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		}
 	});
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
+	connect(_pWidget, &ExercisesWidget::signalStatistics, this, [this]() {showStatistics(true);});
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
 	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
@@ -691,6 +697,10 @@ bool Exercises::isOutOfReach(const ExerciseList::Node& node) const
 Exercises::~Exercises()
 {
 	saveCopy();
+	if (_pStatsWindow && _pStatsWindow->isVisible())
+	{
+		_environment.pSettings->setValue(KEY_STATS_GEOMETRY, _pStatsWindow->saveGeometry());
+	}
 	_pEngine->disconnect(this);
 	_player.disconnect(this);
 	_player.disconnect(_pWidget);
@@ -1081,6 +1091,7 @@ void Exercises::removeCurrent(const QString& reason)
 	_pView->setAddVisible(false);
 	_pWidget->showSourceChanged(QString());
 	cancelSelection(reason);
+	updateStatistics();
 }
 
 /// In the place of the score
@@ -1107,6 +1118,7 @@ void Exercises::finishSelection(const QString& error)
 		setMessage(QString());
 		showLadderTempo();
 	}
+	updateStatistics();
 	Callback callback;
 	callback.swap(_selectionCallback);
 	if (callback)
@@ -1688,7 +1700,7 @@ QString Exercises::setDone(const std::vector<int>& ids, bool bDone)
 
 QString Exercises::resetResults(const std::vector<int>& ids)
 {
-	const Attempts attempts = getAttempts();
+	const Attempts attempts = getRecordedAttempts(); // Also the bars played alone: the statistics begin again
 	Statistics::Marks marks;
 	for (const ExerciseList::Node* pNode : getExercises(ids))
 	{
@@ -2746,6 +2758,7 @@ void Exercises::stopLadder()
 		_ladderText.clear();
 		_pView->setHint(QString());
 	}
+	updatePracticeButton(); // The pause can end without any change of the player
 }
 
 /**
@@ -2792,6 +2805,7 @@ bool Exercises::continueLadder(const ExerciseReport& report)
 	_ladderText = next==tempo ? tr("%1: once more").arg(result) : next>tempo ? tr("%1: now faster, %2 bpm").arg(result).arg(next) : tr("%1: now slower, %2 bpm").arg(result).arg(next);
 	_timerLadder.start(ladderPause);
 	_pWidget->setChaining(true);
+	updatePracticeButton();
 	return true;
 }
 
@@ -2856,6 +2870,127 @@ void Exercises::openStatistics()
 	{
 		std::cout << error.toStdString() << std::endl; // The exercises can still be played
 	}
+}
+
+Exercises::Attempts Exercises::getRecordedAttempts() const
+{
+	Attempts attempts;
+	for (const Statistics::Attempt& attempt : _statistics.getAttempts())
+	{
+		if (attempt.id>_statistics.getMark(attempt.exercise).lastIgnored)
+		{
+			attempts[attempt.exercise].push_back(&attempt);
+		}
+	}
+	return attempts;
+}
+
+ExerciseStats Exercises::getStats(const ExerciseList::Node& node, const Attempts& recorded) const
+{
+	const QString& key = node.getKey();
+	const auto it = recorded.find(key);
+	return ExerciseStats::create(it==recorded.end() ? std::vector<const Statistics::Attempt*>() : it->second, getGoal(node), _statistics.getMark(key).bDone, QDate::currentDate());
+}
+
+ExerciseStats Exercises::getStats(const ExerciseList::Node& node, bool bDetails) const
+{
+	ExerciseStats stats = getStats(node, getRecordedAttempts());
+	if (bDetails)
+	{
+		stats.readDetails(_statistics);
+	}
+	return stats;
+}
+
+const ExerciseStats* Exercises::findListStats(int id) const
+{
+	const auto it = _listStats.find(id);
+	return it==_listStats.end() ? nullptr : &it->second;
+}
+
+void Exercises::showStatistics(bool state)
+{
+	if (!state)
+	{
+		if (_pStatsWindow)
+		{
+			_pStatsWindow->close(); // Its place is kept
+		}
+		return;
+	}
+	if (!_pStatsWindow)
+	{
+		// Not modal: the user chooses other exercises while it is open
+		_pStatsWindow = new QDialog(_pParent);
+		_pStatsWindow->setObjectName("windowExerciseStatistics");
+		_pStatsWindow->setWindowTitle(tr("Statistics of the Exercise"));
+		QVBoxLayout* pLayout = new QVBoxLayout(_pStatsWindow);
+		pLayout->setContentsMargins(0, 0, 0, 0);
+		QScrollArea* pScroll = new QScrollArea(_pStatsWindow);
+		pScroll->setFrameShape(QFrame::NoFrame);
+		pScroll->setWidgetResizable(true);
+		pScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		_pStatsWidget = new ExerciseStatsWidget(pScroll);
+		pScroll->setWidget(_pStatsWidget);
+		pLayout->addWidget(pScroll);
+		_pStatsWindow->resize(480, 680);
+		_pStatsWindow->restoreGeometry(_environment.pSettings->value(KEY_STATS_GEOMETRY).toByteArray());
+		connect(_pStatsWidget, &ExerciseStatsWidget::signalPractice, this, [this](int firstBar, int lastBar) {showError(tr("Statistics of the Exercise"), practiceBars(firstBar, lastBar));});
+		connect(_pStatsWindow, &QDialog::finished, this, [this]() {_environment.pSettings->setValue(KEY_STATS_GEOMETRY, _pStatsWindow->saveGeometry());});
+	}
+	_pStatsWindow->show();
+	_pStatsWindow->raise();
+	updateStatistics();
+}
+
+bool Exercises::isStatisticsVisible() const
+{
+	return _pStatsWindow && _pStatsWindow->isVisible();
+}
+
+QWidget* Exercises::getStatisticsWindow() const
+{
+	return _pStatsWindow;
+}
+
+void Exercises::updateStatistics()
+{
+	if (!isStatisticsVisible())
+	{
+		return;
+	}
+	const ExerciseList::Node* pNode = getNode();
+	_pStatsWidget->setStats(pNode ? pNode->name : QString(), pNode ? getStats(*pNode, true) : ExerciseStats());
+	updatePracticeButton();
+}
+
+void Exercises::updatePracticeButton()
+{
+	if (isStatisticsVisible())
+	{
+		_pStatsWidget->setPracticeEnabled(!_player.isPlaying() && !isLadderWaiting() && _player.getState()!=ExercisePlayer::EMPTY);
+	}
+}
+
+QString Exercises::practiceBars(int firstBar, int lastBar)
+{
+	if (_player.isPlaying() || isLadderWaiting())
+	{
+		return tr("An exercise is being played.");
+	}
+	if (_player.getState()==ExercisePlayer::EMPTY)
+	{
+		return tr("The score is not drawn yet.");
+	}
+	const Score& score = _player.getScore();
+	const int offset = ExerciseReport::getBarNumber(score, 0);
+	const std::pair<int, int> measures = firstBar>=offset && lastBar>=firstBar ? ExerciseReport::findMeasures(score, firstBar-offset, lastBar-offset) : std::make_pair(-1, -1);
+	if (measures.first<0 || measures.second-measures.first!=lastBar-firstBar)
+	{
+		return tr("These bars can't be played alone: they are not in the score, or a repeat is between them.");
+	}
+	practice(measures.first, measures.second, _pWidget->getTempo());
+	return QString();
 }
 
 Exercises::Attempts Exercises::getAttempts() const
@@ -2926,13 +3061,22 @@ Exercises::Progress Exercises::getProgress(const ExerciseList::Node& node) const
 void Exercises::updateResults()
 {
 	const Attempts attempts = getAttempts();
+	const Attempts recorded = getRecordedAttempts();
 	std::map<int, ExerciseTree::Result> results;
+	std::map<int, ExerciseTree::Stats> stats;
+	_listStats.clear();
 	std::set<int> skipped;
 	for (const ExerciseList::Node* pNode : _list.getExercises())
 	{
 		if (isOutOfReach(*pNode))
 		{
 			skipped.insert(pNode->id);
+		}
+		const ExerciseStats one = getStats(*pNode, recorded);
+		if (one.isPlayed())
+		{
+			stats[pNode->id] = ExerciseTree::Stats{one.attemptCount, one.seconds, one.days, one.getSummary(), one.bStuck, one.bPlayAgain};
+			_listStats[pNode->id] = one;
 		}
 		const Progress progress = getProgress(*pNode, attempts);
 		if (progress.pBest || progress.bMarked)
@@ -2942,7 +3086,9 @@ void Exercises::updateResults()
 		}
 	}
 	_pWidget->setSkipped(skipped);
+	_pWidget->setStats(stats);
 	_pWidget->setResults(results);
+	updateStatistics();
 }
 
 ExerciseReport Exercises::getReport() const
@@ -3473,6 +3619,7 @@ void Exercises::onStateChanged()
 	{
 		stopLadder(); // Stopped in the count, or without the drum kit
 	}
+	updatePracticeButton();
 	const bool bStoppedInCount = bFinished && _player.getState()==ExercisePlayer::READY && _player.isEngineRunning();
 	_bReady = (_bReady || bStoppedInCount) && !_bPlaying; // It can still be started from the drum kit
 	updateReport();

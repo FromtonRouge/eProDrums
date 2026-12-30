@@ -102,6 +102,15 @@ public:
 		double	deviation;
 	};
 
+	/// The notes of a bar in some attempts
+	struct BarStats
+	{
+		int	bar;			///< Number written on the score
+		int	attemptCount;	///< Attempts with an error in this bar: a note which is not right, or a hit on a rest
+		int	count;			///< Notes
+		int	errorCount;
+	};
+
 	Statistics();
 	~Statistics();
 
@@ -135,6 +144,12 @@ public:
 	/// Since this day, sorted from the worst to the best
 	/// @param exercise Empty for all the exercises
 	std::vector<PadStats> getPads(const QDate& since, const QString& exercise=QString()) const;
+
+	/// The bars of these attempts, the first bar first
+	std::vector<BarStats> getBars(const std::vector<qint64>& attempts) const;
+
+	/// Same as getPads(), with the notes of these attempts
+	std::vector<PadStats> getPads(const std::vector<qint64>& attempts) const;
 
 	/// @return Copy of the file for another computer, empty if there is nothing
 	QByteArray getContent() const;

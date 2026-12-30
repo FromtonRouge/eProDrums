@@ -30,6 +30,7 @@
 				<section title="Songs, patterns and setlists" ref="songs.html" />
 				<section title="Your progress" ref="progress.html" />
 				<section title="Exercises" ref="exercises.html">
+					<section title="Statistics of one exercise" ref="exercises.html#exercise-statistics" />
 					<section title="Use your own scores" ref="exercises.html#lilypond" />
 					<section title="Connect an assistant" ref="exercises.html#assistant" />
 				</section>

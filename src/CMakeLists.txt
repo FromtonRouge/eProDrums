@@ -52,6 +52,8 @@ set(EPRODRUMS_HEADERS
     ExercisePlayer.h
     CenteredText.h
     ExerciseReport.h
+    ExerciseStats.h
+    ExerciseStatsWidget.h
     FieldFilter.h
     ExerciseReportView.h
     ReportActions.h
@@ -237,6 +239,8 @@ set(EPRODRUMS_SOURCES
     ExerciseList.cpp
     ExercisePlayer.cpp
     ExerciseReport.cpp
+    ExerciseStats.cpp
+    ExerciseStatsWidget.cpp
     FieldFilter.cpp
     ExerciseReportView.cpp
     ReportActions.cpp

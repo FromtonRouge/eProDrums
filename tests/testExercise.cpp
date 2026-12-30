@@ -22,6 +22,7 @@
 #include "ExercisePlayer.h"
 #include "ExerciseList.h"
 #include "ExerciseReport.h"
+#include "ExerciseStats.h"
 #include "Exercises.h"
 #include "FakeAudioOutput.h"
 #include "FakeLilypond.h"
@@ -1402,6 +1403,190 @@ TEST(report, "the statistics are kept in a database")
 	copy.close();
 	CHECK_EQUAL(statistics.open(copy.fileName()).toStdString(), "");
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 2);
+}
+
+TEST(exercisestats, "time, attempts, best result, stuck and to play again")
+{
+	const QDateTime now = QDateTime::currentDateTime();
+	const QDate today = now.date();
+	const ExerciseGoal goal = createGoal(90, 100);
+	const auto create = [&](const std::vector<Statistics::Attempt>& attempts, bool bMarked=false, const ExerciseGoal* pGoal=nullptr)
+	{
+		std::vector<const Statistics::Attempt*> pointers;
+		for (const Statistics::Attempt& attempt : attempts)
+		{
+			pointers.push_back(&attempt);
+		}
+		return ExerciseStats::create(pointers, pGoal ? *pGoal : goal, bMarked, today);
+	};
+
+	// Never played
+	const ExerciseStats none = create({});
+	CHECK(!none.isPlayed() && none.getSummary().isEmpty() && none.getAdvice().isEmpty() && !none.getBest());
+	CHECK(none.grade==ExerciseReport::NOT_PLAYED && none.daysSinceLast==-1 && !none.bStuck && !none.bPlayAgain);
+	CHECK_EQUAL(none.toJson()["attempts"].toInt(), 0);
+	CHECK_EQUAL(ExerciseStats::getDurationText(89).toStdString(), "1 min");
+	CHECK_EQUAL(ExerciseStats::getDurationText(20).toStdString(), "less than 1 min");
+	CHECK_EQUAL(ExerciseStats::getDurationText(0).toStdString(), "0 min");
+	CHECK_EQUAL(ExerciseStats::getDurationText(3900).toStdString(), "1 h 05");
+
+	// Some bars alone and an attempt stopped before the end: time and attempts, but no result
+	std::vector<Statistics::Attempt> attempts;
+	qint64 id = 0;
+	const auto add = [&](int daysAgo, int right, int lastMeasure=-1, int passCount=1, double tempo=100)
+	{
+		Statistics::Attempt attempt = createAttempt("a", now.addDays(-daysAgo), right, lastMeasure);
+		attempt.id = ++id;
+		attempt.played.passCount = passCount;
+		attempt.played.tempo = tempo;
+		attempts.push_back(attempt);
+	};
+	add(5, 5);
+	add(5, 9, 2);		// Bars alone
+	add(3, 7);			// The best one
+	add(3, 8, -1, 0);	// Stopped
+	add(3, 7);
+	CHECK(!create(attempts).bStuck);
+	add(1, 6);
+	add(1, 7);
+	const ExerciseStats stuck = create(attempts);
+	CHECK_EQUAL(stuck.attemptCount, 7);
+	CHECK_EQUAL(stuck.seconds, 7*90);
+	CHECK_EQUAL(int(stuck.days.size()), 3);
+	CHECK(stuck.days.front()==today.addDays(-5) && stuck.days.back()==today.addDays(-1));
+	CHECK_EQUAL(stuck.daysSinceLast, 1);
+	CHECK_EQUAL(int(stuck.points.size()), 5);
+	CHECK(stuck.best==1 && stuck.getBest()->percent==70 && stuck.getBest()->grade==ExerciseReport::ALMOST);
+	CHECK(stuck.grade==ExerciseReport::ALMOST && stuck.stuckCount==3 && stuck.bStuck && !stuck.bPlayAgain);
+	CHECK(stuck.detailIds==std::vector<qint64>({1, 3, 5, 6, 7}));
+	const QStringList summary = stuck.getSummary();
+	CHECK_EQUAL(summary.size(), 4);
+	CHECK_EQUAL(summary[0].toStdString(), "Attempts: 7, in 11 min");
+	CHECK(summary[1].startsWith("Days played: 3, the last time on "));
+	CHECK_EQUAL(summary[2].toStdString(), "Best: 70 % at 100 bpm. Goal: 90 % at 100 bpm");
+	CHECK_EQUAL(summary[3].toStdString(), "Stuck: the last 3 attempts are not better than before");
+	CHECK(stuck.getAdvice().startsWith("Stuck at 100 bpm: your last 3 attempts") && stuck.getAdvice().contains("10 bpm slower"));
+	const QJsonObject json = stuck.toJson();
+	CHECK(json["stuck"].toBool() && !json["to_play_again"].toBool() && json["attempts_without_progress"].toInt()==3);
+	CHECK(json["whole_attempts"].toInt()==5 && json["days_played"].toInt()==3 && json["minutes"].toDouble()==10.5);
+	CHECK_EQUAL(json["state"].toString().toStdString(), "almost");
+	CHECK(json["best"]["percent"].toInt()==70 && json["history"].toArray().size()==5 && json["history"][4]["percent"].toInt()==70);
+	CHECK(json["advice"].toString().startsWith("Stuck") && json.contains("last_whole_attempts"));
+
+	// Decided by the user: nothing to work on
+	const ExerciseStats marked = create(attempts, true);
+	CHECK(marked.grade==ExerciseReport::DONE && marked.bMarked && !marked.bStuck && !marked.bPlayAgain && marked.getAdvice().isEmpty());
+
+	// A better attempt, and it is not stuck anymore. Then done, and forgotten
+	add(0, 8);
+	CHECK(!create(attempts).bStuck && create(attempts).stuckCount==0 && create(attempts).best==5);
+	attempts.clear();
+	add(40, 9);
+	const ExerciseStats old = create(attempts);
+	CHECK(old.grade==ExerciseReport::DONE && old.bPlayAgain && !old.bStuck && old.daysSinceLast==40);
+	CHECK_EQUAL(old.getAdvice().toStdString(), "Done, but not played for 40 days: play it again to keep it.");
+	CHECK_EQUAL(old.getSummary().back().toStdString(), "Done 40 days ago: to play again");
+	CHECK(old.toJson()["to_play_again"].toBool());
+	attempts.clear();
+	add(ExerciseStats::AGAIN_DAYS-1, 9);
+	CHECK(!create(attempts).bPlayAgain);
+
+	// A faster attempt is a progress, even with less right notes: the tempo which rises by itself is not stuck
+	attempts.clear();
+	add(0, 10, -1, 1, 70);
+	add(0, 9, -1, 1, 75);
+	add(0, 9, -1, 1, 80);
+	add(0, 8, -1, 1, 85);
+	CHECK(create(attempts).stuckCount==0 && create(attempts).best==0);
+	add(0, 7, -1, 1, 85);
+	add(0, 9, -1, 1, 70);	// Slower, and not better than the first one
+	add(0, 8, -1, 1, 85);
+	CHECK(create(attempts).stuckCount==3 && create(attempts).bStuck);
+	add(0, 6, -1, 1, 90);
+	CHECK(create(attempts).stuckCount==0);
+
+	// The notes are right, but always at the same tempo under the goal: faster, not slower
+	attempts.clear();
+	for (int i=0; i<4; ++i)
+	{
+		add(0, 10, -1, 1, 80);
+	}
+	const ExerciseStats slow = create(attempts);
+	CHECK(slow.bStuck && slow.stuckCount==3 && slow.grade==ExerciseReport::ALMOST);
+	CHECK(slow.getAdvice().startsWith("Your notes are right at 80 bpm, but your last 3 attempts are not faster than before") && slow.getAdvice().contains("100 bpm"));
+	CHECK(!slow.getAdvice().contains("slower") && slow.getAdvice().contains("Raise the tempo by itself"));
+	add(0, 8, -1, 1, 80);	// Not right anymore
+	CHECK(create(attempts).getAdvice().startsWith("Stuck at 80 bpm") && create(attempts).getAdvice().contains("slower"));
+
+	// Marked as done without having reached the goal: nothing to keep
+	attempts.clear();
+	add(40, 5);
+	CHECK(!create(attempts, true).bPlayAgain);
+
+	// The goal of the exercise has no tempo: the one of each attempt is used
+	const ExerciseGoal noTempo = createGoal(90, 0);
+	attempts.clear();
+	add(0, 9);	// Its own goal: 95 %
+	CHECK(create(attempts, false, &noTempo).grade==ExerciseReport::ALMOST);
+}
+
+TEST(exercisestats, "the bars and the pads of the last attempts")
+{
+	QTemporaryDir dir;
+	Statistics statistics;
+	CHECK_EQUAL(statistics.open(dir.filePath("statistics.db")).toStdString(), "");
+	const QDateTime now = QDateTime::currentDateTime();
+	const auto note = [](int bar, const QString& pad, const QString& status, double difference=0)
+	{
+		return Statistics::Note{1, bar, 1, pad, "", status, status!="missing", difference, 100, pad, ""};
+	};
+
+	// Bar 2 is wrong in each attempt, bar 3 in two of them, bar 4 in one
+	std::vector<Statistics::Attempt> attempts;
+	for (int i=0; i<3; ++i)
+	{
+		Statistics::Attempt attempt = createAttempt("a", now.addSecs(i), 5);
+		const std::vector<Statistics::Note> notes =
+		{
+			note(1, "Snare", "right", 10), note(1, "Kick", "right", -20),
+			note(2, "Snare", "missing"), note(2, "Kick", "right", -20), note(2, "Snare", "on a rest"),
+			note(3, "Snare", i<2 ? "other pad" : "right", 10),
+			note(4, "Kick", i==0 ? "too loud" : "right", -20), note(4, "Kick", "pending")
+		};
+		CHECK_EQUAL(statistics.write(attempt, notes).toStdString(), "");
+		attempts.push_back(attempt);
+	}
+	Statistics::Attempt other = createAttempt("b", now, 5);
+	CHECK_EQUAL(statistics.write(other, {note(1, "Tom 1", "missing"), note(7, "Tom 1", "missing")}).toStdString(), "");
+
+	const std::vector<qint64> ids = {attempts[0].id, attempts[1].id, attempts[2].id};
+	const std::vector<Statistics::BarStats> bars = statistics.getBars(ids);
+	CHECK_EQUAL(int(bars.size()), 4);
+	CHECK(bars[0].bar==1 && bars[0].attemptCount==0 && bars[0].count==6 && bars[0].errorCount==0);
+	CHECK(bars[1].bar==2 && bars[1].attemptCount==3 && bars[1].count==6 && bars[1].errorCount==6); // The hit on a rest is an error, not a note
+	CHECK(bars[2].attemptCount==2 && bars[3].attemptCount==1 && bars[3].count==3);
+	CHECK(statistics.getBars({}).empty() && statistics.getPads(std::vector<qint64>()).empty());
+	const std::vector<Statistics::PadStats> pads = statistics.getPads(ids);
+	CHECK_EQUAL(int(pads.size()), 2);
+	CHECK(pads[0].pad=="Snare" && pads[0].count==9 && pads[0].right==4 && pads[1].pad=="Kick" && pads[1].count==9 && pads[1].right==8);
+	CHECK(std::abs(pads[1].average+20)<0.01);
+
+	ExerciseStats stats = ExerciseStats::create({&attempts[0], &attempts[1], &attempts[2]}, createGoal(90, 100), false, now.date());
+	CHECK(!stats.hasWorkBars());
+	stats.readDetails(statistics);
+	CHECK(stats.hasWorkBars() && stats.workFirstBar==2 && stats.workLastBar==3);
+	CHECK(stats.getBarCount(2)==3 && stats.getBarCount(4)==1 && stats.getBarCount(9)==0);
+	CHECK(ExerciseStats::getMinCount(1)==2 && ExerciseStats::getMinCount(3)==2 && ExerciseStats::getMinCount(10)==7);
+	const QJsonObject details = stats.toJson()["last_whole_attempts"].toObject();
+	CHECK_EQUAL(details["attempts_read"].toInt(), 3);
+	CHECK(details["bars"].toArray().size()==4 && details["bars"][1]["attempts_with_errors"].toInt()==3);
+	CHECK(details["work_on"]["first_bar"].toInt()==2 && details["work_on"]["last_bar"].toInt()==3);
+	CHECK(details["pads"][0]["pad"].toString()=="Snare" && details["pads"][1]["average_ms"].toDouble()==-20);
+
+	// One attempt alone does not say where to work
+	ExerciseStats one = ExerciseStats::create({&attempts[0]}, createGoal(90, 100), false, now.date());
+	one.readDetails(statistics);
+	CHECK(!one.hasWorkBars() && one.bars.size()==4 && !one.toJson()["last_whole_attempts"].toObject().contains("work_on"));
 }
 
 TEST(report, "a file of statistics which can't be read is never lost")

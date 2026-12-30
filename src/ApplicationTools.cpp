@@ -185,6 +185,18 @@ namespace
 					object["best"] = QJsonObject{{"percent", progress.pBest->played.getPercent()}, {"tempo", progress.pBest->played.tempo}};
 					object["attempts"] = progress.attemptCount;
 				}
+				if (const ExerciseStats* pStats = exercises.findListStats(pNode->id))
+				{
+					object["minutes"] = round1(pStats->seconds/60.);
+					if (pStats->bStuck)
+					{
+						object["stuck"] = true;
+					}
+					if (pStats->bPlayAgain)
+					{
+						object["to_play_again"] = true;
+					}
+				}
 				if (!pNode->take.isEmpty())
 				{
 					object["played"] = true;
@@ -3093,7 +3105,7 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, the minutes spent on it, stuck (not done, and the last whole attempts are not better than before) and to_play_again (done, and not played for 30 days): see get_exercise_statistics, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();
@@ -3210,6 +3222,25 @@ void ApplicationTools::addPlayTools()
 			{"exercise_id", integer("Id in list_exercises. All the exercises by default, without the list of the attempts")},
 			{"days", integer("Only the last days: 30 by default, 3650 at most")}
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {getStatistics(arguments, reply);});
+
+	add("get_exercise_statistics", "Statistics of one exercise, as the window Statistics of the Exercises tab: time spent, attempts, days played, best result and goal, "
+		"history (tempo, percent of right notes and state of each whole attempt, the oldest one first), stuck with attempts_without_progress, to_play_again, advice, "
+		"and last_whole_attempts: for each bar, in how many of the last 10 whole attempts it has an error, work_on (the bars missed in most of them, to play alone), and the result of each pad from the worst to the best "
+		"(positive average: late). The attempts before \"Reset the Result\" do not count. Use it to tell the user their progress on an exercise and what to work on.",
+		Exercises::createSchema(QJsonObject{{"exercise_id", integer("Id in list_exercises. By default the exercise which is displayed")}}), true,
+		[this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const ExerciseList::Node* pNode = arguments.contains("exercise_id") ? _pExercises->getList().find(arguments["exercise_id"].toInt(-1)) : _pExercises->getCurrentNode();
+			if (!pNode || pNode->bFolder)
+			{
+				reply(QJsonObject(), arguments.contains("exercise_id") ? "This exercise does not exist: the ids are in list_exercises." : "No exercise is displayed: give exercise_id, see list_exercises.");
+				return;
+			}
+			QJsonObject result = _pExercises->getStats(*pNode, true).toJson();
+			result["exercise"] = pNode->name;
+			result["exercise_id"] = pNode->id;
+			reply(result, QString());
+		});
 
 	add("stop_exercise", "Stops the exercise which is being played.", Exercises::createSchema(QJsonObject()), false,
 		[this](const QJsonObject&, const Reply& reply)
@@ -3641,6 +3672,7 @@ void ApplicationTools::addViewTools()
 		{
 			{"center", choice({"lanes", "classic", "score", "songs", "graph"}, "The four buttons under the graph. songs: list of the songs played and setlists, lanes: a line for each pad, classic: all the pads together, graph: the last one of these two")},
 			{"full_screen", boolean("The score on the full screen, to read it from the drum kit. false: back to the main window")},
+			{"exercise_statistics", boolean("The window with the statistics of the exercise which is displayed, see get_exercise_statistics. It stays open and follows the exercise. false closes it")},
 			{"from_bar", integer("Marks this bar on the score: the button Play and play_exercise then begin there, until the end. Same numbers as on the score, -1 removes the mark. The user does the same thing with a click")},
 			{"to_bar", integer("With from_bar: only this passage is played")},
 			{"from_ms", integer("Graph: begin of the displayed zone, same times as in read_session")},
@@ -3652,7 +3684,8 @@ void ApplicationTools::addViewTools()
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {showView(arguments, reply);});
 
 	add("take_screenshot", "Image of what the user sees: the main window, or the score if it is on the full screen (full_screen is then true). Or only a part of the main window, or the window opened by the user.",
-		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window"})+DOCKS, "window by default. center: only the graph or the score")}}), true,
+		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window", "exercise_statistics"})+DOCKS, "window by default. center: only the graph or the score. "
+			"exercise_statistics: the window of show_view.exercise_statistics")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply) {takeScreenshot(arguments, reply);});
 
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
@@ -3763,6 +3796,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	{
 		w.showFullScreenScore(arguments["full_screen"].toBool());
 	}
+	if (arguments.contains("exercise_statistics"))
+	{
+		_pExercises->showStatistics(arguments["exercise_statistics"].toBool());
+	}
 	if (arguments.contains("compare_song_with"))
 	{
 		w._pSongWidget->compare(comparedKey);
@@ -3790,7 +3827,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		}
 	}
 	const QwtInterval interval = w.findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom).interval();
-	reply(QJsonObject{{"center", w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
+	reply(QJsonObject{{"center", w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"exercise_statistics", _pExercises->isStatisticsVisible()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
 }
 
 void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply& reply)
@@ -3799,7 +3836,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const QString part = arguments["part"].toString("window");
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
-			{"open_window", QApplication::activeModalWidget()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
+			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
 			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
 	if (it==parts.end() || !it->second || it->second->isHidden())

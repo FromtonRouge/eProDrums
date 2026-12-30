@@ -30,6 +30,7 @@
 #include "EProPlot.h"
 #include "ExerciseList.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStatsWidget.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
@@ -2391,6 +2392,86 @@ namespace
 		bench.pWindow->resize(oldSize);
 	}
 
+	/// An exercise which does not get better anymore: invented attempts, always at the same dates
+	void createExerciseStatisticsImage(Writer& writer)
+	{
+		const QTemporaryDir dir;
+		Statistics statistics;
+		writer.check(statistics.open(dir.filePath("statistics.db")).isEmpty(), "file of the statistics");
+		ExerciseGoal goal;
+		goal.right = 90;
+		goal.tempo = 100;
+		goal.passCount = 1;
+		const std::vector<int> TEMPOS = {70, 70, 80, 80, 90, 90, 90, 100, 100, 100, 100, 100, 100, 100};
+		const std::vector<int> RIGHT = {82, 93, 85, 94, 80, 88, 95, 72, 78, 84, 86, 85, 83, 86};
+		const std::vector<int> BAR_ERRORS = {1, 0, 4, 2, 0, 9, 8, 2}; // Attempts with an error in each bar, of the last ten ones
+		std::vector<Statistics::Attempt> attempts;
+		const auto add = [&](int day, int tempo, int right, int lastMeasure, int passCount, int duration, const std::vector<Statistics::Note>& notes)
+		{
+			Statistics::Attempt attempt;
+			attempt.exercise = "statistics";
+			attempt.name = "Sixteenth notes on the hi-hat";
+			attempt.date = QDateTime(QDate(2026, 12, 20).addDays(day), QTime(19, 0)).addSecs(int(attempts.size())*200);
+			attempt.lastMeasure = lastMeasure;
+			attempt.duration = duration;
+			attempt.goal = goal;
+			attempt.played.count = 100;
+			attempt.played.right = right;
+			attempt.played.tempo = tempo;
+			attempt.played.passCount = passCount;
+			writer.check(statistics.write(attempt, notes).isEmpty(), "attempt of the statistics");
+			attempts.push_back(attempt);
+		};
+		for (size_t i=0; i<TEMPOS.size(); ++i)
+		{
+			std::vector<Statistics::Note> notes;
+			const int last = int(i)-(int(TEMPOS.size())-ExerciseStats::DETAIL_ATTEMPTS); // Index in the last ten attempts
+			for (int bar=1; bar<=int(BAR_ERRORS.size()); ++bar)
+			{
+				const bool bError = last>=0 && last<BAR_ERRORS[size_t(bar-1)];
+				for (int step=0; step<16; ++step)
+				{
+					const double beat = 1+step/4.;
+					notes.push_back({1, bar, beat, "Hi-hat", "Closed", bError && step==13 ? "missing" : "right", !(bError && step==13), 4, 90, "Hi-hat", "Closed"});
+					if (step%8==0)
+					{
+						notes.push_back({1, bar, beat, "Kick", "", "right", true, -12, 100, "Kick", ""});
+					}
+					if (step%8==4)
+					{
+						const bool bWrong = bError && (step==12 || bar%2==0);
+						notes.push_back({1, bar, beat, "Snare", "", bWrong ? "missing" : "right", !bWrong, 14, 100, "Snare", ""});
+					}
+				}
+			}
+			const int day = int(i)/2+(i>=7 ? 1 : 0);
+			add(day, TEMPOS[i], RIGHT[i], -1, 1, 150, notes);
+			if (i%3==2)
+			{
+				add(day, TEMPOS[i], 80, 6, 4, 60, {}); // Some bars alone
+			}
+		}
+		add(8, 100, 30, -1, 0, 40, {}); // Stopped
+
+		std::vector<const Statistics::Attempt*> pointers;
+		for (const Statistics::Attempt& attempt : attempts)
+		{
+			pointers.push_back(&attempt);
+		}
+		ExerciseStats stats = ExerciseStats::create(pointers, goal, false, QDate(2026, 12, 30));
+		stats.readDetails(statistics);
+		writer.check(stats.bStuck && stats.hasWorkBars() && stats.points.size()==TEMPOS.size() && stats.pads.size()==3, "statistics of an exercise");
+
+		ExerciseStatsWidget widget;
+		widget.setAttribute(Qt::WA_DontShowOnScreen);
+		widget.setStats("Sixteenth notes on the hi-hat", stats);
+		widget.resize(480, 900);
+		widget.show();
+		wait(200);
+		const QWidget* pLast = widget.findChild<PadBarsView*>("barsStatsPads");
+		writer.save("screen-exercise-statistics.png", widget.grab(QRect(0, 0, widget.width(), pLast->geometry().bottom()+10)).toImage());
+	}
+
 	void createSessionImage(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -2411,6 +2492,7 @@ bool Screens::create(const QString& directory)
 	createSettingsImages(bench, writer);
 	createSlotImages(bench, writer);
 	createExerciseImages(bench, writer);
+	createExerciseStatisticsImage(writer);
 	createReadmeExerciseImages(bench, writer);
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);

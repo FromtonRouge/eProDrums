@@ -23,6 +23,8 @@
 #include "ExerciseList.h"
 #include "ExerciseReport.h"
 
+#include <QtCore/QDate>
+
 #include <QtWidgets/QTreeWidget>
 
 #include <map>
@@ -68,6 +70,20 @@ public:
 	/// Color of each exercise, and number of the ones which are done in each folder
 	void setResults(const std::map<int, Result>& results);
 
+	/// What was played of an exercise
+	struct Stats
+	{
+		int					attemptCount = 0;
+		int					seconds = 0;
+		std::vector<QDate>	days;				///< With an attempt
+		QStringList			lines;				///< For its tooltip, see ExerciseStats::getSummary()
+		bool				bStuck = false;
+		bool				bPlayAgain = false;
+	};
+
+	/// Tooltip of each exercise which was played, and totals in the one of each folder. Before setResults()
+	void setStats(const std::map<int, Stats>& stats);
+
 	/// Exercises that the drum kit can't play: gray, and not counted in their folder. Before setResults()
 	/// @param reason For the user
 	void setSkipped(const std::set<int>& ids, const QString& reason);
@@ -78,7 +94,9 @@ public:
 		ALL,
 		TO_WORK_ON,		///< Red or orange
 		NOT_PLAYED,
-		DONE
+		DONE,
+		STUCK,			///< See ExerciseStats::bStuck
+		PLAY_AGAIN		///< See ExerciseStats::bPlayAgain
 	};
 
 	/// Hides the other exercises, and opens the folders. They are closed again without a filter
@@ -137,13 +155,22 @@ private:
 	bool applyFilter(QTreeWidgetItem* pFolder, bool bChanged, std::set<int>& rListed);
 	bool isAccepted(const QTreeWidgetItem* pItem, bool bChanged) const;
 
-	/// @return Number of exercises in this folder and in its sub-folders, and of the ones which are done
-	std::pair<int, int> updateFolder(QTreeWidgetItem* pFolder);
+	/// Exercises of a folder and of its sub-folders
+	struct Totals
+	{
+		int				count = 0;
+		int				doneCount = 0;
+		int				attemptCount = 0;
+		int				seconds = 0;
+		std::set<QDate>	days;
+	};
+	Totals updateFolder(QTreeWidgetItem* pFolder);
 
 private:
 	int						_root;
 	int						_current;
 	std::map<int, Result>	_results;
+	std::map<int, Stats>	_stats;			///< See setStats()
 	std::set<int>			_skipped;		///< See setSkipped()
 	QString					_skipReason;
 	QStringList				_words;			///< Of the filter

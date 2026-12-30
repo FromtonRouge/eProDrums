@@ -22,6 +22,7 @@
 
 #include "ExercisePlayer.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStats.h"
 #include "Lilypond.h"
 #include "ExerciseList.h"
 #include "McpServer.h"
@@ -40,9 +41,11 @@
 #include <utility>
 #include <vector>
 
+class ExerciseStatsWidget;
 class ExercisesWidget;
 class ProposalBanner;
 class ScoreView;
+class QDialog;
 class QSettings;
 
 /**
@@ -258,6 +261,27 @@ public:
 	Progress getProgress(const ExerciseList::Node& node) const;
 	ExerciseGoal getGoal(const ExerciseList::Node& node) const;
 
+	/**
+	 * What was done with an exercise: time, attempts, progress. The attempts before "Reset the Result" do not count.
+	 * @param bDetails With the bars and the pads of its last whole attempts, read in the file of the statistics
+	 */
+	ExerciseStats getStats(const ExerciseList::Node& node, bool bDetails) const;
+
+	/// @return The statistics of an exercise of the list as they are in its tooltip, without the details. Null if it was never played
+	const ExerciseStats* findListStats(int id) const;
+
+	/// Window with the statistics of the exercise which is displayed: it follows the selection
+	void showStatistics(bool state);
+	bool isStatisticsVisible() const;
+	QWidget* getStatisticsWindow() const;	///< Null if it was never shown
+
+	/**
+	 * Plays alone some bars of the exercise which is displayed, at the tempo of the tab.
+	 * @param firstBar Number written on the score
+	 * @return Message for the user, empty if they are played
+	 */
+	QString practiceBars(int firstBar, int lastBar);
+
 	/// Things to do from the drum kit, when no exercise is played
 	enum DrumCommand
 	{
@@ -422,6 +446,12 @@ private:
 	typedef std::map<QString, std::vector<const Statistics::Attempt*>> Attempts;
 	Attempts getAttempts() const;
 	Progress getProgress(const ExerciseList::Node& node, const Attempts& attempts) const;
+
+	/// All the attempts of each exercise, by key: also the bars played alone and the attempts stopped before the end
+	Attempts getRecordedAttempts() const;
+	ExerciseStats getStats(const ExerciseList::Node& node, const Attempts& recorded) const;
+	void updateStatistics();	///< The window of the statistics, if it is visible
+	void updatePracticeButton();	///< Of this window: not while an exercise is played, or while the tempo ladder waits
 
 	/// @param folders From the first level, they are created if they do not exist
 	QString addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect=true);
@@ -620,6 +650,9 @@ private:
 	LadderStep			_ladderStep;
 	QString				_ladderText;		///< Displayed on the score
 	QTimer				_timerLadder;		///< Before the next attempt
+	std::map<int, ExerciseStats> _listStats;	///< Of the exercises which were played, see updateResults()
+	QDialog*			_pStatsWindow = nullptr;	///< See showStatistics()
+	ExerciseStatsWidget* _pStatsWidget = nullptr;
 	static const int DEFAULT_WAIT = 1500;
 	int					_commandPads[COMMAND_COUNT];
 	bool				_bCommands;			///< The pads can be used as buttons

@@ -36,6 +36,7 @@ public:
 	explicit SongBarStrip(QWidget* pParent=nullptr);
 
 	void setHardSpots(const SongHardSpots& spots);
+	const SongHardSpots& getHardSpots() const {return _spots;}
 
 	/// @return Bar at this place, from 1, 0 outside
 	int getBarAt(const QPoint& position) const;

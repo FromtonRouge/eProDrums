@@ -47,7 +47,7 @@
 <ul>
 <li><b>Bar by bar</b>: right notes of each bar. If one or two bars are much worse than the others, they are red in the score, and a button plays only these bars: more slowly, four times.</li>
 <li><b>Pads</b>: right notes, and time of your hits. <b>Average</b> is negative if you are early and positive if you are late, <b>Spread</b> is small if you are regular.</li>
-<li><b>Your last attempts</b>: right notes in %, with the tempo under each bar.</li>
+<li><b>Your last attempts</b>: right notes in %, with the tempo under each bar. All of them, with the time that you have spent, are in the <a href="#exercise-statistics">statistics of the exercise</a>.</li>
 <li><b>The tempos</b>, at the top: the one that you have played, the next one, and the one of the goal.</li>
 <li><b>The list of what you can do now</b>: play again, work on the difficult bars, next exercise, previous exercise. The best next step is already selected. The second line says how many tempos are left before the goal, also for the previous exercise.</li>
 <li><b>Play Faster</b> is in this list when the exercise is too easy. Before the goal, with 98 % or more, it skips some tempos. When the goal is reached, it adds 5 bpm each time, as long as you want: the exercise stays green, even if you miss some notes at a faster tempo.</li>
@@ -72,8 +72,8 @@
 <ul>
 <li>Your <b>best attempt</b> gives the color: an exercise which is done stays green. An exercise stopped before the end, or only some of its bars, does not change it.</li>
 <li>You know an exercise already? Right-click on it, or on a folder, <b>Mark as Done</b>: it becomes green without playing it. If you play it later, you see your result and it stays green.</li>
-<li><b>Reset the Result</b>, in the same menu: the exercise, or all the ones of a folder, are not played anymore, and you begin again. Your attempts stay in the <a href="#statistics">statistics</a>.</li>
-<li>Each folder shows how many of its exercises are done.</li>
+<li><b>Reset the Result</b>, in the same menu: the exercise, or all the ones of a folder, are not played anymore, and you begin again. Your attempts stay in the file of the <a href="#statistics">statistics</a>, but the <a href="#exercise-statistics">statistics of the exercise</a> begin again too.</li>
+<li>Each folder shows how many of its exercises are done. Leave the mouse on an exercise or on a folder to read its <a href="#exercise-statistics">attempts and its time</a>.</li>
 <li>The goal is in the instructions of the exercise. For your own scores, add a line to the file <code>.ly</code>, for example <code>% instructions: Goal: 90 % at 80 bpm</code>. For four times in a row: <code>90 % at 80 bpm with x 4</code>. Without a goal, it is 90 % at the tempo of the score.</li>
 </ul>
 <h3><a name="drum-commands"></a>Commands from the drum kit</h3>
@@ -87,7 +87,39 @@
 <p>Your last hits must not be commands: the pads wait almost two seconds at the end of an exercise. A circle on the selected line shows the seconds, and the mouse already works. Then the report says <b>Pads ready</b>. They stay ready as long as you want, but only while eProDrums is the active window. They do nothing while you play.</p>
 <p>To use other pads, click on <b>Pads...</b> in the <b>Exercises</b> tab. To never use them, uncheck <b>Commands from the drum kit</b>: when you see the <b>Exercises</b> tab, the report does not repeat its buttons <b>Play the Exercise</b> and <b>Next</b> anymore.</p>
 <h3><a name="statistics"></a>Your statistics</h3>
-<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one.</p>
+<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one. You read it in three places: the <a href="#exercise-statistics">statistics of each exercise</a>, the <a href="#report">report</a> at the end of an exercise, and the tab <a href="progress.html">Progress</a> for all your exercises and your songs together.</p>
+<h3><a name="exercise-statistics"></a>Statistics of one exercise</h3>
+<p>How long have you worked on an exercise, and does it still get better? eProDrums answers in two places.</p>
+<h4>In the list</h4>
+<ul>
+<li>Leave the mouse on an <b>exercise</b>: under its name, the tooltip gives its attempts, the time that you have spent on it, the days when you have played it with the last one, your best result and its goal. It also says when the exercise is stuck or to play again.</li>
+<li>On a <b>folder</b>, the tooltip gives the totals of all its exercises: how many are done, the attempts, the time, and the days when you have played one of them.</li>
+<li>The box beside the search shows only the exercises which are <b>Stuck</b> or <b>To play again</b>: see <a href="#stuck">below</a>.</li>
+</ul>
+<h4>In the window Statistics</h4>
+<p>The button <b>Statistics</b>, under the list, opens a window for the exercise which is displayed. It is not in your way: it stays open while you play, it follows the exercise that you choose, and it counts each attempt as soon as it is finished. <b>Esc</b> closes it, and its place is kept for the next time.</p>
+<p align="center"><img src="images/screen-exercise-statistics.png" alt="Statistics of an exercise: time spent, attempts, best result, tempo and right notes of each attempt, bars and pads which are missed" /></p>
+<ul>
+<li><b>Time spent</b> and <b>Attempts</b> count everything: the whole exercise, its bars played alone and the attempts stopped before the end. Under them, the days when you have played it, and the attempts of the <b>whole exercise</b>: only these ones, played until the end, give its result.</li>
+<li><b>Best result</b>: the attempt which is the nearest to the goal, then the one with the most right notes, then the fastest. It is the one which gives the <a href="#colors">color in the list</a>. The goal is under it.</li>
+<li><b>Last played</b>: the day of your last attempt.</li>
+<li><b>Tempo of each whole attempt</b> and <b>Right notes of each whole attempt</b>: one point for each attempt, from the first one to the last one, with the goal as a dashed line. The last point is green, with <b>Done</b>, when this attempt reaches the goal. Leave the mouse on a point to read its date and its result. They are drawn from the second attempt, and show the last 60 ones.</li>
+<li><b>Where you miss</b>: each square is a bar of the score, darker when it has an error in more of your last 10 whole attempts. Leave the mouse on a square to read its bar. If some bars have an error in most of these attempts, their number is above them, and <b>Practice</b> plays them alone, as a <a href="#first-bar">passage</a>: four times, at the tempo of the Exercises tab. It needs two attempts.</li>
+<li><b>Right notes on each pad</b>, in these last attempts: one line for each pad, from the worst one to the best one. At the end of the line, <b>14 ms late</b> or <b>12 ms early</b> is the average of your hits on this pad, when it is 10 ms or more.</li>
+</ul>
+<h4><a name="stuck"></a>Stuck, or to play again</h4>
+<p>A message appears above the charts in two cases, with what to do:</p>
+<ul>
+<li><b>Stuck</b>: the exercise is not done, and your last 3 whole attempts are not better than before: an older attempt was as fast, with as many right notes. Work on the bars that you miss the most with <b>Practice</b>, or play it 10 bpm slower. If your notes are right but always at the same tempo under the goal, the message says to play faster instead: check <a href="#tempo-ladder">Raise the tempo by itself</a>.</li>
+<li><b>To play again</b>: the exercise is done, but you have not played it for 30 days. Play it once to keep it.</li>
+</ul>
+<p>A faster attempt is always a progress, even with less right notes: an exercise is never stuck while its tempo rises. An exercise that you have <b>marked as done</b> is never stuck.</p>
+<h4>What is counted</h4>
+<ul>
+<li><b>Reset the Result</b> begins the statistics of the exercise again: the attempts before it are not counted anymore. <b>Ctrl+Z</b> brings them back.</li>
+<li>The same score in two folders has the same attempts: it is one exercise.</li>
+<li>The attempts played with the other <a href="slots.html">slots</a> and the other drum kits are counted too.</li>
+</ul>
 
 <h2>Read the score</h2>
 <p>Each note has a color. Keep the <b>mouse</b> on a note to know what happened. A bar with the sign <b>%</b> repeats the bar before: its notes are not written, so points in this bar show your result.</p>
@@ -179,7 +211,7 @@
 <p>Right-click on an exercise, then <b>Export the Score</b>: <b>LilyPond Text (.ly)</b> to change it or to use it in another program, or <b>PDF Document</b> to print it or to send it. With several exercises selected, or with a folder, you choose a folder of your computer: there is one file for each exercise, with its name, and each folder of the list is a sub-folder. The file of a score of a song begins with the name of the song, then its bars: <code>Song - Artist - Full score (Pro Drums Expert).pdf</code>, <code>Song - Artist - Bars 54 to 56 (Verse 2) - 1. Hands only.pdf</code>. The PDF documents are made by LilyPond, with pages of the A4 size: it takes about two seconds for each score, and you can do something else meanwhile. If a score contains a program that you have not accepted yet, eProDrums asks you before LilyPond reads it.</p>
 <p>A LilyPond text is complete: LilyPond or an editor such as Frescobaldi reads it alone, and draws the same document as the PDF, with the title, the instructions and the legend. For that, the file begins with the settings of eProDrums, about 480 lines between <code>%% eProDrums: beginning of the settings</code> and <code>%% eProDrums: end of the settings</code>: the score is after them, at the end of the file. Leave these two lines as they are: when you open the file again in eProDrums, it removes what is between them and uses its own settings.</p>
 <h3><a name="search"></a>Find an exercise</h3>
-<p>Press <b>Ctrl+F</b> and write some words of its name, of its folder or of its instructions, in any order. <b>Esc</b> shows everything again. The box beside it shows only the exercises <b>to work on</b> (red or orange), <b>not played yet</b> or <b>done</b>. Next and Previous then use only the exercises that you see.</p>
+<p>Press <b>Ctrl+F</b> and write some words of its name, of its folder or of its instructions, in any order. <b>Esc</b> shows everything again. The box beside it shows only the exercises <b>to work on</b> (red or orange), <b>not played yet</b>, <b>done</b>, <a href="#exercise-statistics">stuck</a> or <b>to play again</b>. Next and Previous then use only the exercises that you see.</p>
 <h3><a name="description"></a>Describe your pack</h3>
 <p>Click on the <b>pencil</b> above the folders and write what the pack is for: goal, instructions, order of the exercises... The text can use <b>Markdown</b>:</p>
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
@@ -266,6 +298,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <li>"Make a song for YARG with the pads that I mix up." See <a href="songs.html#training-song">Learn to read them in YARG</a>.</li>
 <li>"Be my drum teacher." It looks at your results, chooses the next exercise or writes one for you, waits until you have played it, then tells you what to improve.</li>
 <li>"What did I work on this month, and which pad must I improve?" It reads your <a href="#statistics">statistics</a>.</li>
+<li>"How much time did I spend on this exercise, and why am I stuck?" It reads the <a href="#exercise-statistics">statistics of the exercise</a>: attempts, progress, the bars and the pads that you miss, and it can make you play these bars alone. It also sees in the list which exercises are stuck or to play again, and it can open the window Statistics for you.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>
 <p>Three requests are ready to use, if your assistant can display them (<i>prompts</i>). In Claude Code for example, type <code>/</code> then <code>eprodrums</code>:</p>

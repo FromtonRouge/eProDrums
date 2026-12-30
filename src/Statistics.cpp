@@ -348,6 +348,58 @@ std::vector<Statistics::PadStats> Statistics::getPads(const QDate& since, const 
 	return pads;
 }
 
+namespace
+{
+	/// The ids are numbers: they can be written in the request
+	QByteArray getIdList(const std::vector<qint64>& ids)
+	{
+		QByteArray list;
+		for (const qint64 id : ids)
+		{
+			list += (list.isEmpty() ? "" : ",")+QByteArray::number(id);
+		}
+		return list;
+	}
+}
+
+std::vector<Statistics::BarStats> Statistics::getBars(const std::vector<qint64>& attempts) const
+{
+	std::vector<BarStats> bars;
+	if (!_pDatabase || attempts.empty())
+	{
+		return bars;
+	}
+	// A note which was not reached is "pending": it is not an error
+	const QByteArray sql = "SELECT bar, COUNT(DISTINCT CASE WHEN status NOT IN ('right', 'pending') THEN attempt END), SUM(status NOT IN ('on a rest', 'pending')), SUM(status NOT IN ('right', 'pending'))"
+			" FROM notes WHERE attempt IN ("+getIdList(attempts)+") GROUP BY bar ORDER BY bar";
+	Statement statement(_pDatabase, sql.constData());
+	while (statement.next())
+	{
+		bars.push_back(BarStats{statement.toInt(0), statement.toInt(1), statement.toInt(2), statement.toInt(3)});
+	}
+	return bars;
+}
+
+std::vector<Statistics::PadStats> Statistics::getPads(const std::vector<qint64>& attempts) const
+{
+	std::vector<PadStats> pads;
+	if (!_pDatabase || attempts.empty())
+	{
+		return pads;
+	}
+	const QByteArray sql = "SELECT pad, COUNT(*), SUM(status='right'), AVG(d), AVG(d*d) FROM"
+			" (SELECT pad, status, CASE WHEN status IN ('right', 'wrong hi-hat state', 'too loud', 'not loud enough') THEN difference END AS d"
+			" FROM notes WHERE status NOT IN ('on a rest', 'pending') AND attempt IN ("+getIdList(attempts)+"))"
+			" GROUP BY pad ORDER BY CAST(SUM(status='right') AS REAL)/COUNT(*), pad";
+	Statement statement(_pDatabase, sql.constData());
+	while (statement.next())
+	{
+		const double average = statement.toDouble(3);
+		pads.push_back(PadStats{statement.toText(0), statement.toInt(1), statement.toInt(2), average, std::sqrt(std::max(0., statement.toDouble(4)-average*average))});
+	}
+	return pads;
+}
+
 QByteArray Statistics::getContent() const
 {
 	if (!_pDatabase || _attempts.empty())

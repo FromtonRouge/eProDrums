@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "ExercisesWidget.h"
 #include "ExerciseReportView.h"
+#include "ExerciseStats.h"
 #include "Icons.h"
 #include "MarkdownView.h"
 #include "Pad.h"
@@ -176,6 +177,11 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pButtonPrint->setToolTip(tr("Print the score, or save it as a PDF file"));
 	connect(_pButtonPrint, &QPushButton::clicked, this, &ExercisesWidget::signalPrint);
 	pFiles->addWidget(_pButtonPrint);
+	QPushButton* pButtonStatistics = new QPushButton(Icons::get(Icons::GRAPH), tr("Statistics"), this);
+	pButtonStatistics->setObjectName("buttonExerciseStatistics");
+	pButtonStatistics->setToolTip(tr("Time spent on the exercise which is displayed, its attempts, its progress, and the bars and the pads that you miss. The window follows the exercise that you choose"));
+	connect(pButtonStatistics, &QPushButton::clicked, this, &ExercisesWidget::signalStatistics);
+	pFiles->addWidget(pButtonStatistics);
 	pFiles->addStretch(1);
 	pLayout->addLayout(pFiles);
 
@@ -589,7 +595,10 @@ void ExercisesWidget::createFilter()
 	addState(tr("To work on"), ExerciseReport::ALMOST, ExerciseTree::TO_WORK_ON);
 	addState(tr("Not played yet"), ExerciseReport::NOT_PLAYED, ExerciseTree::NOT_PLAYED);
 	addState(tr("Done"), ExerciseReport::DONE, ExerciseTree::DONE);
-	_pComboBoxState->setToolTip(tr("State of the exercises. To work on: red or orange"));
+	addState(tr("Stuck"), ExerciseReport::TO_WORK_ON, ExerciseTree::STUCK);
+	_pComboBoxState->addItem(Icons::get(Icons::SESSION_REPLAY), tr("To play again"), int(ExerciseTree::PLAY_AGAIN));
+	_pComboBoxState->setToolTip(tr("State of the exercises. To work on: red or orange.\nStuck: not done, and your last %1 whole attempts are not better than before.\nTo play again: done, and not played for %2 days")
+		.arg(int(ExerciseStats::STUCK_ATTEMPTS)).arg(int(ExerciseStats::AGAIN_DAYS)));
 	connect(_pComboBoxState, &QComboBox::currentIndexChanged, this, &ExercisesWidget::updateFilter);
 	pLayout->addWidget(_pComboBoxState);
 	static_cast<QVBoxLayout*>(layout())->addLayout(pLayout);
@@ -801,6 +810,12 @@ void ExercisesWidget::setDrawnExercises(const std::set<int>& ids)
 bool ExercisesWidget::isListed(int id) const
 {
 	return _pTree->isListed(id) || _pTreeScores->isListed(id);
+}
+
+void ExercisesWidget::setStats(const std::map<int, ExerciseTree::Stats>& stats)
+{
+	_pTree->setStats(stats);
+	_pTreeScores->setStats(stats);
 }
 
 void ExercisesWidget::setResults(const std::map<int, ExerciseTree::Result>& results)
