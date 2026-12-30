@@ -60,6 +60,7 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 	{
 		std::cout << error.toStdString() << std::endl; // The results are displayed, but they are read again each time
 	}
+	_pListener->setImportDirectory(_history.getImportDirectory());
 	connect(&_history, &SongHistory::signalChanged, this, [this]()
 	{
 		if (_revision!=_history.getRevision())
@@ -518,17 +519,24 @@ void Songs::stopSetlist(const QString& id)
 
 QString Songs::getEdition() const
 {
-	const std::vector<SongHistory::Play>& plays = _history.getData().plays;
-	if (!plays.empty())
+	// Not a folder of the songs played on another computer: YARG does not read it
+	const QString& importDirectory = _pListener->getImportDirectory();
+	const auto isImported = [&importDirectory](const QString& edition)
 	{
-		return plays.back().result.editionDirectory;
+		return !importDirectory.isEmpty() && QDir::cleanPath(edition).startsWith(QDir::cleanPath(importDirectory)+"/", Qt::CaseInsensitive);
+	};
+	const std::vector<SongHistory::Play>& plays = _history.getData().plays;
+	const auto itLast = std::find_if(plays.rbegin(), plays.rend(), [&](const SongHistory::Play& play) {return !isImported(play.result.editionDirectory);});
+	if (itLast!=plays.rend())
+	{
+		return itLast->result.editionDirectory;
 	}
 	QStringList editions;
 	for (const QString& directory : _pListener->getSavedDirectories())
 	{
 		for (const QString& edition : SongResult::getEditions(directory))
 		{
-			if (!SongReport::getSongDirectories(edition).isEmpty() && !editions.contains(edition))
+			if (!isImported(edition) && directory!=importDirectory && !SongReport::getSongDirectories(edition).isEmpty() && !editions.contains(edition))
 			{
 				editions << edition;
 			}

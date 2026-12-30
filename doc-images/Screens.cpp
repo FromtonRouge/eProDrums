@@ -63,6 +63,8 @@
 #include "PatternsWidget.h"
 #include "WeekReport.h"
 #include "WeekWidget.h"
+#include "HistoryDlg.h"
+#include "ObjectiveDlg.h"
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
@@ -2277,6 +2279,27 @@ namespace
 			writer.check(!report.records.empty() && !report.goals.isEmpty() && report.week.playCount>0 && report.buckets.size()==14, "report of the week");
 			WeekWidget* pWeek = bench.pWindow->findChild<WeekWidget*>();
 			pWeek->setReport(report, {"My kit"}, true);
+
+			// Three objectives: one song near its objective, a full combo which is reached, and a folder of exercises
+			const auto addObjective = [](std::vector<Objective::State>& rStates, const QString& name, Objective::Kind kind, int percent, int target, const QString& value, const QString& detail, bool bReached)
+			{
+				Objective::State state;
+				state.item.id = qint64(rStates.size())+1;
+				state.item.kind = kind;
+				state.item.name = name;
+				state.percent = percent;
+				state.target = target;
+				state.value = value;
+				state.detail = detail;
+				state.bReached = bReached;
+				rStates.push_back(state);
+			};
+			std::vector<Objective::State> objectives;
+			addObjective(objectives, "Ember Road - The Lanterns", Objective::SONG, 96, 98, QLocale().toString(96.4, 'f', 1)+" %", "objective: 98 %", false);
+			addObjective(objectives, "Salt and Gravel - Northern Kites", Objective::SONG, 100, 100, "Full combo", "reached on "+QLocale().toString(QDate(2026, 12, 28), QLocale::ShortFormat), true);
+			addObjective(objectives, "Sixteenth notes on the snare", Objective::EXERCISES, 66, -1, "8 / 12", "exercises done", false);
+			pWeek->setObjectives(objectives);
+			pWeek->setSpeeds(TechniqueSpeed::Report()); // In its own image
 			wait(200);
 			const QWidget* pLists = pWeek->findChild<QLabel*>("labelWeekLists");
 			writer.save("screen-progress.png", pWeek->grab(QRect(0, 0, pWeek->width(), pLists->mapTo(pWeek, QPoint()).y()+pLists->height()+8)).toImage());
@@ -2331,6 +2354,40 @@ namespace
 			wait(200);
 			const QWidget* pPatterns = pWeek->findChild<QWidget*>("chartWeekPatterns");
 			writer.save("screen-progress-year.png", pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage());
+
+			// The fastest tempo of each technique in this year, invented too
+			TechniqueSpeed::Report speeds;
+			speeds.first = QDate(2026, 1, 1);
+			speeds.last = QDate(2026, 12, 30);
+			const auto addLevel = [&speeds](int technique, int comfort, int comfortPercent, int limit, int limitPercent, int before, const std::vector<double>& months)
+			{
+				TechniqueSpeed::Level level;
+				level.technique = technique;
+				level.noteCount = 4000;
+				level.comfort = comfort;
+				level.comfortPercent = comfortPercent;
+				level.limit = limit;
+				level.limitPercent = limitPercent;
+				level.fastest = limit;
+				level.before = before;
+				speeds.levels.push_back(level);
+				speeds.curves.push_back(TechniqueSpeed::Curve{technique, months});
+			};
+			addLevel(TechniqueSpeed::CYMBALS, 170, 94, 190, 81, 150, {150, 150, 150, 160, 160, 160, 160, 170, 160, 170, 170, 170});
+			addLevel(TechniqueSpeed::SNARE, 150, 92, 170, 74, 130, {130, 130, 130, 130, 140, 140, 140, 140, 150, 150, 150, 150});
+			addLevel(TechniqueSpeed::TOMS, 120, 91, 140, 68, 120, {-1, -1, 110, 110, 120, 120, 110, 120, 120, 120, 120, 120});
+			addLevel(TechniqueSpeed::KICK, 130, 95, 150, 83, 120, {120, 120, 120, 120, 120, 130, 130, 130, 130, 130, 130, 130});
+			speeds.levels[TechniqueSpeed::SNARE].songs = {TechniqueSpeed::SongLine{"1", "Iron Harbor - Northern Kites", 160, true}, TechniqueSpeed::SongLine{"2", "Paper Moon - The Lanterns", 170, false}};
+			speeds.levels[TechniqueSpeed::KICK].songs = {TechniqueSpeed::SongLine{"3", "Salt and Gravel - Northern Kites", 140, true}};
+			pWeek->setSpeeds(speeds);
+			wait(200);
+			const QWidget* pSpeedTitle = pWeek->findChild<QWidget*>("labelWeekSpeeds");
+			const QWidget* pSpeedSongs = pWeek->findChild<QWidget*>("labelWeekSpeedSongs");
+			writer.check(pSpeedTitle->isVisible() && pSpeedSongs->isVisible() && pWeek->findChild<QWidget*>("chartWeekSpeeds")->isVisible(), "speeds of the techniques");
+			const int speedsTop = pSpeedTitle->mapTo(pWeek, QPoint()).y()-8;
+			writer.save("screen-progress-speeds.png", pWeek->grab(QRect(0, speedsTop, pWeek->width(), pSpeedSongs->mapTo(pWeek, QPoint()).y()+pSpeedSongs->height()+8-speedsTop)).toImage());
+			pWeek->setSpeeds(TechniqueSpeed::Report());
+			pWeek->setObjectives(std::vector<Objective::State>());
 		}
 
 		// The user adds songs to a setlist
@@ -2389,6 +2446,37 @@ namespace
 		wait(200);
 		writer.save("screen-training-song.png", dialog.grab().toImage());
 		dialog.close();
+
+		// What to reach in a song
+		{
+			ObjectiveDlg objective("Ember Road - The Lanterns", QLocale().toString(96.4, 'f', 1)+" %", 98, bench.pWindow.get());
+			objective.show();
+			wait(200);
+			writer.save("screen-objective.png", objective.grab().toImage());
+			objective.close();
+		}
+
+		// The copies of the statistics, always at the same dates
+		{
+			HistoryDlg::Actions actions;
+			actions.getBackups = []()
+			{
+				std::vector<Statistics::Backup> copies;
+				const int days[] = {30, 29, 28, 27, 26, 23, 22, 21, 20, 19};
+				for (size_t i=0; i<sizeof(days)/sizeof(days[0]); ++i)
+				{
+					copies.push_back(Statistics::Backup{QString("C:/Users/Me/AppData/Local/FromtonRouge/eProDrums/backups/statistics-202612%1-1900%2.db").arg(days[i]).arg(10+i), QDateTime(QDate(2026, 12, days[i]), QTime(19, 0, 10+int(i))), qint64(1480000-i*36000)});
+				}
+				copies.push_back(Statistics::Backup{"statistics-20261101-183000.db", QDateTime(QDate(2026, 11, 1), QTime(18, 30)), 1040000});
+				copies.push_back(Statistics::Backup{"statistics-20261003-201500.db", QDateTime(QDate(2026, 10, 3), QTime(20, 15)), 760000});
+				return copies;
+			};
+			HistoryDlg history(actions, bench.pWindow.get());
+			history.show();
+			wait(200);
+			writer.save("screen-backups.png", history.grab().toImage());
+			history.close();
+		}
 		bench.pWindow->resize(oldSize);
 	}
 

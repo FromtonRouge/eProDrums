@@ -25,6 +25,7 @@
 #include "SongReport.h"
 
 #include <QtCore/QLocale>
+#include <QtGui/QContextMenuEvent>
 #include <QtGui/QHelpEvent>
 #include <QtGui/QPainter>
 #include <QtWidgets/QGridLayout>
@@ -160,6 +161,20 @@ bool PadBarsView::event(QEvent* pEvent)
 	return QWidget::event(pEvent);
 }
 
+QString PadBarsView::getValue(const Row& row) const
+{
+	return row.value.isEmpty() ? tr("%1 %").arg(row.percent) : row.value;
+}
+
+void PadBarsView::contextMenuEvent(QContextMenuEvent* pEvent)
+{
+	const int row = getRowAt(pEvent->pos());
+	if (row>=0)
+	{
+		emit signalMenuRequested(row, pEvent->globalPos());
+	}
+}
+
 void PadBarsView::paintEvent(QPaintEvent*)
 {
 	QPainter painter(this);
@@ -176,7 +191,7 @@ void PadBarsView::paintEvent(QPaintEvent*)
 	int valueWidth = 0, detailWidth = 0;
 	for (const Row& row : _rows)
 	{
-		valueWidth = std::max(valueWidth, metrics.horizontalAdvance(tr("%1 %").arg(row.percent)));
+		valueWidth = std::max(valueWidth, metrics.horizontalAdvance(getValue(row)));
 		detailWidth = std::max(detailWidth, metrics.horizontalAdvance(row.detail));
 	}
 	const int nameWidth = getNameWidth();
@@ -201,13 +216,22 @@ void PadBarsView::paintEvent(QPaintEvent*)
 		{
 			painter.save();
 			painter.setClipRect(bar);
-			painter.setBrush(color);
+			painter.setBrush(row.bDone ? ChartView::getStateColor(ChartView::GOOD) : color);
 			painter.drawRoundedRect(QRectF(bar.left()-BAR_RADIUS, bar.top(), length+BAR_RADIUS, BAR_HEIGHT), BAR_RADIUS, BAR_RADIUS);
 			painter.restore();
 		}
+		if (row.target>=0)
+		{
+			// Higher than the bar, with a gap of the background color: it is seen on the bar and beside it
+			const double x = bar.left()+barWidth*std::min(100, row.target)/100.;
+			painter.setBrush(palette().color(QPalette::Window));
+			painter.drawRect(QRectF(x-3, bar.top()-3, 6, BAR_HEIGHT+6));
+			painter.setBrush(ink);
+			painter.drawRect(QRectF(x-1, bar.top()-3, 2, BAR_HEIGHT+6));
+		}
 		const int textLeft = barLeft+barWidth+GAP;
 		painter.setPen(ink);
-		painter.drawText(QRect(textLeft, top, valueWidth, rowHeight), Qt::AlignRight|Qt::AlignVCenter, tr("%1 %").arg(row.percent));
+		painter.drawText(QRect(textLeft, top, valueWidth, rowHeight), Qt::AlignRight|Qt::AlignVCenter, getValue(row));
 		painter.setPen(secondary);
 		painter.drawText(QRect(textLeft+valueWidth+GAP, top, detailWidth, rowHeight), Qt::AlignLeft|Qt::AlignVCenter, row.detail);
 	}

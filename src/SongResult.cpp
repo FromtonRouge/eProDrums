@@ -221,10 +221,12 @@ namespace
 		const QDateTime to = QDateTime::currentDateTime().addDays(1);
 		std::vector<SongResult> results;
 		QSet<QString> editions;
+		QSet<QString> known; // Plays of the folders before: an export of this computer can be imported here
 		for (const QString& directory : directories)
 		{
 			for (const QString& edition : SongResult::getEditions(directory))
 			{
+				QSet<QString> keys;
 				const QString path = edition+"/scores/scores.db";
 				const QString id = QFileInfo(path).canonicalFilePath();
 				if (id.isEmpty() || editions.contains(id))
@@ -240,8 +242,9 @@ namespace
 					while (pStatement && sqlite3_step(pStatement)==SQLITE_ROW)
 					{
 						SongResult result = readRow(pStatement, edition);
-						if (result.isValid())
+						if (result.isValid() && !known.contains(result.getKey()))
 						{
+							keys.insert(result.getKey());
 							function(pStatement, result);
 							results.push_back(result);
 						}
@@ -249,6 +252,7 @@ namespace
 					sqlite3_finalize(pStatement);
 				}
 				sqlite3_close(pDatabase);
+				known.unite(keys);
 			}
 		}
 		std::stable_sort(results.begin(), results.end(), [](const SongResult& a, const SongResult& b) {return a.date<b.date;});

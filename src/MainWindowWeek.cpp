@@ -21,10 +21,13 @@
 #include "MainWindow.h"
 
 #include "Exercises.h"
+#include "ObjectiveDlg.h"
+#include "SongAnalysis.h"
 #include "Songs.h"
 #include "WeekWidget.h"
 
 #include <QtCore/QTimer>
+#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollArea>
 
 #include <algorithm>
@@ -82,6 +85,146 @@ void MainWindow::createWeekTab()
 	};
 	connect(&_pSongs->getHistory(), &SongHistory::signalChanged, this, onChanged);
 	connect(_pExercises, &Exercises::signalAttemptRecorded, this, onChanged);
+	connect(_pExercises, &Exercises::signalObjectivesChanged, this, [this, onChanged]()
+	{
+		onChanged();
+		statusbar->showMessage(tr("Your objectives are in the tab Progress"), 8000);
+	});
+	connect(_pWeekWidget, &WeekWidget::signalObjectiveRemoved, this, [this](qint64 id)
+	{
+		const QString& error = _pExercises->removeObjective(id);
+		if (!error.isEmpty())
+		{
+			QMessageBox::critical(this, tr("Objective"), error);
+		}
+	});
+	connect(_pSongs, &Songs::signalObjectiveRequested, this, &MainWindow::chooseSongObjective);
+}
+
+TechniqueSpeed::Report MainWindow::createSpeedReport(const WeekReport& report) const
+{
+	// The songs: computed again only when they change
+	const SongHistory& history = _pSongs->getHistory();
+	const SongHistory::Data& data = history.getData();
+	if (_speedRevision!=history.getRevision())
+	{
+		_speedRevision = history.getRevision();
+		_songSpeedPlays.clear();
+		_songSpeeds.clear();
+		for (const SongHistory::Play& play : data.plays)
+		{
+			if (play.bRead)
+			{
+				_songSpeedPlays.push_back(TechniqueSpeed::Play{play.result.date.date(), play.kit, TechniqueSpeed::fromBeats(play.beats)});
+			}
+		}
+		for (const auto& song : data.songs)
+		{
+			if (song.second.hasNotes())
+			{
+				_songSpeeds[song.first] = TechniqueSpeed::getSongSpeeds(song.second.beats);
+			}
+		}
+	}
+
+	// The exercises: every attempt, also the bars played alone
+	TechniqueSpeed::Plays plays = _songSpeedPlays;
+	const Statistics& statistics = _pExercises->getStatistics();
+	std::map<qint64, size_t> indexes;
+	for (const Statistics::Attempt& attempt : statistics.getAttempts())
+	{
+		indexes[attempt.id] = plays.size();
+		plays.push_back(TechniqueSpeed::Play{attempt.date.date(), attempt.kit, std::vector<Statistics::Speed>()});
+	}
+	for (const Statistics::AttemptSpeed& speed : statistics.getSpeeds())
+	{
+		const auto it = indexes.find(speed.attempt);
+		if (it!=indexes.end())
+		{
+			plays[it->second].speeds.push_back(speed.speed);
+		}
+	}
+
+	std::vector<std::pair<QDate, QDate>> periods;
+	for (const WeekReport::Bucket& bucket : report.curveBuckets)
+	{
+		periods.emplace_back(bucket.first, bucket.last);
+	}
+	const QDate last = report.last.isValid() ? report.last : QDate::currentDate();
+	const QDate first = report.first.isValid() ? report.first : last;
+	return TechniqueSpeed::create(plays, first, last, report.kit, periods, &data, &_songSpeeds);
+}
+
+std::vector<Objective::State> MainWindow::getObjectiveStates()
+{
+	const SongHistory& history = _pSongs->getHistory();
+	const QDate today = QDate::currentDate();
+	std::vector<Objective::State> states;
+	for (const Objective::Item& item : _pExercises->getObjectives())
+	{
+		Objective::State state = item.kind==Objective::SONG ? Objective::getSongState(item, history.getData())
+			: Objective::getExerciseState(item, _pExercises->countDone(item.exercises), today);
+		if (item.kind==Objective::SONG && !history.isRead() && !state.bReached)
+		{
+			state.detail = tr("%1, the songs of YARG are not read yet").arg(item.getTarget());
+		}
+		if (state.bReached && !item.reached.isValid())
+		{
+			state.item.reached = state.day.isValid() ? state.day : today;
+			_pExercises->setObjectiveReached(item.id, state.item.reached);
+		}
+		states.push_back(state);
+	}
+	return states;
+}
+
+QString MainWindow::addSongObjective(const QString& songId, int percent, Objective::Item* pItem)
+{
+	const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(songId);
+	if (!pSong)
+	{
+		return tr("This song is not in the folders of YARG.");
+	}
+	Objective::Item item;
+	item.kind = Objective::SONG;
+	item.songId = songId;
+	item.name = pSong->getName();
+	item.percent = percent;
+	const QString& error = _pExercises->addObjective(item);
+	if (pItem)
+	{
+		*pItem = item;
+	}
+	return error;
+}
+
+void MainWindow::chooseSongObjective(const QString& songId)
+{
+	const SongHistory::Data& data = _pSongs->getHistory().getData();
+	const SongHistory::Song* pSong = data.find(songId);
+	if (!pSong)
+	{
+		return;
+	}
+
+	// One percent more than the best result, or a full combo when it is near
+	Objective::Item item;
+	item.kind = Objective::SONG;
+	item.songId = songId;
+	item.name = pSong->getName();
+	item.percent = Objective::MAX_PERCENT;
+	const Objective::State state = Objective::getSongState(item, data);
+	const QString best = state.percent>0 ? state.value : QString();
+	const int proposed = std::min(int(Objective::MAX_PERCENT), std::max(int(Objective::MIN_PERCENT), state.percent>0 ? state.percent+1 : 90));
+	ObjectiveDlg dialog(pSong->getName(), best, proposed, this);
+	if (dialog.exec()==QDialog::Accepted)
+	{
+		const QString& error = addSongObjective(songId, dialog.getPercent());
+		if (!error.isEmpty())
+		{
+			QMessageBox::critical(this, tr("Objective"), error);
+		}
+	}
 }
 
 WeekReport MainWindow::createWeekReport(int period, int ago, const QString& kit) const
@@ -106,5 +249,8 @@ QStringList MainWindow::getWeekKits() const
 void MainWindow::updateWeek()
 {
 	_bWeekDirty = false;
-	_pWeekWidget->setReport(createWeekReport(_weekPeriod, _weeksAgo, _weekKit), getWeekKits(), _pSongs->getHistory().isRead());
+	const WeekReport report = createWeekReport(_weekPeriod, _weeksAgo, _weekKit);
+	_pWeekWidget->setReport(report, getWeekKits(), _pSongs->getHistory().isRead());
+	_pWeekWidget->setSpeeds(createSpeedReport(report));
+	_pWeekWidget->setObjectives(getObjectiveStates());
 }

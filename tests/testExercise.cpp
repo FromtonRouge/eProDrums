@@ -35,6 +35,7 @@
 #include "ScoreMatcher.h"
 #include "SlotParameter.h"
 #include "Statistics.h"
+#include "TechniqueSpeed.h"
 #include "Test.h"
 
 #include <QtCore/QCoreApplication>
@@ -1615,14 +1616,21 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK(statistics.open(path).contains("newer"));
 	CHECK(!statistics.isOpen() && !statistics.write(attempt, {}).isEmpty());
 	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).size(), 2);
-	CHECK(executeSql(path, "PRAGMA user_version=2"));
+	CHECK(executeSql(path, "PRAGMA user_version=3"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 
-	// Written by the previous version, which had no marks
+	// Written by the first version, which had no marks, then by the second one, which had no speeds: a copy is made before the file is changed
 	statistics.close();
-	CHECK(executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
+	const char* const VERSION_2 = "DROP TABLE speeds; DROP TABLE objectives; ALTER TABLE attempts DROP COLUMN ignored; ALTER TABLE attempts DROP COLUMN speeds;";
+	CHECK(executeSql(path, VERSION_2) && executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
 	CHECK(statistics.open(path).isEmpty());
+	CHECK_EQUAL(int(statistics.getBackups().size()), 1);
+	CHECK_EQUAL(int(statistics.getAttemptsWithoutSpeeds().size()), 1);
+	statistics.close();
+	CHECK(executeSql(path, VERSION_2) && executeSql(path, "PRAGMA user_version=2"));
+	CHECK(statistics.open(path).isEmpty());
+	CHECK(statistics.getObjectives().empty() && statistics.getAttempts().size()==1 && !statistics.getAttempts()[0].bIgnored);
 	CHECK(!statistics.getMark("a").bDone);
 	Statistics::Mark mark;
 	mark.bDone = true;
@@ -1633,6 +1641,396 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 	CHECK(!statistics.open(dir.path()).isEmpty()); // A folder
 	CHECK(QFileInfo(dir.path()).isDir());
+}
+
+TEST(report, "a copy of the statistics is made once a day, and the old copies are removed")
+{
+	QTemporaryDir dir;
+	const QString path = dir.filePath("statistics.db");
+	Statistics statistics;
+	CHECK(statistics.open(path).isEmpty());
+	QString copy = "?";
+	const QDateTime first(QDate(2026, 1, 1), QTime(10, 0));
+	CHECK(statistics.backup(true, first, &copy).isEmpty() && copy.isEmpty() && statistics.getBackups().empty()); // Nothing to lose
+
+	Statistics::Attempt attempt = createAttempt("a", first, 5);
+	CHECK(statistics.write(attempt, {}).isEmpty());
+	CHECK(statistics.backup(false, first, &copy).isEmpty());
+	CHECK(copy==dir.filePath("backups/statistics-20260101-100000.db") && QFileInfo(copy).size()>0);
+	CHECK_EQUAL(QDir::cleanPath(statistics.getBackupDirectory()).toStdString(), dir.filePath("backups").toStdString());
+
+	// Once a day when eProDrums starts. Always when it is asked, but not twice the same file
+	Statistics::Attempt second = createAttempt("a", first.addSecs(60), 6);
+	CHECK(statistics.write(second, {}).isEmpty());
+	CHECK(statistics.backup(false, first.addSecs(8*3600), &copy).isEmpty() && copy.isEmpty());
+	CHECK(statistics.backup(true, first.addSecs(8*3600), &copy).isEmpty() && !copy.isEmpty());
+	CHECK(statistics.backup(true, first.addSecs(8*3600+60), &copy).isEmpty() && copy.isEmpty());
+	CHECK_EQUAL(int(statistics.getBackups().size()), 2);
+	CHECK(statistics.getBackups()[0].date==first.addSecs(8*3600) && statistics.getBackups()[1].date==first);
+
+	// 39 more days: the ten last copies, and the oldest one of the month before
+	for (int day=1; day<40; ++day)
+	{
+		Statistics::Attempt other = createAttempt("a", first.addDays(day), 7);
+		CHECK(statistics.write(other, {}).isEmpty());
+		CHECK(statistics.backup(false, first.addDays(day)).isEmpty());
+	}
+	const std::vector<Statistics::Backup>& backups = statistics.getBackups();
+	CHECK_EQUAL(int(backups.size()), Statistics::KEPT_BACKUPS+1);
+	CHECK(backups.front().date==first.addDays(39) && backups[9].date==first.addDays(30) && backups.back().date==first);
+	CHECK_EQUAL(QDir(dir.filePath("backups")).entryList(QDir::Files).size(), 11);
+}
+
+TEST(report, "a copy of the statistics can take the place of the file")
+{
+	QTemporaryDir dir;
+	const QString path = dir.filePath("statistics.db");
+	const QDateTime now = QDateTime::currentDateTime();
+	Statistics statistics;
+	CHECK(statistics.open(path).isEmpty());
+	Statistics::Attempt first = createAttempt("a", now.addDays(-2), 5);
+	CHECK(statistics.write(first, {{1, 1, 1, "Snare", "", "right", true, 10, 100, "Snare", ""}}).isEmpty());
+	QString oldCopy;
+	CHECK(statistics.backup(true, now.addDays(-2), &oldCopy).isEmpty() && !oldCopy.isEmpty());
+
+	Statistics::Attempt second = createAttempt("b", now.addDays(-1), 9);
+	CHECK(statistics.write(second, {}).isEmpty());
+	Statistics::Mark mark;
+	mark.bDone = true;
+	CHECK(statistics.setMarks({{"b", mark}}).isEmpty());
+	Statistics::ObjectiveRow objective;
+	objective.kind = "song";
+	objective.name = "Full combo";
+	objective.data = "{}";
+	objective.created = now;
+	CHECK(statistics.writeObjective(objective).isEmpty() && objective.id>0);
+
+	// The file before the restore is copied first: nothing is lost
+	CHECK_EQUAL(statistics.restore(oldCopy).toStdString(), "");
+	CHECK(statistics.isOpen() && statistics.getAttempts().size()==1 && statistics.getAttempts()[0].exercise=="a");
+	CHECK(!statistics.getMark("b").bDone && statistics.getObjectives().empty() && statistics.getNotes(statistics.getAttempts()[0].id).size()==1);
+	CHECK_EQUAL(int(statistics.getBackups().size()), 2);
+	CHECK(QFileInfo::exists(oldCopy) && !QFileInfo::exists(path+".restore") && !QFileInfo::exists(path+".replaced"));
+	CHECK_EQUAL(statistics.restore(statistics.getBackups()[0].path).toStdString(), "");
+	CHECK(statistics.getAttempts().size()==2 && statistics.getMark("b").bDone && statistics.getObjectives().size()==1 && statistics.getObjectives()[0].name=="Full combo");
+
+	// A file which is not a copy changes nothing
+	const QString textPath = dir.filePath("notes.txt");
+	{
+		QFile file(textPath);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(QByteArray("This is not a database. ").repeated(100));
+	}
+	CHECK(statistics.restore(textPath).contains("notes.txt"));
+	CHECK(!statistics.restore(dir.filePath("missing.db")).isEmpty());
+	CHECK(statistics.isOpen() && statistics.getAttempts().size()==2 && !QFileInfo::exists(path+".restore"));
+
+	// A damaged file: the last copy takes its place
+	CHECK(statistics.backup(true).isEmpty());
+	statistics.close();
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(QByteArray("This is not a database. ").repeated(100));
+	}
+	CHECK(statistics.open(path).contains("has taken its place"));
+	CHECK(statistics.isOpen() && statistics.getAttempts().size()==2 && statistics.getObjectives().size()==1);
+	CHECK_EQUAL(QDir(dir.path()).entryList({"statistics.db.damaged-*"}).size(), 1);
+
+	// Statistics of a newer version can't be read, so they can't be copied: a restore keeps the file
+	const QString copyPath = statistics.getBackups()[0].path;
+	statistics.close();
+	CHECK(executeSql(path, "PRAGMA user_version=99"));
+	CHECK(statistics.open(path).contains("newer version") && !statistics.isOpen());
+	CHECK_EQUAL(statistics.restore(copyPath).toStdString(), "");
+	CHECK(statistics.isOpen() && statistics.getAttempts().size()==2);
+	CHECK_EQUAL(QDir(dir.path()).entryList({"statistics.db.unreadable-*"}).size(), 1);
+	CHECK(!QFileInfo::exists(path+".replaced"));
+}
+
+TEST(report, "the attempts of another computer are added once")
+{
+	QTemporaryDir dir;
+	const QDateTime now = QDateTime::currentDateTime();
+	const std::vector<Statistics::Note> notes = {{1, 1, 1, "Snare", "", "right", true, 10, 100, "Snare", ""}, {1, 1, 2, "Snare", "", "missing", false, 0, 0, "", ""}};
+
+	// Here: an attempt, a reset, another attempt
+	Statistics statistics;
+	CHECK(statistics.open(dir.filePath("here/statistics.db")).isEmpty());
+	Statistics::Attempt before = createAttempt("a", now.addDays(-5), 5);
+	CHECK(statistics.write(before, notes).isEmpty());
+	Statistics::Mark reset;
+	reset.lastIgnored = before.id;
+	CHECK(statistics.setMarks({{"a", reset}}).isEmpty());
+	Statistics::Attempt after = createAttempt("a", now.addDays(-1), 6);
+	CHECK(statistics.write(after, notes).isEmpty());
+
+	// On the other computer
+	const QString otherPath = dir.filePath("other/statistics.db");
+	{
+		Statistics other;
+		CHECK(other.open(otherPath).isEmpty());
+		Statistics::Attempt old = createAttempt("a", now.addDays(-6), 10);		// Before the reset done here
+		Statistics::Attempt resetThere = createAttempt("a", now.addDays(-2), 10);	// Before a reset done there
+		Statistics::Attempt same = after;											// Already here: this file was imported there
+		same.id = 0;
+		Statistics::Attempt good = createAttempt("a", now, 9);
+		Statistics::Attempt marked = createAttempt("b", now.addDays(-3), 4, 2);
+		CHECK(other.write(old, notes).isEmpty() && other.write(resetThere, notes).isEmpty() && other.write(same, notes).isEmpty());
+		Statistics::Mark resetMark;
+		resetMark.lastIgnored = same.id;
+		Statistics::Mark doneMark;
+		doneMark.bDone = true;
+		CHECK(other.setMarks({{"a", resetMark}, {"b", doneMark}}).isEmpty());
+		CHECK(other.write(good, notes, {{"snare", 100, 2, 1}}).isEmpty() && other.write(marked, {}).isEmpty());
+	}
+	const auto read = [](const QString& path)
+	{
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+	const QByteArray otherContent = read(otherPath);
+	CHECK(executeSql(otherPath, "SELECT 1")); // Still a database
+
+	// What would be added, without any change
+	Statistics::Import found;
+	CHECK_EQUAL(statistics.import(otherPath, found, false).toStdString(), "");
+	CHECK(found.attemptCount==4 && found.knownCount==1 && found.ignoredCount==2 && found.exerciseCount==2 && found.doneCount==1);
+	CHECK(found.first==now.addDays(-6).date() && found.last==now.date());
+	CHECK(statistics.getAttempts().size()==2 && statistics.getBackups().empty() && !statistics.getMark("b").bDone);
+
+	Statistics::Import done;
+	CHECK_EQUAL(statistics.import(otherPath, done).toStdString(), "");
+	CHECK(done.attemptCount==4 && done.knownCount==1 && done.ignoredCount==2 && done.doneCount==1);
+	const std::vector<Statistics::Attempt>& attempts = statistics.getAttempts();
+	CHECK_EQUAL(int(attempts.size()), 6);
+	CHECK(std::is_sorted(attempts.begin(), attempts.end(), [](const Statistics::Attempt& a, const Statistics::Attempt& b) {return a.date<b.date;}));
+	int counted = 0;
+	for (const Statistics::Attempt& attempt : attempts)
+	{
+		counted += statistics.isCounted(attempt);
+		CHECK_EQUAL(int(statistics.getNotes(attempt.id).size()), attempt.exercise=="b" ? 0 : 2);
+	}
+	CHECK_EQUAL(counted, 3); // The one played here after the reset, the last one of the other computer, and the passage of "b"
+	CHECK(attempts[0].bIgnored && attempts[3].bIgnored && !attempts[5].bIgnored && attempts[5].played.right==9 && attempts[5].kit=="My kit");
+	CHECK(statistics.getMark("b").bDone && statistics.getMark("a").lastIgnored==before.id);
+	CHECK(statistics.getSpeeds().size()==1 && statistics.getSpeeds()[0].attempt==attempts[5].id && statistics.getSpeeds()[0].speed.missed==1);
+	CHECK_EQUAL(int(statistics.getBackups().size()), 1); // Made before the change
+	CHECK(read(otherPath)==otherContent);
+
+	// The same file again: nothing new
+	Statistics::Import again;
+	CHECK_EQUAL(statistics.import(otherPath, again).toStdString(), "");
+	CHECK(again.attemptCount==0 && again.knownCount==5 && again.doneCount==0 && statistics.getAttempts().size()==6);
+
+	// Kept when eProDrums is started again
+	statistics.close();
+	CHECK(statistics.open(dir.filePath("here/statistics.db")).isEmpty());
+	CHECK(statistics.getAttempts().size()==6 && statistics.getAttempts()[0].bIgnored && statistics.getMark("b").bDone);
+
+	// Its own file, and a file which is not one of eProDrums
+	Statistics::Import nothing;
+	CHECK(statistics.import(dir.filePath("here/statistics.db"), nothing).contains("this computer"));
+	{
+		QFile file(dir.filePath("notes.txt"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(QByteArray("This is not a database. ").repeated(100));
+	}
+	CHECK(statistics.import(dir.filePath("notes.txt"), nothing).contains("notes.txt"));
+	CHECK(!statistics.import(dir.filePath("missing.db"), nothing).isEmpty());
+	CHECK(nothing.attemptCount==0 && statistics.getAttempts().size()==6);
+
+	// A reset done after an import: the last attempt before it is an old one of the other computer, with the highest id
+	Statistics second;
+	CHECK(second.open(dir.filePath("second/statistics.db")).isEmpty());
+	Statistics::Attempt yesterday = createAttempt("a", now.addDays(-1), 5);
+	CHECK(second.write(yesterday, notes).isEmpty());
+	const auto writeOther = [&](const QString& name, int daysAgo)
+	{
+		Statistics other;
+		Statistics::Attempt attempt = createAttempt("a", now.addDays(-daysAgo), 8);
+		CHECK(other.open(dir.filePath(name)).isEmpty() && other.write(attempt, notes).isEmpty());
+		return dir.filePath(name);
+	};
+	Statistics::Import first;
+	CHECK(second.import(writeOther("first/statistics.db", 10), first).isEmpty() && first.attemptCount==1 && first.ignoredCount==0);
+	Statistics::Mark secondReset;
+	secondReset.lastIgnored = second.getLastId();
+	CHECK(second.setMarks({{"a", secondReset}}).isEmpty());
+	Statistics::Import later;
+	CHECK(second.import(writeOther("later/statistics.db", 3), later).isEmpty());
+	CHECK(later.attemptCount==1 && later.ignoredCount==1); // Played before the reset: yesterday was played here until it
+}
+
+TEST(report, "the speed of a technique is the tempo of its sixteenth notes")
+{
+	typedef TechniqueSpeed TS;
+	const auto classify = [](const std::vector<TS::Hit>& hits, double tempo)
+	{
+		QStringList texts;
+		for (const TS::Class& hit : TS::classify(hits, tempo))
+		{
+			texts << (hit.technique==TS::COUNT ? QString("-") : TS::getKey(hit.technique)+" "+QString::number(hit.speed));
+		}
+		return texts.join(", ").toStdString();
+	};
+	const int C = TS::GROUP_CYMBAL, S = TS::GROUP_SNARE, T = TS::GROUP_TOM, K = TS::GROUP_KICK, N = TS::GROUP_NONE;
+
+	// Sixteenth notes at 120, eighth notes at 200, triplets at 120
+	CHECK_EQUAL(classify({{0, C, false}, {0.25, C, false}, {0.5, C, false}, {0.75, C, false}}, 120), "cymbals 120, cymbals 120, cymbals 120, cymbals 120");
+	CHECK_EQUAL(classify({{0, C, false}, {0.5, C, false}}, 200), "cymbals 100, cymbals 100");
+	CHECK_EQUAL(classify({{0, K, false}, {1/3., K, false}, {2/3., K, false}}, 120), "bass_drum 90, bass_drum 90, bass_drum 90");
+	CHECK_EQUAL(classify({{0, C, false}, {0.25, C, false}}, 127), "cymbals 120, cymbals 120"); // Groups of 10 bpm
+
+	// Each limb has its speed: eighth notes on the hi-hat with sixteenth notes on the bass drum, and a snare alone
+	CHECK_EQUAL(classify({{0, C, false}, {0, K, false}, {0.25, K, false}, {0.5, C, false}, {0.5, S, false}}, 100), "cymbals 50, bass_drum 100, bass_drum 100, cymbals 50, -");
+
+	// The snare alone, then a fill: the snare beside a tom is in the fill. Each note has the speed of its nearest note
+	CHECK_EQUAL(classify({{0, S, false}, {0.25, S, false}, {0.5, S, false}, {0.75, T, false}}, 150), "snare 150, snare 150, toms 150, toms 150");
+	CHECK_EQUAL(classify({{0, S, false}, {0.5, S, false}, {0.75, S, false}}, 100), "snare 50, snare 100, snare 100");
+
+	// A flam is one note, and a crash or a note alone has no speed. Too slow or too fast: nothing
+	CHECK_EQUAL(classify({{0, S, false}, {0.02, T, false}, {0.5, S, false}}, 100), "toms 50, toms 50, toms 50");
+	CHECK_EQUAL(classify({{0, N, false}, {0.25, N, false}, {0.5, K, false}}, 100), "-, -, -");
+	CHECK_EQUAL(classify({{0, S, false}, {0.5, S, false}}, 60), "-, -");
+	CHECK_EQUAL(classify({{0, S, false}, {0.125, S, false}}, 250), "-, -");
+	CHECK_EQUAL(classify({{0, S, false}, {0.25, S, false}}, 0), "-, -");
+
+	// The pads of the exercises and of the songs
+	CHECK(TS::getGroup("Hi-hat")==C && TS::getGroup("Open Hi-hat")==C && TS::getGroup("Ride")==C && TS::getGroup("Snare")==S && TS::getGroup("Tom 3")==T && TS::getGroup("Bass Drum")==K);
+	CHECK(TS::getGroup("Left Crash")==N && TS::getGroup("Hi-hat pedal")==N && TS::getGroup("?")==N);
+	CHECK(TS::getSongGroup(SongChart::KICK)==K && TS::getSongGroup(SongChart::RED)==S && TS::getSongGroup(SongChart::BLUE)==T && TS::getSongGroup(SongChart::YELLOW_CYMBAL)==C);
+	for (int technique=0; technique<TS::COUNT; ++technique)
+	{
+		CHECK(TS::fromKey(TS::getKey(technique))==technique && !TS::getName(technique).isEmpty());
+	}
+	CHECK_EQUAL(TS::fromKey("?"), int(TS::COUNT));
+
+	// An old attempt: two repetitions of a bar, the hits on the rests are not notes
+	const std::vector<Statistics::Note> notes =
+	{
+		{1, 1, 1, "Snare", "", "right", true, 0, 100, "Snare", ""}, {1, 1, 1.25, "Snare", "", "missing", false, 0, 0, "", ""}, {1, 1, 1.5, "Snare", "", "too loud", true, 0, 100, "Snare", ""},
+		{1, 1, 1.75, "Snare", "", "on a rest", true, 0, 100, "Snare", ""}, {1, 2, 1, "Snare", "", "right", true, 0, 100, "Snare", ""},
+		{2, 1, 1, "Snare", "", "other pad", true, 0, 100, "Tom 1", ""}, {2, 1, 1.25, "Snare", "", "right", true, 0, 100, "Snare", ""}, {2, 1, 1.5, "Snare", "", "pending", false, 0, 0, "", ""}
+	};
+	const std::vector<Statistics::Speed>& speeds = TS::fromNotes(notes, 100);
+	CHECK(speeds.size()==1 && speeds[0].technique=="snare" && speeds[0].speed==100 && speeds[0].count==5 && speeds[0].missed==2);
+
+	// A bar in 6/8: its beats are eighth notes, these notes are sixteenth notes too
+	const std::vector<Statistics::Note> eighths =
+	{
+		{1, 1, 1, "Snare", "", "right", true, 0, 100, "Snare", ""}, {1, 1, 1.5, "Snare", "", "right", true, 0, 100, "Snare", ""}, {1, 1, 2, "Snare", "", "missing", false, 0, 0, "", ""}
+	};
+	const std::vector<Statistics::Speed>& eighthSpeeds = TS::fromNotes(eighths, 100, 8);
+	CHECK(eighthSpeeds.size()==1 && eighthSpeeds[0].speed==100 && eighthSpeeds[0].count==3 && eighthSpeeds[0].missed==1);
+	CHECK(TS::fromNotes(eighths, 100).size()==1 && TS::fromNotes(eighths, 100)[0].speed==50);
+	CHECK(TS::fromNotes(eighths, 100, 0).empty()); // Several units in the score: not known
+
+	// A song: each note of a pattern, as many times as the pattern was played
+	SongBeats beats;
+	SongBeats::Row row;
+	row.pattern = "0.0 0.5 12.5 24.5 36.5";
+	row.count = 10;
+	row.missedNotes = {4, 0, 1, 0, 2};
+	row.tempo = 155;
+	beats.rows.push_back(row);
+	row.pattern = "";
+	beats.rows.push_back(row);
+	const std::vector<Statistics::Speed>& songSpeeds = TS::fromBeats(beats);
+	CHECK(songSpeeds.size()==1 && songSpeeds[0].technique=="cymbals" && songSpeeds[0].speed==150 && songSpeeds[0].count==40 && songSpeeds[0].missed==3);
+	CHECK_EQUAL(TS::getSongSpeeds(beats)[TS::CYMBALS], 150);
+	CHECK_EQUAL(TS::getSongSpeeds(beats)[TS::KICK], 0);
+}
+
+TEST(report, "the fastest speed with right notes is known for each technique")
+{
+	typedef TechniqueSpeed TS;
+	const QDate today(2026, 12, 30);
+	TS::Plays plays;
+	const auto add = [&plays, &today](int daysAgo, int speed, int count, int missed, const QString& kit="Kit", const QString& technique="cymbals")
+	{
+		plays.push_back(TS::Play{today.addDays(-daysAgo), kit, {{technique, speed, count, missed}}});
+	};
+	add(1, 120, 100, 2);
+	add(2, 150, 30, 1);
+	add(3, 150, 30, 4);		// 60 notes at 150, 5 missed: 91 %
+	add(3, 160, 39, 0);		// Too few notes
+	add(4, 170, 50, 14);	// 72 %
+	add(5, 190, 40, 30);
+	add(5, 100, 80, 0, "Kit", "bass_drum");
+	add(20, 130, 50, 20, "Kit", "snare");
+	add(65, 130, 200, 0);	// Two months ago
+	add(65, 150, 200, 100);
+	add(1, 200, 100, 0, "Other kit");
+
+	TS::Report report = TS::create(plays, today.addDays(-6), today, "Kit");
+	CHECK(report.first==today.addDays(-29) && report.last==today && !report.isEmpty() && report.curves.empty());
+	CHECK_EQUAL(int(report.levels.size()), int(TS::COUNT));
+	const TS::Level& cymbals = report.levels[TS::CYMBALS];
+	CHECK(cymbals.isKnown() && cymbals.comfort==150 && cymbals.comfortPercent==91 && cymbals.limit==170 && cymbals.limitPercent==72 && cymbals.fastest==190 && cymbals.noteCount==289);
+	CHECK_EQUAL(cymbals.before, 0); // Nothing in the 30 days before this week
+	CHECK_EQUAL(TS::create(plays, today.addDays(-59), today, "Kit").levels[TS::CYMBALS].before, 130);
+	CHECK_EQUAL(cymbals.getText().toStdString(), "Right up to 150 bpm (91 %). At 170 bpm: 72 %.");
+	const TS::Level& kick = report.levels[TS::KICK];
+	CHECK(kick.comfort==100 && kick.limit==0 && kick.before==0);
+	CHECK_EQUAL(kick.getText().toStdString(), "Right up to 100 bpm (100 %). Nothing faster was played enough.");
+	const TS::Level& snare = report.levels[TS::SNARE];
+	CHECK(!snare.isKnown() && snare.limit==130 && snare.fastest==130);
+	CHECK_EQUAL(snare.getText().toStdString(), "Under 90 % of right notes at every speed. At 130 bpm: 60 %.");
+	CHECK_EQUAL(report.levels[TS::TOMS].getText().toStdString(), "No note yet.");
+	CHECK(report.levels[TS::TOMS].toJson().value("right_up_to_bpm").isUndefined());
+	const QJsonObject json = cymbals.toJson();
+	CHECK(json["technique"]=="cymbals" && json["right_up_to_bpm"]==150 && json["too_fast_bpm"]==170 && json["right_up_to_bpm_before"].isUndefined() && json["fastest_played_bpm"]==190);
+	CHECK_EQUAL(int(report.toJson()["techniques"].toArray().size()), int(TS::COUNT));
+
+	// All the drum kits, and a faster note which is right hides the missed ones under it
+	CHECK_EQUAL(TS::create(plays, today.addDays(-6), today).levels[TS::CYMBALS].comfort, 200);
+	CHECK_EQUAL(TS::create(plays, today.addDays(-6), today).levels[TS::CYMBALS].limit, 0);
+	CHECK(TS::create(TS::Plays(), today, today).isEmpty());
+
+	// A year: one point for each month, with the notes of the 60 days before its end
+	std::vector<std::pair<QDate, QDate>> months;
+	for (int month=10; month<=12; ++month)
+	{
+		months.push_back(std::make_pair(QDate(2026, month, 1), QDate(2026, month, 1).addMonths(1).addDays(-1)));
+	}
+	report = TS::create(plays, today.addMonths(-12).addDays(1), today, "Kit", months);
+	CHECK_EQUAL(int(report.curves.size()), 1);
+	CHECK(report.curves[0].technique==TS::CYMBALS && report.curves[0].speeds==std::vector<double>({130, 130, 150}));
+
+	// The songs which are a little faster, the nearest first
+	SongHistory::Data data;
+	std::map<QString, TS::SongSpeeds> songs;
+	const auto addSong = [&](const QString& title, int speed, bool bPlayed)
+	{
+		SongHistory::Song song;
+		song.id = title;
+		song.title = title;
+		song.length = 100;
+		data.songs[title] = song;
+		songs[title] = TS::SongSpeeds{speed, 0, 0, 0};
+		if (bPlayed)
+		{
+			SongHistory::Play play;
+			play.songId = title;
+			data.plays.push_back(play);
+		}
+	};
+	addSong("Too easy", 150, true);
+	addSong("Faster", 170, false);
+	addSong("A little faster", 160, false);
+	addSong("Known", 160, true);
+	addSong("Too fast", 190, false);
+	addSong("Other", 0, false);
+	report = TS::create(plays, today.addDays(-6), today, "Kit", {}, &data, &songs);
+	QStringList names;
+	for (const TS::SongLine& song : report.levels[TS::CYMBALS].songs)
+	{
+		names << song.name+" "+QString::number(song.speed)+(song.bPlayed ? " played" : "");
+	}
+	CHECK_EQUAL(names.join(", ").toStdString(), "Known 160 played, A little faster 160, Faster 170");
+	CHECK(report.levels[TS::KICK].songs.empty());
+	CHECK_EQUAL(int(report.levels[TS::CYMBALS].toJson()["songs_a_little_faster"].toArray().size()), 3);
 }
 
 TEST(report, "a long passage has its own bars to work on")

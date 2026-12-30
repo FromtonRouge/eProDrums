@@ -153,6 +153,9 @@ public:
 
 	static QString getDefaultPath();
 
+	/// Folder of the songs played on other computers, beside the file. Empty if the file is not open
+	QString getImportDirectory() const;
+
 	/// @return Error message, empty if it is open
 	QString open(const QString& path);
 

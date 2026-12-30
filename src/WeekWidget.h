@@ -21,12 +21,15 @@
 #pragma once
 
 #include "WeekReport.h"
+#include "Objective.h"
+#include "TechniqueSpeed.h"
 
 #include <QtWidgets/QWidget>
 
 #include <vector>
 
 class ChartView;
+class PadBarsView;
 class QButtonGroup;
 class QComboBox;
 class QLabel;
@@ -45,6 +48,9 @@ signals:
 	/// @param kit Empty for all the drum kits
 	void signalRequested(int period, int ago, const QString& kit);
 
+	/// The user does not want this objective anymore
+	void signalObjectiveRemoved(qint64 id);
+
 public:
 	explicit WeekWidget(QWidget* pParent=nullptr);
 
@@ -54,6 +60,17 @@ public:
 	 */
 	void setReport(const WeekReport& report, const QStringList& kits, bool bSongs);
 	const WeekReport& getReport() const {return _report;}
+
+	/// What the user wants to reach, and where they are. They do not depend on the period
+	void setObjectives(const std::vector<Objective::State>& objectives);
+	const std::vector<Objective::State>& getObjectives() const {return _objectives;}
+
+	/// As the menu of an objective
+	void removeObjective(int row);
+
+	/// Fastest tempo of each technique, at the end of the period. To call after setReport(): its chart has the same periods
+	void setSpeeds(const TechniqueSpeed::Report& speeds);
+	const TechniqueSpeed::Report& getSpeeds() const {return _speeds;}
 
 private:
 	enum Card {CARD_SONGS, CARD_EXERCISES, CARD_DAYS, CARD_RECORDS, CARD_COUNT};
@@ -78,4 +95,14 @@ private:
 	ChartView*				_pChartDifficulty;
 	ChartView*				_pChartPatterns;
 	QLabel*					_pLabelLists;
+	std::vector<Objective::State>	_objectives;
+	QLabel*					_pLabelObjectives;
+	PadBarsView*			_pObjectives;
+	QLabel*					_pLabelObjectivesHelp;
+	TechniqueSpeed::Report	_speeds;
+	QLabel*					_pLabelSpeeds;
+	QLabel*					_pLabelSpeedsHelp;
+	PadBarsView*			_pSpeeds;
+	ChartView*				_pChartSpeeds;
+	QLabel*					_pLabelSpeedSongs;
 };

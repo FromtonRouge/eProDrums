@@ -59,6 +59,7 @@
     <addaction name="actionShow_Recordings"/>
     <addaction name="actionExport"/>
     <addaction name="actionOpen_Export"/>
+    <addaction name="actionHistory"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
@@ -313,6 +314,14 @@
    </property>
    <property name="statusTip">
     <string>Look at a file written by Export Everything in another eProDrums: your settings and your files are not changed</string>
+   </property>
+  </action>
+  <action name="actionHistory">
+   <property name="text">
+    <string>Backups and Import...</string>
+   </property>
+   <property name="statusTip">
+    <string>The copies of your statistics made each day, and what you have played on another computer to add to your history</string>
    </property>
   </action>
   <action name="actionReplay_Session">

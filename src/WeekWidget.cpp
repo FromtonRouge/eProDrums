@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "WeekWidget.h"
 #include "ChartView.h"
+#include "ExerciseStatsWidget.h"
 #include "Icons.h"
 
 #include <QtCore/QLocale>
@@ -28,6 +29,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QToolButton>
 
@@ -57,6 +59,24 @@ namespace
 			painter.drawRoundedRect(rect(), 5, 5);
 		}
 	};
+
+	QLabel* createTitle(const QString& text, const char* pName, QWidget* pParent)
+	{
+		QLabel* pLabel = new QLabel(text, pParent);
+		pLabel->setObjectName(pName);
+		QFont font = pLabel->font();
+		font.setBold(true);
+		pLabel->setFont(font);
+		return pLabel;
+	}
+
+	QLabel* createText(const char* pName, QWidget* pParent)
+	{
+		QLabel* pLabel = new QLabel(pParent);
+		pLabel->setObjectName(pName);
+		pLabel->setWordWrap(true);
+		return pLabel;
+	}
 
 	/// A title and its lines, in rich text
 	QString getList(const QString& title, const QStringList& lines, const QColor& color=QColor())
@@ -169,6 +189,22 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	_pLabelMessage->setWordWrap(true);
 	pLayout->addWidget(_pLabelMessage);
 
+	// What the user wants to reach
+	_pLabelObjectives = createTitle(tr("Your objectives"), "labelWeekObjectives", this);
+	pLayout->addWidget(_pLabelObjectives);
+	_pObjectives = new PadBarsView(this);
+	_pObjectives->setObjectName("barsWeekObjectives");
+	pLayout->addWidget(_pObjectives);
+	_pLabelObjectivesHelp = createText("labelWeekObjectivesHelp", this);
+	_pLabelObjectivesHelp->setText(tr("None yet. To set one: right-click on a song in the tab Songs, or on a folder in the list of the exercises."));
+	pLayout->addWidget(_pLabelObjectivesHelp);
+	connect(_pObjectives, &PadBarsView::signalMenuRequested, this, [this](int row, const QPoint& position)
+	{
+		QMenu menu;
+		menu.addAction(Icons::get(Icons::REMOVE), tr("Remove This Objective"), this, [this, row]() {removeObjective(row);});
+		menu.exec(position);
+	});
+
 	// The charts
 	_pChartTime = new ChartView(this);
 	_pChartTime->setObjectName("chartWeekTime");
@@ -189,6 +225,22 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	_pChartPatterns->setObjectName("chartWeekPatterns");
 	pLayout->addWidget(_pChartPatterns);
 
+	// How fast each technique is played
+	_pLabelSpeeds = createTitle(tr("Fastest tempo of each technique"), "labelWeekSpeeds", this);
+	pLayout->addWidget(_pLabelSpeeds);
+	_pLabelSpeedsHelp = createText("labelWeekSpeedsHelp", this);
+	pLayout->addWidget(_pLabelSpeedsHelp);
+	_pSpeeds = new PadBarsView(this);
+	_pSpeeds->setObjectName("barsWeekSpeeds");
+	pLayout->addWidget(_pSpeeds);
+	_pChartSpeeds = new ChartView(this);
+	_pChartSpeeds->setObjectName("chartWeekSpeeds");
+	pLayout->addWidget(_pChartSpeeds);
+	_pLabelSpeedSongs = createText("labelWeekSpeedSongs", this);
+	_pLabelSpeedSongs->setTextFormat(Qt::RichText);
+	_pLabelSpeedSongs->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	pLayout->addWidget(_pLabelSpeedSongs);
+
 	_pLabelLists = new QLabel(this);
 	_pLabelLists->setObjectName("labelWeekLists");
 	_pLabelLists->setWordWrap(true);
@@ -197,6 +249,127 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	pLayout->addWidget(_pLabelLists);
 	pLayout->addStretch(1);
 	setReport(WeekReport(), QStringList(), false);
+	setObjectives(std::vector<Objective::State>());
+	setSpeeds(TechniqueSpeed::Report());
+}
+
+void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
+{
+	_objectives = objectives;
+	std::vector<PadBarsView::Row> rows;
+	for (const Objective::State& state : objectives)
+	{
+		PadBarsView::Row row{state.item.name, state.percent, state.detail, state.tip};
+		row.value = state.value;
+		row.target = state.item.kind==Objective::SONG ? state.target : -1;
+		row.bDone = state.bReached;
+		rows.push_back(row);
+	}
+	_pObjectives->setRows(rows);
+	_pObjectives->setVisible(!rows.empty());
+	_pLabelObjectivesHelp->setVisible(rows.empty());
+}
+
+void WeekWidget::removeObjective(int row)
+{
+	if (row>=0 && row<int(_objectives.size()))
+	{
+		emit signalObjectiveRemoved(_objectives[size_t(row)].item.id);
+	}
+}
+
+void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
+{
+	_speeds = speeds;
+	const bool bKnown = !speeds.isEmpty();
+	_pLabelSpeeds->setVisible(bKnown);
+	_pLabelSpeedsHelp->setVisible(bKnown);
+	_pLabelSpeedsHelp->setText(tr("The tempo at which its notes would be sixteenth notes, with %1 % of right notes or more. Songs and exercises played from %2 to %3.")
+		.arg(int(TechniqueSpeed::MIN_PERCENT)).arg(QLocale().toString(speeds.first, QLocale::ShortFormat), QLocale().toString(speeds.last, QLocale::ShortFormat)));
+
+	// One scale for the four bars
+	int highest = 1;
+	for (const TechniqueSpeed::Level& level : speeds.levels)
+	{
+		highest = std::max({highest, level.comfort, level.limit});
+	}
+	std::vector<PadBarsView::Row> rows;
+	QStringList songs;
+	for (const TechniqueSpeed::Level& level : speeds.levels)
+	{
+		const QString name = TechniqueSpeed::getName(level.technique);
+		PadBarsView::Row row{name, 0, QString(), name+"\n"+level.getText()};
+		if (level.isKnown())
+		{
+			row.percent = 100*level.comfort/highest;
+			row.value = tr("%1 bpm").arg(level.comfort);
+			QStringList details;
+			if (level.before>0 && level.before!=level.comfort)
+			{
+				details << tr("%1 before").arg(level.before);
+				row.tip += "\n"+tr("In the same time before: %1 bpm.").arg(level.before);
+			}
+			if (level.limit>0)
+			{
+				details << tr("%1 % at %2").arg(level.limitPercent).arg(level.limit);
+				row.target = 100*level.limit/highest;
+				row.tip += "\n"+tr("The mark on the bar is this faster speed.");
+			}
+			row.detail = details.join(", ");
+		}
+		else
+		{
+			row.value = tr("-");
+			row.detail = level.getText();
+		}
+		rows.push_back(row);
+		QStringList names;
+		for (const TechniqueSpeed::SongLine& song : level.songs)
+		{
+			names << (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed);
+		}
+		if (!names.isEmpty())
+		{
+			songs << tr("%1: %2").arg(name, names.join(", "));
+		}
+	}
+	_pSpeeds->setRows(bKnown ? rows : std::vector<PadBarsView::Row>());
+	_pSpeeds->setVisible(bKnown);
+	_pLabelSpeedSongs->setText(getList(tr("Songs a little faster, to try"), songs));
+	_pLabelSpeedSongs->setVisible(bKnown && !songs.isEmpty());
+
+	// Over the time: only the techniques known in two periods
+	ChartView::Chart chart;
+	chart.kind = ChartView::LINES;
+	chart.title = tr("Fastest tempo with right notes");
+	chart.unit = tr(" bpm");
+	chart.bFromZero = false;
+	for (const WeekReport::Bucket& bucket : _report.curveBuckets)
+	{
+		chart.labels << bucket.label;
+		chart.tips << QString();
+	}
+	for (const TechniqueSpeed::Curve& curve : speeds.curves)
+	{
+		ChartView::Series series;
+		series.name = TechniqueSpeed::getName(curve.technique);
+		series.color = curve.technique; // The same color when another technique is missing
+		for (size_t i=0; i<curve.speeds.size() && i<size_t(chart.tips.size()); ++i)
+		{
+			const double speed = curve.speeds[i];
+			series.values.push_back(speed>0 ? speed : ChartView::none());
+			if (speed>0)
+			{
+				series.endLabel = tr("%1 bpm").arg(qRound(speed));
+				QString& rTip = chart.tips[int(i)];
+				rTip += (rTip.isEmpty() ? QString(_report.curveBuckets[i].label).replace('\n', ' ') : QString())+"\n"+tr("%1: %2 bpm").arg(series.name).arg(qRound(speed));
+			}
+		}
+		chart.series.push_back(series);
+	}
+	const bool bChart = bKnown && !chart.series.empty() && !chart.labels.isEmpty();
+	_pChartSpeeds->setChart(bChart ? chart : ChartView::Chart());
+	_pChartSpeeds->setVisible(bChart);
 }
 
 void WeekWidget::request(int period, int ago)
@@ -301,7 +474,7 @@ void WeekWidget::updateCharts(bool bSongs)
 			{
 				series.endLabel = tr("%1 %").arg(qRound(100*rate));
 				QString& rTip = patterns.tips[int(i)];
-				rTip += (rTip.isEmpty() ? _report.curveBuckets[i].label.replace('\n', ' ') : QString())+"\n"+tr("%1: %2 %").arg(curve.name).arg(qRound(100*rate));
+				rTip += (rTip.isEmpty() ? QString(_report.curveBuckets[i].label).replace('\n', ' ') : QString())+"\n"+tr("%1: %2 %").arg(curve.name).arg(qRound(100*rate));
 			}
 		}
 		patterns.series.push_back(series);

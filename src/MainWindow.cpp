@@ -167,6 +167,8 @@ MainWindow::MainWindow():
 	actionShow_Recordings->setIcon(Icons::get(Icons::OPEN));
 	actionExport->setIcon(Icons::get(Icons::EXPORT));
 	actionOpen_Export->setIcon(Icons::get(Icons::OPEN));
+	actionHistory->setIcon(Icons::get(Icons::COPY));
+	actionHistory->setEnabled(!ExportVisit::isActive()); // The history of an export is a temporary copy: nothing would be kept
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));

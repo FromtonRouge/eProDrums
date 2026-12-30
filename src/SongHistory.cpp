@@ -561,6 +561,11 @@ QString SongHistory::getDefaultPath()
 	return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("songs.db");
 }
 
+QString SongHistory::getImportDirectory() const
+{
+	return _path.isEmpty() ? QString() : QFileInfo(_path).dir().filePath("imported");
+}
+
 QString SongHistory::open(const QString& path)
 {
 	sqlite3_close(_pDatabase);

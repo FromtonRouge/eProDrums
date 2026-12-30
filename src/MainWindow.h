@@ -31,6 +31,9 @@
 #include "SlotItemModel.h"
 #include "AnalysisWidget.h"
 #include "WeekReport.h"
+#include "HistoryImport.h"
+#include "Objective.h"
+#include "TechniqueSpeed.h"
 
 #include "ui_MainWindow.h"
 
@@ -101,6 +104,7 @@ public:
 	 * @return Error message, empty if it is started
 	 */
 	QString openExport(const QString& filePath, int mcpPort=0);
+	QString importHistory(const QString& archive, HistoryImport::Result& rResult, bool bWrite);
 
 signals:
 	void signalLog(const QString&);
@@ -114,6 +118,7 @@ private slots:
 	void on_actionShow_Recordings_triggered();
 	void on_actionExport_triggered();
 	void on_actionOpen_Export_triggered();
+	void on_actionHistory_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
@@ -201,6 +206,16 @@ private:
 	void		updateWeek();
 	/// @param period See WeekReport::Period
 	WeekReport	createWeekReport(int period, int ago, const QString& kit) const;
+
+	/// Fastest tempo of each technique in the songs and in the exercises, for the days of this report
+	TechniqueSpeed::Report createSpeedReport(const WeekReport& report) const;
+
+	/// Where the user is for each objective. The ones which are reached for the first time are written
+	std::vector<Objective::State> getObjectiveStates();
+
+	/// @param percent See Objective::Item. @param pItem Receives the new objective. @return Error message
+	QString addSongObjective(const QString& songId, int percent, Objective::Item* pItem=nullptr);
+	void chooseSongObjective(const QString& songId);
 	QStringList	getWeekKits() const;		///< Drum kits of the songs and of the exercises
 
 	// Analysis of the session, see MainWindowAnalysis.cpp
@@ -274,6 +289,9 @@ private:
 	int						_weeksAgo;			///< 0 for the last period
 	QString					_weekKit;			///< Empty for all the drum kits
 	bool					_bWeekDirty;		///< Something was played since the tab Progress was computed
+	mutable int						_speedRevision = -1;	///< Of the songs, for the two next ones
+	mutable TechniqueSpeed::Plays	_songSpeedPlays;		///< Speeds of the songs which were played
+	mutable std::map<QString, TechniqueSpeed::SongSpeeds>	_songSpeeds;	///< Speeds of each song, by id
 
 	AnalysisWidget*			_pAnalysisWidget;
 	PadHistory				_padHistory;		///< Pads of each recorded session

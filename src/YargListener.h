@@ -104,7 +104,11 @@ public:
 	bool setDirectory(const QString& directory);
 
 	/// Where the songs already played are searched, even if YARG is not running
-	QStringList getSavedDirectories() const {return {defaultDirectory, _directory};}
+	QStringList getSavedDirectories() const;
+
+	/// The songs played on other computers, see HistoryImport: each of its folders is read as a folder of saved data of YARG. Nothing is ever sent there
+	void setImportDirectory(const QString& directory) {_importDirectory = directory;}
+	const QString& getImportDirectory() const {return _importDirectory;}
 
 	/// Port really used, 0 if not listening
 	quint16 getPort() const;
@@ -172,6 +176,7 @@ private:
 	qint64						_lastBeatTime;	///< -1 if there is no previous beat
 	SongTempo					_tempo;
 	QString						_directory;
+	QString						_importDirectory;
 	int							_songRequest;	///< Number of the last name to read, the older ones are ignored
 	int							_section;		///< Last value received
 	QDateTime					_songDate;		///< Beginning of the last song, its result is written after

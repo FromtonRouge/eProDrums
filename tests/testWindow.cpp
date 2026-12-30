@@ -39,6 +39,8 @@
 #include "Exercises.h"
 #include "ExerciseReportView.h"
 #include "ExerciseStatsWidget.h"
+#include "HistoryDlg.h"
+#include "ObjectiveDlg.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
 #include "FakeAudioOutput.h"
@@ -148,6 +150,7 @@
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QTableView>
 #include <QtWidgets/QTabWidget>
+#include <QtWidgets/QRadioButton>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
@@ -4502,7 +4505,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 52);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 55);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -6994,7 +6997,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 52);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 55);
 	}
 }
 
@@ -7860,6 +7863,37 @@ TEST(export, "the songs played in YARG are exported with their replays and their
 	const std::map<QString, QByteArray> settingsOnly = readZip(readFile(without));
 	CHECK(std::none_of(settingsOnly.begin(), settingsOnly.end(), [](const std::pair<const QString, QByteArray>& file) {return file.first.startsWith("Yarg/");}));
 	CHECK_EQUAL(int(settingsOnly.size())+int(files.size()), int(zip.size()));
+
+	// The export of this computer has nothing new for its history: nothing is asked, nothing is copied
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	const QString imported = rSongs.getHistory().getImportDirectory();
+	CHECK(imported==QFileInfo(QSettings().value("SongHistoryFile").toString()).dir().filePath("imported") && !QFileInfo::exists(imported));
+	QJsonObject found = bench.use("import_history", QJsonObject{{"path", path}});
+	CHECK(found["nothing_new"].toBool() && found["new_songs_played"].toInt()==0 && found["songs_already_here"].toInt()==4 && found["new_attempts"].toInt()==0);
+	CHECK(found["summary"].toString().contains("its 4 songs are already here") && !QFileInfo::exists(imported));
+	CHECK(bench.refuse("import_history", QJsonObject{{"path", dir.filePath("missing.zip")}}).contains("complete path"));
+	CHECK(!bench.refuse("import_history", QJsonObject{{"path", songs+"/chart/notes.chart"}}).isEmpty());
+
+	// On another computer, which has no score of YARG: the songs of the export are added after the agreement of the user
+	YargListener::defaultDirectory = dir.filePath("empty");
+	found = bench.use("import_history", QJsonObject{{"path", path}, {"preview", true}});
+	CHECK(!found["nothing_new"].toBool() && found["new_songs_played"].toInt()==4 && found["songs_already_here"].toInt()==0 && !QFileInfo::exists(imported));
+	CHECK(bench.use("import_history", QJsonObject{{"path", path}, {"reason", "Played at home"}})["state"].toString().startsWith("waiting"));
+	CHECK(!QFileInfo::exists(imported));
+	bench.answer(true);
+	CHECK(QFileInfo::exists(imported+"/export/release/scores/scores.db") && QFileInfo::exists(imported+"/export/release/songs/Mine - Band/notes.chart"));
+	CHECK_EQUAL(int(SongResult::readAll(bench.pWindow->findChild<YargListener*>()->getSavedDirectories()).size()), 4);
+	const QJsonObject played = bench.use("list_songs");
+	CHECK_EQUAL(played["count"].toInt(), 2); // "Lost" is another play of the chart of "Mine"
+	CHECK(!rSongs.getEdition().startsWith(imported)); // Nothing is ever sent to YARG there
+
+	// The same export again, then with the scores of YARG back: each song is read once
+	CHECK(bench.use("import_history", QJsonObject{{"path", path}})["nothing_new"].toBool());
+	CHECK_EQUAL(QDir(imported).entryList(QDir::Dirs|QDir::NoDotAndDotDot).size(), 1);
+	YargListener::defaultDirectory = yarg;
+	CHECK_EQUAL(int(SongResult::readAll(bench.pWindow->findChild<YargListener*>()->getSavedDirectories()).size()), 5);
+	CHECK(rSongs.getEdition().isEmpty() || !rSongs.getEdition().startsWith(imported));
+	CHECK(QDir(imported).removeRecursively());
 }
 
 TEST(export, "everything is in one file")
@@ -8876,6 +8910,189 @@ TEST(window, "the tab Progress tells what was done in a week, a month, a year or
 	CHECK(!bench.use("get_progress_report", QJsonObject{{"period", "all"}}).contains("same_time_before"));
 	CHECK(bench.refuse("get_progress_report", QJsonObject{{"ago", -1}}).contains("0 or more"));
 	CHECK(bench.refuse("get_progress_report", QJsonObject{{"period", "decade"}}).contains("week, month, year or all"));
+	CHECK(!bench.use("take_screenshot", QJsonObject{{"part", "progress"}}).contains("error"));
+}
+
+TEST(objectives, "the objectives and the fastest tempo of each technique are in the tab Progress")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	WeekWidget* pWidget = bench.pWindow->findChild<WeekWidget*>();
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	for (int i=0; i<500 && !(rSongs.getHistory().isRead() && !rSongs.getHistory().isReading()); ++i)
+	{
+		bench.wait(10);
+	}
+	bench.wait(50);
+	PadBarsView* pObjectives = pWidget->findChild<PadBarsView*>("barsWeekObjectives");
+	PadBarsView* pSpeeds = pWidget->findChild<PadBarsView*>("barsWeekSpeeds");
+	ChartView* pChartSpeeds = pWidget->findChild<ChartView*>("chartWeekSpeeds");
+	QLabel* pHelp = pWidget->findChild<QLabel*>("labelWeekObjectivesHelp");
+	CHECK(pObjectives->isHidden() && !pHelp->isHidden() && pHelp->text().startsWith("None yet."));
+	CHECK(pSpeeds->isHidden() && pChartSpeeds->isHidden() && pWidget->findChild<QLabel*>("labelWeekSpeeds")->isHidden() && pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->isHidden());
+	const auto getObjectives = [&bench]() {return bench.use("get_progress_report")["objectives"].toArray();};
+	CHECK(getObjectives().isEmpty());
+
+	// The snare: sixteenth notes at 120 which are right, sextuplets which are not. A song with sixteenth notes at 140 was never played
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	history.addSong("A", "Rock", 3, 120);
+	history.addSong("B", "Rock", 3, 140);
+	SongBeats faster;
+	SongBeats::Row row;
+	row.pattern = "0.1 12.1 24.1 36.1";
+	row.count = 30;
+	row.noteCount = 120;
+	row.tempo = 140;
+	faster.rows.push_back(row);
+	history.data.songs["B"].beats = faster;
+	history.data.songs["A"].beats = faster;
+	history.data.songs["A"].beats.rows[0].tempo = 120;
+	{
+		SongHistory::Play& rPlay = history.addPlay("A", 3, 96);
+		history.addRow(rPlay, "0.1 12.1 24.1 36.1", SongBeats::FAST, 30, {0, 0, 0, 0});
+		history.addRow(rPlay, "0.1 8.1 16.1 24.1 32.1 40.1", SongBeats::VERY_FAST, 20, {0.5, 0.5, 0.5, 0.5, 0.5, 0.5});
+	}
+	rSongs.getHistory().setData(history.data);
+	bench.wait(50);
+	CHECK(!pSpeeds->isHidden() && pChartSpeeds->isHidden()); // A week has no curve
+	CHECK_EQUAL(int(pSpeeds->getRows().size()), int(TechniqueSpeed::COUNT));
+	const PadBarsView::Row snare = pSpeeds->getRows()[TechniqueSpeed::SNARE];
+	CHECK_EQUAL(snare.name.toStdString(), std::string("Snare"));
+	CHECK_EQUAL(snare.value.toStdString(), std::string("120 bpm"));
+	CHECK(snare.percent>0 && snare.target>snare.percent && snare.detail.endsWith(" % at 180") && snare.tip.contains("Right up to 120 bpm"));
+	const PadBarsView::Row kick = pSpeeds->getRows()[TechniqueSpeed::KICK];
+	CHECK(kick.value=="-" && kick.percent==0 && kick.target<0 && kick.detail=="No note yet.");
+	CHECK(pWidget->findChild<QLabel*>("labelWeekSpeedsHelp")->text().startsWith("The tempo at which its notes would be sixteenth notes, with 90 % of right notes or more."));
+	const QString songs = pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text();
+	CHECK(songs.contains("Songs a little faster, to try") && songs.contains("Snare: B - Band (140 bpm)") && !songs.contains("A - Band"));
+	const QJsonObject speeds = bench.use("get_progress_report")["technique_speeds"].toObject();
+	const QJsonObject snareJson = speeds["techniques"].toArray().at(TechniqueSpeed::SNARE).toObject();
+	CHECK(snareJson["technique"]=="snare" && snareJson["right_up_to_bpm"]==120 && snareJson["too_fast_bpm"]==180);
+	CHECK_EQUAL(snareJson["songs_a_little_faster"].toArray().at(0)["name"].toString().toStdString(), std::string("B - Band"));
+
+	// A year: a point for each month where it is known. One month is not a curve
+	pWidget->findChild<QPushButton*>("buttonPeriodYear")->click();
+	bench.wait(30);
+	CHECK(pChartSpeeds->isHidden() && !pSpeeds->isHidden());
+	{
+		SongHistory::Play& rPlay = history.addPlay("A", 100, 90);
+		history.addRow(rPlay, "0.1 16.1 32.1", SongBeats::MEDIUM, 40, {0, 0, 0}); // Triplets: 90 bpm
+		std::rotate(history.data.plays.begin(), history.data.plays.end()-1, history.data.plays.end()); // The oldest one first
+	}
+	rSongs.getHistory().setData(history.data);
+	bench.wait(50);
+	CHECK(!pChartSpeeds->isHidden());
+	const ChartView::Chart chart = pChartSpeeds->getChart();
+	CHECK_EQUAL(int(chart.series.size()), 1);
+	CHECK(chart.series[0].name=="Snare" && chart.series[0].color==TechniqueSpeed::SNARE && chart.series[0].endLabel=="120 bpm" && chart.kind==ChartView::LINES);
+	CHECK_EQUAL(chart.unit.toStdString(), std::string(" bpm"));
+	CHECK(std::count(chart.series[0].values.begin(), chart.series[0].values.end(), 90.)>=1 && chart.series[0].values.back()==120.);
+	pWidget->findChild<QPushButton*>("buttonPeriodWeek")->click();
+	bench.wait(30);
+
+	// A song: 97 % of right notes. 96 % until now
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "A"}}).contains("not both"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "A"}, {"full_combo", true}, {"right_notes_percent", 97}}).contains("not both"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "A"}, {"right_notes_percent", 30}}).contains("between 50 and 100"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "Z"}, {"full_combo", true}}).contains("list_songs"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "forget"}}).contains("add_song"));
+	QJsonArray objectives = bench.use("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "A"}, {"right_notes_percent", 97}})["objectives"].toArray();
+	CHECK_EQUAL(int(objectives.size()), 1);
+	const QString percentText = QLocale().toString(96., 'f', 1)+" %";
+	CHECK(objectives.at(0)["name"]=="A - Band" && objectives.at(0)["kind"]=="song" && objectives.at(0)["objective"]=="97 % of right notes" && !objectives.at(0)["reached"].toBool());
+	CHECK_EQUAL(objectives.at(0)["now"].toString().toStdString(), percentText.toStdString());
+	CHECK(objectives.at(0)["right_notes_percent"]==97 && !objectives.at(0)["full_combo"].toBool() && !objectives.at(0).toObject().contains("reached_on"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "A"}, {"right_notes_percent", 97}}).contains("already"));
+	bench.wait(30);
+	CHECK(!pObjectives->isHidden() && pHelp->isHidden());
+	CHECK_EQUAL(int(pObjectives->getRows().size()), 1);
+	PadBarsView::Row song = pObjectives->getRows()[0];
+	CHECK(song.name=="A - Band" && song.percent==96 && song.target==97 && !song.bDone && song.value==percentText && song.detail=="objective: 97 %" && song.tip.contains("Your best result"));
+
+	// A full combo of a song which was never played
+	objectives = bench.use("edit_objectives", QJsonObject{{"action", "add_song"}, {"song_id", "B"}, {"full_combo", true}})["objectives"].toArray();
+	CHECK_EQUAL(int(objectives.size()), 2);
+	CHECK(objectives.at(1)["objective"]=="full combo" && objectives.at(1)["full_combo"].toBool() && objectives.at(1)["text"]=="objective: full combo, not played yet");
+	bench.wait(30);
+	CHECK(pObjectives->getRows()[1].target==100 && pObjectives->getRows()[1].percent==0 && pObjectives->getRows()[1].value=="-");
+
+	// The dialog of the songs
+	{
+		ObjectiveDlg dialog("A - Band", percentText, 97);
+		QSpinBox* pPercent = dialog.findChild<QSpinBox*>("spinObjectivePercent");
+		CHECK(dialog.getPercent()==97 && pPercent->isEnabled() && pPercent->minimum()==50 && pPercent->maximum()==100);
+		CHECK(dialog.findChild<QLabel*>("labelObjectiveBest")->text()=="Your best result: "+percentText);
+		dialog.findChild<QRadioButton*>("radioObjectiveFullCombo")->setChecked(true);
+		CHECK(dialog.getPercent()==Objective::FULL_COMBO && !pPercent->isEnabled());
+		CHECK(ObjectiveDlg("B - Band", QString(), 90).findChild<QLabel*>("labelObjectiveBest")->text()=="You have not played it yet.");
+	}
+
+	// 98 % today: reached, and it stays reached with a slower play or without this play
+	history.addPlay("A", 0, 98);
+	history.addPlay("A", 0, 50).result.speed = 0.5;
+	rSongs.getHistory().setData(history.data);
+	bench.wait(50);
+	song = pObjectives->getRows()[0];
+	const QString reached = "reached on "+QLocale().toString(QDate::currentDate(), QLocale::ShortFormat);
+	CHECK(song.bDone && song.percent==98 && song.detail==reached);
+	objectives = getObjectives();
+	CHECK(objectives.at(0)["reached"].toBool() && objectives.at(0)["reached_on"]==QDate::currentDate().toString(Qt::ISODate) && !objectives.at(1)["reached"].toBool());
+	history.data.plays.pop_back();
+	history.data.plays.pop_back();
+	rSongs.getHistory().setData(history.data);
+	bench.wait(50);
+	CHECK(pObjectives->getRows()[0].bDone && pObjectives->getRows()[0].percent==96 && pObjectives->getRows()[0].detail==reached);
+
+	// The exercises of a folder, from the menu of the list
+	selectExercise(bench, 4);
+	bench.wait(30);
+	const int id = bench.rExercises.getCurrent();
+	ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+	QTreeWidgetItem* pFolder = pTree->findItem(id)->parent();
+	const int folder = pTree->getFolderId(pFolder);
+	Objective::Item item;
+	CHECK(bench.rExercises.createObjective({folder}, item).isEmpty());
+	const int count = int(item.exercises.size());
+	CHECK(count>1 && item.name==pFolder->text(0) && item.kind==Objective::EXERCISES);
+	emit bench.pWindow->findChild<ExercisesWidget*>()->signalObjective({folder});
+	bench.wait(30);
+	CHECK_EQUAL(int(pObjectives->getRows().size()), 3);
+	PadBarsView::Row exercises = pObjectives->getRows()[2];
+	CHECK(exercises.name==item.name && exercises.percent==0 && exercises.target<0 && !exercises.bDone && exercises.detail=="exercises done");
+	CHECK_EQUAL(exercises.value.toStdString(), QString("0 / %1").arg(count).toStdString());
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_exercises"}, {"ids", QJsonArray{folder}}}).contains("already"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_exercises"}, {"ids", QJsonArray{987654}}}).contains("list_exercises"));
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "add_exercises"}}).contains("no exercise"));
+
+	// One exercise alone, done when it is played
+	objectives = bench.use("edit_objectives", QJsonObject{{"action", "add_exercises"}, {"ids", QJsonArray{id}}})["objectives"].toArray();
+	CHECK_EQUAL(int(objectives.size()), 4);
+	CHECK(objectives.at(3)["kind"]=="exercises" && objectives.at(3)["exercises"]==1 && objectives.at(3)["now"]=="0 / 1" && objectives.at(3)["objective"]=="exercise done");
+	CHECK_EQUAL(objectives.at(3)["name"].toString().toStdString(), bench.rExercises.getCurrentNode()->name.toStdString());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	CHECK(pObjectives->getRows()[3].bDone && pObjectives->getRows()[3].value=="1 / 1" && pObjectives->getRows()[3].detail==reached);
+	exercises = pObjectives->getRows()[2];
+	CHECK(!exercises.bDone && exercises.percent==100/count && exercises.value==QString("1 / %1").arg(count));
+	CHECK(!pSpeeds->getRows()[TechniqueSpeed::SNARE].value.isEmpty()); // The exercise is read with the songs
+
+	// Removed from the tab, or by the assistant. They are kept with the statistics
+	CHECK_EQUAL(int(bench.rExercises.getStatistics().getObjectives().size()), 4);
+	pWidget->removeObjective(1);
+	bench.wait(30);
+	CHECK_EQUAL(int(pObjectives->getRows().size()), 3);
+	CHECK(pObjectives->getRows()[1].name==item.name);
+	const qint64 last = getObjectives().at(2)["id"].toInteger();
+	CHECK(bench.refuse("edit_objectives", QJsonObject{{"action", "remove"}, {"objective_id", 987654}}).contains("does not exist"));
+	CHECK_EQUAL(int(bench.use("edit_objectives", QJsonObject{{"action", "remove"}, {"objective_id", last}})["objectives"].toArray().size()), 2);
+	bench.wait(30);
+	CHECK_EQUAL(int(pObjectives->getRows().size()), 2);
+	CHECK_EQUAL(int(bench.rExercises.getStatistics().getObjectives().size()), 2);
 	CHECK(!bench.use("take_screenshot", QJsonObject{{"part", "progress"}}).contains("error"));
 }
 
@@ -11409,6 +11626,101 @@ TEST(exercisestats, "the statistics of an exercise are in the list, in a window 
 	CHECK(bench.use("show_view", QJsonObject{{"exercise_statistics", true}})["exercise_statistics"].toBool());
 	CHECK(pStatsWindow->isVisible() && pStatsWindow->size()==geometry.size());
 	bench.use("show_view", QJsonObject{{"exercise_statistics", false}});
+}
+
+TEST(exercisestats, "the attempts of an export are added to the statistics, and a copy of the statistics can be restored")
+{
+	QTemporaryDir dir;
+	ToolBench bench;
+	selectExercise(bench, 4);
+	const auto getAttempts = [&bench]() {return bench.use("get_exercise_statistics")["attempts"].toInt();};
+	const auto getCopies = [&bench]() {return bench.use("statistics_backup")["copies"].toArray();};
+	const QString folder = bench.use("statistics_backup")["folder"].toString();
+	CHECK_EQUAL(QDir::fromNativeSeparators(folder).toStdString(), QFileInfo(QSettings().value("StatisticsFile").toString()).dir().filePath("backups").toStdString());
+	const int oldCount = int(getCopies().size());
+
+	// One attempt, a copy, then another attempt and an export
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	const QJsonObject copied = bench.use("statistics_backup", QJsonObject{{"action", "copy"}});
+	const QString name = copied["copied"].toString();
+	CHECK(name.startsWith("statistics-") && copied["copies"].toArray().at(0)["name"].toString()==name && int(getCopies().size())==oldCount+1);
+	CHECK(!bench.use("statistics_backup", QJsonObject{{"action", "copy"}})["copied"].toBool() && int(getCopies().size())==oldCount+1); // Nothing was played since
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK_EQUAL(getAttempts(), 2);
+	const QString path = dir.filePath("evening.zip");
+	bench.use("export_everything", QJsonObject{{"path", path}, {"yarg_songs", false}});
+
+	// The copy takes the place of the statistics after the agreement of the user. The statistics before it are copied too
+	CHECK(bench.refuse("statistics_backup", QJsonObject{{"action", "restore"}, {"name", "statistics-20000101-000000.db"}}).contains("list"));
+	CHECK(bench.refuse("statistics_backup", QJsonObject{{"action", "delete"}}).contains("restore"));
+	CHECK(bench.use("statistics_backup", QJsonObject{{"action", "restore"}, {"name", name}, {"reason", "Test"}})["state"].toString().startsWith("waiting"));
+	CHECK_EQUAL(getAttempts(), 2);
+	bench.answer(true);
+	CHECK_EQUAL(getAttempts(), 1);
+	CHECK_EQUAL(int(getCopies().size()), oldCount+2);
+	ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeExercises");
+	CHECK(pTree->findItem(bench.rExercises.getCurrent())->toolTip(0).contains("Attempts: 1,"));
+
+	// The export has the two attempts: one is new here
+	QJsonObject found = bench.use("import_history", QJsonObject{{"path", path}, {"preview", true}});
+	CHECK(found["export"].toString()=="evening.zip" && found["new_attempts"].toInt()==1 && found["attempts_already_here"].toInt()==1 && found["exercises"].toInt()==1 && !found["nothing_new"].toBool());
+	CHECK_EQUAL(getAttempts(), 1);
+	CHECK(bench.use("import_history", QJsonObject{{"path", path}})["state"].toString().startsWith("waiting"));
+	bench.answer(false);
+	CHECK_EQUAL(getAttempts(), 1);
+	bench.use("import_history", QJsonObject{{"path", path}});
+	bench.answer(true);
+	CHECK_EQUAL(getAttempts(), 2);
+	CHECK(pTree->findItem(bench.rExercises.getCurrent())->toolTip(0).contains("Attempts: 2,"));
+	found = bench.use("import_history", QJsonObject{{"path", path}});
+	CHECK(found["nothing_new"].toBool() && found["attempts_already_here"].toInt()==2);
+
+	// The next attempt is a new one, and the speeds of its notes are kept
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK_EQUAL(getAttempts(), 3);
+	CHECK_EQUAL(int(bench.rExercises.getStatistics().getAttemptsWithoutSpeeds().size()), 0);
+
+	// With the dialog of the menu File
+	QString chosen = path;
+	int questions = 0;
+	bool bAnswer = false;
+	HistoryDlg::Actions actions;
+	actions.getBackups = [&bench]() {return bench.rExercises.getStatistics().getBackups();};
+	actions.backup = [&bench](QString* pPath) {return bench.rExercises.backupStatistics(pPath);};
+	actions.restore = [&bench](const QString& copy) {return bench.rExercises.restoreStatistics(copy);};
+	actions.import = [&bench](const QString& archive, HistoryImport::Result& rResult, bool bWrite) {return bench.pWindow->importHistory(archive, rResult, bWrite);};
+	actions.openFolder = []() {};
+	actions.chooseExport = [&chosen]() {return chosen;};
+	actions.confirm = [&](const QString&, const QString&, const QString&) {++questions; return bAnswer;};
+	HistoryDlg dialog(actions, bench.pWindow.get());
+	QTreeWidget* pCopies = dialog.findChild<QTreeWidget*>("treeBackups");
+	const int copyCount = int(getCopies().size());
+	CHECK_EQUAL(pCopies->topLevelItemCount(), copyCount);
+	dialog.findChild<QPushButton*>("buttonBackupNow")->click();
+	CHECK(pCopies->topLevelItemCount()==copyCount+1 && dialog.getMessage().startsWith("Copied: "));
+	dialog.findChild<QPushButton*>("buttonBackupNow")->click();
+	CHECK(pCopies->topLevelItemCount()==copyCount+1 && dialog.getMessage()=="Nothing has changed since the last copy.");
+	dialog.findChild<QPushButton*>("buttonImportHistory")->click();
+	CHECK(questions==0 && dialog.getMessage().startsWith("evening.zip: nothing to add.")); // Already here: no question
+
+	// The oldest copy has one attempt: asked first, restored after a yes
+	pCopies->setCurrentItem(pCopies->topLevelItem(pCopies->topLevelItemCount()-1-oldCount));
+	dialog.findChild<QPushButton*>("buttonRestoreBackup")->click();
+	CHECK(questions==1 && getAttempts()==3);
+	bAnswer = true;
+	dialog.findChild<QPushButton*>("buttonRestoreBackup")->click();
+	CHECK(questions==2 && getAttempts()==1 && dialog.getMessage().startsWith("Your statistics are now the ones of "));
+	dialog.findChild<QPushButton*>("buttonImportHistory")->click();
+	CHECK(questions==3 && getAttempts()==2 && dialog.getMessage().startsWith("evening.zip is added to your history."));
+	chosen = dir.filePath("missing.zip");
+	dialog.findChild<QPushButton*>("buttonImportHistory")->click();
+	CHECK(questions==3 && getAttempts()==2 && dialog.getMessage().contains("missing.zip"));
+	chosen.clear();
+	dialog.findChild<QPushButton*>("buttonImportHistory")->click();
+	CHECK_EQUAL(questions, 3);
 }
 
 TEST(exercisestats, "each pad has its name in the statistics, even with many pads")

@@ -154,6 +154,7 @@ private:
 	/// @param function Called when the history of the songs is known
 	void useSongs(const std::function<void()>& function);
 	void listSongs(const QJsonObject& arguments, const Reply& reply);
+	QJsonArray getObjectives();	///< With where the user is, see MainWindow::getObjectiveStates()
 	void suggestSongs(const QJsonObject& arguments, const Reply& reply);
 	void findPatterns(const QJsonObject& arguments, const Reply& reply);
 	void practicePattern(const QJsonObject& arguments, const Reply& reply);

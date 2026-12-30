@@ -25,6 +25,8 @@
 #include "ExerciseStatsWidget.h"
 #include "DrumKitMidiMap.h"
 #include "ExercisesWidget.h"
+#include "ExportVisit.h"
+#include "TechniqueSpeed.h"
 #include "LilypondDlg.h"
 #include "MidiEngine.h"
 #include "Pad.h"
@@ -239,6 +241,25 @@ namespace
 	/// @return From 1
 	double getBeat(const Score::Measure& measure, double moment) {return (moment-measure.begin)*measure.beatUnit+1;}
 
+	/// Unit of the beats of a score, read in its LilyPond source: the 8 of 6/8.
+	/// @return 4 without any time signature, 0 if the score has several units
+	int getBeatUnit(const QString& source)
+	{
+		static const QRegularExpression TIME("\\\\time\\s+\\d+/(\\d+)");
+		int unit = 0;
+		QRegularExpressionMatchIterator it = TIME.globalMatch(source);
+		while (it.hasNext())
+		{
+			const int found = it.next().captured(1).toInt();
+			if (unit!=0 && found!=unit)
+			{
+				return 0;
+			}
+			unit = found;
+		}
+		return unit>0 ? unit : 4;
+	}
+
 	/// @return Measure of a hit from 1, it goes on with the repetitions of the exercise
 	double getMeasurePosition(const ExerciseTake& take, int time)
 	{
@@ -437,6 +458,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_undoStack.setUndoLimit(MAX_UNDO);
 	connect(&_undoStack, &QUndoStack::indexChanged, this, &Exercises::updateUndo);
 	restoreList();
+	computeSpeeds(); // After the list: the time signature of a score is read there
 	updateList();
 	setListModified(_bListModified);
 	updateUndo();
@@ -484,6 +506,12 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalMarkDone, this, [this, TITLE](const std::vector<int>& ids, bool bDone) {showError(TITLE, setDone(ids, bDone));});
 	connect(_pWidget, &ExercisesWidget::signalReset, this, &Exercises::resetDialog);
+	connect(_pWidget, &ExercisesWidget::signalObjective, this, [this](const std::vector<int>& ids)
+	{
+		Objective::Item item;
+		const QString& error = createObjective(ids, item);
+		showError(tr("Objective"), error.isEmpty() ? addObjective(item) : error);
+	});
 	connect(_pWidget, &ExercisesWidget::signalUndo, this, [this, TITLE]() {showError(TITLE, _undoStack.canUndo() ? undo() : QString());});
 	connect(_pWidget, &ExercisesWidget::signalRedo, this, [this, TITLE]() {showError(TITLE, _undoStack.canRedo() ? redo() : QString());});
 	connect(_pWidget, &ExercisesWidget::signalNext, this, [this]() {goTo(getNext());});
@@ -2870,6 +2898,202 @@ void Exercises::openStatistics()
 	{
 		std::cout << error.toStdString() << std::endl; // The exercises can still be played
 	}
+	if (_statistics.isOpen() && !ExportVisit::isActive())
+	{
+		// Once a day: this file has everything that was played, and nothing else can write it again
+		const QString& backupError = _statistics.backup(false);
+		if (!backupError.isEmpty())
+		{
+			std::cout << backupError.toStdString() << std::endl;
+		}
+	}
+}
+
+void Exercises::computeSpeeds()
+{
+	const std::vector<qint64>& ids = _statistics.getAttemptsWithoutSpeeds();
+	if (ids.empty())
+	{
+		return;
+	}
+
+	// The beats of these attempts are counted in the unit of the time signature, which was not kept: it is read in the score
+	std::map<QString, int> units;
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		units.emplace(pNode->getKey(), getBeatUnit(pNode->getTexts().source));
+	}
+	std::map<qint64, std::vector<Statistics::Speed>> speeds;
+	for (qint64 id : ids)
+	{
+		const Statistics::Attempt* pAttempt = _statistics.find(id);
+		const auto itUnit = pAttempt ? units.find(pAttempt->exercise) : units.end();
+		const int unit = itUnit==units.end() ? 4 : itUnit->second; // Not in the list anymore: the most usual one
+		speeds[id] = pAttempt ? TechniqueSpeed::fromNotes(_statistics.getNotes(id), pAttempt->played.tempo, unit) : std::vector<Statistics::Speed>();
+	}
+	_statistics.setSpeeds(speeds); // Not said if it fails: they are computed again the next time
+}
+
+QString Exercises::backupStatistics(QString* pPath)
+{
+	return _statistics.backup(true, QDateTime::currentDateTime(), pPath);
+}
+
+QString Exercises::restoreStatistics(const QString& backupPath)
+{
+	if (_player.isPlaying())
+	{
+		return tr("An exercise is being played.");
+	}
+	const QString& error = _statistics.restore(backupPath);
+	onStatisticsReplaced();
+	return error;
+}
+
+QString Exercises::importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite)
+{
+	if (bWrite && _player.isPlaying())
+	{
+		return tr("An exercise is being played.");
+	}
+	const QString& error = _statistics.import(path, rImport, bWrite);
+	if (bWrite && error.isEmpty())
+	{
+		onStatisticsReplaced();
+	}
+	return error;
+}
+
+void Exercises::onStatisticsReplaced()
+{
+	// The attempts do not have the same numbers anymore: a result which is played again is a new attempt
+	for (const ExerciseList::Node* pExercise : _list.getExercises())
+	{
+		if (ExerciseList::Node* pNode = _list.find(pExercise->id))
+		{
+			pNode->attemptId = 0;
+			pNode->oldAttemptId = 0;
+		}
+	}
+	computeSpeeds();
+	updateResults();
+	emit signalAttemptRecorded();
+	emit signalObjectivesChanged();
+}
+
+std::vector<Objective::Item> Exercises::getObjectives() const
+{
+	std::vector<Objective::Item> items;
+	for (const Statistics::ObjectiveRow& row : _statistics.getObjectives())
+	{
+		items.push_back(Objective::fromRow(row));
+	}
+	return items;
+}
+
+QString Exercises::addObjective(Objective::Item& rItem)
+{
+	const QString& error = Objective::check(rItem);
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+	const std::vector<Objective::Item>& items = getObjectives();
+	if (std::any_of(items.begin(), items.end(), [&rItem](const Objective::Item& item) {return item.isSame(rItem);}))
+	{
+		return tr("It is already one of your objectives.");
+	}
+	if (items.size()>=size_t(Objective::MAX_COUNT))
+	{
+		return tr("You already have %1 objectives: remove one in the tab Progress first.").arg(int(Objective::MAX_COUNT));
+	}
+	rItem.id = 0;
+	rItem.created = QDate::currentDate();
+	rItem.reached = QDate();
+	Statistics::ObjectiveRow row = Objective::toRow(rItem);
+	const QString& writeError = _statistics.writeObjective(row);
+	if (writeError.isEmpty())
+	{
+		rItem.id = row.id;
+		emit signalObjectivesChanged();
+	}
+	return writeError;
+}
+
+QString Exercises::removeObjective(qint64 id)
+{
+	const std::vector<Statistics::ObjectiveRow>& rows = _statistics.getObjectives();
+	if (std::none_of(rows.begin(), rows.end(), [id](const Statistics::ObjectiveRow& row) {return row.id==id;}))
+	{
+		return tr("This objective does not exist.");
+	}
+	const QString& error = _statistics.removeObjective(id);
+	if (error.isEmpty())
+	{
+		emit signalObjectivesChanged();
+	}
+	return error;
+}
+
+void Exercises::setObjectiveReached(qint64 id, const QDate& day)
+{
+	for (Statistics::ObjectiveRow row : _statistics.getObjectives())
+	{
+		if (row.id==id && !row.reached.isValid())
+		{
+			row.reached = day;
+			_statistics.writeObjective(row); // Not said if it fails: it is computed again the next time
+			return;
+		}
+	}
+}
+
+QString Exercises::createObjective(const std::vector<int>& ids, Objective::Item& rItem) const
+{
+	rItem = Objective::Item();
+	rItem.kind = Objective::EXERCISES;
+	QString first;
+	for (const ExerciseList::Node* pNode : getExercises(ids))
+	{
+		const QString& key = pNode->getKey();
+		if (!isOutOfReach(*pNode) && !rItem.exercises.contains(key))
+		{
+			rItem.exercises << key;
+			first = first.isEmpty() ? pNode->name : first;
+		}
+	}
+	const ExerciseList::Node* pOnly = ids.size()==1 ? _list.find(ids[0]) : nullptr;
+	rItem.name = pOnly && pOnly->bFolder ? pOnly->name : rItem.exercises.size()==1 ? first : tr("%1 and %2 other exercises").arg(first).arg(rItem.exercises.size()-1);
+	return Objective::check(rItem);
+}
+
+int Exercises::countDone(const QStringList& keys) const
+{
+	const Attempts attempts = getAttempts();
+	std::map<QString, const ExerciseList::Node*> nodes;
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		nodes.emplace(pNode->getKey(), pNode);
+	}
+	int count = 0;
+	for (const QString& key : keys)
+	{
+		const auto itNode = nodes.find(key);
+		if (itNode!=nodes.end())
+		{
+			count += getProgress(*itNode->second, attempts).grade==ExerciseReport::DONE ? 1 : 0;
+			continue;
+		}
+
+		// Not in the pack anymore: with the goal of each attempt
+		const auto it = attempts.find(key);
+		const bool bDone = _statistics.getMark(key).bDone || (it!=attempts.end() && std::any_of(it->second.begin(), it->second.end(), [](const Statistics::Attempt* pAttempt)
+		{
+			return ExerciseReport::getGrade(pAttempt->goal, pAttempt->played)==ExerciseReport::DONE;
+		}));
+		count += bDone ? 1 : 0;
+	}
+	return count;
 }
 
 Exercises::Attempts Exercises::getRecordedAttempts() const
@@ -2877,7 +3101,7 @@ Exercises::Attempts Exercises::getRecordedAttempts() const
 	Attempts attempts;
 	for (const Statistics::Attempt& attempt : _statistics.getAttempts())
 	{
-		if (attempt.id>_statistics.getMark(attempt.exercise).lastIgnored)
+		if (_statistics.isCounted(attempt))
 		{
 			attempts[attempt.exercise].push_back(&attempt);
 		}
@@ -2998,7 +3222,7 @@ Exercises::Attempts Exercises::getAttempts() const
 	Attempts attempts;
 	for (const Statistics::Attempt& attempt : _statistics.getAttempts())
 	{
-		if (!attempt.isPractice() && attempt.played.passCount>0 && attempt.id>_statistics.getMark(attempt.exercise).lastIgnored)
+		if (!attempt.isPractice() && attempt.played.passCount>0 && _statistics.isCounted(attempt))
 		{
 			attempts[attempt.exercise].push_back(&attempt);
 		}
@@ -3219,17 +3443,26 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 	attempt.played = report.played;
 
 	std::vector<Statistics::Note> notes;
+	std::vector<Statistics::Speed> speeds;
+	std::vector<TechniqueSpeed::Hit> speedHits; // Of one repetition
 	const std::vector<Score::Note>& scoreNotes = take.score.getNotes();
 	const std::vector<ScoreMatcher::Hit>& hits = _player.getHits();
 	const std::vector<ScoreMatcher::Result>& results = _player.getReport().notes;
 	for (size_t i=0; i<results.size(); ++i)
 	{
+		if (i%scoreNotes.size()==0)
+		{
+			TechniqueSpeed::add(speedHits, take.tempo, speeds);
+			speedHits.clear();
+		}
 		const ScoreMatcher::Result& result = results[i];
 		if (result.status==ScoreMatcher::PENDING)
 		{
 			continue;
 		}
 		const Score::Note& scoreNote = scoreNotes[i%scoreNotes.size()];
+		const bool bMissed = result.status==ScoreMatcher::MISSING || result.status==ScoreMatcher::WRONG_PAD || result.status==ScoreMatcher::REMOVED;
+		speedHits.push_back(TechniqueSpeed::Hit{scoreNote.moment*4, TechniqueSpeed::getGroup(Pad::Type(ScoreMatcher::getInstrument(scoreNote.padType))), bMissed});
 		const int bar = ExerciseReport::getBar(take.score, scoreNote.drawnMoment);
 		Statistics::Note note = {int(i/scoreNotes.size())+1, ExerciseReport::getBarNumber(take.score, bar), getBeat(take.score.getDrawnMeasures()[bar], scoreNote.drawnMoment), Pad::DICT_NAMES[ScoreMatcher::getInstrument(scoreNote.padType)],
 				scoreNote.hiHat==Score::HIHAT_ANY ? QString() : ScoreMatcher::getHiHatName(scoreNote.hiHat), ScoreMatcher::getStatusKey(result.status), result.hit>=0, result.difference, 0, QString(), QString()};
@@ -3254,7 +3487,8 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 				pad, hit.hiHat==Score::HIHAT_ANY ? QString() : ScoreMatcher::getHiHatName(hit.hiHat)});
 	}
 
-	const QString& error = _statistics.write(attempt, notes);
+	TechniqueSpeed::add(speedHits, take.tempo, speeds);
+	const QString& error = _statistics.write(attempt, notes, speeds);
 	if (!error.isEmpty())
 	{
 		std::cout << "The result can't be written in the statistics: " << error.toStdString() << std::endl;

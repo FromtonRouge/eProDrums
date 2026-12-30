@@ -309,6 +309,9 @@ void ApplicationTools::addSongTools()
 		"time spent on the exercises, exercises whose goal is reached for the first time, days played, and the patterns of the songs which are better or worse. "
 		"chart: the numbers of its charts, one entry for each day (week, month), month (year) or month or year (all) where something was played: time played, songs, average result and average difficulty of the songs; "
 		"read the result with the difficulty, the same result with harder songs is a progress. weak_patterns_during_the_period: missed notes of the patterns missed the most often, not for a week. "
+		"technique_speeds: for the hi-hat and the ride, the snare, the fills on the toms and the bass drum, the fastest tempo with enough right notes in the songs and the exercises "
+		"(the tempo at which the notes would be sixteenth notes), the faster tempo where too many notes are missed, the same in the time before, and songs a little faster to try; "
+		"it reads at least the last 30 days of the period. objectives: what the user wants to reach and where they are, see edit_objectives. "
 		"Use it to tell the user their progress, or to choose what to work on. The first call can take one minute: the songs of YARG are read.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -327,10 +330,72 @@ void ApplicationTools::addSongTools()
 			const QString kitName = arguments["kit"].toString();
 			useSongs([this, period, ago, kitName, reply]()
 			{
-				QJsonObject result = _pWindow->createWeekReport(period, ago, kitName).toJson();
+				const WeekReport report = _pWindow->createWeekReport(period, ago, kitName);
+				QJsonObject result = report.toJson();
 				result["drum_kits"] = QJsonArray::fromStringList(_pWindow->getWeekKits());
+				result["technique_speeds"] = _pWindow->createSpeedReport(report).toJson();
+				result["objectives"] = getObjectives();
 				reply(result, QString());
 			});
+		});
+
+	add("edit_objectives", "The objectives of the user, shown in the tab Progress: a result to reach in a song of YARG (a full combo, or a percentage of right notes, "
+		"with the hardest difficulty played at the normal speed), or exercises to do (their goal reached, or marked as done). An objective stays reached once it is. "
+		"action \"add_song\" with song_id and full_combo or right_notes_percent, \"add_exercises\" with ids (folders or exercises), \"remove\" with objective_id. "
+		"It is done at once: ask the user first, they are their objectives. The answer has all the objectives, as objectives in get_progress_report.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"action", choice({"add_song", "add_exercises", "remove"}, "What to do")},
+			{"song_id", text("Id in list_songs")},
+			{"full_combo", boolean("For add_song")},
+			{"right_notes_percent", integer(QString("For add_song, without full_combo: from %1 to %2").arg(int(Objective::MIN_PERCENT)).arg(int(Objective::MAX_PERCENT)))},
+			{"ids", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "For add_exercises: ids of list_exercises"}}},
+			{"objective_id", integer("For remove: id in objectives")}
+		}, {"action"}), false, [this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const QString action = arguments["action"].toString();
+			const auto done = [this, reply](const QString& error) {reply(error.isEmpty() ? QJsonObject{{"objectives", getObjectives()}} : QJsonObject(), error);};
+			if (action=="add_song")
+			{
+				const bool bFullCombo = arguments["full_combo"].toBool();
+				if (bFullCombo==arguments.contains("right_notes_percent"))
+				{
+					reply(QJsonObject(), "Give full_combo or right_notes_percent, not both.");
+					return;
+				}
+				const QString songId = arguments["song_id"].toString();
+				const int percent = bFullCombo ? int(Objective::FULL_COMBO) : arguments["right_notes_percent"].toInt(-1);
+				useSongs([this, songId, percent, done]()
+				{
+					const QString& error = _pWindow->addSongObjective(songId, percent);
+					done(error.isEmpty() || _pWindow->_pSongs->getHistory().getData().find(songId) ? error : "This song does not exist: the ids are in list_songs.");
+				});
+			}
+			else if (action=="add_exercises")
+			{
+				std::vector<int> ids;
+				for (const QJsonValue& id : arguments["ids"].toArray())
+				{
+					if (!_pExercises->getList().find(id.toInt(-1)))
+					{
+						reply(QJsonObject(), "An id does not exist: the ids are in list_exercises.");
+						return;
+					}
+					ids.push_back(id.toInt());
+				}
+				Objective::Item item;
+				const QString& error = _pExercises->createObjective(ids, item);
+				done(error.isEmpty() ? _pExercises->addObjective(item) : error);
+			}
+			else if (action=="remove")
+			{
+				const QString& error = _pExercises->removeObjective(arguments["objective_id"].toInteger(-1));
+				done(error.isEmpty() ? error : "This objective does not exist: the ids are in objectives of get_progress_report.");
+			}
+			else
+			{
+				reply(QJsonObject(), "action must be add_song, add_exercises or remove.");
+			}
 		});
 
 	add("suggest_songs", "Songs to try in the folders of YARG, and why. By default: songs that were never played, not too hard, with a pattern that the user misses. "
@@ -410,6 +475,16 @@ void ApplicationTools::useSongs(const std::function<void()>& function)
 			function();
 		}
 	});
+}
+
+QJsonArray ApplicationTools::getObjectives()
+{
+	QJsonArray objectives;
+	for (const Objective::State& state : _pWindow->getObjectiveStates())
+	{
+		objectives.append(state.toJson());
+	}
+	return objectives;
 }
 
 void ApplicationTools::listSongs(const QJsonObject& arguments, const Reply& reply)

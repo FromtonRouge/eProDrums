@@ -28,7 +28,12 @@
 				<section title="Timing" ref="graph-sessions.html#timing" />
 				<section title="Analysis" ref="graph-sessions.html#analysis" />
 				<section title="Songs, patterns and setlists" ref="songs.html" />
-				<section title="Your progress" ref="progress.html" />
+				<section title="Your progress" ref="progress.html">
+					<section title="Your objectives" ref="progress.html#objectives" />
+					<section title="Fastest tempo of each technique" ref="progress.html#speeds" />
+				</section>
+				<section title="Copies of your statistics" ref="exercises.html#backups" />
+				<section title="Add an export to your history" ref="graph-sessions.html#import-history" />
 				<section title="Exercises" ref="exercises.html">
 					<section title="Statistics of one exercise" ref="exercises.html#exercise-statistics" />
 					<section title="Use your own scores" ref="exercises.html#lilypond" />

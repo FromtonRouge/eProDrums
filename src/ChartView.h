@@ -57,6 +57,7 @@ public:
 		std::vector<double>	values;				///< none() where there is nothing
 		QString				endLabel;			///< Beside the last point of a line, or after the name if there are several lines
 		State				endState = NORMAL;
+		int					color = -1;			///< See getColor(): for a series which is not always at the same place. -1: its place
 	};
 
 	struct Chart

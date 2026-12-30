@@ -72,6 +72,7 @@
 <ul>
 <li>Your <b>best attempt</b> gives the color: an exercise which is done stays green. An exercise stopped before the end, or only some of its bars, does not change it.</li>
 <li>You know an exercise already? Right-click on it, or on a folder, <b>Mark as Done</b>: it becomes green without playing it. If you play it later, you see your result and it stays green.</li>
+<li><b>Set as an Objective</b>, in the same menu: all the exercises of the folder, or the ones which are selected, are to do. The tab Progress <a href="progress.html#objectives">counts the ones which are done</a>.</li>
 <li><b>Reset the Result</b>, in the same menu: the exercise, or all the ones of a folder, are not played anymore, and you begin again. Your attempts stay in the file of the <a href="#statistics">statistics</a>, but the <a href="#exercise-statistics">statistics of the exercise</a> begin again too.</li>
 <li>Each folder shows how many of its exercises are done. Leave the mouse on an exercise or on a folder to read its <a href="#exercise-statistics">attempts and its time</a>.</li>
 <li>The goal is in the instructions of the exercise. For your own scores, add a line to the file <code>.ly</code>, for example <code>% instructions: Goal: 90 % at 80 bpm</code>. For four times in a row: <code>90 % at 80 bpm with x 4</code>. Without a goal, it is 90 % at the tempo of the score.</li>
@@ -88,6 +89,16 @@
 <p>To use other pads, click on <b>Pads...</b> in the <b>Exercises</b> tab. To never use them, uncheck <b>Commands from the drum kit</b>: when you see the <b>Exercises</b> tab, the report does not repeat its buttons <b>Play the Exercise</b> and <b>Next</b> anymore.</p>
 <h3><a name="statistics"></a>Your statistics</h3>
 <p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one. You read it in three places: the <a href="#exercise-statistics">statistics of each exercise</a>, the <a href="#report">report</a> at the end of an exercise, and the tab <a href="progress.html">Progress</a> for all your exercises and your songs together.</p>
+<h3><a name="backups"></a>Copies of your statistics</h3>
+<p>This file is months of work: eProDrums copies it by itself. <b>Once a day</b>, when it starts, it writes a copy in the folder <code>backups</code> next to the file, if something was played since the last copy. It keeps the 10 most recent copies, then the oldest one of each month, for 12 months. A copy is also made before the file is changed by a new version of eProDrums, before a copy is restored and before an <a href="graph-sessions.html#import-history">export is added</a>.</p>
+<p align="center"><img src="images/screen-backups.png" alt="Window Backups and Import: the list of the copies of the statistics with their dates and their sizes, the buttons Copy Now, Restore and Open the Folder, and Add an Export for what was played on another computer" /></p>
+<p>Menu File, then <b>Backups and Import...</b>:</p>
+<ul>
+<li><b>Copy Now</b> writes a copy at once. Nothing is written if nothing has changed since the last one.</li>
+<li><b>Restore...</b>: the selected copy takes the place of your statistics. What you have played after it is not in your results anymore, but nothing is lost: the statistics of today are copied first, and can be restored in the same way. If eProDrums could not read them, for example after a newer version, their file is kept in the same folder, with <code>unreadable</code> in its name.</li>
+<li><b>Open the Folder</b> shows the copies, to put them somewhere else: each one is a complete file <code>statistics.db</code>.</li>
+</ul>
+<p>If the file can't be read when eProDrums starts, it is renamed, never deleted, and the most recent copy which can be read takes its place: the Logs window tells it. Your <a href="progress.html#objectives">objectives</a> are in the same file, and in its copies.</p>
 <h3><a name="exercise-statistics"></a>Statistics of one exercise</h3>
 <p>How long have you worked on an exercise, and does it still get better? eProDrums answers in two places.</p>
 <h4>In the list</h4>
@@ -279,6 +290,10 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <li>"Analyze what I have just played, and apply what is safe." It gets the same suggestions as the tab <a href="graph-sessions.html#analysis">Analysis</a>, and applies them after your agreement.</li>
 <li>"Export what I have played this evening." It writes one file with the sessions, the results and the settings, as <a href="graph-sessions.html#export">Export Everything</a>.</li>
 <li>"Open the export of yesterday and tell me what to work on." It <a href="graph-sessions.html#open-export">opens it</a> in a second eProDrums and studies it there, without changing your settings.</li>
+<li>"Add what I have played at my parents' home to my history." It tells what the export has that is new, then <a href="graph-sessions.html#import-history">adds it</a> after your agreement.</li>
+<li>"Make a copy of my statistics", or "Restore the one of last Sunday." See the <a href="#backups">copies of your statistics</a>.</li>
+<li>"How fast can I play on the bass drum, and which songs would push me?" It reads the <a href="progress.html#speeds">fastest tempo of each technique</a>.</li>
+<li>"Make a full combo of this song my objective", or "Where am I with my objectives?" See <a href="progress.html#objectives">Your objectives</a>.</li>
 <li>"Make a metronome exercise at 95, with one silent measure out of four."</li>
 <li>"Copy my slot, and set the copy for brushes."</li>
 <li>"My new cymbal sends the note 57: add it to my drum kit."</li>
@@ -321,9 +336,9 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <table border="1" cellspacing="0" cellpadding="4">
 <tr><th>What</th><th>When</th></tr>
 <tr><td>Read the settings, the sessions, the results and this help. Take a picture of the window of eProDrums</td><td>At once</td></tr>
-<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, add an exercise or a folder, move or rename them, mark them as done, make or change a setlist, write a <b>new</b> file</td><td>At once</td></tr>
+<tr><td>Start or stop the drum kit, the metronome or an exercise, open a session, select, add or copy a slot, change the display or the metronome, add an exercise or a folder, move or rename them, mark them as done, make or change a setlist, set or remove an objective, copy the statistics, write a <b>new</b> file</td><td>At once</td></tr>
 <tr><td>Change the settings of a slot, the buffer, the shortcuts or the connection with YARG. Rename, move or remove a slot, undo or redo</td><td>When you click on <b>Apply</b></td></tr>
-<tr><td>Change the drum kit or its triggers, open another configuration, save the current one. Remove an exercise or a folder, reset its results, replace your description, save the exercise pack in its file, open another pack if the current one is not saved. Delete a setlist or send it to YARG, make a song for YARG</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, changes are lost, or YARG gets a new file</td></tr>
+<tr><td>Change the drum kit or its triggers, open another configuration, save the current one. Remove an exercise or a folder, reset its results, replace your description, save the exercise pack in its file, open another pack if the current one is not saved. Delete a setlist or send it to YARG, make a song for YARG. Restore a copy of the statistics, add an export to your history</td><td><b>Always</b> when you click on <b>Apply</b>: a file is replaced, changes are lost, or YARG gets a new file</td></tr>
 </table>
 <ul>
 <li>You see each change <b>at the top of the main window</b>, with its reason. Click on <b>Apply</b> or <b>Do Not Change</b>. If there are several changes, they wait one after the other.</li>

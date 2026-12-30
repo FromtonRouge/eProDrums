@@ -118,6 +118,8 @@ set(EPRODRUMS_HEADERS
     GroupData.h
     HiHatDiagram.h
     HiHatPedalCurve.h
+    HistoryDlg.h
+    HistoryImport.h
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
@@ -136,6 +138,8 @@ set(EPRODRUMS_HEADERS
     MetronomeSoundsDlg.h
     MetronomeWidget.h
     DrumSamples.h
+    Objective.h
+    ObjectiveDlg.h
     OpusFile.h
     PatternsWidget.h
     PatternTraining.h
@@ -163,6 +167,7 @@ set(EPRODRUMS_HEADERS
     SongTempo.h
     SongWidget.h
     TapTempo.h
+    TechniqueSpeed.h
     SvgText.h
     TimingStats.h
     TimingWidget.h
@@ -288,6 +293,7 @@ set(EPRODRUMS_SOURCES
     AnalysisWidget.cpp
     MainWindowAnalysis.cpp
     PadHistory.cpp
+    MainWindowHistory.cpp
     MainWindowWeek.cpp
     WeekReport.cpp
     WeekWidget.cpp
@@ -299,6 +305,8 @@ set(EPRODRUMS_SOURCES
     GraphSubWindow.cpp
     HiHatDiagram.cpp
     HiHatPedalCurve.cpp
+    HistoryDlg.cpp
+    HistoryImport.cpp
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp
@@ -346,6 +354,8 @@ set(EPRODRUMS_SOURCES
     SlotOverlay.cpp
     SlotTemplate.cpp
     DrumSamples.cpp
+    Objective.cpp
+    ObjectiveDlg.cpp
     OpusFile.cpp
     PatternsWidget.cpp
     PatternTraining.cpp
@@ -373,6 +383,7 @@ set(EPRODRUMS_SOURCES
     SongTempo.cpp
     SongWidget.cpp
     Theme.cpp
+    TechniqueSpeed.cpp
     TimeBar.cpp
     ToggleSwitch.cpp
     TimeSlider.cpp

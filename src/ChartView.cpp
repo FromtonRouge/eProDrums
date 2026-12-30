@@ -83,10 +83,10 @@ ChartView::ChartView(QWidget* pParent):QWidget(pParent)
 
 QColor ChartView::getColor(int series, bool bDark)
 {
-	// Blue, orange, aqua: told apart by the color-blind too, in this order
-	static const char* const LIGHT[] = {"#257de0", "#f47230", "#00b894"};
-	static const char* const DARK[] = {"#338ced", "#e76624", "#00a888"};
-	const int index = std::max(0, series)%3;
+	// Blue, orange, aqua, yellow: told apart by the color-blind too in lines and in columns, in this order
+	static const char* const LIGHT[] = {"#257de0", "#f47230", "#00b894", "#f2a600"};
+	static const char* const DARK[] = {"#338ced", "#e76624", "#00a888", "#d28e05"};
+	const int index = std::max(0, series)%4;
 	return QColor(bDark ? DARK[index] : LIGHT[index]);
 }
 
@@ -354,7 +354,7 @@ void ChartView::paintEvent(QPaintEvent*)
 	{
 		const QRect& rect = legend[i].rect;
 		painter.setPen(Qt::NoPen);
-		painter.setBrush(getColor(int(i), bDark));
+		painter.setBrush(getColor(i<_chart.series.size() && _chart.series[i].color>=0 ? _chart.series[i].color : int(i), bDark));
 		if (_chart.kind==COLUMNS)
 		{
 			painter.drawRect(QRectF(rect.left(), rect.center().y()-MARK_SIZE/2., MARK_SIZE, MARK_SIZE));
@@ -453,7 +453,7 @@ void ChartView::paintEvent(QPaintEvent*)
 				bFirst = false;
 				const QRectF rect(getX(i)-columnWidth/2, top, columnWidth, bottom-top);
 				painter.setPen(Qt::NoPen);
-				painter.setBrush(getColor(int(s), bDark));
+				painter.setBrush(getColor(_chart.series[s].color>=0 ? _chart.series[s].color : int(s), bDark));
 				if (int(s)==last && rect.height()>radius)
 				{
 					QPainterPath path;
@@ -488,7 +488,7 @@ void ChartView::paintEvent(QPaintEvent*)
 	for (size_t s=0; s<_chart.series.size(); ++s)
 	{
 		const Series& series = _chart.series[s];
-		const QColor color = getColor(int(s), bDark);
+		const QColor color = getColor(series.color>=0 ? series.color : int(s), bDark);
 		std::vector<QPointF> points;
 		for (int i=0; i<count && size_t(i)<series.values.size(); ++i)
 		{

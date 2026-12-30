@@ -33,18 +33,26 @@ class QPushButton;
 
 /**
  * Right notes of each pad: one row for each pad, with its name. A chart with columns has no room for the names of ten pads.
+ * Also used for other things with a name and a bar: the objectives, the speed of each technique.
  */
 class PadBarsView : public QWidget
 {
 	Q_OBJECT
 
+signals:
+	/// Right click on a row
+	void signalMenuRequested(int row, const QPoint& globalPosition);
+
 public:
 	struct Row
 	{
 		QString	name;
-		int		percent;	///< Of right notes
-		QString	detail;		///< After the percent, for example "14 ms late". Can be empty
+		int		percent;		///< Of right notes: length of the bar
+		QString	detail;			///< After the percent, for example "14 ms late". Can be empty
 		QString	tip;
+		QString	value;			///< Written in place of the percent, for example "150 bpm". Empty for the percent
+		int		target = -1;	///< A mark on the bar, from 0 to 100. -1 without it
+		bool	bDone = false;	///< The bar is green: say it in the detail too
 	};
 
 	explicit PadBarsView(QWidget* pParent=nullptr);
@@ -64,9 +72,11 @@ public:
 protected:
 	bool event(QEvent* pEvent) override;
 	void paintEvent(QPaintEvent* pEvent) override;
+	void contextMenuEvent(QContextMenuEvent* pEvent) override;
 
 private:
 	int getRowHeight() const;
+	QString getValue(const Row& row) const;
 	int getNameWidth() const;
 
 private:

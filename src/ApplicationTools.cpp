@@ -22,6 +22,7 @@
 #include "EProPlot.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
+#include "ExportVisit.h"
 #include "HitText.h"
 #include "MainWindow.h"
 #include "Metronome.h"
@@ -3240,6 +3241,104 @@ void ApplicationTools::addPlayTools()
 			result["exercise"] = pNode->name;
 			result["exercise_id"] = pNode->id;
 			reply(result, QString());
+		});
+
+	add("statistics_backup", "The copies of the statistics of the exercises (every attempt, and the objectives): eProDrums makes one each day when it starts, if something was played since the last one. "
+		"action \"list\" (by default): the copies, the most recent first, and their folder. \"copy\": makes one now, nothing is written if the last copy is the same file. "
+		"\"restore\": a copy takes the place of the statistics, after the user has clicked on Apply; the current statistics are copied first, so it can be undone with another restore. "
+		"copy and restore are refused in the eProDrums which shows an export: its statistics are a temporary copy.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"list", "copy", "restore"}}}},
+			{"name", text("For restore: name of the copy, as in the list")},
+			{"reason", reason()}
+		}), false, [this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const Statistics& statistics = _pExercises->getStatistics();
+			const auto list = [&statistics]()
+			{
+				QJsonArray copies;
+				for (const Statistics::Backup& copy : statistics.getBackups())
+				{
+					copies.append(QJsonObject{{"name", QFileInfo(copy.path).fileName()}, {"date", copy.date.toString(Qt::ISODate)}, {"size", copy.size}});
+				}
+				return QJsonObject{{"folder", QDir::toNativeSeparators(statistics.getBackupDirectory())}, {"copies", copies}};
+			};
+			const QString action = arguments["action"].toString("list");
+			if (action=="list")
+			{
+				reply(list(), QString());
+			}
+			else if (ExportVisit::isActive() && (action=="copy" || action=="restore"))
+			{
+				reply(QJsonObject(), "This eProDrums shows an export: its statistics are a temporary copy. Do it in the usual eProDrums.");
+			}
+			else if (action=="copy")
+			{
+				QString path;
+				const QString& error = _pExercises->backupStatistics(&path);
+				QJsonObject result = list();
+				result["copied"] = path.isEmpty() ? QJsonValue(false) : QJsonValue(QFileInfo(path).fileName());
+				reply(error.isEmpty() ? result : QJsonObject(), error);
+			}
+			else if (action=="restore")
+			{
+				const QString name = arguments["name"].toString();
+				const std::vector<Statistics::Backup>& copies = statistics.getBackups();
+				const auto it = std::find_if(copies.begin(), copies.end(), [&name](const Statistics::Backup& copy) {return QFileInfo(copy.path).fileName()==name;});
+				if (it==copies.end())
+				{
+					reply(QJsonObject(), "This copy does not exist: the names are given by the action \"list\".");
+					return;
+				}
+				const QString path = it->path;
+				const QString text = tr("Restore the statistics of the exercises of <b>%1</b>: what was played after is not in the results anymore. The current statistics are copied first.")
+					.arg(QLocale().toString(it->date, QLocale::LongFormat).toHtmlEscaped());
+				reply(_pExercises->ask(tr("The assistant wants to restore a copy of your statistics"), getReason(arguments)+"<p>"+text+"</p>", true,
+					[this, path]() {return _pExercises->restoreStatistics(path);}), QString());
+			}
+			else
+			{
+				reply(QJsonObject(), "action must be list, copy or restore.");
+			}
+		});
+
+	add("import_history", "Adds to the history of this computer what was played on another one: the attempts of the exercises and the songs played in YARG of a file written there by export_everything "
+		"or by File, Export Everything. The statistics, the progress and the reports of the songs then have both. What is already here is skipped: the same file can be given twice. "
+		"The settings, the drum kit and the sessions of the export are not used (see open_export to look at them). With preview, nothing is changed: the answer tells what would be added. "
+		"Otherwise it is done after the user has clicked on Apply, and the statistics are copied first (see statistics_backup). "
+		"Only the preview works in the eProDrums which shows an export: its history is a temporary copy.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"path", text("Complete path of the file .zip")},
+			{"preview", boolean("true: only tells what would be added")},
+			{"reason", reason()}
+		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const QString path = arguments["path"].toString();
+			if (!ExerciseList::isLocalPath(path) || !QFileInfo(path).isFile())
+			{
+				reply(QJsonObject(), "A complete path of a file of this computer is expected.");
+				return;
+			}
+			HistoryImport::Result found;
+			const QString& error = _pWindow->importHistory(path, found, false);
+			if (!error.isEmpty() || found.isEmpty() || arguments["preview"].toBool())
+			{
+				reply(error.isEmpty() ? found.toJson() : QJsonObject(), error);
+				return;
+			}
+			if (ExportVisit::isActive())
+			{
+				reply(QJsonObject(), "This eProDrums shows an export: its history is a temporary copy, nothing would be kept. Do it in the usual eProDrums, or use preview.");
+				return;
+			}
+			const QString text = tr("Add to your history what was played on another computer, from <b>%1</b>:").arg(found.name.toHtmlEscaped());
+			reply(_pExercises->ask(tr("The assistant wants to add an export to your history"), getReason(arguments)+"<p>"+text+"</p>"+toRichText(found.getLines()), true, [this, path]()
+			{
+				HistoryImport::Result done;
+				return _pWindow->importHistory(path, done, true);
+			}), QString());
 		});
 
 	add("stop_exercise", "Stops the exercise which is being played.", Exercises::createSchema(QJsonObject()), false,

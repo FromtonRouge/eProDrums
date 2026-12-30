@@ -29,6 +29,7 @@
 #include "SettingsProposal.h"
 #include "SongPassage.h"
 #include "Statistics.h"
+#include "Objective.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
@@ -68,6 +69,9 @@ signals:
 
 	/// An attempt is written in the statistics
 	void signalAttemptRecorded();
+
+	/// One was added or removed, see Objective
+	void signalObjectivesChanged();
 
 public:
 	/// What the exercises need from the application
@@ -249,6 +253,31 @@ public:
 
 	/// All the attempts of the user
 	const Statistics& getStatistics() const {return _statistics;}
+
+	/// Copy of the statistics, see Statistics::backup(). @param pPath Receives the path of the copy, empty if the last copy is the same file
+	QString backupStatistics(QString* pPath=nullptr);
+
+	/// What the user wants to reach, the oldest one first
+	std::vector<Objective::Item> getObjectives() const;
+
+	/// @param[in,out] rItem Receives its id and its date. @return Error message for the user
+	QString addObjective(Objective::Item& rItem);
+	QString removeObjective(qint64 id);
+
+	/// The first time that it is reached
+	void setObjectiveReached(qint64 id, const QDate& day);
+
+	/// The exercises of these folders and these exercises to do, without the ones that the drum kit can't play. @return Error message
+	QString createObjective(const std::vector<int>& ids, Objective::Item& rItem) const;
+
+	/// @param keys See ExerciseList::Node::getKey(). @return How many of them have reached their goal or are marked as done
+	int countDone(const QStringList& keys) const;
+
+	/// A copy takes the place of the statistics: the results of the list are read again. @return Error message
+	QString restoreStatistics(const QString& backupPath);
+
+	/// The attempts of another computer are added, see Statistics::import()
+	QString importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite=true);
 
 	/// Best attempt of an exercise
 	struct Progress
@@ -451,6 +480,8 @@ private:
 	Attempts getRecordedAttempts() const;
 	ExerciseStats getStats(const ExerciseList::Node& node, const Attempts& recorded) const;
 	void updateStatistics();	///< The window of the statistics, if it is visible
+	void onStatisticsReplaced();	///< After a restore or an import
+	void computeSpeeds();		///< Of the attempts written before the speeds were kept
 	void updatePracticeButton();	///< Of this window: not while an exercise is played, or while the tempo ladder waits
 
 	/// @param folders From the first level, they are created if they do not exist

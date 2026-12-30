@@ -67,6 +67,9 @@ signals:
 	void signalExpanded(int id, bool bExpanded);
 	void signalMarkDone(const std::vector<int>& ids, bool bDone);
 	void signalReset(const std::vector<int>& ids);
+
+	/// These exercises, or the ones of these folders, are an objective of the user
+	void signalObjective(const std::vector<int>& ids);
 	void signalUndo();
 	void signalRedo();
 	void signalNext();

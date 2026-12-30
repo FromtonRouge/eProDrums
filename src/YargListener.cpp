@@ -242,6 +242,19 @@ YargListener::SongFile YargListener::readSongFile(const QString& directory)
 	return result;
 }
 
+QStringList YargListener::getSavedDirectories() const
+{
+	QStringList directories = {defaultDirectory, _directory};
+	if (!_importDirectory.isEmpty())
+	{
+		for (const QFileInfo& folder : QDir(_importDirectory).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot, QDir::Name))
+		{
+			directories << folder.filePath();
+		}
+	}
+	return directories;
+}
+
 bool YargListener::setDirectory(const QString& directory)
 {
 	const bool bChanged = directory!=_directory;

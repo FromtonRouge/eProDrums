@@ -745,6 +745,8 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 			addAction(QIcon(ExerciseReportView::createIcon(ExerciseReport::DONE, 16, devicePixelRatioF())), tr("Mark as Done"), "actionMarkDone", selection.bNotDone, [this, ids]() {emit signalMarkDone(ids, true);});
 		}
 		addAction(QIcon(), selection.count>1 ? tr("Reset the Results...") : tr("Reset the Result"), "actionResetResult", selection.bResult, [this, ids]() {emit signalReset(ids);});
+		addAction(QIcon(), selection.count>1 ? tr("Set These %1 Exercises as an Objective").arg(selection.count) : tr("Set as an Objective"), "actionSetObjective", selection.count>0,
+			[this, ids]() {emit signalObjective(ids);});
 		menu.addSeparator();
 		QMenu* pExport = menu.addMenu(Icons::get(Icons::SAVE_AS), selection.count>1 ? tr("Export the %1 Scores").arg(selection.count) : tr("Export the Score"));
 		pExport->setObjectName("menuExportScores");

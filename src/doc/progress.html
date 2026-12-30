@@ -9,7 +9,8 @@
 <body>
 <h1>Your progress</h1>
 <p>The tab <b>Progress</b>, behind the tab Analysis, tells what you have done in a period, and compares it with the same time before. It reads the <a href="songs.html">songs played in YARG</a>, also without eProDrums, and your <a href="exercises.html#statistics">exercises</a>. For one exercise alone, see the <a href="exercises.html#exercise-statistics">statistics of the exercise</a>: its attempts, its tempo and its right notes since the first day.</p>
-<p align="center"><img src="images/screen-progress.png" alt="Tab Progress for a week: songs played, time of exercises, days played, records beaten, the minutes played each day, the average result and the difficulty of the songs, then the lists of the records, of the exercises and of the patterns" /></p>
+<p>It also follows <a href="#objectives">your objectives</a>, and tells <a href="#speeds">how fast you play</a> with each technique.</p>
+<p align="center"><img src="images/screen-progress.png" alt="Tab Progress for a week: songs played, time of exercises, days played, records beaten, three objectives with their bars, the minutes played each day, the average result and the difficulty of the songs, then the lists of the records, of the exercises and of the patterns" /></p>
 <h3><a name="period"></a>The period</h3>
 <ul>
 <li><b>Week</b>: the last seven days, today included.</li>
@@ -28,14 +29,35 @@
 <li><b>Exercises: goal reached for the first time</b>.</li>
 <li><b>Patterns which are better</b> and <b>worse</b>: among the <a href="songs.html#patterns">patterns that you miss the most often</a>, the ones where your missed notes have changed in the songs of the period. Harder songs have more missed notes everywhere: a pattern is listed only if it has changed more than the rest of these songs.</li>
 </ul>
+<h3><a name="objectives"></a>Your objectives</h3>
+<p>An objective is something that you want to reach: it stays at the top of the tab, whatever the period, with a bar which shows where you are.</p>
+<ul>
+<li><b>A song of YARG</b>: in the <a href="songs.html#list">list of the songs</a>, right-click on a song, then <b>Set as an Objective...</b>. Choose <b>a full combo</b>, or a percentage of <b>right notes</b>: eProDrums proposes one percent more than your best result. The bar is your best result with the hardest difficulty that you have played, at the normal speed: a song played more slowly does not count. The mark on the bar is the objective.</li>
+<li><b>Exercises</b>: in the list of the <a href="exercises.html">exercises</a>, right-click on a folder, or select some exercises, then <b>Set as an Objective</b>. The bar counts the exercises which are done: their goal is reached, or they are marked as done. The exercises that your drum kit can't play, for example with the pedal of the hi-hat if you have none, are not counted. The same score in two folders is one exercise.</li>
+</ul>
+<p align="center"><img src="images/screen-objective.png" alt="Window Objective of a song: a full combo, or a percentage of right notes, with the best result until now" /></p>
+<p>When an objective is reached, its bar becomes green and its line gives the day. It <b>stays reached</b>: a harder difficulty played later, or a result which is reset, does not remove it. To remove an objective, right-click on its line, then <b>Remove This Objective</b>. You can have 20 objectives. They are kept with your <a href="exercises.html#statistics">statistics</a>, on this computer only.</p>
+<p>The name "goal" is kept for the <a href="exercises.html#colors">goal of an exercise</a>, which is written in its score: an objective is yours.</p>
+<h3><a name="speeds"></a>Fastest tempo of each technique</h3>
+<p>How fast can you play? Under the charts, eProDrums gives one tempo for each technique, from all the notes of your songs and of your exercises:</p>
+<p align="center"><img src="images/screen-progress-speeds.png" alt="Fastest tempo of each technique: four bars for the hi-hat and the ride, the snare, the fills on the toms and the bass drum, their curves over a year, and songs a little faster to try" /></p>
+<ul>
+<li><b>Hi-hat and ride</b>, <b>Snare</b>, <b>Fills on the toms</b>, <b>Bass drum</b>: the notes which follow each other on these pads. The cymbals, the snare with the toms, and the bass drum are read apart: they are played by different limbs. A snare hit just before or after a tom is part of the fill.</li>
+<li>The <b>tempo</b> is the one at which these notes would be <b>sixteenth notes</b>. Eighth notes at 200, sixteenth notes at 100 and sextuplets at 67 are the same speed for your hands: 100 bpm. The speeds are grouped by 10 bpm.</li>
+<li>The <b>bar</b> stops at the fastest speed where 90 % of your notes or more are right, with 40 notes or more at this speed. The <b>mark</b> further on the bar is the first faster speed where you miss more: "74 % at 170". A speed with too few notes says nothing, it is skipped.</li>
+<li><b>150 before</b>: the same tempo in the same time before the period, when it was different.</li>
+<li><b>Songs a little faster, to try</b>: the songs of your folders of YARG whose fastest notes of this technique are up to 30 bpm above your tempo, the nearest first, five at most.</li>
+</ul>
+<p>A week has few notes of each speed: eProDrums always reads 30 days or more, up to the last day of the period. With <b>Year</b> and <b>All</b>, a chart draws the tempo of each technique over the time: each point reads the 60 days before its end. A technique is drawn when it is known in two points or more.</p>
+<p>The exercises played before this feature are read too, from their notes. The notes of a song are known for the songs with a <a href="graph-sessions.html#song-report">report</a>: a replay and the notes of the song.</p>
 <h3><a name="charts"></a>The charts</h3>
-<p align="center"><img src="images/screen-progress-year.png" alt="Tab Progress for a year: the hours played each month, songs and exercises, the average result and the difficulty of the songs which both rise, and the missed notes of three weak patterns" /></p>
+<p align="center"><img src="images/screen-progress-year.png" alt="Tab Progress for a year: three objectives with their bars, the hours played each month, songs and exercises, the average result and the difficulty of the songs which both rise, and the missed notes of three weak patterns" /></p>
 <ul>
 <li><b>Time played</b>: one column for each day of a week or a month, in minutes, and for each month of a year, in hours. The songs of YARG are under the exercises. The time of a song is its length: only the songs played to their end are known. For a week, the seven days before are at the left of the line, to compare. With <b>All</b>, there is one column for each month, and for each year after two years.</li>
 <li><b>Average result</b> and <b>Difficulty</b>: the average result of the songs played in each day or each month, and the average difficulty of their drums, from 0 to 6. Read them together: the same result with harder songs is a progress, and a result which goes down when you try harder songs is normal.</li>
 <li><b>Missed notes of your weak patterns</b>: the three <a href="songs.html#patterns">patterns that you miss the most often</a>, and how often you have missed their notes during the period. It is not drawn for a week: there are too few notes in one day. For a month, each point is five days.</li>
 </ul>
 <p>Leave the mouse on a column or a point to read its numbers. A chart is not drawn when it has nothing to say: no song in the period, or only one day with a song.</p>
-<p>The tab is computed when it is displayed, and again after each song and each exercise. An <a href="exercises.html#assistant">assistant</a> reads the same report, with the numbers of the charts: ask it "What did I do this week?" or "Have I made progress this year?".</p>
+<p>The tab is computed when it is displayed, and again after each song and each exercise. An <a href="exercises.html#assistant">assistant</a> reads the same report, with the numbers of the charts: ask it "What did I do this week?" or "Have I made progress this year?". It also reads your objectives and the tempo of each technique, and it can set an objective for you: "Make a full combo of this song my objective".</p>
 </body>
 </html>

@@ -67,6 +67,9 @@ signals:
 	/// An exercise is displayed
 	void signalPractice();
 
+	/// The user wants to choose what to reach in this song, see Objective
+	void signalObjectiveRequested(const QString& songId);
+
 	/// The score of a whole song which was never played is needed, see createReport()
 	void signalScore(const QString& songId);
 

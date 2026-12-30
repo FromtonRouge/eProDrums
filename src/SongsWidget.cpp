@@ -490,6 +490,12 @@ QWidget* SongsWidget::createSongsPage()
 		{
 			QMenu menu;
 			fillSetlistMenu(&menu, getSelectedIds());
+			if (getSelectedIds().size()==1)
+			{
+				const QString songId = getSelectedIds()[0];
+				menu.addSeparator();
+				menu.addAction(tr("Set as an Objective..."), this, [this, songId]() {emit _pSongs->signalObjectiveRequested(songId);})->setObjectName("actionSongObjective");
+			}
 			menu.exec(_pTree->viewport()->mapToGlobal(position));
 		}
 	});
