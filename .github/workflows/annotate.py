@@ -45,6 +45,8 @@ for index in aborted[:1] + aborted[-1:]:
     name = re.search(r"Test +#\d+: (\w+)", lines[index])
     annotate("Output of " + (name.group(1) if name else "a test"), "\n".join(output) or "Nothing was written")
 annotate("End of the log", "\n".join(line[:300] for line in lines[-60:]))
+if len(sys.argv)>3 and os.path.exists(sys.argv[3]):
+    annotate("Backtrace of a stopped test", "\n".join(line[:300] for line in read(sys.argv[3])[-80:]))
 
 # Library that vcpkg could not build
 if any("BUILD_FAILED" in line for line in lines):

@@ -869,6 +869,19 @@ TEST(patterns, "techniques of a song: shuffle, off-beat kick, fills with the kic
 	CHECK_EQUAL(techniques.get(SongTechniques::TWO_PAD_ROLLS), 0);
 	CHECK(techniques.getTexts().contains("blast beats: 4 beats") && techniques.getTexts().contains("fills with the kick: 1") && techniques.getTexts().contains("shuffle: 8 beats"));
 
+	// The snare and the bass drum together 5 times in a second, as the eighth notes of a build-up at 150 bpm, are not a blast beat. A little more than 6 times are one
+	for (int gap : {192, 150})
+	{
+		std::vector<std::pair<int, int>> buildUp;
+		for (int i=0; i<16; ++i)
+		{
+			buildUp.push_back({gap*i, SongChart::KICK});
+			buildUp.push_back({gap*i, SongChart::RED});
+		}
+		const QTemporaryDir buildUpDir;
+		CHECK_EQUAL(SongTechniques::compute(createChart(buildUpDir, buildUp)).has(SongTechniques::BLAST_BEATS), gap==150);
+	}
+
 	// The names of the database and of the assistants
 	for (int i=0; i<SongTechniques::COUNT; ++i)
 	{

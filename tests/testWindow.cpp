@@ -5057,6 +5057,7 @@ TEST(yargexercise, "window, manager and assistant")
 		// Other exercises are chosen in a tree, with the icons of the list
 		Test::isDialogExpected() = true;
 		bool bChosen = false;
+		int foundCount = 0;
 		onNextWindow([&](QWidget* pChooser)
 		{
 			QTreeWidget* pTree = pChooser->findChild<QTreeWidget*>("treeYargChoose");
@@ -5109,19 +5110,40 @@ TEST(yargexercise, "window, manager and assistant")
 			CHECK(!pChosen->isHidden() && !pChosen->parent()->isHidden() && pChosen->parent()->isExpanded());
 			CHECK(countShown(true)>=1 && countShown(true)<exerciseCount);
 			CHECK(countShown(false)<folderCount);
+			CHECK(pChosen->isSelected());
 			pSearch->setText("no exercise has this name");
 			CHECK_EQUAL(countShown(true)+countShown(false), 0);
+			CHECK(pTree->selectedItems().isEmpty()); // Qt leaves out the hidden items: what the search hides is not added by OK
 			pSearch->clear();
 			CHECK_EQUAL(countShown(true), exerciseCount);
 			CHECK_EQUAL(countShown(false), folderCount);
 			CHECK(std::none_of(closed.begin(), closed.end(), [](const QTreeWidgetItem* pItem) {return pItem->isExpanded();}));
+
+			// Enter in the field does not close the window
+			QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+			QApplication::sendEvent(pSearch, &enter);
+			CHECK(pChooser->isVisible());
+
+			// A folder chosen during a search only adds what is found in it
+			QTreeWidgetItem* pFolder = const_cast<QTreeWidgetItem*>(pChosen->parent());
+			CHECK(pFolder->data(0, Qt::UserRole).toInt()>=0);
+			pSearch->setText(pChosen->text(0));
+			int inFolder = 0;
+			for (QTreeWidgetItemIterator it(pFolder); *it && (*it==pFolder || (*it)->parent()==pFolder); ++it)
+			{
+				const int id = (*it)->data(0, Qt::UserRole).toInt();
+				inFolder += *it!=pFolder;
+				foundCount += *it!=pFolder && !(*it)->isHidden() && id!=nodes[0]->id && id!=nodes[1]->id;
+			}
+			CHECK(foundCount>=1 && foundCount<inFolder);
+			pFolder->setSelected(true);
 			pChooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
 		});
 		dialog.findChild<QPushButton*>("buttonYargChoose")->click();
 		Test::isDialogExpected() = false;
 		CHECK(bChosen);
 		waitFor([&dialog]() {return !dialog.isBusy();});
-		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 3);
+		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 2+foundCount);
 
 		// More exercises than an exercise for YARG can hold: the other ones are left out, and the window says it
 		std::vector<int> many;

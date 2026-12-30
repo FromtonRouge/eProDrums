@@ -80,8 +80,7 @@ DockIcons::DockIcons(QMainWindow* pWindow, const Docks& docks):
 	for (const auto& dock : docks)
 	{
 		_icons[dock.first] = Icons::get(dock.second);
-		_docks.push_back(dock.first);
-		dock.first->setWindowIcon(_icons[dock.first]); // Of the window of a floating panel
+		_docks.push_back(dock.first); // No window icon: a style would draw it in the title of a floating panel, before this one
 		connect(dock.first, &QDockWidget::visibilityChanged, &_timer, qOverload<>(&QTimer::start));
 		connect(dock.first, &QDockWidget::topLevelChanged, &_timer, qOverload<>(&QTimer::start));
 		connect(dock.first, &QDockWidget::dockLocationChanged, &_timer, qOverload<>(&QTimer::start));

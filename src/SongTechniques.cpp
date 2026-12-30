@@ -45,7 +45,7 @@ namespace
 	const int MIN_FILL_HITS = 3;			// In a beat
 	const int LONG_PART = 8;				// Beats: it is a groove, not a fill any more
 	const int MIN_FILL_KICKS = 2;			// Between the hands: one is only an accent
-	const double BLAST_GAP = 0.22;			// s, the snare on the eighth notes from 136 bpm
+	const double BLAST_GAP = 0.16;			// s, the snare on the sixteenth notes from 94 bpm: slower, it is a build-up of a pop song
 	const int MIN_BLAST_HITS = 8;
 	const int READING_BARS = 4;				// The eyes know what was in the last bars
 
@@ -641,7 +641,7 @@ QString SongTechniques::getToolTip(int technique)
 		case FAST_CYMBALS: return tr("Long parts with fast notes on the hi-hat or on the ride, with one hand");
 		case DYNAMICS: return tr("Only the songs which have them: a few authors write them. The tracks for the Elite Drums always have them");
 		case SOLOS: return tr("Only the ones marked by the author of the song");
-		case BLAST_BEATS: return tr("The fast beats of metal: the snare at least 8 times in a row, about 5 times in a second or more, with a bass drum for each hit. "
+		case BLAST_BEATS: return tr("The fast beats of metal: the snare at least 8 times in a row, about 6 times in a second or more, with a bass drum for each hit. "
 			"They are not marked in the songs: eProDrums finds them with the notes, with the two pedals if the song has an Expert+ mode");
 		case HI_HAT_OPENINGS: return tr("Probable ones: when the drummer on the screen opens the hi-hat. Not known in all the songs.\nWith a track for the Elite Drums: the real ones");
 		case DISCO: return tr("The hi-hat in sixteenth notes with the two hands: only the parts marked as disco by the author of the song");

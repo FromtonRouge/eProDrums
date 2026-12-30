@@ -104,7 +104,19 @@ jobs:
           if ! kill -0 $PID; then echo "eProDrums stopped by itself" | tee -a "$RUNNER_TEMP/step.log"; cat "$RUNNER_TEMP/step.log"; exit 1; fi
           kill $PID
 
+      # Where a test of the main window stops on macOS: it writes nothing
+      - name: Backtrace of a stopped test (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          (lldb --batch -o run -k "bt 45" -k "quit" -- build/release/tests/eProDrumsTests window 2>&1 | tail -70 > "$RUNNER_TEMP/backtrace.log") || true
+          sleep 5
+          for REPORT in $(ls -t ~/Library/Logs/DiagnosticReports/eProDrumsTests* 2>/dev/null | head -1); do
+            echo "--- $REPORT" >> "$RUNNER_TEMP/backtrace.log"
+            grep -o -E '"(asi|exception|termination|vmRegionInfo)"[^}]{0,300}' "$REPORT" | head -8 >> "$RUNNER_TEMP/backtrace.log" || true
+          done
+          cat "$RUNNER_TEMP/backtrace.log"
+
       # The errors are displayed on the page of the run
       - name: Errors
         if: failure()
-        run: python3 .github/workflows/annotate.py "$RUNNER_TEMP/step.log" "$VCPKG_ROOT/buildtrees"
+        run: python3 .github/workflows/annotate.py "$RUNNER_TEMP/step.log" "$VCPKG_ROOT/buildtrees" "$RUNNER_TEMP/backtrace.log"
