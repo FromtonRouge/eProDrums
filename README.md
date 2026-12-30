@@ -16,7 +16,7 @@ Features
 
 - **No more double hits**: the small false hits after a strong hit are ignored, with settings for each drum and cymbal.
 - **Real hi-hat**: closed, half-open or open, from the position and the speed of the pedal.
-- **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo.
+- **Chameleon crashes and flams**: play them for real without breaking your combo.
 - **One slot per game**: settings ready for Rock Band and for YARG Elite Drums. Change the slot from the keyboard or from the drum kit.
 - **It learns your kit**: play with the metronome, and eProDrums finds the settings of your pads, of your hi-hat pedal and of your flams.
 

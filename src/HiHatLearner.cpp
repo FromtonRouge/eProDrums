@@ -80,7 +80,6 @@ public:
 		_pPedal->isCancelHitWhileOpen->set(false);
 		_pPedal->isBowAlwaysYellow->set(false);
 		_pSlot->getPads()[Pad::HIHAT]->isFlamActivated->set(false);
-		_pSlot->getPads()[Pad::HIHAT]->ghostVelocityLimit->set(0);
 		if (!_pPedal->isBlueDetectionByPosition->get() && !_pPedal->isBlueDetectionByAcceleration->get())
 		{
 			_pPedal->isBlueDetectionBySpeed->set(true);

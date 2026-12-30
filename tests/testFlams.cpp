@@ -161,7 +161,6 @@ TEST(flams, "same result with and without buffer")
 		int differences = 0;
 		for (int i=0; i<1000; ++i)
 		{
-			const int ghost = get(0, 1)?get(20, 60):0;
 			const QPolygonF curve = Pad(Pad::SNARE).funcFlams->get();
 			const int roll = get(0, 2)?100:get(0, 100);
 			std::vector<std::pair<int, int>> hits;
@@ -176,7 +175,6 @@ TEST(flams, "same result with and without buffer")
 			for (int buffer : buffers)
 			{
 				const Slot::Ptr pSlot = createFlamSlot(bOpenHiHat?Pad::HIHAT:Pad::SNARE, bOpenHiHat?Pad::SNARE:Pad::TOM1, curve, roll);
-				pSlot->getPads()[bOpenHiHat?Pad::HIHAT:Pad::SNARE]->ghostVelocityLimit->set(ghost);
 				if (bOpenHiHat)
 				{
 					getPedal(pSlot).typeOpen->set(Pad::RIDE);
@@ -201,7 +199,7 @@ TEST(flams, "same result with and without buffer")
 				{
 					if (++differences<=5)
 					{
-						std::cerr << "  " << (bOpenHiHat?"open hi-hat":"snare") << " roll " << roll << " ghost " << ghost << " hits";
+						std::cerr << "  " << (bOpenHiHat?"open hi-hat":"snare") << " roll " << roll << " hits";
 						for (const auto& hit : hits) {std::cerr << " " << hit.first-hits[0].first << "ms/" << hit.second;}
 						std::cerr << " no buffer " << toText(results[0]) << " buffer " << buffers[b] << " " << toText(results[b]) << std::endl;
 					}
@@ -261,12 +259,11 @@ TEST(flams, "a single hit is never converted")
 	}
 }
 
-TEST(flams, "ghost note before")
+TEST(flams, "soft hit before")
 {
 	for (int buffer : {0, 10, 30, 60})
 	{
 		const Slot::Ptr pSlot = createFlamSlot(Pad::SNARE, Pad::TOM1, Pad(Pad::SNARE).funcFlams->get(), 100);
-		pSlot->getPads()[Pad::SNARE]->ghostVelocityLimit->set(40);
 		Player player(pSlot, buffer);
 		player.hit(2000, Pad::SNARE, 30);
 		player.wait(2029);
@@ -398,7 +395,7 @@ TEST(flams, "editors of the window")
 	for (int slot : {0, 1})
 	{
 		bench.selectSlot(slot);
-		bench.selectTab(ParamItemProxyModel::TYPE_GHOST_NOTES); // The tab changes, then comes back
+		bench.selectTab(ParamItemProxyModel::TYPE_CRASHES); // The tab changes, then comes back
 		bench.selectTab(ParamItemProxyModel::TYPE_FLAMS);
 		for (int type : {Pad::SNARE, Pad::TOM1, Pad::HIHAT, Pad::RIDE, Pad::RIGHT_CRASH})
 		{
@@ -543,7 +540,6 @@ TEST(flams, "learn the settings with the metronome")
 	bench.selectSlot(0);
 	bench.selectTab(ParamItemProxyModel::TYPE_FLAMS);
 	Pad& snare = bench.getPad(0, Pad::SNARE);
-	snare.ghostVelocityLimit->set(50); // The first hits are ignored, then sent
 	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
 	Rhythm rhythm;
 	rhythm.bpm = 133;

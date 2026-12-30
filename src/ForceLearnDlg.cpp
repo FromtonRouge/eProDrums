@@ -80,8 +80,7 @@ ForceLearnDlg::ForceLearnDlg(Metronome* pMetronome, const ScoreMatcher::ForceChe
 	_current(current),
 	_step(STEP_READY),
 	_beat(0),
-	_lastTime(-1),
-	_removedCount(0)
+	_lastTime(-1)
 {
 	setWindowTitle(tr("Learn the accents and the ghost notes"));
 	resize(620, 660);
@@ -184,7 +183,6 @@ void ForceLearnDlg::onStart()
 	_result = ForceLearner::Result();
 	_otherPad.clear();
 	_lastTime = -1;
-	_removedCount = 0;
 	setStep(STEP_COUNT_ACCENTS);
 	_learnMetronome.start(_pSpinBoxTempo->value());
 }
@@ -269,14 +267,10 @@ void ForceLearnDlg::onHit(const MidiMessage& midiMessage)
 	}
 	if (time==_lastTime)
 	{
-		return; // A ghost note is ignored, then sent if it is the beginning of a flam
+		return; // The same hit
 	}
 	_lastTime = time;
 	_otherPad.clear();
-	if (midiMessage.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_GHOST)
-	{
-		++_removedCount;
-	}
 
 	const ForceLearner::Part part = _step==STEP_ACCENTS ? ForceLearner::PART_ACCENTS : ForceLearner::PART_GHOSTS;
 	_learner.addHit(part, time, midiMessage.getValue());
@@ -461,10 +455,6 @@ void ForceLearnDlg::showResult()
 	{
 		hints << tr("Your normal hits have a velocity of %1, and the maximum is 127: there is almost no room for the accents. Lower the gain of the snare in your drum module until a normal hit is around 80 or 90, then try again.")
 			.arg(_result.normalVelocity);
-	}
-	if (_removedCount>0)
-	{
-		hints << tr("The limit of the ghost notes in the settings of the snare removes %1 of these hits: the exercises will not count them.").arg(_removedCount);
 	}
 	_pLabelText->setText(lines.join('\n'));
 	_pLabelHint->setText(hints.isEmpty() ? QString(" ") : hints.join('\n'));

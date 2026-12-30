@@ -58,7 +58,7 @@ QVariant TriggerItemModel::headerData(int section, Qt::Orientation orientation, 
 	case COLUMN_NOTES:
 		return bName?tr("Input notes"):tr("Midi notes sent by this trigger, usually one per hit zone (bow, edge, bell...)");
 	case COLUMN_MINIMUM_VELOCITY:
-		return bName?tr("Min velocity"):tr("The hits under this velocity are ignored: vibrations of the other drums, foot moving on the pedal...<br>For all the slots. To hide your real ghost notes from one game, use Ghost notes in Pad Settings.<br>0 = disabled");
+		return bName?tr("Min velocity"):tr("The hits under this velocity are ignored: vibrations of the other drums, foot moving on the pedal...<br>For all the slots.<br>0 = disabled");
 	case COLUMN_MASK_TIME:
 		return bName?tr("Mask time"):tr("After a hit, <b>all</b> the hits of this trigger are ignored during this time.<br>Removes the very close double hits. Keep it short: a real fast hit is also ignored.<br>0 = disabled");
 	case COLUMN_RETRIG_WINDOW:

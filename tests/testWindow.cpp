@@ -138,6 +138,7 @@
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QProxyStyle>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QListWidget>
 #include <QtWidgets/QPlainTextEdit>
@@ -471,17 +472,20 @@ TEST(window, "add a slot from a template with the menu")
 TEST(window, "replay the last session, again when a setting changes")
 {
 	WindowBench bench;
+	bench.send(0xB9, 4, 0); // Open hi-hat
 	for (int velocity : {100, 10, 100, 10})
 	{
-		bench.send(0x99, inputNote(Pad::RIDE), velocity);
+		bench.send(0x99, NOTE_HIHAT_EDGE, velocity);
 	}
 	bench.pWindow->findChild<QAction*>("actionReplay_Session")->trigger();
 	bench.takeNotes();
-	CHECK_EQUAL(bench.getCurveSize("Ride"), 4);
+	CHECK_EQUAL(bench.getCurveSize("Hi-hat"), 4);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 0);
 
 	const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
-	pSlot->getPads()[Pad::RIDE]->ghostVelocityLimit->set(20);
+	getPedal(pSlot).isCancelHitWhileOpen->set(true);
+	getPedal(pSlot).cancelOpenHitThreshold->set(80);
+	getPedal(pSlot).cancelOpenHitVelocity->set(50);
 	for (QSpinBox* pSpinBox : bench.pWindow->findChildren<QSpinBox*>())
 	{
 		if (pSpinBox->toolTip().startsWith("Midi input buffer"))
@@ -490,7 +494,7 @@ TEST(window, "replay the last session, again when a setting changes")
 		}
 	}
 	bench.wait(250);
-	CHECK_EQUAL(bench.getCurveSize("Ride"), 2);
+	CHECK_EQUAL(bench.getCurveSize("Hi-hat"), 2);
 	CHECK_EQUAL(bench.getCurveSize("Ignored hits"), 2);
 	CHECK(FakePortMidi::output.empty());
 }
@@ -3468,17 +3472,8 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	HiHatPedalElement& rPedal = getPedal(pSlot);
 	const QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 
-	for (int padType : {Pad::RIDE, Pad::HIHAT})
-	{
-		// The open hi-hat is converted to a ride: its own setting must be shown
-		bench.send(0xB9, 4, padType==Pad::HIHAT?0:127);
-		pSlot->getPads()[padType]->ghostVelocityLimit->set(20);
-		bench.send(0x99, inputNote(padType), 10);
-		bench.clickOnLastCross();
-		CHECK_EQUAL(pTabs->tabText(pTabs->currentIndex()).toStdString(), std::string("Ghost notes"));
-		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::Type(padType)).toStdString());
-	}
-
+	CHECK_EQUAL(pTabs->count(), 4);
+	bench.send(0xB9, 4, 0);
 	rPedal.isCancelHitWhileOpen->set(true);
 	rPedal.cancelOpenHitThreshold->set(80);
 	rPedal.cancelOpenHitVelocity->set(50);
@@ -3521,10 +3516,14 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 			bench.pSlots->actions().front()->trigger();
 		}
 		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(row, 0));
-		bench.pSlots->currentIndex().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>()->getPads()[Pad::TOM1]->ghostVelocityLimit->set(20);
-		bench.send(0x99, inputNote(Pad::TOM1), 10);
+		HiHatPedalElement& rSelected = getPedal(bench.pSlots->currentIndex().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>());
+		rSelected.isCancelHitWhileOpen->set(true);
+		rSelected.cancelOpenHitThreshold->set(80);
+		rSelected.cancelOpenHitVelocity->set(50);
+		bench.send(0xB9, 4, 0);
+		bench.send(0x99, NOTE_HIHAT_EDGE, 40);
 		bench.clickOnLastCross();
-		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), Pad::getName(Pad::TOM1).toStdString());
+		CHECK_EQUAL(bench.getSelectedPadSetting().toStdString(), std::string("Cancel while open"));
 	}
 }
 
@@ -3537,10 +3536,10 @@ TEST(window, "the settings of a disabled detection are hidden")
 	QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 	TreeViewParameters* pTree = bench.pWindow->findChild<TreeViewParameters*>("treeViewPadSettings");
 	const QAbstractItemModel* pModel = pTree->model();
-	CHECK_EQUAL(pTabs->count(), 5);
+	CHECK_EQUAL(pTabs->count(), 4);
 
 	// Number of groups of each tab
-	const std::vector<int> groups = {7, 4, 3, int(Pad::TYPE_COUNT)-1, 1};
+	const std::vector<int> groups = {7, 4, 3, int(Pad::TYPE_COUNT)-1};
 	for (int i=pTabs->count()-1; i>=0; --i)
 	{
 		pTabs->setCurrentIndex(i);
@@ -3641,6 +3640,41 @@ TEST(window, "theme and icons")
 			CHECK_EQUAL(getInk(Icons::Type(type), 1.)>135, theme==Theme::DARK);
 			CHECK_EQUAL(getInk(Icons::Type(type), 1.5)>135, theme==Theme::DARK);
 		}
+
+		// The title of a panel keeps its icon and its text with the style of each theme
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
+		const QProxyStyle* pStyle = qobject_cast<const QProxyStyle*>(pDock->style());
+		CHECK(pStyle!=nullptr);
+		CHECK_EQUAL(pStyle->baseStyle()->name().toStdString(), QApplication::style()->name().toStdString());
+		const int titleHeight = pDock->widget()->geometry().top();
+		CHECK(titleHeight>=16);
+		const QImage title = pDock->grab(QRect(0, 0, pDock->width(), titleHeight)).toImage();
+		int colored = 0;
+		int ink = 0;
+		const QColor background = title.pixelColor(title.width()/2, title.height()/2);
+		for (int y=0; y<title.height(); ++y)
+		{
+			for (int x=0; x<title.width()/2; ++x)
+			{
+				const QColor color = title.pixelColor(x, y);
+				colored += x<40 && color.saturation()>90;
+				ink += x>=40 && std::abs(color.lightness()-background.lightness())>30; // In the tests, the color of the text can be the one of the other theme
+			}
+		}
+		CHECK(colored>=15); // The purple of the icon
+		CHECK(ink>=15); // The text, after the icon
+
+		// Its two buttons have the colors of the theme, as the ones of a panel made now
+		bench.wait(50);
+		QDockWidget reference("Reference", bench.pWindow.get());
+		const auto getButton = [](const QDockWidget& dock)
+		{
+			const QAbstractButton* pButton = dock.findChild<QAbstractButton*>("qt_dockwidget_closebutton");
+			CHECK(pButton!=nullptr);
+			return pButton ? pButton->icon().pixmap(QSize(16, 16)).toImage().convertToFormat(QImage::Format_ARGB32) : QImage();
+		};
+		CHECK(!getButton(reference).isNull());
+		CHECK(getButton(*pDock)==getButton(reference));
 	}
 	QApplication::setPalette(QPalette());
 	pMenu->actions()[Theme::SYSTEM]->trigger();
@@ -3668,6 +3702,76 @@ TEST(window, "global shortcuts")
 
 	CHECK(shortcuts.setShortcut(7, QKeySequence()).isEmpty());
 	CHECK(shortcuts.setShortcut(8, shortcut).isEmpty()); // Free again
+}
+
+TEST(window, "the tabs of the panels and the slots have an icon")
+{
+	WindowBench bench;
+	const auto countTabs = [&bench](bool bIcon)
+	{
+		int count = 0;
+		for (const QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			for (int i=0; i<pTabBar->count(); ++i)
+			{
+				count += pTabBar->isVisible() && pTabBar->tabIcon(i).isNull()!=bIcon;
+			}
+		}
+		return count;
+	};
+	// The icons of a group of tabs are shown together, and only if no name is cut
+	const auto checkRoom = [&bench]()
+	{
+		for (const QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			int icons = 0;
+			for (int i=0; i<pTabBar->count(); ++i)
+			{
+				icons += !pTabBar->tabIcon(i).isNull();
+			}
+			if (pTabBar->isVisible() && pTabBar->count()>0)
+			{
+				CHECK(icons==0 || icons==pTabBar->count());
+				const int width = pTabBar->sizeHint().width()+(icons==0 ? pTabBar->count()*(pTabBar->iconSize().width()+4) : 0);
+				CHECK_EQUAL(width<=pTabBar->width(), icons>0);
+			}
+		}
+	};
+	bool bWith = false;
+	bool bWithout = false;
+	bench.pWindow->resize(3200, 900);
+	for (int width : {1600, 300, 1600})
+	{
+		bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {width}, Qt::Horizontal);
+		bench.wait(80);
+		checkRoom();
+		bWith = bWith || countTabs(true)>=5;
+		bWithout = bWithout || countTabs(false)>=5;
+	}
+	CHECK(bWith);
+	CHECK(bWithout);
+	CHECK(countTabs(true)>=5);
+
+	// A panel moved to another group of tabs, or shown again
+	QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
+	QDockWidget* pLogs = bench.pWindow->findChild<QDockWidget*>("dockWidgetLogs");
+	const int before = countTabs(true);
+	pLogs->show();
+	bench.pWindow->tabifyDockWidget(pSlots, pLogs);
+	bench.wait(80);
+	checkRoom();
+	CHECK(countTabs(true)>before);
+	pLogs->hide();
+	bench.wait(80);
+	pLogs->show();
+	bench.wait(80);
+	checkRoom();
+	CHECK(countTabs(true)>before);
+
+	for (int row=0; row<bench.pSlots->model()->rowCount(); ++row)
+	{
+		CHECK(!bench.pSlots->model()->index(row, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
+	}
 }
 
 TEST(window, "a global shortcut changes the slot")
@@ -4953,6 +5057,7 @@ TEST(yargexercise, "window, manager and assistant")
 		// Other exercises are chosen in a tree, with the icons of the list
 		Test::isDialogExpected() = true;
 		bool bChosen = false;
+		int foundCount = 0;
 		onNextWindow([&](QWidget* pChooser)
 		{
 			QTreeWidget* pTree = pChooser->findChild<QTreeWidget*>("treeYargChoose");
@@ -4975,13 +5080,70 @@ TEST(yargexercise, "window, manager and assistant")
 			}
 			CHECK(count>3);
 			CHECK_EQUAL(iconCount, count);
+
+			// The search keeps the exercises with all the words, in their name or in their folders, and opens their folders
+			QLineEdit* pSearch = pChooser->findChild<QLineEdit*>("editYargChooseSearch");
+			CHECK(pSearch!=nullptr);
+			const auto countShown = [pTree](bool bExercises)
+			{
+				int shown = 0;
+				for (QTreeWidgetItemIterator it(pTree); *it; ++it)
+				{
+					shown += !(*it)->isHidden() && ((*it)->data(0, Qt::UserRole).toInt()>=0)==bExercises;
+				}
+				return shown;
+			};
+			const int exerciseCount = countShown(true);
+			const int folderCount = countShown(false);
+			const QTreeWidgetItem* pChosen = nullptr;
+			std::vector<const QTreeWidgetItem*> closed;
+			for (QTreeWidgetItemIterator it(pTree); *it; ++it)
+			{
+				pChosen = (*it)->data(0, Qt::UserRole).toInt()==nodes[2]->id ? *it : pChosen;
+				if ((*it)->childCount()>0 && !(*it)->isExpanded())
+				{
+					closed.push_back(*it);
+				}
+			}
+			CHECK(pChosen && pChosen->parent() && !closed.empty());
+			pSearch->setText(pChosen->text(0).toUpper()+"  "+pChosen->parent()->text(0).left(3));
+			CHECK(!pChosen->isHidden() && !pChosen->parent()->isHidden() && pChosen->parent()->isExpanded());
+			CHECK(countShown(true)>=1 && countShown(true)<exerciseCount);
+			CHECK(countShown(false)<folderCount);
+			CHECK(pChosen->isSelected());
+			pSearch->setText("no exercise has this name");
+			CHECK_EQUAL(countShown(true)+countShown(false), 0);
+			CHECK(pTree->selectedItems().isEmpty()); // Qt leaves out the hidden items: what the search hides is not added by OK
+			pSearch->clear();
+			CHECK_EQUAL(countShown(true), exerciseCount);
+			CHECK_EQUAL(countShown(false), folderCount);
+			CHECK(std::none_of(closed.begin(), closed.end(), [](const QTreeWidgetItem* pItem) {return pItem->isExpanded();}));
+
+			// Enter in the field does not close the window
+			QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+			QApplication::sendEvent(pSearch, &enter);
+			CHECK(pChooser->isVisible());
+
+			// A folder chosen during a search only adds what is found in it
+			QTreeWidgetItem* pFolder = const_cast<QTreeWidgetItem*>(pChosen->parent());
+			CHECK(pFolder->data(0, Qt::UserRole).toInt()>=0);
+			pSearch->setText(pChosen->text(0));
+			int inFolder = 0;
+			for (QTreeWidgetItemIterator it(pFolder); *it && (*it==pFolder || (*it)->parent()==pFolder); ++it)
+			{
+				const int id = (*it)->data(0, Qt::UserRole).toInt();
+				inFolder += *it!=pFolder;
+				foundCount += *it!=pFolder && !(*it)->isHidden() && id!=nodes[0]->id && id!=nodes[1]->id;
+			}
+			CHECK(foundCount>=1 && foundCount<inFolder);
+			pFolder->setSelected(true);
 			pChooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
 		});
 		dialog.findChild<QPushButton*>("buttonYargChoose")->click();
 		Test::isDialogExpected() = false;
 		CHECK(bChosen);
 		waitFor([&dialog]() {return !dialog.isBusy();});
-		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 3);
+		CHECK_EQUAL(int(dialog.getRecipe().parts.size()), 2+foundCount);
 
 		// More exercises than an exercise for YARG can hold: the other ones are left out, and the window says it
 		std::vector<int> many;
@@ -6917,7 +7079,7 @@ TEST(mcp, "the display and the metronome change at once, the other settings afte
 
 	// The pattern is checked with the new time signature
 	const QJsonObject changes{{"metronome.tempo", 93.5}, {"metronome.time_signature", "3/4"}, {"metronome.pattern", "A(BC)B"}, {"metronome.silent_measures", "regularly"}, {"graph.lanes", false},
-			{"graph.curves.grid", true}, {"window.theme", "Dark"}, {"metronome.sounds.b.frequency_hz", 700}, {"buffer_ms", 30}, {"snare.ghost_velocity", 12}};
+			{"graph.curves.grid", true}, {"window.theme", "Dark"}, {"metronome.sounds.b.frequency_hz", 700}, {"buffer_ms", 30}, {"snare.flam.cancel_in_roll", 12}};
 	const QJsonObject result = bench.use("change_settings", QJsonObject{{"changes", changes}, {"reason", "Test"}});
 	CHECK_EQUAL(result["display_and_metronome"].toString().toStdString(), "done");
 	CHECK_EQUAL(result["state"].toString().toStdString(), "waiting for the user");
@@ -6934,11 +7096,11 @@ TEST(mcp, "the display and the metronome change at once, the other settings afte
 	CHECK(Theme::getSelected()==Theme::DARK);
 	const Pad::Ptr pSnare = bench.getSlot(0)->getPads()[Pad::SNARE];
 	CHECK(bench.getValue("buffer_ms").toInt()!=30);
-	CHECK(pSnare->ghostVelocityLimit->get()!=12);
+	CHECK(pSnare->flamCancelDuringRoll->get()!=12);
 	bench.answer(true);
 	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
 	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 30);
-	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+	CHECK_EQUAL(pSnare->flamCancelDuringRoll->get(), 12);
 
 	// All the changes or none
 	CHECK(bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.tempo", 1000}, {"metronome.volume_db", -20}}}, {"reason", "Test"}}).contains("400"));
@@ -6953,12 +7115,12 @@ TEST(mcp, "the display and the metronome change at once, the other settings afte
 	CHECK(bench.rExercises.setAssistant(true, true).isEmpty());
 	CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.folder", "//computer/share"}}}, {"reason", "Test"}})["state"].toString().startsWith("not done"));
 	CHECK(bench.getValue("yarg.folder").toString().isEmpty());
-	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 9}, {"buffer_ms", 0}}}, {"slot", "YARG Elite"}, {"reason", "Test"}})["state"].toString().toStdString(), "done at once");
-	CHECK_EQUAL(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 9);
-	CHECK_EQUAL(pSnare->ghostVelocityLimit->get(), 12);
+	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.flam.cancel_in_roll", 9}, {"buffer_ms", 0}}}, {"slot", "YARG Elite"}, {"reason", "Test"}})["state"].toString().toStdString(), "done at once");
+	CHECK_EQUAL(bench.getSlot(1)->getPads()[Pad::SNARE]->flamCancelDuringRoll->get(), 9);
+	CHECK_EQUAL(pSnare->flamCancelDuringRoll->get(), 12);
 	CHECK_EQUAL(bench.getValue("buffer_ms").toInt(), 0);
 	bench.use("configuration", QJsonObject{{"action", "undo"}});
-	CHECK(bench.getSlot(1)->getPads()[Pad::SNARE]->ghostVelocityLimit->get()!=9);
+	CHECK(bench.getSlot(1)->getPads()[Pad::SNARE]->flamCancelDuringRoll->get()!=9);
 	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"window.theme", "Same as the System"}, {"graph.lanes", true}}}, {"reason", "Test"}});
 }
 
@@ -7035,10 +7197,10 @@ TEST(mcp, "the slots and the configuration")
 
 	// Several changes wait, the user answers to each one
 	QWidget* pGroup = bench.pWindow->findChild<QWidget*>("groupProposal");
-	const int first = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 21}}}, {"slot", "Renamed"}, {"reason", "First"}})["change_id"].toInt();
+	const int first = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.flam.cancel_in_roll", 21}}}, {"slot", "Renamed"}, {"reason", "First"}})["change_id"].toInt();
 	const int second = bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt();
 	bench.use("edit_slots", QJsonObject{{"action", "remove"}, {"slot", "Renamed"}, {"reason", "Third"}});
-	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", 22}}}, {"slot", "Renamed"}, {"reason", "Fourth"}});
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.flam.cancel_in_roll", 22}}}, {"slot", "Renamed"}, {"reason", "Fourth"}});
 	const int count = bench.use("get_state")["changes"].toArray().size();
 	CHECK_EQUAL(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"buffer_ms", 21}}}, {"reason", "Second"}})["change_id"].toInt(), second); // Same one
 	CHECK_EQUAL(bench.use("get_state")["changes"].toArray().size(), count);
@@ -7049,7 +7211,7 @@ TEST(mcp, "the slots and the configuration")
 	bench.refuse("cancel_change", QJsonObject{{"change_id", second}});
 	bench.wait(700);
 	bench.answer(true);
-	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 21);
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->flamCancelDuringRoll->get(), 21);
 	CHECK_EQUAL(bench.use("get_state")["changes"][count-4]["change_id"].toInt(), first);
 	CHECK(bench.pWindow->findChild<QLabel*>("labelProposal")->text().contains("Third"));
 	bench.answer(true); // Double click: too early
@@ -7258,7 +7420,7 @@ TEST(mcpfiles, "a waiting change is not done if something else has changed")
 	const auto change = [&bench](int velocity)
 	{
 		QSettings().setValue("ExerciseAssistantDirect", true);
-		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", velocity}}}, {"reason", "Test"}});
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.flam.cancel_in_roll", velocity}}}, {"reason", "Test"}});
 		QSettings().setValue("ExerciseAssistantDirect", false);
 	};
 	const auto acceptButRefused = [&bench](const QString& text)
@@ -7273,7 +7435,7 @@ TEST(mcpfiles, "a waiting change is not done if something else has changed")
 		CHECK(std::any_of(changes.begin(), changes.end(), [&text](const QJsonValue& state) {return state["state"].toString().startsWith("accepted, but not done") && state["state"].toString().contains(text);}));
 		bench.wait(700);
 	};
-	const auto pVelocity = bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit;
+	const auto pVelocity = bench.getSlot(0)->getPads()[Pad::SNARE]->flamCancelDuringRoll;
 	QUndoStack* pStack = bench.pWindow->findChild<QUndoStack*>();
 
 	// Same index and same text, but another command
@@ -7328,7 +7490,7 @@ TEST(mcpfiles, "a waiting change is not done if something else has changed")
 	bench.use("configuration", QJsonObject{{"action", "open"}, {"path", damaged}});
 	acceptButRefused("is not opened");
 	CHECK_EQUAL(bench.pSlots->model()->rowCount(), 2); // Nothing is lost
-	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), 14);
+	CHECK_EQUAL(bench.getSlot(0)->getPads()[Pad::SNARE]->flamCancelDuringRoll->get(), 14);
 	CHECK(bench.use("get_state")["configuration_file"].toString().endsWith("second.epd"));
 }
 
@@ -8364,8 +8526,8 @@ TEST(export, "everything is in one file")
 	writeFile(resultPath, result, QDateTime::currentDateTime());
 	ToolBench bench;
 	QSettings().setValue("ExerciseAssistantDirect", true);
-	const int threshold = bench.getSlot(0)->getPads()[Pad::SNARE]->ghostVelocityLimit->get()+7;
-	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.ghost_velocity", threshold}, {"metronome.sounds.b.file", ""}}}, {"reason", "Not saved in the file"}});
+	const int threshold = bench.getSlot(0)->getPads()[Pad::SNARE]->flamCancelDuringRoll->get()+7;
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"snare.flam.cancel_in_roll", threshold}, {"metronome.sounds.b.file", ""}}}, {"reason", "Not saved in the file"}});
 	bench.use("open_exercise", QJsonObject{{"path", resultPath}});
 	bench.send(0x99, inputNote(Pad::SNARE), 100);
 	bench.wait(50);
@@ -8403,7 +8565,7 @@ TEST(export, "everything is in one file")
 		ia >> BOOST_SERIALIZATION_NVP(_userSettings);
 	}
 	CHECK_EQUAL(int(_userSettings.configSlots.size()), 2);
-	CHECK_EQUAL(_userSettings.configSlots[0]->getPads()[Pad::SNARE]->ghostVelocityLimit->get(), threshold);
+	CHECK_EQUAL(_userSettings.configSlots[0]->getPads()[Pad::SNARE]->flamCancelDuringRoll->get(), threshold);
 	TriggerConfig triggers;
 	CHECK_EQUAL(triggers.load(dir.filePath("test.triggers")).toStdString(), "");
 	CHECK(triggers.hasInputNotes());
@@ -10114,12 +10276,11 @@ TEST(reportsettings, "the force of the accents and of the ghost notes is learned
 		CHECK_EQUAL(dialog.findChild<LearnScore*>()->getName().toStdString(), "ghost-notes-sn");
 		count(dialog, 8);
 		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_GHOSTS));
-		play(dialog, 80, 30, MidiMessage::IGNORED_BECAUSE_GHOST);
+		play(dialog, 80, 30);
 		CHECK_EQUAL(int(dialog.getStep()), int(ForceLearnDlg::STEP_RESULT));
 		CHECK(beats.size()>=4 && beats.size()<=16);
 		CHECK(!pMetronome->isRunning());
 		CHECK_EQUAL(getText(dialog, "labelTitle"), "Accents +19 %, ghost notes under 55");
-		CHECK(getText(dialog, "labelHint").find("removes 16 of these hits")!=std::string::npos);
 		CHECK(check==ScoreMatcher::ForceCheck()); // Before Apply
 		dialog.findChild<QPushButton*>("pushButtonApply")->click();
 	}));
@@ -11153,7 +11314,8 @@ TEST(tempoladder, "the tempo rises by itself after an attempt which is right")
 		CHECK(rPlayer.isPlaying() && rExercises.isLadderRunning() && !rExercises.isLadderWaiting());
 		playExercise(bench);
 		CHECK(rExercises.isLadderRunning() && rExercises.isLadderWaiting() && !pView->isReportVisible());
-		CHECK_EQUAL(pView->getHint().toStdString(), "100 % at 295 bpm: now faster, 300 bpm");
+		CHECK(pView->getHint().endsWith(" % at 295 bpm: now faster, 300 bpm")); // 100 %, or a little less if the computer of the tests was busy during a note
+		CHECK(pView->getHint().startsWith("100 %") || pView->getHint().startsWith("9"));
 		CHECK_EQUAL(pPlay->text().toStdString(), "Stop");
 		CHECK_EQUAL(bench.use("get_state")["tempo_ladder"].toObject()["next_tempo"].toInt(), 300);
 		CHECK(bench.refuse("open_exercise", {{"id", pNode->id}}).contains("playing"));

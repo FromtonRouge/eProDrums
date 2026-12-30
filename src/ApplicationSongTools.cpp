@@ -276,7 +276,9 @@ void ApplicationTools::addSongTools()
 	const QJsonObject kit = text("Only this drum kit of eProDrums, if the user has several ones. The drum kit is only known for the songs played while eProDrums was open");
 	const QJsonObject reason = text("Why, for the user. In their language");
 	const QJsonObject contains = techniques("Only the songs with all of them. snare_rolls: the special lanes of YARG, the extra hits are free. fast_snare: the fast parts outside these lanes. double_pedal: with an Expert+ mode. hi_hat_openings: probable ones, not known in all the songs. "
-		"fast_kick: with one foot, in Expert. hard_to_read: more different rhythms than half of the songs");
+		"fast_kick: with one foot, in Expert. hard_to_read: more different rhythms than half of the songs. tom_and_cymbal_rolls and two_pad_rolls: the other special lanes. "
+		"fills_with_kick: the bass drum alone between the hands. blast_beats: the snare very fast with a bass drum for each hit. offbeat_kick: on the second or the last sixteenth note. "
+		"shuffle: the first and the last note of a triplet");
 	const QJsonObject aLotOf = techniques("More often than in three quarters of the songs which have it");
 	const QJsonObject without = techniques("Only the songs without any of them");
 	const QJsonObject length = choice(LENGTHS, "Length of the songs");
@@ -285,7 +287,7 @@ void ApplicationTools::addSongTools()
 	add("list_songs", "The songs of YARG. played (by default): the ones that the user has played with the drums; not_played: the other ones of the folders of YARG; all. Best result, difficulty of the drums (0 to 6), tempo, style, and the pattern which is missed the most in each one. "
 		"compared_with_your_level: best percentage compared with the other songs of the same difficulty, negative for the songs to work on. Also the averages by style and by tempo. "
 		"For a song that was never played: probable_percent in Expert, computed with what the user misses in the other songs, and how many times a pattern that they miss is in it. Same thing as the button Songs under the graph. "
-		"contains: how many times each technique is in the song, in beats for tom_grooves, fast_hi_hat_or_ride, disco_beats, triplets and hard_to_read, in bars for not_in_4_4. stands_out_for: the icons of the song. "
+		"contains: how many times each technique is in the song, in beats for tom_grooves, fast_hi_hat_or_ride, blast_beats, disco_beats, offbeat_kick, triplets, shuffle and hard_to_read, in bars for not_in_4_4. stands_out_for: the icons of the song. "
 		"elite_drums: the song has a track for the Elite Drums, the drums of a real kit, and its scores are written with it. "
 		"play_id is the last play, for get_song_report and practice_song. The first call can take one minute.",
 		Exercises::createSchema(QJsonObject

@@ -38,14 +38,12 @@ bool ParamItemProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex & so
 	const int FIRST_CRASH(7);
 	const int FIRST_FOOT_CANCEL(11);
 	const int FIRST_FLAM(14);
-	const int ghostNotes = sourceModel()->rowCount(sourceParent)-1;
 	switch (_padSettingsType)
 	{
 	case TYPE_HIHAT:		return sourceRow<FIRST_CRASH;
 	case TYPE_CRASHES:		return sourceRow>=FIRST_CRASH && sourceRow<FIRST_FOOT_CANCEL;
 	case TYPE_FOOT_CANCEL:	return sourceRow>=FIRST_FOOT_CANCEL && sourceRow<FIRST_FLAM;
-	case TYPE_FLAMS:		return sourceRow>=FIRST_FLAM && sourceRow<ghostNotes;
-	case TYPE_GHOST_NOTES:	return sourceRow==ghostNotes;
+	case TYPE_FLAMS:		return sourceRow>=FIRST_FLAM;
 	default:				return true;
 	}
 }

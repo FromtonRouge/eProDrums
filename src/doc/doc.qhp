@@ -20,8 +20,8 @@
 				</section>
 				<section title="Hi-hat" ref="hi-hat.html" />
 				<section title="Slots: one setup per game" ref="slots.html" />
-				<section title="Crashes, flams and ghost notes" ref="crashes-flams-ghosts.html">
-					<section title="Learn the flams" ref="crashes-flams-ghosts.html#learn" />
+				<section title="Crashes and flams" ref="crashes-flams.html">
+					<section title="Learn the flams" ref="crashes-flams.html#learn" />
 				</section>
 				<section title="Graph and sessions" ref="graph-sessions.html" />
 				<section title="Metronome" ref="graph-sessions.html#metronome" />

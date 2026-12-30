@@ -375,7 +375,8 @@ namespace
 	std::set<int> getTiring(const SongAnalysis::Song& song, const SongAnalysis::TechniqueLevels& levels)
 	{
 		std::set<int> result;
-		for (int technique : {SongTechniques::SNARE_ROLLS, SongTechniques::FAST_SNARE, SongTechniques::FAST_CYMBALS, SongTechniques::FAST_KICK, SongTechniques::DOUBLE_PEDAL})
+		for (int technique : {SongTechniques::SNARE_ROLLS, SongTechniques::OTHER_ROLLS, SongTechniques::TWO_PAD_ROLLS, SongTechniques::FAST_SNARE, SongTechniques::FAST_CYMBALS, SongTechniques::BLAST_BEATS,
+			SongTechniques::FAST_KICK, SongTechniques::DOUBLE_PEDAL})
 		{
 			if (levels.match(*song.pSong, technique, SongAnalysis::A_LOT))
 			{
@@ -682,7 +683,7 @@ bool SongAnalysis::TechniqueLevels::match(const SongHistory::Song& song, int tec
 
 int SongAnalysis::TechniqueLevels::getTagLevel(int technique)
 {
-	return technique==SongTechniques::DOUBLE_PEDAL || technique==SongTechniques::SNARE_ROLLS || technique==SongTechniques::SOLOS ? WITH : A_LOT;
+	return technique==SongTechniques::DOUBLE_PEDAL || technique==SongTechniques::SNARE_ROLLS || technique==SongTechniques::SOLOS || technique==SongTechniques::BLAST_BEATS ? WITH : A_LOT;
 }
 
 std::vector<int> SongAnalysis::TechniqueLevels::getTags(const SongHistory::Song& song) const

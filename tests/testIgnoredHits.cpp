@@ -38,7 +38,6 @@ public:
 		rPedal.isFootCancelAfterPedalHit->set(true);
 		rPedal.footCancelAfterPedalHitMaskTime->set(100);
 		rPedal.footCancelAfterPedalHitVelocity->set(60);
-		pSlot->getPads()[Pad::SNARE]->ghostVelocityLimit->set(20);
 
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -104,11 +103,6 @@ TEST(ignored, "every reason, without and with the buffer")
 		rPlayer.hit(2500, Pad::BASS_DRUM, 30);
 		rPlayer.hit(2540, Pad::BASS_DRUM, 29);
 		bench.checkLast(Pad::BASS_DRUM, 29, MidiMessage::IGNORED_BECAUSE_MINIMUM_VELOCITY, 2540);
-
-		rPlayer.hit(3000, Pad::SNARE, 100);
-		rPlayer.wait(3200);
-		rPlayer.hit(3300, Pad::SNARE, 10);
-		bench.checkLast(Pad::SNARE, 10, MidiMessage::IGNORED_BECAUSE_GHOST, 3300);
 
 		rPlayer.movePedal(4000, 100);
 		rPlayer.wait(4100);

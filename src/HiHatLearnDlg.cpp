@@ -374,7 +374,7 @@ void HiHatLearnDlg::onMessage(const MidiMessage& midiMessage)
 	{
 		return;
 	}
-	if (midiMessage.isIgnored() && midiMessage.getIgnoreReason()!=MidiMessage::IGNORED_BECAUSE_GHOST)
+	if (midiMessage.isIgnored())
 	{
 		return; // Double hit, or noise of the pedal
 	}

@@ -2,7 +2,7 @@
   <qresource prefix="/">
     <file>EProDrums.svg</file>
     <file>EProDrums-small.svg</file>
-    <file>doc/crashes-flams-ghosts.html</file>
+    <file>doc/crashes-flams.html</file>
     <file>doc/exercises.html</file>
     <file>doc/graph-sessions.html</file>
     <file>doc/hardware-requirements.html</file>

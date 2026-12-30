@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "DockIcons.h"
 #include "FieldFilter.h"
 #include "ProposalBanner.h"
 #include "ApplicationTools.h"
@@ -155,9 +156,11 @@ MainWindow::MainWindow():
 		tabBarPadSettings->addTab(tr("Crashes"));
 		tabBarPadSettings->addTab(tr("Foot splash"));
 		tabBarPadSettings->addTab(tr("Flams"));
-		tabBarPadSettings->addTab(tr("Ghost notes"));
 	}
 
+	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetTiming, Icons::TIMING},
+		{dockWidgetExercises, Icons::DRUM}, {dockWidgetSong, Icons::SONG}, {dockWidgetAnalysis, Icons::ANALYSIS}, {dockWidgetWeek, Icons::PROGRESS}, {dockWidgetUndo, Icons::UNDO},
+		{dockWidgetLogs, Icons::LOGS}});
 	actionOpen->setIcon(Icons::get(Icons::OPEN));
 	actionSave->setIcon(Icons::get(Icons::SAVE));
 	actionSave_As->setIcon(Icons::get(Icons::SAVE_AS));
@@ -1565,19 +1568,6 @@ void MainWindow::onIgnoredHitClicked(const MidiMessage& midiMessage)
 			showPadSetting(ParamItemProxyModel::TYPE_FOOT_CANCEL, pPedal->isCancelHitWhileOpen);
 			break;
 		}
-	case MidiMessage::IGNORED_BECAUSE_GHOST:
-		{
-			// The pad that was hit, the hit may have been converted to another one
-			for (const Pad::Ptr& pPad : pads)
-			{
-				if (pPad->isA(midiMessage.getOriginalNote()))
-				{
-					showPadSetting(ParamItemProxyModel::TYPE_GHOST_NOTES, pPad->ghostVelocityLimit);
-					break;
-				}
-			}
-			break;
-		}
 	default:
 		{
 			break;
@@ -2455,20 +2445,6 @@ void MainWindow::createSlotModel(const Slot::Ptr& pSlot)
 			pGroup->addChild(new ParameterData(new Parameter(	tr("Cancel in a roll (ms)"),
 																tr("If the previous hit before the flam is under this value the flam is cancelled"),
 																pPad->flamCancelDuringRoll, 0, 250)));
-		}
-
-		TreeNode* pGroup11 = pRoot->addChild(new GroupData(tr("Ghost notes")));
-		it = pads.begin();
-		while (it!=pads.end())
-		{
-			const Pad::Ptr& pPad = *(it++);
-
-			Parameter* pParameter = new Parameter(	pPad->getName(),
-													tr("Under this velocity the note is ignored"),
-													pPad->ghostVelocityLimit, 0, 127);
-			pParameter->setColor(QColor(pPad->color->get()));
-
-			pGroup11->addChild(new ParameterData(pParameter));
 		}
 	}
 }

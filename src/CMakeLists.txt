@@ -220,6 +220,7 @@ set(EPRODRUMS_HEADERS
     YargListener.h
     YargExercise.h
     YargExerciseDlg.h
+    DockIcons.h
     YargExercisesPage.h
     YargExerciseViews.h
     YargPlaylist.h
@@ -405,6 +406,7 @@ set(EPRODRUMS_SOURCES
     YargListener.cpp
     YargExercise.cpp
     YargExerciseDlg.cpp
+    DockIcons.cpp
     YargExercisesPage.cpp
     YargExerciseViews.cpp
     YargPlaylist.cpp

@@ -256,43 +256,16 @@ bool Pad::isA(int midiNote, DrumNote::HitZone hitZone) const
 	return it!=_drumNotes.endMidiNote() && (it->hitZone == hitZone);
 }
 
-void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory& lastMsgSent, MidiMessage* pCurrent, MidiMessage* pNext, MidiMessage::List& rResult)
+void Pad::applyFlam(const List& drumKit, const MidiMessage::DictHistory& lastMsgSent, MidiMessage* pCurrent)
 {
 	Mutex::scoped_lock lock(_mutex);
-
-	rResult.clear();
 
 	// Hits history for this element
 	const MidiMessage::History& history = lastMsgSent[type->get()];
 
 	const boost::shared_ptr<Pad>& pFlamElement = drumKit[typeFlam->get()];
 
-	// Note: pNext is NULL if no other hit of this pad is waiting in the buffer. Only used to keep a ghost note that starts a flam
-	if (pCurrent->getValue() <= ghostVelocityLimit->get())
-	{
-		bool bDoGhostNoteTest = true;
-		if (isFlamActivated->get())
-		{
-			// If the next hit is not a ghost note
-			if (pNext && pNext->getValue() > ghostVelocityLimit->get())
-			{
-				if (history.empty() || isFlamAllowed(history[0], *pCurrent))
-				{
-					if (isFlam(funcFlams->get(), pCurrent->getAbsTimeDiff(*pNext), pCurrent->getValue(), pNext->getValue()))
-					{
-						pNext->changeNoteTo(pFlamElement.get());
-						bDoGhostNoteTest = false;
-					}
-				}
-			}
-		}
-		
-		if (bDoGhostNoteTest)
-		{
-			pCurrent->ignore(MidiMessage::IGNORED_BECAUSE_GHOST);
-		}
-	}
-	else if (isFlamActivated->get())
+	if (isFlamActivated->get())
 	{
 		// Always compared with the last hit, with or without buffer: the result must not depend on the other waiting hits
 		if (!history.empty())
@@ -305,11 +278,6 @@ void Pad::applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory&
 					if (isFlam(funcFlams->get(), rLast.getAbsTimeDiff(*pCurrent), rLast.getValue(), pCurrent->getValue()))
 					{
 						pCurrent->changeNoteTo(pFlamElement.get());
-						if (rLast.getIgnoreReason()==MidiMessage::IGNORED_BECAUSE_GHOST)
-						{
-							// If the previous hit was a ghost note, we send it for the flam here
-							rResult.push_back(rLast);
-						}
 					}
 				}
 			}

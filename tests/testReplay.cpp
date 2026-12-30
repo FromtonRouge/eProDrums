@@ -89,7 +89,6 @@ public:
 		p.halfOpenActivationTime->set(get(0, 120));
 		for (const Pad::Ptr& pPad : pSlot->getPads())
 		{
-			pPad->ghostVelocityLimit->set(isTrue(50)?0:get(0, 40));
 			pPad->isFlamActivated->set(isTrue(50));
 			pPad->typeFlam->set(Pad::TOM1);
 		}

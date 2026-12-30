@@ -83,7 +83,7 @@ public:
 private:
 	int countRecognized(const QPolygonF& curve) const;
 
-	/// Same rule as in Pad::applyFlamAndGhost()
+	/// Same rule as in Pad::applyFlam()
 	int countConverted(const QPolygonF& curve, int roll) const;
 
 private:
