@@ -33,7 +33,7 @@ if errors:
 
 # What a test which stops at once has written
 aborted = [index for index, line in enumerate(lines) if "Subprocess aborted" in line or "SEGFAULT" in line or "Exception:" in line]
-for index in aborted[:2]:
+for index in aborted[:1] + aborted[-1:]:
     output = []
     for line in lines[index+1:index+60]:
         if re.match(r"\s*(Start +\d+:|\d+/\d+ Test)", line):

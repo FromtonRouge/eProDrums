@@ -90,6 +90,7 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail
+          export QT_FORCE_STDERR_LOGGING=1 # On macOS, Qt writes its messages in the log of the system
           ctest --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
 
       - name: Start eProDrums for 10 seconds
