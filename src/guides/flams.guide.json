@@ -1,0 +1,15 @@
+{
+	"title": "Set the flams of a pad",
+	"description": "Where the flams are set, and what each line does",
+	"icon": "pad_settings",
+	"steps": [
+		{"title": "The tab Flams", "text": "The flams are set in the panel **Pad Settings**, for the selected slot. Click on this tab.", "target": {"text": "Flams", "in": "pad_settings"}, "advance": "click"},
+		{"title": "One group for each pad", "text": "A flam is a soft hit immediately followed by a strong one. Each pad has its own group: its switch turns the flams of the pad on, its arrow opens it.", "target": {"item": "Snare", "in": "pad_settings"}},
+		{"title": "Second hit becomes", "text": "The pad sent for the second hit: **Tom 1** for the snare, which a game writes red + yellow.", "target": {"item": "Second hit becomes", "in": "pad_settings"}},
+		{"title": "Parameters", "text": "How much stronger the second hit must be, and how late it can arrive. **Learn...** finds it from what you play, **Edit...** shows the curve.", "target": {"item": "Parameters", "in": "pad_settings"}},
+		{"title": "Cancel in a roll", "text": "If there is another hit less than this time before the flam, you are playing a roll and nothing is converted.", "target": {"item": "Cancel in a roll (ms)", "in": "pad_settings"}},
+		{"title": "Do your flams work?", "text": "Click on **Start**, play a few flams and a roll on the pad, and look at the graph.", "answers": [{"text": "Yes", "go_to": "end"}, {"text": "A flam stays on its pad", "go_to": "missed"}, {"text": "My rolls are converted", "go_to": "rolls"}]},
+		{"id": "missed", "title": "A flam stays on its pad", "text": "The second hit is too soft or too late for the parameters. Click on **Learn...** in this line, and play your flams like in your songs.", "target": {"item": "Parameters", "in": "pad_settings"}, "style": "warning", "go_to": "end"},
+		{"id": "rolls", "title": "My rolls are converted", "text": "Raise this time until the rolls stay on their pad. **Learn...**, in the line Parameters, finds it too when you play the roll it asks for.", "target": {"item": "Cancel in a roll (ms)", "in": "pad_settings"}, "style": "warning", "go_to": "end"}
+	]
+}

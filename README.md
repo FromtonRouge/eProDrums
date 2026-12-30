@@ -82,10 +82,14 @@ Claude, ChatGPT, Gemini... can use all the features of eProDrums, with the MCP p
 
 - **Your drum teacher**: it reads your results, chooses or writes your next exercise, and tells you what to improve.
 - **Your settings**: it reads a recorded session, and tries other settings with the same hits.
+- **It shows you**: ask "where is..." or "how do I...", and bubbles in the window point at the setting, step by step. It can also ask you a question there, with choices.
 - **You decide**: your settings are not changed without your agreement, and nothing is connected by default. `eProDrums --mcp 47900` starts with the connection open.
+
+![A guide: a bubble explains a line of Pad Settings](src/doc/images/readme-guide.png)
 
 ### And also
 
+- **Guides** in the menu **?**: a tour of the window, the flams, an exercise for YARG. A guide file dropped on the window starts at once.
 - **Light and dark themes**, or the same as your system.
 - **One file per drum kit**, if you have several.
 - **Backups**: your statistics are copied each day, and a copy can be restored.

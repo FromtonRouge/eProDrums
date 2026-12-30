@@ -56,6 +56,9 @@ class SongWidget;
 struct SongReport;
 class TimingWidget;
 class ApplicationTools;
+class Guide;
+class QMenu;
+namespace GuideTarget {struct Context;}
 class Exercises;
 class ScoreWindow;
 class MidiClockInput;
@@ -97,6 +100,9 @@ public:
 
 	/// When this eProDrums is the one of an export: its settings, its slot and its last session. See ExportVisit
 	void showExportVisit();
+
+	/// Bubbles which show something in the windows
+	Guide* getGuide() const {return _pGuide;}
 
 	/**
 	 * Opens a file written by Export Everything in another eProDrums: nothing is changed here.
@@ -240,6 +246,10 @@ private:
 	QString		applyChanges(const SessionAdvisor::Changes& changes, const Slot::Ptr& pSlot);
 	SessionAnalysis* getAnalysis();	///< The one which is displayed, nullptr if there is none
 	QString		getSessionId() const;	///< Empty if there is no session
+	/// What a guide can show: the panels, the graph and the score
+	GuideTarget::Context getGuideContext() const;
+	/// @param bRecent The last guides which were shown, or else the provided and the saved ones
+	void		fillGuideMenu(QMenu* pMenu, bool bRecent);
 	/// @param bNew A new session begins. Otherwise the analyses are kept if the session is still the same one
 	void		forgetAnalyses(bool bNew);
 
@@ -267,6 +277,7 @@ private:
 	Exercises*				_pExercises;
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant
+	Guide*					_pGuide;			///< Bubbles which show something in the windows
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;

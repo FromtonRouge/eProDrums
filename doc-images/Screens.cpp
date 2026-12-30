@@ -38,6 +38,9 @@
 #include "DoubleHitLearnDlg.h"
 #include "MinimumVelocityLearnDlg.h"
 #include "FlamLearnDlg.h"
+#include "Guide.h"
+#include "GuideBubble.h"
+#include "GuideMarker.h"
 #include "ForceLearnDlg.h"
 #include "SoundDelayLearnDlg.h"
 #include "HiHatLearnDrummer.h"
@@ -85,6 +88,7 @@
 #include <QtCore/QProcess>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
@@ -105,6 +109,7 @@
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScrollBar>
@@ -1209,6 +1214,49 @@ namespace
 		dialog.reject();
 	}
 
+	/// Guide: a step of a provided guide on a setting, and a question of an assistant
+	void createGuideImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		const QTemporaryDir dir;
+		Guide::setDirectory(dir.path()); // The last guides are not kept in the folder of the user
+		GuideMarker::setAnimated(false);
+		GuideBubble::setScreen(QRect(window.mapToGlobal(QPoint(0, 0)), window.size()));
+		Guide* pGuide = window.getGuide();
+		Guide::Document document;
+		writer.check(Guide::find("flams", document), "guide of the flams");
+		pGuide->start(document, 2);
+		const QRect panel = bench.getRect(window.findChild<QDockWidget*>("dockWidgetPadSettings"));
+		const auto grabPanel = [&]()
+		{
+			wait(400);
+			const QImage image = pGuide->grab();
+			return image.copy(QRect(panel.left()-170, panel.top()-34, panel.width()+170, 330) & image.rect());
+		};
+		writer.save("screen-guide.png", grabPanel());
+		writer.saveDark("readme-guide.png", grabPanel);
+
+		// A question, with its choices
+		Guide::Document question;
+		const QJsonObject json{{"title", "Lesson"}, {"steps", QJsonArray({QJsonObject{{"title", "Your fills"}, {"text", "Your toms come **late** at the end of the fills. What do you want to do?"}, {"icon", "assistant"},
+			{"answers", QJsonArray({"Play it slower", "Show me the bars", "Another exercise", "Stop for today"})}, {"answers_as_list", true}}})}};
+		writer.check(Guide::Document::fromJson(json, question).isEmpty(), "guide with a question");
+		pGuide->start(question);
+		wait(400);
+		writer.save("screen-guide-question.png", pGuide->getBubble()->grab().toImage());
+		pGuide->stop();
+
+		// Where the guides are
+		QMenu* pHelp = window.findChild<QMenu*>("menuHelp");
+		const QPoint corner = window.menuBar()->actionGeometry(pHelp->menuAction()).bottomLeft();
+		const QImage menu = grabMenu(&window, [&]() {pHelp->exec(window.menuBar()->mapToGlobal(corner));}, "Guides", QString());
+		const QPoint origin = window.menuBar()->mapTo(&window, corner);
+		writer.save("screen-guide-menu.png", menu.copy(QRect(origin.x()-30, 0, 430, origin.y()+150) & menu.rect()));
+		Guide::setDirectory(QString());
+		GuideMarker::setAnimated(true);
+		GuideBubble::setScreen(QRect());
+	}
+
 	void createHiHatImages(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1446,6 +1494,8 @@ namespace
 		window.findChild<QAction*>("actionDefaultLayout")->trigger();
 		bench.selectPadSettings(0);
 		wait(200);
+		createGuideImages(bench, writer);
+		bench.selectPadSettings(0);
 	}
 
 	int getNote(int padType)

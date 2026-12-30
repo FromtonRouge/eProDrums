@@ -4417,7 +4417,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 		const Score::Note& note = notes[i%notes.size()];
 		const int measure = take.score.findMeasure(note.moment);
 		QJsonObject error{{"time_number", int(i/notes.size())+1}, {"measure", measure+1}, {"beat", round1(getBeat(take.score.getMeasures()[measure], note.moment))},
-				{"expected", Pad::DICT_NAMES[expected.padType]}, {"problem", ScoreMatcher::getStatusKey(result.status)}};
+				{"expected", Pad::DICT_NAMES[expected.padType]}, {"problem", ScoreMatcher::getStatusKey(result.status)}, {"note", int(i%notes.size())}};
 		if (expected.hiHat!=Score::HIHAT_ANY)
 		{
 			error["expected_state"] = ScoreMatcher::getHiHatName(expected.hiHat).toLower();

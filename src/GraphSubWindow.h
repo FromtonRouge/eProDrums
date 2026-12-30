@@ -87,6 +87,20 @@ public:
 	void showMoment(int time);
 
 	/**
+	 * Place of a part of the graph in this widget, for a guide.
+	 * @param pads Types of the pads whose lanes are taken, empty for the full height
+	 * @return Empty if these times or these lanes are not displayed
+	 */
+	QRectF getZoneRect(int begin, int end, const std::vector<int>& pads) const;
+
+	/**
+	 * Place in this widget of the hit of one of these pads which is the closest to a time.
+	 * @param tolerance In ms, around the time
+	 * @return false if there is no such hit, or if it is not displayed
+	 */
+	bool getHitPosition(const std::vector<int>& pads, int time, int tolerance, QPointF& rPosition) const;
+
+	/**
 	 * Analyses of the session: a line with the name of each one, and the part of the session of the one which is displayed.
 	 * @param marks Time in ms and name
 	 * @param zoneEnd No zone if it is not after zoneBegin

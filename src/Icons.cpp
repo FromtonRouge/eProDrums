@@ -123,6 +123,8 @@ namespace
 		case Icons::ANALYSIS: return {"M4.5 10.5a6 6 0 1 0 12 0 6 6 0 1 0 -12 0z", PURPLE, "M15 15l5 5", PURPLE, "", NONE};
 		case Icons::PROGRESS: return {"M6.5 18l4-5 3 2.5 6-7.5v10z", BLUE, "M4 4v16h16", GRAY, "", NONE};
 		case Icons::LOGS: return {"M5.5 3.5h13v17h-13z", GRAY, "M8.5 8h7 M8.5 12h7 M8.5 16h4", BLUE, "", NONE};
+		case Icons::GUIDE: return {"M5 3.5h10.5l3.5 3-3.5 3h-10.5z M19 11.5h-10.5l-3.5 3 3.5 3h10.5z", ORANGE, "M12 9.5v2 M12 17.5v4 M8.5 21.5h7", GRAY, "", NONE};
+		case Icons::RECENT_GUIDES: return {"M5 3.5h10.5l3.5 3-3.5 3h-10.5z", ORANGE, "M8 9.5v12 M5 21.5h6 M16.5 15.2v2.8l1.9 1.2", BLUE, "M16.5 12.3a5.7 5.7 0 1 0 0 11.4 5.7 5.7 0 0 0 0-11.4z M16.5 13.9a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2z", BLUE};
 		case Icons::FILLS: return {"M2.5 6a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0 -5.6 0z M7.6 11.3a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0 -6.8 0z M13.4 17a4.2 4.2 0 1 0 8.4 0 4.2 4.2 0 1 0 -8.4 0z", RED, "", NONE, "", NONE};
 		case Icons::FILLS_WITH_KICK: return {"M2 6a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0 -5.6 0z M4.4 14.6a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0 -6.8 0z", RED,
 			"M15.4 16.6h4.9", RED, "M17.2 6c2.6 -0.2 4 2.2 3.8 5.2c-0.2 2.6 -1.2 3.6 -1.1 5.8c0.1 2.4 -0.6 4 -2.5 4c-1.9 0 -2.7 -1.6 -2.7 -4c0 -2.4 -1.2 -3.6 -1.2 -6c0 -3 1.5 -4.8 3.7 -5z", RED};

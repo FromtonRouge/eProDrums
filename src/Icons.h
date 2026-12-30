@@ -78,6 +78,8 @@ namespace Icons
 		ANALYSIS,
 		PROGRESS,
 		LOGS,
+		GUIDE,			///< A signpost: bubbles which show the way
+		RECENT_GUIDES,
 
 		// In the order of SongTechniques::Technique: red for the hands, teal for the feet, purple for the rhythm
 		FIRST_TECHNIQUE,

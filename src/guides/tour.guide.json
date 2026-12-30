@@ -1,0 +1,12 @@
+{
+	"title": "A tour of the window",
+	"description": "The main parts of eProDrums, in six bubbles",
+	"steps": [
+		{"title": "The center", "text": "Each hit of the drum kit is drawn here, one lane for each pad. The buttons under it show the score of an exercise or your songs instead.", "target": {"panel": "center"}, "icon": "graph"},
+		{"title": "Slots", "text": "A slot is a set of settings, one for each game for example. The selected slot is the one which converts your hits.", "target": {"panel": "slots"}, "icon": "slots"},
+		{"title": "Pad Settings", "text": "Everything that changes what a pad sends is in this panel, for the selected slot: hi-hat, crashes, foot splash and flams.", "target": {"panel": "pad_settings"}, "icon": "pad_settings"},
+		{"title": "Exercises", "text": "Drum lessons with their scores: eProDrums listens to you and colors each note.", "target": {"panel": "exercises"}, "icon": "score"},
+		{"title": "Settings", "text": "The drum kit, its triggers and YARG are set in this window.", "target": {"text": "Settings"}, "advance": "next", "icon": "settings"},
+		{"title": "Guides", "text": "The other guides are in this menu, with the last ones that you have seen.", "target": {"menu": ["?"]}, "advance": "next", "icon": "help"}
+	]
+}

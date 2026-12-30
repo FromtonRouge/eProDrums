@@ -32,6 +32,7 @@
 					<section title="Your objectives" ref="progress.html#objectives" />
 					<section title="Fastest tempo of each technique" ref="progress.html#speeds" />
 				</section>
+				<section title="Guides" ref="guides.html" />
 				<section title="Copies of your statistics" ref="exercises.html#backups" />
 				<section title="Add an export to your history" ref="graph-sessions.html#import-history" />
 				<section title="Exercises" ref="exercises.html">

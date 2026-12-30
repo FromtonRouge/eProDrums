@@ -368,6 +368,64 @@ void GraphSubWindow::showMoment(int time)
 	replot();
 }
 
+QRectF GraphSubWindow::getZoneRect(int begin, int end, const std::vector<int>& pads) const
+{
+	const QWidget* pCanvas = _pPlot->canvas();
+	const QRectF canvas = pCanvas->contentsRect();
+	double top = canvas.top();
+	double bottom = canvas.bottom();
+	if (_pPlot->isLanesVisible() && !pads.empty())
+	{
+		top = canvas.bottom();
+		bottom = canvas.top();
+		for (int type : pads)
+		{
+			const auto it = _curves.find(type);
+			const int lane = it==_curves.end() ? -1 : _pPlot->getLane(it->second);
+			if (lane>=0)
+			{
+				const QwtScaleMap map = _pPlot->getLaneMap(lane, _pPlot->canvasMap(QwtPlot::yLeft));
+				top = std::min(top, map.transform(127)-3);
+				bottom = std::max(bottom, map.transform(0)+3);
+			}
+		}
+	}
+	const QwtScaleMap xMap = _pPlot->canvasMap(QwtPlot::xBottom);
+	const QRectF zone = QRectF(QPointF(xMap.transform(begin), top), QPointF(xMap.transform(end), bottom)).normalized() & canvas;
+	return zone.width()<1 || zone.height()<1 ? QRectF() : QRectF(pCanvas->mapTo(this, zone.topLeft().toPoint()), zone.size());
+}
+
+bool GraphSubWindow::getHitPosition(const std::vector<int>& pads, int time, int tolerance, QPointF& rPosition) const
+{
+	const QWidget* pCanvas = _pPlot->canvas();
+	double best = tolerance+1;
+	for (int type : pads)
+	{
+		const auto it = _curves.find(type);
+		const EProPlotCurve* pCurve = it==_curves.end() ? nullptr : it->second;
+		const int count = pCurve && pCurve->isVisible() ? int(pCurve->dataSize()) : 0;
+		// The points are sorted by time
+		int first = 0;
+		int last = count;
+		while (first<last)
+		{
+			const int middle = (first+last)/2;
+			pCurve->x(middle)<time-tolerance ? first = middle+1 : last = middle;
+		}
+		for (int i=first; i<count && pCurve->x(i)<=time+tolerance; ++i)
+		{
+			QPointF pixel;
+			const double distance = std::abs(pCurve->x(i)-time);
+			if (distance<best && pCurve->toPixel(i, pixel) && QRectF(pCanvas->contentsRect()).contains(pixel))
+			{
+				best = distance;
+				rPosition = pCanvas->mapTo(this, pixel.toPoint());
+			}
+		}
+	}
+	return best<=tolerance;
+}
+
 void GraphSubWindow::setAnalyses(const std::vector<std::pair<int, QString>>& marks, int zoneBegin, int zoneEnd)
 {
 	for (QwtPlotItem* pItem : _analysisItems)

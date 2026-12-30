@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ApplicationTools.h"
+#include "Guide.h"
 #include "EProPlot.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
@@ -105,7 +106,7 @@ namespace
 	const char* const URI_SESSIONS("eprodrums://sessions");
 	const char* const URI_RESULT("eprodrums://exercise/result");
 
-	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished", "song_result"});
+	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished", "song_result", "guide_step", "guide_answered", "guide_finished"});
 
 	/// Some assistants only read the first 2000 characters or so: the ways to work are before the details
 	const char* const INSTRUCTIONS =
@@ -120,6 +121,7 @@ namespace
 		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise. 2. Tell the user what to play, then play and wait as above. "
 		"3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
+		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
@@ -457,6 +459,7 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addPlayTools();
 	addViewTools();
 	addEvents();
+	addGuideTools();
 	addPrompts();
 }
 
@@ -585,6 +588,11 @@ QJsonObject ApplicationTools::getState() const
 	if (const QWidget* pDialog = QApplication::activeModalWidget())
 	{
 		state["open_window"] = pDialog->windowTitle();
+	}
+	const QJsonObject guide = getGuideState();
+	if (!guide.isEmpty())
+	{
+		state["guide"] = guide;
 	}
 	return state;
 }
@@ -3787,8 +3795,8 @@ void ApplicationTools::addViewTools()
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {showView(arguments, reply);});
 
 	add("take_screenshot", "Image of what the user sees: the main window, or the score if it is on the full screen (full_screen is then true). Or only a part of the main window, or the window opened by the user.",
-		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window", "exercise_statistics"})+DOCKS, "window by default. center: only the graph or the score. "
-			"exercise_statistics: the window of show_view.exercise_statistics")}}), true,
+		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window", "exercise_statistics", "guide"})+DOCKS, "window by default. center: only the graph or the score. "
+			"exercise_statistics: the window of show_view.exercise_statistics. guide: the window of the guide which is displayed, with its marks and its bubble")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply) {takeScreenshot(arguments, reply);});
 
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
@@ -3944,13 +3952,14 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
 			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
-	if (it==parts.end() || !it->second || it->second->isHidden())
+	const bool bGuide = part=="guide"; // Its window with the marks, and the bubble which is another window
+	if (bGuide ? !w.getGuide()->isRunning() : it==parts.end() || !it->second || it->second->isHidden())
 	{
-		reply(QJsonObject(), QString("\"%1\" is not visible: see show_view.").arg(part));
+		reply(QJsonObject(), bGuide ? QString("No guide is displayed: see show_guide.") : QString("\"%1\" is not visible: see show_view.").arg(part));
 		return;
 	}
 	w._pTimingWidget->updateReport(); // It waits in a minimized window, which is drawn here anyway
-	QImage image = it->second->grab().toImage();
+	QImage image = bGuide ? w.getGuide()->grab() : it->second->grab().toImage();
 	if (image.width()>MAX_IMAGE_WIDTH)
 	{
 		image = image.scaledToWidth(MAX_IMAGE_WIDTH, Qt::SmoothTransformation);

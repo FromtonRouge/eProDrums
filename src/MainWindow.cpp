@@ -25,6 +25,8 @@
 #include "ProposalBanner.h"
 #include "ApplicationTools.h"
 #include "Icons.h"
+#include "Guide.h"
+#include "ExerciseReport.h"
 #include "Theme.h"
 #include "TimeBar.h"
 #include "DialogAbout.h"
@@ -131,7 +133,8 @@ MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
 	_pSettings(new Settings()),
 	_pExercises(nullptr),
-	_pTools(nullptr)
+	_pTools(nullptr),
+	_pGuide(nullptr)
 {
 	qRegisterMetaType<Slot::Ptr>();
 	qRegisterMetaType<MidiMessage>();
@@ -175,6 +178,19 @@ MainWindow::MainWindow():
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));
+
+	// Guides: bubbles which show how to do something
+	_pGuide = new Guide([this]() {return getGuideContext();}, this);
+	for (bool bRecent : {false, true})
+	{
+		QMenu* pMenu = new QMenu(bRecent ? tr("Recent Guides") : tr("Guides"), this);
+		pMenu->setObjectName(bRecent ? "menuRecentGuides" : "menuGuides");
+		pMenu->setIcon(Icons::get(bRecent ? Icons::RECENT_GUIDES : Icons::GUIDE));
+		pMenu->setToolTipsVisible(true);
+		menuHelp->insertMenu(actionAbout, pMenu);
+		connect(pMenu, &QMenu::aboutToShow, this, [this, pMenu, bRecent]() {fillGuideMenu(pMenu, bRecent);});
+		fillGuideMenu(pMenu, bRecent);
+	}
 	actionSettings->setIcon(Icons::get(Icons::SETTINGS));
 
 	// Undo stack creation
@@ -1737,6 +1753,56 @@ void MainWindow::showSongs()
 
 bool MainWindow::isSongsVisible() const {return !_pSongs->getWidget()->isHidden();}
 
+GuideTarget::Context MainWindow::getGuideContext() const
+{
+	MainWindow* pThis = const_cast<MainWindow*>(this);
+	GuideTarget::Context context;
+	context.pWindow = isFullScreenScore() ? static_cast<QWidget*>(_pScoreWindow) : pThis;
+	context.pCovered = isFullScreenScore() ? pThis : nullptr;
+	context.panels = {{"slots", dockWidgetSlots}, {"pad_settings", dockWidgetPadSettings}, {"metronome", dockWidgetMetronome}, {"timing", dockWidgetTiming}, {"song", dockWidgetSong},
+		{"exercises", dockWidgetExercises}, {"analysis", dockWidgetAnalysis}, {"progress", dockWidgetWeek}, {"undo", dockWidgetUndo}, {"logs", dockWidgetLogs}};
+	context.pCenter = isSongsVisible() ? static_cast<QWidget*>(_pSongs->getWidget()) : _pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : _pGrapSubWindow;
+	context.pGraph = _pGrapSubWindow;
+	context.pScore = _pExercises->getView();
+	const Score& score = _pExercises->getPlayer().getScore();
+	context.firstBar = score.isEmpty() ? 1 : ExerciseReport::getBarNumber(score, 0);
+	context.showCenter = [pThis](bool bScore) {pThis->showScore(bScore);};
+	return context;
+}
+
+void MainWindow::fillGuideMenu(QMenu* pMenu, bool bRecent)
+{
+	pMenu->clear();
+	const auto add = [this, pMenu](const Guide::Documents& documents)
+	{
+		for (const Guide::Document& document : documents)
+		{
+			QString title = document.title;
+			QAction* pAction = pMenu->addAction(document.getIcon(), title.replace("&", "&&"));
+			pAction->setToolTip(document.description);
+			connect(pAction, &QAction::triggered, this, [this, document]() {_pGuide->start(document);});
+		}
+	};
+	if (bRecent)
+	{
+		add(Guide::getRecent());
+	}
+	else
+	{
+		add(Guide::getProvided());
+		const Guide::Documents saved = Guide::getSaved();
+		if (!saved.empty())
+		{
+			pMenu->addSection(tr("My guides"));
+			add(saved);
+		}
+	}
+	if (pMenu->isEmpty())
+	{
+		pMenu->addAction(bRecent ? tr("No guide was shown yet") : tr("No guide"))->setEnabled(false);
+	}
+}
+
 bool MainWindow::isFullScreenScore() const
 {
 	return !_pScoreWindow->isHidden();
@@ -2115,14 +2181,14 @@ void MainWindow::restoreLayout()
 	}
 }
 
-/// @return First session or export, or all the exercises of the dragged files, empty if there is none
+/// @return First guide, session or export, or all the exercises of the dragged files, empty if there is none
 static QStringList getDroppedFiles(const QMimeData* pData)
 {
 	QStringList paths;
 	for (const QUrl& url : pData->urls())
 	{
 		const QString path = url.toLocalFile();
-		if (url.isLocalFile() && (path.endsWith(".csv", Qt::CaseInsensitive) || path.endsWith(".zip", Qt::CaseInsensitive)))
+		if (url.isLocalFile() && (path.endsWith(".csv", Qt::CaseInsensitive) || path.endsWith(".zip", Qt::CaseInsensitive) || Guide::isGuideFile(path)))
 		{
 			return {path};
 		}
@@ -2152,7 +2218,18 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 		pEvent->accept();
 		QTimer::singleShot(0, this, [this, filePaths]() // The file explorer waits for the end of this function
 		{
-			if (Exercises::isExerciseFile(filePaths.front()))
+			if (Guide::isGuideFile(filePaths.front()))
+			{
+				// A guide is shown at once
+				Guide::Document document;
+				QString error = Guide::read(filePaths.front(), document);
+				error = error.isEmpty() ? _pGuide->start(document) : error;
+				if (!error.isEmpty())
+				{
+					QMessageBox::warning(this, tr("Guide"), error);
+				}
+			}
+			else if (Exercises::isExerciseFile(filePaths.front()))
 			{
 				_pExercises->open(filePaths);
 			}

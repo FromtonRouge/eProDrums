@@ -98,10 +98,13 @@ private:
 	void addSongTools();	///< In ApplicationSongTools.cpp
 	void addPlayTools();
 	void addViewTools();
+	void addGuideTools();	///< In ApplicationGuideTools.cpp
 	void addEvents();
 	void addPrompts();
 
 	QJsonObject getState() const;
+	/// @return The guide which is displayed and its step, empty without it
+	QJsonObject getGuideState() const;
 	QString getRefusal(const QString& name, bool bReadOnly) const;
 
 	/// After a while: a window with an error can be open meanwhile, the user must answer in it
