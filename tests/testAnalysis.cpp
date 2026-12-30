@@ -22,6 +22,11 @@
 #include "FakeHistory.h"
 #include "SongAnalysis.h"
 #include "Test.h"
+#include "WeekReport.h"
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QJsonArray>
+#include <QtCore/QLocale>
 
 #include <algorithm>
 #include <functional>
@@ -164,6 +169,336 @@ TEST(patterns, "cause and progress of a pattern")
 	CHECK_EQUAL(confusions[0].getText().toStdString(), std::string("Tom 2 instead of tom 1"));
 	CHECK_EQUAL(confusions[0].count, 16);
 	CHECK_EQUAL(confusions[0].songCount, 4);
+}
+
+TEST(patterns, "the report of the week: records, new songs, full combos, exercises and patterns")
+{
+	// Today is the 30th of June: the week begins on the 24th, the seven days before on the 17th
+	History history;
+	for (const char* szTitle : {"A", "B", "C", "D", "E"})
+	{
+		history.addSong(szTitle, "Rock", 3, 120);
+	}
+	const auto addPlay = [&history](const char* szTitle, int daysAgo, double percent) -> SongHistory::Play&
+	{
+		SongHistory::Play& rPlay = history.addPlay(szTitle, daysAgo, percent);
+		history.addRow(rPlay, HANDS, SongBeats::MEDIUM, 200, {0.03, 0.03});
+		history.addRow(rPlay, HANDS, SongBeats::SLOW, 200, {0.03, 0.03});
+		history.addRow(rPlay, GROOVE, SongBeats::MEDIUM, 40, {0.03, 0.03, daysAgo<7 ? 0.1 : 0.7}); // Much better in the week
+		return rPlay;
+	};
+	for (int i=0; i<8; ++i)
+	{
+		addPlay(std::array<const char*, 4>{"A", "B", "C", "D"}[size_t(i%4)], 60-i, 70+i);
+	}
+	addPlay("A", 40, 80);
+	addPlay("D", 30, 95);
+	addPlay("A", 20, 84);
+	addPlay("B", 10, 90);
+	addPlay("C", 9, 100);
+	addPlay("A", 3, 86);	// Record
+	addPlay("A", 2, 83);
+	addPlay("E", 2, 70);	// New song
+	addPlay("B", 1, 89);
+	addPlay("C", 1, 100);	// Not its first full combo
+	addPlay("E", 1, 75).kit = "Tama";
+	addPlay("D", 0, 100).kit = "Tama";	// Record and first full combo
+
+	std::vector<Statistics::Attempt> attempts;
+	const auto addAttempt = [&attempts](const char* szKey, const char* szName, int daysAgo, int right, int seconds) -> Statistics::Attempt&
+	{
+		Statistics::Attempt attempt;
+		attempt.exercise = szKey;
+		attempt.name = szName;
+		attempt.date = QDateTime(TODAY.addDays(-daysAgo), QTime(18, 0));
+		attempt.duration = seconds;
+		attempt.kit = "Tama";
+		attempt.goal.tempo = 90;
+		attempt.played.count = 10;
+		attempt.played.right = right;
+		attempt.played.tempo = 90;
+		attempt.played.passCount = 1;
+		attempts.push_back(attempt);
+		return attempts.back();
+	};
+	addAttempt("ghosts", "Ghosts", 20, 10, 100);	// Done long ago
+	addAttempt("rolls", "Rolls", 10, 5, 60);
+	addAttempt("rolls", "Rolls", 5, 10, 120);		// Goal reached
+	addAttempt("rolls", "Rolls", 4, 10, 130);
+	addAttempt("flams", "Flams", 4, 10, 50).lastMeasure = 1;	// Only some bars
+	addAttempt("ghosts", "Ghosts", 4, 10, 3300);
+	addAttempt("slow", "Slow", 0, 10, 10).played.tempo = 60;	// Under the tempo of the goal
+	addAttempt("stopped", "Stopped", 0, 10, 10).played.passCount = 0;
+	addAttempt("other", "Other", 0, 10, 40).kit = "Alesis";
+
+	const WeekReport report = WeekReport::create(history.data, attempts, TODAY);
+	CHECK(report.first==QDate(2026, 6, 24) && report.last==TODAY && report.ago==0 && report.period==WeekReport::WEEK);
+	CHECK_EQUAL(report.dayCount, 7);
+	CHECK(report.getPeriodTitle().startsWith("Last seven days: "));
+	CHECK_EQUAL(report.getPeriodText().toStdString(), QString("%1 - %2").arg(QLocale().toString(QDate(2026, 6, 24), QLocale::ShortFormat), QLocale().toString(TODAY, QLocale::ShortFormat)).toStdString());
+	CHECK(!report.isEmpty());
+	CHECK_EQUAL(report.week.playCount, 7);
+	CHECK_EQUAL(report.week.songCount, 5);
+	CHECK_EQUAL(report.previous.playCount, 2);
+	CHECK_EQUAL(report.previous.songCount, 2);
+	CHECK_EQUAL(report.week.attemptCount, 7);
+	CHECK_EQUAL(report.week.exerciseSeconds, 120+130+50+3300+10+10+40);
+	CHECK_EQUAL(report.previous.attemptCount, 1);
+	CHECK_EQUAL(report.previous.exerciseSeconds, 60);
+	CHECK_EQUAL(report.week.dayCount, 6);
+	CHECK_EQUAL(report.previous.dayCount, 2);
+
+	// The greatest progress first
+	const auto getPercent = [](double percent, int decimals=0) {return QLocale().toString(percent, 'f', decimals);}; // With the decimal point of the user
+	CHECK_EQUAL(int(report.records.size()), 2);
+	CHECK_EQUAL(WeekReport::getRecordText(report.records[0]).toStdString(), std::string("D - Band: 100 %, 95 % before"));
+	CHECK_EQUAL(WeekReport::getRecordText(report.records[1]).toStdString(), std::string("A - Band: 86 %, 84 % before"));
+	CHECK_EQUAL(int(report.newSongs.size()), 1);
+	CHECK_EQUAL(WeekReport::getRecordText(report.newSongs[0]).toStdString(), std::string("E - Band: 75 %"));
+	CHECK_EQUAL(int(report.fullCombos.size()), 1);
+	CHECK_EQUAL(report.fullCombos[0].name.toStdString(), std::string("D - Band"));
+	CHECK_EQUAL(report.goals.join("|").toStdString(), std::string("Rolls|Other"));
+	CHECK_EQUAL(WeekReport::getDurationText(3660).toStdString(), std::string("1 h 01"));
+	CHECK_EQUAL(WeekReport::getDurationText(59*60).toStdString(), std::string("59 min"));
+	{
+		WeekReport::SongLine line;
+		line.name = "Song";
+		line.percent = 99.96;
+		line.before = 99.14;
+		CHECK_EQUAL(WeekReport::getRecordText(line).toStdString(), QString("Song: %1 %, %2 % before").arg(getPercent(99.9, 1), getPercent(99.1, 1)).toStdString());
+	}
+
+	// The pattern which is much better in the week
+	CHECK_EQUAL(int(report.better.size()), 1);
+	CHECK(report.worse.empty());
+	CHECK_EQUAL(report.better[0].name.toStdString(), std::string("Kick on the last sixteenth"));
+	CHECK(report.better[0].rate<0.1 && report.better[0].before>0.2);
+	CHECK(WeekReport::getPatternText(report.better[0]).startsWith("Kick on the last sixteenth: ") && WeekReport::getPatternText(report.better[0]).endsWith(" % before"));
+	CHECK(WeekReport::create(history.data, attempts, TODAY, WeekReport::WEEK, 0, QString(), false).better.empty());
+
+	const QStringList summary = report.getSummary();
+	CHECK_EQUAL(summary.value(0).toStdString(), std::string("Songs played in YARG: 7, 5 different ones (Seven days before: 2)."));
+	CHECK_EQUAL(summary.value(1).toStdString(), std::string("Exercises: 1 h 01 in 7 attempts (Seven days before: 1 min)."));
+	CHECK_EQUAL(summary.value(2).toStdString(), std::string("Days played: 6 of 7 (Seven days before: 2)."));
+	CHECK(summary.contains("Records beaten: 2.") && summary.contains("New songs: 1.") && summary.contains("First full combos: 1.") && summary.contains("Patterns which are better: 1."));
+	CHECK(summary.contains("Exercises whose goal is reached for the first time: 2."));
+
+	// For the assistants
+	const QJsonObject json = report.toJson();
+	CHECK_EQUAL(json["first_day"].toString().toStdString(), std::string("2026-06-24"));
+	CHECK_EQUAL(json["period"].toString().toStdString(), std::string("week"));
+	CHECK_EQUAL(json["days"].toInt(), 7);
+	CHECK_EQUAL(json["this_period"].toObject()["songs_played"].toInt(), 7);
+	CHECK_EQUAL(json["same_time_before"].toObject()["exercise_minutes"].toInt(), 1);
+	CHECK_EQUAL(json["records_beaten"].toArray()[0].toObject()["percent_before"].toDouble(), 95.);
+	CHECK(!json["new_songs"].toArray()[0].toObject().contains("percent_before"));
+	CHECK_EQUAL(json["patterns_better"].toArray().size(), 1);
+	CHECK(!json.contains("drum_kit"));
+
+	// The seven days before: the record of that week is compared with what was before it
+	const WeekReport before = WeekReport::create(history.data, attempts, TODAY, WeekReport::WEEK, 1);
+	CHECK(before.first==QDate(2026, 6, 17) && before.last==QDate(2026, 6, 23));
+	CHECK_EQUAL(before.week.playCount, 2);
+	CHECK_EQUAL(before.week.attemptCount, 1);
+	CHECK_EQUAL(before.previous.playCount, 1);
+	CHECK_EQUAL(int(before.records.size()), 2);
+	CHECK_EQUAL(WeekReport::getRecordText(before.records[0]).toStdString(), std::string("C - Band: 100 %, 76 % before"));
+	CHECK_EQUAL(int(before.fullCombos.size()), 1);
+	CHECK(before.newSongs.empty() && before.goals.isEmpty());
+
+	// One drum kit: the songs played while eProDrums was closed are not counted
+	const WeekReport tama = WeekReport::create(history.data, attempts, TODAY, WeekReport::WEEK, 0, "Tama");
+	CHECK_EQUAL(tama.week.playCount, 2);
+	CHECK_EQUAL(tama.week.attemptCount, 6);
+	CHECK_EQUAL(tama.goals.join("|").toStdString(), std::string("Rolls"));
+	CHECK(tama.records.empty());
+	CHECK_EQUAL(int(tama.newSongs.size()), 2);
+	CHECK_EQUAL(tama.toJson()["drum_kit"].toString().toStdString(), std::string("Tama"));
+
+	// Nothing
+	const WeekReport empty = WeekReport::create(history.data, attempts, TODAY, WeekReport::WEEK, 30);
+	CHECK(empty.isEmpty());
+	CHECK_EQUAL(empty.getSummary().join("|").toStdString(), std::string("Nothing was played in these seven days."));
+	CHECK(WeekReport::create(SongHistory::Data(), {}, TODAY).isEmpty());
+	CHECK_EQUAL(WeekReport::create(history.data, attempts, TODAY, WeekReport::WEEK, -3).ago, 0);
+}
+
+TEST(patterns, "the progress over a week, a month, a year and everything, with the numbers of the charts")
+{
+	// Today is the 30th of June
+	History history;
+	for (const char* szTitle : {"A", "B", "C"})
+	{
+		history.addSong(szTitle, "Rock", szTitle[0]-'A'+2, 120, 180); // Difficulties 2, 3, 4, three minutes each
+	}
+	history.addSong("Unknown", "Rock", -1, 120, 0);
+	const auto addPlay = [&history](const char* szTitle, int daysAgo, double percent)
+	{
+		SongHistory::Play& rPlay = history.addPlay(szTitle, daysAgo, percent);
+		history.addRow(rPlay, HANDS, SongBeats::MEDIUM, 200, {0.03, 0.03});
+		history.addRow(rPlay, HANDS, SongBeats::SLOW, 200, {0.03, 0.03});
+		history.addRow(rPlay, GROOVE, SongBeats::MEDIUM, 40, {0.03, 0.03, daysAgo<12 ? 0.1 : 0.7}); // Better at the end of the month
+	};
+	addPlay("A", 500, 60);	// The 15th of February 2025
+	addPlay("A", 400, 70);	// The 26th of May 2025
+	addPlay("B", 100, 80);	// The 22nd of March 2026
+	addPlay("A", 40, 80);	// The 21st of May
+	addPlay("A", 25, 82);	// The 5th of June
+	addPlay("B", 24, 84);
+	addPlay("B", 15, 86);
+	addPlay("C", 8, 88);
+	addPlay("A", 8, 96);
+	addPlay("Unknown", 8, 50);
+	addPlay("C", 3, 90);
+	addPlay("C", 0, 92);
+	std::vector<Statistics::Attempt> attempts;
+	for (const int daysAgo : {450, 8, 8, 0})
+	{
+		Statistics::Attempt attempt;
+		attempt.exercise = "rolls";
+		attempt.name = "Rolls";
+		attempt.date = QDateTime(TODAY.addDays(-daysAgo), QTime(18, 0));
+		attempt.duration = 600;
+		attempt.played.count = 10;
+		attempts.push_back(attempt);
+	}
+
+	// A week: one column for each day, and the seven days before to compare
+	const WeekReport week = WeekReport::create(history.data, attempts, TODAY);
+	CHECK_EQUAL(int(week.buckets.size()), 14);
+	CHECK_EQUAL(week.firstBucket, 7);
+	CHECK(week.buckets[0].first==QDate(2026, 6, 17) && week.buckets[13].last==TODAY);
+	CHECK_EQUAL(week.buckets[13].label.toStdString(), (QLocale().dayName(2, QLocale::ShortFormat)+"\n30").toStdString()); // A Tuesday
+	CHECK_EQUAL(week.buckets[13].playCount, 1);
+	CHECK_EQUAL(week.buckets[13].songSeconds, 180);
+	CHECK_EQUAL(week.buckets[13].exerciseSeconds, 600);
+	CHECK_EQUAL(week.buckets[13].percent, 92.);
+	CHECK_EQUAL(week.buckets[13].difficulty, 4.);
+	CHECK_EQUAL(week.buckets[5].playCount, 3);			// The 22nd of June, in the seven days before
+	CHECK_EQUAL(week.buckets[5].songSeconds, 360);		// The length of one song is not known
+	CHECK_EQUAL(week.buckets[5].exerciseSeconds, 1200);
+	CHECK_EQUAL(week.buckets[5].percent, 78.);
+	CHECK_EQUAL(week.buckets[5].difficulty, 3.);		// Only the songs whose difficulty is known
+	CHECK(week.buckets[12].playCount==0 && week.buckets[12].percent<0 && week.buckets[12].difficulty<0);
+	CHECK(week.curveBuckets.empty() && week.curves.empty()); // Too few notes in one day
+	const QJsonArray weekChart = week.toJson()["chart"].toArray();
+	CHECK_EQUAL(int(weekChart.size()), 2); // The period only, and the days where something was played
+	CHECK_EQUAL(weekChart[0].toObject()["from"].toString().toStdString(), std::string("2026-06-27"));
+	CHECK_EQUAL(weekChart[1].toObject()["from"].toString().toStdString(), std::string("2026-06-30"));
+	CHECK_EQUAL(weekChart[1].toObject()["song_minutes"].toInt(), 3);
+	CHECK_EQUAL(weekChart[1].toObject()["exercise_minutes"].toInt(), 10);
+	CHECK_EQUAL(weekChart[1].toObject()["average_result_percent"].toDouble(), 92.);
+	CHECK_EQUAL(weekChart[1].toObject()["average_difficulty_0_to_6"].toDouble(), 4.);
+
+	// A month: 30 days, the patterns by five days
+	const WeekReport month = WeekReport::create(history.data, attempts, TODAY, WeekReport::MONTH);
+	CHECK(month.first==QDate(2026, 6, 1) && month.last==TODAY && month.period==WeekReport::MONTH);
+	CHECK_EQUAL(month.dayCount, 30);
+	CHECK(month.getPeriodTitle().startsWith("Last 30 days: "));
+	CHECK_EQUAL(month.getBeforeTitle().toStdString(), std::string("30 days before"));
+	CHECK_EQUAL(month.week.playCount, 8);
+	CHECK_EQUAL(month.previous.playCount, 1);
+	CHECK_EQUAL(month.week.dayCount, 6);
+	CHECK_EQUAL(month.getSummary().value(2).toStdString(), std::string("Days played: 6 of 30 (30 days before: 1)."));
+	CHECK_EQUAL(int(month.buckets.size()), 30);
+	CHECK_EQUAL(month.firstBucket, 0);
+	CHECK_EQUAL(month.buckets[4].label.toStdString(), std::string("5"));
+	CHECK_EQUAL(month.buckets[4].playCount, 1);
+	CHECK_EQUAL(int(month.curveBuckets.size()), 6);
+	CHECK(month.curveBuckets[0].first==QDate(2026, 6, 1) && month.curveBuckets[0].last==QDate(2026, 6, 5) && month.curveBuckets[5].last==TODAY);
+	CHECK_EQUAL(int(month.curves.size()), 1);
+	CHECK_EQUAL(month.curves[0].name.toStdString(), std::string("Kick on the last sixteenth"));
+	CHECK_EQUAL(int(month.curves[0].rates.size()), 6);
+	CHECK(month.curves[0].rates[0]>0.15 && month.curves[0].rates[1]>0.15 && month.curves[0].rates[2]>0.15);	// The 5th, the 6th and the 15th of June
+	CHECK(month.curves[0].rates[3]<0);																		// Nothing was played
+	CHECK(month.curves[0].rates[4]>=0 && month.curves[0].rates[4]<0.12 && month.curves[0].rates[5]<0.12);
+	const QJsonObject monthJson = month.toJson();
+	CHECK_EQUAL(monthJson["period"].toString().toStdString(), std::string("month"));
+	const QJsonObject pattern = monthJson["weak_patterns_during_the_period"].toArray()[0].toObject();
+	CHECK_EQUAL(pattern["pattern"].toString().toStdString(), std::string("Kick on the last sixteenth"));
+	CHECK_EQUAL(int(pattern["points"].toArray().size()), 5);
+	CHECK_EQUAL(pattern["points"].toArray()[0].toObject()["to"].toString().toStdString(), std::string("2026-06-05"));
+	const WeekReport monthBefore = WeekReport::create(history.data, attempts, TODAY, WeekReport::MONTH, 1);
+	CHECK(monthBefore.first==QDate(2026, 5, 2) && monthBefore.last==QDate(2026, 5, 31));
+	CHECK_EQUAL(monthBefore.week.playCount, 1);
+
+	// A year: the twelve last months, the current one included
+	const WeekReport year = WeekReport::create(history.data, attempts, TODAY, WeekReport::YEAR);
+	CHECK(year.first==QDate(2025, 7, 1) && year.last==TODAY);
+	CHECK_EQUAL(year.dayCount, 365);
+	CHECK(year.getPeriodTitle().startsWith("Last 12 months: "));
+	CHECK_EQUAL(year.week.playCount, 10);
+	CHECK_EQUAL(year.previous.playCount, 2);
+	CHECK_EQUAL(int(year.buckets.size()), 12);
+	CHECK_EQUAL(year.buckets[0].label.toStdString(), (QLocale().monthName(7, QLocale::ShortFormat)+"\n2025").toStdString());
+	CHECK_EQUAL(year.buckets[6].label.toStdString(), (QLocale().monthName(1, QLocale::ShortFormat)+"\n2026").toStdString());
+	CHECK_EQUAL(year.buckets[7].label.toStdString(), QLocale().monthName(2, QLocale::ShortFormat).toStdString());
+	CHECK_EQUAL(year.buckets[8].playCount, 1);		// March
+	CHECK_EQUAL(year.buckets[11].playCount, 8);		// June
+	CHECK_EQUAL(year.buckets[11].songSeconds, 7*180);
+	CHECK_EQUAL(year.buckets[11].exerciseSeconds, 1800);
+	CHECK_EQUAL(year.buckets[11].percent, (82+84+86+88+96+50+90+92)/8.);
+	CHECK(year.buckets[11].last==TODAY);
+	CHECK_EQUAL(int(year.curveBuckets.size()), 12);
+	const WeekReport yearBefore = WeekReport::create(history.data, attempts, TODAY, WeekReport::YEAR, 1);
+	CHECK(yearBefore.first==QDate(2024, 7, 1) && yearBefore.last==QDate(2025, 6, 30));
+	CHECK_EQUAL(yearBefore.week.playCount, 2);
+	CHECK(yearBefore.getPeriodTitle()==yearBefore.getPeriodText());
+
+	// Everything: since the first song, nothing before to compare with
+	const WeekReport all = WeekReport::create(history.data, attempts, TODAY, WeekReport::ALL, 3);
+	CHECK(all.first==QDate(2025, 2, 15) && all.last==TODAY && all.ago==0);
+	CHECK(all.getPeriodTitle().startsWith("Everything since "));
+	CHECK(all.getBeforeTitle().isEmpty());
+	CHECK_EQUAL(all.week.playCount, 12);
+	CHECK_EQUAL(all.week.attemptCount, 4);
+	CHECK_EQUAL(all.previous.playCount, 0);
+	CHECK(all.newSongs.empty() && all.records.empty());
+	CHECK_EQUAL(all.getSummary().value(0).toStdString(), std::string("Songs played in YARG: 12, 4 different ones."));
+	CHECK_EQUAL(int(all.buckets.size()), 17); // Months, from February 2025 to June 2026
+	CHECK_EQUAL(all.buckets[0].label.toStdString(), (QLocale().monthName(2, QLocale::ShortFormat)+" 25").toStdString());
+	CHECK(all.buckets[0].first==QDate(2025, 2, 15));
+	CHECK(!all.toJson().contains("same_time_before"));
+	CHECK_EQUAL(int(all.toJson()["chart"].toArray().size()), 6); // The months with a song or an exercise
+
+	// More than two years: one column for each year
+	addPlay("A", 1300, 55);
+	const WeekReport years = WeekReport::create(history.data, attempts, TODAY, WeekReport::ALL);
+	CHECK_EQUAL(int(years.buckets.size()), 5); // From 2022 to 2026
+	CHECK_EQUAL(years.buckets[0].label.toStdString(), std::string("2022"));
+	CHECK_EQUAL(years.buckets[3].playCount, 2);
+	CHECK_EQUAL(years.buckets[4].playCount, 10);
+	CHECK(years.buckets[4].first==QDate(2026, 1, 1) && years.buckets[4].last==TODAY);
+
+	// A long history: the report is computed in the thread of the interface, where the hits of the drum kit are read
+	{
+		History longHistory;
+		for (int i=0; i<300; ++i)
+		{
+			longHistory.addSong(QString::number(i), "Rock", i%7, 120);
+		}
+		for (int i=0; i<3000; ++i)
+		{
+			SongHistory::Play& rPlay = longHistory.addPlay(QString::number(i%300), 1500-i/2, 70+i%30);
+			for (int row=0; row<20; ++row) // As many rows as a real song
+			{
+				longHistory.addRow(rPlay, HANDS, row%2 ? SongBeats::MEDIUM : SongBeats::SLOW, 10, {0.03, 0.03});
+				longHistory.addRow(rPlay, GROOVE, SongBeats::MEDIUM, 2, {0.03, 0.03, i<1500 ? 0.7 : 0.1});
+			}
+		}
+		for (const WeekReport::Period period : {WeekReport::WEEK, WeekReport::YEAR, WeekReport::ALL})
+		{
+			QElapsedTimer timer;
+			timer.start();
+			const WeekReport report = WeekReport::create(longHistory.data, attempts, TODAY, period);
+			std::cout << "    progress of 3000 plays, " << WeekReport::getPeriodKey(period).toStdString() << ": " << timer.elapsed() << " ms" << std::endl;
+			CHECK(report.week.playCount>0);
+		}
+	}
+
+	// For the assistants
+	CHECK(WeekReport::findPeriod("year")==WeekReport::YEAR && WeekReport::findPeriod("all")==WeekReport::ALL && WeekReport::findPeriod("decade")==WeekReport::PERIOD_COUNT);
+	CHECK_EQUAL(WeekReport::getPeriodKey(WeekReport::MONTH).toStdString(), std::string("month"));
 }
 
 TEST(patterns, "level of the songs, styles and tempos")

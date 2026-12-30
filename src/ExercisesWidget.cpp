@@ -73,6 +73,7 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_bPlayBest(false),
 	_bNextBest(false),
 	_current(ExerciseList::ROOT),
+	_bChaining(false),
 	_bBusy(false)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
@@ -119,6 +120,13 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pNeighbors->addWidget(_pButtonPrevious, 1);
 	pNeighbors->addWidget(_pButtonNext, 1);
 	pGrid->addLayout(pNeighbors, 1, 0);
+	_pCheckBoxLadder = new QCheckBox(tr("Raise the tempo by itself"), this);
+	_pCheckBoxLadder->setObjectName("checkBoxTempoLadder");
+	_pCheckBoxLadder->setToolTip(tr("After each attempt, the exercise starts again by itself: %1 bpm faster when it is right, slower when it is not, until its goal.\n"
+			"The first time, it begins at %2 % of the tempo of the goal. Then it goes on from your last attempt.\n"
+			"To stop it: Stop, or play nothing during one attempt").arg(TEMPO_STEP).arg(ExerciseReport::LADDER_START_PERCENT));
+	connect(_pCheckBoxLadder, &QCheckBox::toggled, this, &ExercisesWidget::signalTempoLadder);
+	pGrid->addWidget(_pCheckBoxLadder, 2, 0, 1, 2);
 
 	_pLabelProgress = new QLabel(this);
 	_pLabelProgress->setObjectName("labelProgress");
@@ -667,7 +675,7 @@ void ExercisesWidget::updatePlay()
 		buttonFont.setBold(bBest);
 		pButton->setFont(buttonFont);
 	};
-	const bool bPlaying = _pPlayer->isPlaying();
+	const bool bPlaying = _pPlayer->isPlaying() || _bChaining;
 	setButton(_pButtonPlay, bPlaying ? tr("Stop") : getPlayText(), _bPlayBest && !bPlaying);
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
@@ -682,7 +690,7 @@ void ExercisesWidget::setGoal(const QString& text)
 
 void ExercisesWidget::updateNeighbors()
 {
-	const bool bEnabled = !_pPlayer->isPlaying();
+	const bool bEnabled = !_pPlayer->isPlaying() && !_bChaining;
 	_pButtonPrevious->setEnabled(bEnabled && !_previousName.isEmpty());
 	_pButtonPrevious->setToolTip(_previousName.toHtmlEscaped());
 	_pButtonNext->setEnabled(bEnabled && !_nextName.isEmpty());
@@ -937,6 +945,25 @@ bool ExercisesWidget::isLiveColors() const
 	return _pCheckBoxColors->isChecked();
 }
 
+void ExercisesWidget::setTempoLadder(bool state)
+{
+	_pCheckBoxLadder->setChecked(state);
+}
+
+bool ExercisesWidget::isTempoLadder() const
+{
+	return _pCheckBoxLadder->isChecked();
+}
+
+void ExercisesWidget::setChaining(bool state)
+{
+	if (state!=_bChaining)
+	{
+		_bChaining = state;
+		onStateChanged();
+	}
+}
+
 void ExercisesWidget::setRepeatCount(int count)
 {
 	_pSpinBoxRepeat->setValue(count);
@@ -974,7 +1001,11 @@ QPushButton* ExercisesWidget::createTempoButton(QSpinBox* pTempo, int step)
 
 void ExercisesWidget::togglePlay()
 {
-	if (_pPlayer->isPlaying())
+	if (_bChaining)
+	{
+		emit signalStop();
+	}
+	else if (_pPlayer->isPlaying())
 	{
 		_pPlayer->stop();
 	}
@@ -1063,7 +1094,7 @@ void ExercisesWidget::onScoreChanged()
 
 void ExercisesWidget::onStateChanged()
 {
-	const bool bPlaying = _pPlayer->isPlaying();
+	const bool bPlaying = _pPlayer->isPlaying() || _bChaining; // Nothing else can be chosen between two attempts
 	updatePlay();
 	_pButtonPrint->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
 	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pTreeScores, _pButtonEdit, _pEditSearch, _pComboBoxState})

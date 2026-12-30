@@ -144,6 +144,16 @@
 <p>The comparison stays when you play the song again: your new attempt is compared with the same older one. Choose <b>Nothing</b> in the list, or click on the bar again, to remove it.</p>
 <p>The attempts without a replay can not be compared, and neither can an attempt played with other notes, for example without the bass drum.</p>
 
+<h3><a name="song-hard-spots"></a>Hard spots: the bars that you miss each time</h3>
+<p>The bars of <b>To work on</b> are the ones of one attempt: an error there can be bad luck. When you have played a song at least twice, the orange box <b>Hard spots</b>, under your last attempts, reads the replays of your other attempts and lists the bars which have an error in <b>most of them</b>:</p>
+<p align="center"><img src="images/screen-song-hard-spots.png" alt="Hard spots of a song: a strip with all the bars of the song, darker where more attempts have an error, then the bars with an error in each of the four attempts, each one with a button Practice" /></p>
+<ul>
+<li>The <b>strip</b> shows all the bars of the song in one line, from the first one at the left. A bar without any error is gray. The more of your attempts have an error in a bar, the stronger its blue. The names of the parts of the song are under it, and the hard spots have a line and their bar number above. Leave the mouse on a bar to read its number, its part and its count of attempts.</li>
+<li>A bar is listed when it has a missed note or an extra hit in about two attempts out of three, and in two attempts at least. The bars which follow each other in the same part of the song are together. There are five lines at most, the most frequent first.</li>
+<li><b>Practice</b> <a href="#song-practice">makes exercises</a> with these bars.</li>
+<li>When no bar is listed, your errors are not at the same places: no passage is harder than the others for you.</li>
+<li>Only the attempts with a replay and with the same notes are counted, as for the comparison.</li>
+</ul>
 <h3><a name="song-practice"></a>Practice the bars that you miss</h3>
 <p>Click on <b>Practice</b> beside some bars: eProDrums writes their score, with the notes of the song, and shows the first exercise. The exercises are in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>, a tab of your exercises; your pack does not change:</p>
 <ol>
@@ -338,6 +348,18 @@
 <li><b>Songs of YARG</b>: for example "91.2 % in YARG, about 96.4 %". It is an estimate: the hits are converted again with the new settings, then counted with the rules of YARG. It is displayed only if the same computation with your current settings gives exactly the result of YARG.</li>
 </ul>
 <p>For the songs, eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the song must have ended while eProDrums was running: a session opened later has no song. A song played at another speed is not counted. All of this was tested with written sessions: compare the estimate with your next result in YARG before you trust it.</p>
+
+<h3><a name="pad-history"></a>Pads, from one session to the next</h3>
+<p>A pad which wears out, a cable which moves or a setting changed on the drum module is hard to see in one evening. Each time a session is <a href="#sessions">recorded</a>, eProDrums counts the hits of each trigger, its double hits, its very weak false hits and its hits at 127, and keeps these numbers. At the bottom of the tab <b>Analysis</b>, the last session is compared with the ones before:</p>
+<p align="center"><img src="images/screen-pad-history.png" alt="The snare has many more double hits than usual, the floor tom far fewer very weak hits: one curve for each of them, and the table of the triggers of the last session" /></p>
+<ul>
+<li>Each pad which has changed has its <b>curve</b>: one point for each session which is compared, for 1000 hits. The dashed line is the usual value, and the last session is the red point (worse) or the green one (better). You see if the problem came at once or little by little. There are four curves at most.</li>
+<li><b>Worse</b> and <b>Better</b>: the triggers where a problem is at least twice as frequent as usual, or half as frequent. "Usually" is the average of the sessions before, ten at most. A rare problem is not listed: less than 5 times, or less than 5 for 1000 hits.</li>
+<li>The <b>table</b> gives the numbers of the last session. In parentheses: what the same count of hits usually gives.</li>
+<li>The sessions are compared <b>for each drum kit</b> (the name of the file of the kit), from the third session with this kit. A session with less than 200 hits is not compared, and neither is a trigger with less than 50 hits.</li>
+<li>The hits are counted with your settings at the moment of the recording. After a setting which removes the double hits of a pad, its numbers go down, and <b>Better</b> says it.</li>
+</ul>
+<p>Nothing is to be done: there is no button. The sessions recorded before this feature are not counted. The numbers are in the file <code>pad-history.json</code>, next to your statistics, and <a href="#export">Export Everything</a> copies it.</p>
 
 <h2><a name="sessions"></a>Record a song and replay it with other settings</h2>
 <p>eProDrums always records what the drum kit sends, with the pedal. This is a <b>session</b>. You can replay it as many times as you want: the result is computed again with the current settings, without playing the song again.</p>

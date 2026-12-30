@@ -176,6 +176,9 @@ public:
 
 	State getState() const {return _state;}
 	bool isPlaying() const {return _state==COUNTING || _state==PLAYING;}
+
+	/// The last exercise was stopped before its end by stop(), and not by its last repetition
+	bool isStopped() const {return _bStopped;}
 	Position getPosition() const;
 	int getPassCount() const {return _passCount;}	///< See start()
 
@@ -231,6 +234,7 @@ private:
 	Score				_score;
 	State				_state;
 	bool				_bEngine;
+	bool				_bStopped;		///< See isStopped()
 	QElapsedTimer		_clock;			///< Without the engine
 	QTimer				_timer;
 	int					_metronomeDelay;

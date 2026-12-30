@@ -23,6 +23,7 @@
 
 #include "ApplicationTools.h"
 #include "Exercises.h"
+#include "ExportVisit.h"
 #include "MetronomeWidget.h"
 #include "MidiSession.h"
 #include "Settings.h"
@@ -31,6 +32,7 @@
 #include "SlotParameter.h"
 #include "TimeBar.h"
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtWidgets/QApplication>
@@ -39,6 +41,7 @@
 #include <QtWidgets/QSpinBox>
 
 #include <algorithm>
+#include <iostream>
 
 namespace
 {
@@ -78,6 +81,16 @@ void MainWindow::createAnalysisTab()
 		}
 	});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalSelected, this, &MainWindow::selectAnalysis);
+
+	// The pads from one session to the next
+	const QString& padError = _padHistory.open(_pSettings->getQSettings()->value("PadHistoryFile", PadHistory::getDefaultPath()).toString());
+	if (!padError.isEmpty())
+	{
+		std::cout << padError.toStdString() << std::endl;
+	}
+	_pAnalysisWidget->setPadHistory(getPadState());
+	connect(_pSession, &MidiSession::signalRecorded, this, &MainWindow::recordPads);
+	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const boost::filesystem::path&) {_pAnalysisWidget->setPadHistory(getPadState());});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalShowRequested, this, &MainWindow::showAdvice);
 	connect(_pAnalysisWidget, &AnalysisWidget::signalApplyRequested, this, [this, report](const QString& id) {report(applyAdvice(id));});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalRevertRequested, this, [this, report](const QString& id) {report(revertAdvice(id));});
@@ -214,6 +227,62 @@ SessionAdvisor::Result MainWindow::runAdvisor(const SessionAnalysis& analysis, i
 	const SessionAdvisor::Result& result = SessionAdvisor::analyze(input);
 	QApplication::restoreOverrideCursor();
 	return result;
+}
+
+QString MainWindow::getKitName() const
+{
+	return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();
+}
+
+PadHistory::State MainWindow::getPadState(const QString& kit) const
+{
+	// The sessions of an export were played with the drum kit of its user
+	return _padHistory.getState(!kit.isEmpty() ? kit : ExportVisit::isActive() ? QString() : getKitName());
+}
+
+void MainWindow::recordPads(const QString& recordingPath)
+{
+	const MidiSession::List& messages = _pSession->getMessages();
+	const Slot::Ptr pSlot = getSelectedSlot();
+	if (messages.empty() || !pSlot || ExportVisit::isActive()) // The sessions of an export were not played here
+	{
+		return;
+	}
+	const DrumKitMidiMap kit(*_pSettings->getDrumKitMidiMap());
+	SessionAdvisor::Input input;
+	input.messages = messages;
+	input.begin = messages.front().time;
+	input.end = messages.back().time;
+	input.pKit = &kit;
+	input.pSlot.reset(new Slot(*pSlot));
+	input.settings = SessionReplay::Settings{_pSpinBoxInputBuffer->value(), _pSettings->getMetronomeDelay(), _pSettings->getBeatOffset()};
+	input.start = _pSession->getDate(0);
+
+	PadHistory::Session session;
+	session.id = QFileInfo(recordingPath).fileName();
+	session.date = input.start.isValid() ? input.start : QDateTime::currentDateTime();
+	session.kit = getKitName();
+	session.duration = (input.end-input.begin)/1000;
+	for (const SessionAdvisor::PadCount& count : SessionAdvisor::measure(input))
+	{
+		PadHistory::Pad pad;
+		pad.trigger = count.trigger;
+		pad.hits = count.hits;
+		pad.doubleHits = count.doubleHits;
+		pad.weakHits = count.weakHits;
+		pad.clipped = count.clipped;
+		session.pads.push_back(pad);
+	}
+	if (session.pads.empty())
+	{
+		return;
+	}
+	const QString& error = _padHistory.record(session);
+	if (!error.isEmpty())
+	{
+		std::cout << "The history of the pads is not written: " << error.toStdString() << std::endl;
+	}
+	_pAnalysisWidget->setPadHistory(getPadState());
 }
 
 QString MainWindow::analyzeSession(bool bWhole)

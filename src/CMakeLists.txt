@@ -37,6 +37,7 @@ set(EPRODRUMS_HEADERS
     AnyProperty.h
     AudioOutput.h
     BeatCurve.h
+    ChartView.h
     CmdInsertRows.h
     CmdRemoveRows.h
     CmdMoveSlot.h
@@ -103,6 +104,9 @@ set(EPRODRUMS_HEADERS
     SessionAdvisor.h
     SongEstimate.h
     AnalysisWidget.h
+    PadHistory.h
+    WeekReport.h
+    WeekWidget.h
     SlotParameter.h
     Statistics.h
     TimeIndex.h
@@ -138,6 +142,8 @@ set(EPRODRUMS_HEADERS
     SongCards.h
     SongChart.h
     SongComparison.h
+    SongBarStrip.h
+    SongHardSpots.h
     SongCovers.h
     SongHistory.h
     SongInfo.h
@@ -217,6 +223,7 @@ set(EPRODRUMS_SOURCES
     ApplicationTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
+    ChartView.cpp
     CmdInsertRows.cpp
     CmdRemoveRows.cpp
     CmdMoveSlot.cpp
@@ -276,6 +283,10 @@ set(EPRODRUMS_SOURCES
     SongEstimate.cpp
     AnalysisWidget.cpp
     MainWindowAnalysis.cpp
+    PadHistory.cpp
+    MainWindowWeek.cpp
+    WeekReport.cpp
+    WeekWidget.cpp
     SlotParameter.cpp
     Statistics.cpp
     TimeIndex.cpp
@@ -339,6 +350,8 @@ set(EPRODRUMS_SOURCES
     SongCards.cpp
     SongChart.cpp
     SongComparison.cpp
+    SongBarStrip.cpp
+    SongHardSpots.cpp
     SongCovers.cpp
     SongHistory.cpp
     SongInfo.cpp

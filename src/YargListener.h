@@ -136,6 +136,13 @@ public:
 	/// @param key See SongResult::getKey()
 	void requestReport(const QString& key, const std::function<void(const SongReport&)>& answer);
 
+	/**
+	 * Several attempts of the same song, read one after the other in another thread.
+	 * @param keys See SongResult::getKey(). The ones which are not found are not in the answer
+	 * @param songPath Folder or package of the song, see SongReport::create(): it is not searched again for each attempt
+	 */
+	void requestReports(const QStringList& keys, const QString& songPath, const std::function<void(const std::vector<SongReport>&)>& answer);
+
 	/// Last song played until its end, not valid if there is none since eProDrums is started
 	const SongResult& getLastResult() const {return _lastResult;}
 

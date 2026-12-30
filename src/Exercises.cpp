@@ -77,6 +77,9 @@ namespace
 	const char* const KEY_GHOSTS("ExerciseGhostLimit");
 	const char* const KEY_ACCENTS("ExerciseAccentPercent");
 	const char* const KEY_PRECISE("ExercisePreciseTime");
+	const char* const KEY_LADDER("ExerciseTempoLadder");
+	const int LADDER_STEP(5);			// bpm, slower after two attempts at the same tempo which are not right
+	const int LADDER_MAX_STUCK(2);
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
 	const char* const KEY_FOLDED("ExerciseDescriptionFolded");
 	const char* const KEY_COMMAND_PADS("ExerciseCommandPads");
@@ -405,6 +408,10 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bRecordBetter(true),
 	_bTabVisible(false),
 	_bReady(false),
+	_bLadder(false),
+	_bLadderRunning(false),
+	_ladderStuck(0),
+	_ladderStep{ExerciseList::ROOT, 0, 0, 0, -1},
 	_bCommands(false),
 	_bCommandsSuspended(false),
 	_commandsWait(0),
@@ -513,6 +520,12 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
+	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
+	_timerLadder.setSingleShot(true);
+	connect(&_timerLadder, &QTimer::timeout, this, &Exercises::playLadderStep);
+	_bLadder = _environment.pSettings->value(KEY_LADDER, false).toBool();
+	_pWidget->setTempoLadder(_bLadder);
+	connect(_pWidget, &ExercisesWidget::signalTempoLadder, this, &Exercises::setTempoLadder);
 	connect(_pWidget, &ExercisesWidget::signalFindSettings, this, &Exercises::findHiHat);
 	connect(_pBanner, &ProposalBanner::signalAnswered, this, &Exercises::answerProposal);
 	connect(_pView, &ScoreView::signalAdd, this, [this, TITLE]() {showError(TITLE, addTemporary());});
@@ -1019,6 +1032,7 @@ QString Exercises::select(int id, const Callback& callback)
 	}
 	cancelSelection(tr("Another exercise was selected."), true);
 
+	stopLadder();
 	_bReportClosed = false;
 	_bReady = false;
 	setDrumCommands(false);
@@ -1091,6 +1105,7 @@ void Exercises::finishSelection(const QString& error)
 	if (error.isEmpty())
 	{
 		setMessage(QString());
+		showLadderTempo();
 	}
 	Callback callback;
 	callback.swap(_selectionCallback);
@@ -2637,11 +2652,169 @@ void Exercises::play(int tempo, int repeatCount)
 		practice(measures.first, measures.second, tempo, repeatCount);
 		return;
 	}
+	_bLadderRunning = _bLadder && repeatCount>0;
+	_ladderStuck = 0;
+	start(tempo, repeatCount, 0, -1);
+}
+
+/// @param lastMeasure -1 for the whole exercise
+void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeasure)
+{
+	_timerLadder.stop();
+	_pWidget->setChaining(false);
+	_ladderText.clear();
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
 	updateKit();
-	_player.start(tempo, repeatCount);
+	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
+	if (!_player.isPlaying())
+	{
+		stopLadder(); // The metronome has no sound
+	}
 	emit signalShown();
+}
+
+int Exercises::ladderPause = 1500;
+
+void Exercises::stop()
+{
+	const bool bWaiting = isLadderWaiting();
+	stopLadder();
+	_player.stop();
+	if (bWaiting)
+	{
+		updateReport(); // The one of the last attempt
+		setDrumCommands(true);
+	}
+}
+
+void Exercises::setTempoLadder(bool state)
+{
+	if (state==_bLadder)
+	{
+		return;
+	}
+	_bLadder = state;
+	_environment.pSettings->setValue(KEY_LADDER, state);
+	_pWidget->setTempoLadder(state);
+	if (!state && _bLadderRunning)
+	{
+		const bool bWaiting = isLadderWaiting();
+		stopLadder(); // The attempt which is played goes on, but it is the last one
+		if (bWaiting)
+		{
+			updateReport();
+			setDrumCommands(true);
+		}
+	}
+	else if (state && !_player.isPlaying())
+	{
+		showLadderTempo();
+	}
+}
+
+int Exercises::getLadderTempo(const ExerciseList::Node& node) const
+{
+	const ExerciseGoal goal = getGoal(node);
+	const Attempts& attempts = getAttempts();
+	const auto it = attempts.find(node.getKey());
+	if (it==attempts.end() || it->second.empty())
+	{
+		return ExerciseReport::getLadderStart(goal);
+	}
+	const Statistics::Attempt& last = *it->second.back();
+	return ExerciseReport::getNextTempo(goal.bWritten || goal.tempo>0 ? goal : last.goal, last.played);
+}
+
+void Exercises::showLadderTempo()
+{
+	const ExerciseList::Node* pNode = getNode();
+	const int tempo = _bLadder && pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? getLadderTempo(*pNode) : 0;
+	if (tempo>0)
+	{
+		_pWidget->setTempo(tempo);
+	}
+}
+
+void Exercises::stopLadder()
+{
+	_timerLadder.stop();
+	_pWidget->setChaining(false);
+	if (_bLadderRunning || !_ladderText.isEmpty())
+	{
+		_bLadderRunning = false;
+		_ladderText.clear();
+		_pView->setHint(QString());
+	}
+}
+
+/**
+ * After an attempt of the tempo ladder: faster if it is right, slower if it is far from it, the same tempo otherwise, and slower
+ * the second time. The goal ends the ladder.
+ */
+bool Exercises::continueLadder(const ExerciseReport& report)
+{
+	const ExerciseReport::Played& played = report.played;
+	const ExerciseTake& take = _player.getTake();
+	if (!_bLadderRunning || _player.isStopped() || !report.bHits || played.passCount==0 || played.count==0)
+	{
+		stopLadder();
+		return false;
+	}
+	const bool bRight = played.getPercent()>=report.goal.right;
+	const bool bGoalTempo = played.tempo>=report.goal.tempo-0.5;
+	// Right at the tempo of the goal without being done: too many extra hits. The report says it, the same attempt would come again for ever
+	const bool bEnd = bRight && bGoalTempo && played.passCount>=report.goal.passCount;
+	if (report.bPractice ? bRight && bGoalTempo : report.grade==ExerciseReport::DONE || bEnd)
+	{
+		stopLadder();
+		return false;
+	}
+
+	const int tempo = qRound(played.tempo);
+	int next = ExerciseReport::getNextTempo(report.goal, played);
+	int repeatCount = _player.getPassCount();
+	if (!report.bPractice && report.againPassCount>0)
+	{
+		repeatCount = report.againPassCount;
+	}
+	if (next!=tempo || bRight)
+	{
+		_ladderStuck = 0;
+	}
+	else if (++_ladderStuck>=LADDER_MAX_STUCK)
+	{
+		next = std::max(int(ExercisePlayer::MIN_TEMPO), tempo-LADDER_STEP);
+		_ladderStuck = 0;
+	}
+	_ladderStep = LadderStep{_current, next, repeatCount, take.firstMeasure, take.lastMeasure};
+	const QString result = tr("%1 % at %2 bpm").arg(played.getPercent()).arg(tempo);
+	_ladderText = next==tempo ? tr("%1: once more").arg(result) : next>tempo ? tr("%1: now faster, %2 bpm").arg(result).arg(next) : tr("%1: now slower, %2 bpm").arg(result).arg(next);
+	_timerLadder.start(ladderPause);
+	_pWidget->setChaining(true);
+	return true;
+}
+
+void Exercises::playLadderStep()
+{
+	const LadderStep step = _ladderStep;
+	if (!_bLadderRunning || _player.isPlaying() || _player.getState()!=ExercisePlayer::FINISHED || _current!=step.exercise || QApplication::activeModalWidget())
+	{
+		stopLadder();
+		updateReport();
+		setDrumCommands(true);
+		return;
+	}
+	if (step.lastMeasure<0)
+	{
+		_pWidget->setTempo(step.tempo);
+		_pWidget->setRepeatCount(step.repeatCount);
+		if (ExerciseList::Node* pNode = getNode())
+		{
+			pNode->repeatCount = step.repeatCount;
+		}
+	}
+	start(step.tempo, step.repeatCount, step.firstMeasure, step.lastMeasure);
 }
 
 /// Of the performance, -1 for the whole score
@@ -2670,11 +2843,9 @@ void Exercises::updateSelection()
 
 void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount)
 {
-	removeHiHatProposal();
-	_player.setMetronomeDelay(_environment.getMetronomeDelay());
-	updateKit();
-	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
-	emit signalShown();
+	_bLadderRunning = _bLadder && repeatCount>0;
+	_ladderStuck = 0;
+	start(tempo, repeatCount, firstMeasure, lastMeasure);
 }
 
 void Exercises::openStatistics()
@@ -2948,6 +3119,7 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 		pNode->attemptId = attempt.id;
 	}
 	updateResults();
+	emit signalAttemptRecorded();
 }
 
 bool Exercises::isTabVisible() const
@@ -2969,7 +3141,8 @@ void Exercises::updateReport(bool bScroll)
 {
 	ExerciseReportView* pReport = _pView->getReportView();
 	const ExerciseList::Node* pNode = getNode();
-	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode;
+	const bool bLadder = isLadderWaiting(); // The next attempt starts by itself: the report would only flash
+	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode && !bLadder;
 	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode;
 	const bool bTab = isTabVisible();
 	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
@@ -3162,7 +3335,8 @@ void Exercises::updateCommands()
 		return;
 	}
 	pReport->setCommands(commands);
-	_pView->setHint(bUsable && _bReportClosed && commands.state==ReportActions::Commands::READY && !commands.choose.name.isEmpty() ? tr("%1: open the report").arg(commands.choose.name) : QString());
+	_pView->setHint(!_ladderText.isEmpty() ? _ladderText
+		: bUsable && _bReportClosed && commands.state==ReportActions::Commands::READY && !commands.choose.name.isEmpty() ? tr("%1: open the report").arg(commands.choose.name) : QString());
 
 	const bool bResult = _pView->isReportVisible() && isTabVisible() && _player.getState()==ExercisePlayer::FINISHED;
 	const ExerciseReport::Next next = pReport->getReport().next;
@@ -3288,18 +3462,23 @@ void Exercises::onStateChanged()
 			{
 				recordAttempt(report, 0);
 			}
+			continueLadder(report);
 		}
 		else if (pPrevious && _bRecordBetter && qint64(report.played.right)*pPrevious->played.count>qint64(pPrevious->played.right)*report.played.count)
 		{
 			recordAttempt(report, pPrevious->id); // Other settings are better for the same hits
 		}
 	}
+	if (bFinished && !isLadderWaiting())
+	{
+		stopLadder(); // Stopped in the count, or without the drum kit
+	}
 	const bool bStoppedInCount = bFinished && _player.getState()==ExercisePlayer::READY && _player.isEngineRunning();
 	_bReady = (_bReady || bStoppedInCount) && !_bPlaying; // It can still be started from the drum kit
 	updateReport();
-	if (bStoppedInCount || (bFinished && _player.getState()==ExercisePlayer::FINISHED))
+	if ((bStoppedInCount || (bFinished && _player.getState()==ExercisePlayer::FINISHED)) && !isLadderWaiting())
 	{
-		setDrumCommands(true);
+		setDrumCommands(true); // Not between two attempts of the tempo ladder: the user still plays
 	}
 	if (bFinished)
 	{
@@ -3312,6 +3491,10 @@ void Exercises::onStateChanged()
 			data["right"] = report.all.right;
 			data["notes"] = report.all.count;
 			data["state"] = ExerciseReport::getGradeKey(getReport().grade);
+		}
+		if (isLadderWaiting())
+		{
+			data["tempo_ladder"] = QJsonObject{{"next_tempo", _ladderStep.tempo}, {"help", "The same thing starts again by itself at this tempo: wait for the next exercise_finished. stop_exercise ends it."}};
 		}
 		_server.emitEvent("exercise_finished", data);
 	}
@@ -3574,6 +3757,16 @@ QJsonObject Exercises::getState() const
 		object["exercise"] = _player.getScore().title;
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
+		QJsonObject ladder{{"enabled", _bLadder}};
+		if (_bLadderRunning)
+		{
+			ladder["running"] = true;
+		}
+		if (isLadderWaiting())
+		{
+			ladder["next_tempo"] = _ladderStep.tempo; // The next attempt starts by itself
+		}
+		object["tempo_ladder"] = ladder;
 		if (_pView->getFirstBar()>=0)
 		{
 			const Score& score = _player.getScore();

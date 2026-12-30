@@ -439,6 +439,11 @@ int ExerciseReport::getNextTempo(const ExerciseGoal& goal, const Played& played)
 	return limitTempo(grade==TO_WORK_ON ? played.tempo-SLOWER_STEP : played.tempo);
 }
 
+int ExerciseReport::getLadderStart(const ExerciseGoal& goal)
+{
+	return goal.tempo>0 ? limitTempo(std::min(goal.tempo, std::round(goal.tempo*LADDER_START_PERCENT/100/TEMPO_STEP)*TEMPO_STEP)) : 0;
+}
+
 int ExerciseReport::getFasterTempo(const ExerciseGoal& goal, const Played& played)
 {
 	int tempo = 0;

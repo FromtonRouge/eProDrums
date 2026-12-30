@@ -1,0 +1,81 @@
+// ============================================================
+// 
+// This file is a part of the eProDrums rock band project
+// 
+// Copyright (C) 2012 by Vissale Neang <fromtonrouge at gmail dot com>
+// 
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License as
+// published by the Free Software Foundation; either version 2 of
+// the License or (at your option) version 3 or any later version
+// 
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// 
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+// 
+// ============================================================ 
+#pragma once
+
+#include "WeekReport.h"
+
+#include <QtWidgets/QWidget>
+
+#include <vector>
+
+class ChartView;
+class QButtonGroup;
+class QComboBox;
+class QLabel;
+class QToolButton;
+
+/**
+ * Tab Progress: what was done in a week, a month, a year or since the beginning, with its charts. See WeekReport.
+ */
+class WeekWidget : public QWidget
+{
+	Q_OBJECT
+
+signals:
+	/// Another period or another drum kit: the answer is given to setReport()
+	/// @param period See WeekReport::Period
+	/// @param kit Empty for all the drum kits
+	void signalRequested(int period, int ago, const QString& kit);
+
+public:
+	explicit WeekWidget(QWidget* pParent=nullptr);
+
+	/**
+	 * @param kits Drum kits of the songs and of the exercises: the choice is hidden if there is only one
+	 * @param bSongs false while the songs of YARG are read: only the exercises are known
+	 */
+	void setReport(const WeekReport& report, const QStringList& kits, bool bSongs);
+	const WeekReport& getReport() const {return _report;}
+
+private:
+	enum Card {CARD_SONGS, CARD_EXERCISES, CARD_DAYS, CARD_RECORDS, CARD_COUNT};
+
+	void request(int period, int ago);
+	void updateCharts(bool bSongs);
+
+private:
+	WeekReport				_report;
+	QButtonGroup*			_pPeriods;
+	QToolButton*			_pButtonPrevious;
+	QToolButton*			_pButtonNext;
+	QLabel*					_pLabelPeriod;
+	QComboBox*				_pComboKit;
+	QWidget*				_pCards;
+	std::vector<QLabel*>	_values;	///< In the cards
+	std::vector<QLabel*>	_details;	///< Under the values
+	QLabel*					_pLabelMessage;
+	ChartView*				_pChartTime;		///< Songs and exercises
+	QWidget*				_pResults;			///< The two next ones, side by side: they are read together
+	ChartView*				_pChartResult;
+	ChartView*				_pChartDifficulty;
+	ChartView*				_pChartPatterns;
+	QLabel*					_pLabelLists;
+};

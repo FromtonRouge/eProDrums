@@ -91,6 +91,8 @@ signals:
 	void signalPrint();
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
+	void signalStop();			///< While the next attempt of the tempo ladder is awaited, see setChaining()
+	void signalTempoLadder(bool);
 	void signalTempoChanged(int tempo);
 	void signalFindSettings();
 	void signalLiveColors(bool);
@@ -186,6 +188,13 @@ public:
 
 	void setLiveColors(bool state);
 	bool isLiveColors() const;
+
+	/// The exercise starts again by itself at another tempo after each attempt, see Exercises::setTempoLadder()
+	void setTempoLadder(bool state);
+	bool isTempoLadder() const;
+
+	/// Between two attempts of the tempo ladder: the button to play stops it
+	void setChaining(bool state);
 	void setRepeatCount(int count);	///< 0: until Stop
 	void setTempo(int tempo);
 	int getTempo() const;
@@ -279,6 +288,8 @@ private:
 	QPushButton*	_pButtonSlower;
 	QPushButton*	_pButtonFaster;
 	QSpinBox*		_pSpinBoxRepeat;
+	QCheckBox*		_pCheckBoxLadder;
+	bool			_bChaining;			///< See setChaining()
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
 	QCheckBox*		_pCheckBoxPrecise;

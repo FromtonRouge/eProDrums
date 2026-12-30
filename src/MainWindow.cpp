@@ -446,6 +446,11 @@ MainWindow::MainWindow():
 	{
 		_pYargListener->requestReport(key, [this, key](const SongReport& before) {_pSongWidget->setComparison(before, key);});
 	});
+	connect(_pSongWidget, &SongWidget::signalHardSpotsRequested, _pYargListener, [this](const QStringList& keys, const QString& songPath)
+	{
+		const QString key = _pSongWidget->getReport().result.getKey();
+		_pYargListener->requestReports(keys, songPath, [this, key](const std::vector<SongReport>& older) {_pSongWidget->setHardSpots(older, key);});
+	});
 	connect(_pYargListener, &YargListener::signalSong, _pSongWidget, [this](const QString& name)
 	{
 		if (!name.isEmpty()) // Empty at the end of a song
@@ -618,6 +623,7 @@ MainWindow::MainWindow():
 	pScrollSong->setWidget(_pSongs->getTab());
 	layoutGraph->addWidget(_pSongs->getWidget(), 1);
 	_pSongs->getWidget()->hide();
+	createWeekTab();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
 	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
@@ -1119,6 +1125,11 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 	if (!statistics.isEmpty())
 	{
 		files.push_back(std::make_pair(QString("statistics.db"), statistics));
+	}
+	const QByteArray& pads = _padHistory.getContent();
+	if (!pads.isEmpty())
+	{
+		files.push_back(std::make_pair(QString("pad-history.json"), pads));
 	}
 	if (pSongs)
 	{
@@ -1994,7 +2005,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -2006,7 +2017,8 @@ void MainWindow::resetLayout()
 	tabifyDockWidget(dockWidgetTiming, dockWidgetSong);
 	tabifyDockWidget(dockWidgetSong, dockWidgetExercises);
 	tabifyDockWidget(dockWidgetExercises, dockWidgetAnalysis);
-	tabifyDockWidget(dockWidgetAnalysis, dockWidgetUndo);
+	tabifyDockWidget(dockWidgetAnalysis, dockWidgetWeek);
+	tabifyDockWidget(dockWidgetWeek, dockWidgetUndo);
 	addDockWidget(Qt::BottomDockWidgetArea, dockWidgetLogs);
 	addToolBar(Qt::TopToolBarArea, toolBar);
 
@@ -2017,6 +2029,7 @@ void MainWindow::resetLayout()
 	dockWidgetSong->show();
 	dockWidgetExercises->show();
 	dockWidgetAnalysis->show();
+	dockWidgetWeek->show();
 	dockWidgetPadSettings->show();
 	dockWidgetUndo->hide();
 	dockWidgetLogs->hide();
@@ -2034,7 +2047,7 @@ void MainWindow::restoreLayout()
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
 	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
-	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis})
+	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
 	{
 		if (!savedDocks.contains(pDock->objectName()))
 		{

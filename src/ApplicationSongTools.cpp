@@ -305,6 +305,34 @@ void ApplicationTools::addSongTools()
 			{"limit", integer(QString("%1 by default, %2 at most").arg(DEFAULT_SONGS).arg(MAX_SONGS))}
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {listSongs(arguments, reply);});});
 
+	add("get_progress_report", "What the user did in a period, compared with the same time before, as the tab Progress: songs played in YARG, records beaten, first full combos, new songs, "
+		"time spent on the exercises, exercises whose goal is reached for the first time, days played, and the patterns of the songs which are better or worse. "
+		"chart: the numbers of its charts, one entry for each day (week, month), month (year) or month or year (all) where something was played: time played, songs, average result and average difficulty of the songs; "
+		"read the result with the difficulty, the same result with harder songs is a progress. weak_patterns_during_the_period: missed notes of the patterns missed the most often, not for a week. "
+		"Use it to tell the user their progress, or to choose what to work on. The first call can take one minute: the songs of YARG are read.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"period", choice({"week", "month", "year", "all"}, "week by default: the last seven days, today included. month: the last 30 days. year: the last 12 months. all: everything that was played")},
+			{"ago", integer("0 by default: the last period. 1: the same time before, 2... Not used with all")},
+			{"kit", kit}
+		}), true, [this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const int ago = arguments["ago"].toInt(0);
+			const WeekReport::Period period = WeekReport::findPeriod(arguments["period"].toString("week"));
+			if (ago<0 || period==WeekReport::PERIOD_COUNT)
+			{
+				reply(QJsonObject(), ago<0 ? "ago must be 0 or more." : "period must be week, month, year or all.");
+				return;
+			}
+			const QString kitName = arguments["kit"].toString();
+			useSongs([this, period, ago, kitName, reply]()
+			{
+				QJsonObject result = _pWindow->createWeekReport(period, ago, kitName).toJson();
+				result["drum_kits"] = QJsonArray::fromStringList(_pWindow->getWeekKits());
+				reply(result, QString());
+			});
+		});
+
 	add("suggest_songs", "Songs to try in the folders of YARG, and why. By default: songs that were never played, not too hard, with a pattern that the user misses. "
 		"like: the songs with the closest drum rhythms, played or not (similarity from 0 to 1). Several songs, or a setlist: also with the same style, tempo and difficulty. pattern: only the new songs with this pattern. "
 		"Then edit_setlist, if the user likes some of them.",

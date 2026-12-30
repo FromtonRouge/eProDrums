@@ -35,6 +35,7 @@
 #include "SlotListView.h"
 #include "SlotTemplate.h"
 #include "SongComparison.h"
+#include "SongHardSpots.h"
 #include "SongReport.h"
 #include "SongResult.h"
 #include "Songs.h"
@@ -465,7 +466,7 @@ QString ApplicationTools::getRefusal(const QString& name, bool bReadOnly) const
 	{
 		return QString("The window \"%1\" is open in eProDrums: ask the user to finish with it, then try again. Only the tools that change nothing can be used meanwhile.").arg(pDialog->windowTitle());
 	}
-	if (_pExercises->getPlayer().isPlaying() && name!="stop_exercise")
+	if ((_pExercises->getPlayer().isPlaying() || _pExercises->isLadderWaiting()) && name!="stop_exercise")
 	{
 		return "The user is playing an exercise: wait until it is finished, or use stop_exercise.";
 	}
@@ -2116,6 +2117,18 @@ void ApplicationTools::addSessionTools()
 			{"to_ms", integer("End before this time")}
 		}), true, [this](const QJsonObject& arguments, const Reply& reply) {readSession(arguments, reply);});
 
+	add("get_pad_history", "State of the pads from one session to the next, as the bottom of the tab Analysis: for each trigger of the last recorded session, its hits, its double hits, its very weak false hits "
+		"and its hits at the maximum velocity, compared with the sessions before with the same drum kit. changes: the triggers which are clearly worse or better. "
+		"A pad, a cable or a setting of the drum module which gets worse is seen here. Three sessions of at least 200 hits are needed. Counted when a session is recorded (when the drum kit is stopped or eProDrums is closed).",
+		Exercises::createSchema(QJsonObject{{"kit", text("Name of a drum kit of drum_kits. By default the drum kit which is used now")}}), true,
+		[this](const QJsonObject& arguments, const Reply& reply)
+		{
+			QJsonObject result = _pWindow->getPadState(arguments["kit"].toString()).toJson();
+			result["drum_kits"] = QJsonArray::fromStringList(_pWindow->_padHistory.getKits());
+			result["sessions_recorded"] = int(_pWindow->_padHistory.getSessions().size());
+			reply(result, QString());
+		});
+
 	add("get_advice", "Same as the button Analyze of the tab Analysis: looks at what was played since the last analysis, or in the whole session, and finds double hits, very weak false hits, wrong states of the hi-hat "
 		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
 		"with a mark in the graph. It can take a few seconds: not while the user is playing. Then apply_advice.",
@@ -2260,9 +2273,11 @@ void ApplicationTools::addSessionTools()
 	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
 		"hardest bars, errors one by one, last attempts, and advice. Same thing as the tab Song. It reads the files of YARG: the game can be closed. Bars are counted from 1 in the song. "
 		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute. "
-		"With compare_with, the answer also has comparison: what is better and what is worse than in an older attempt of the same song, in the whole song, in its bars, on each pad and in each part.",
+		"With compare_with, the answer also has comparison: what is better and what is worse than in an older attempt of the same song, in the whole song, in its bars, on each pad and in each part. "
+		"With hard_spots, the answer also has hard_spots: the bars with an error in most of the last attempts of this song, as the frame \"Hard spots\" of the tab Song.",
 		Exercises::createSchema(QJsonObject{{"play", integer("0 for the last song played (default), 1 for the one before, 2...")}, {"play_id", text("Instead of play: the one of list_songs or find_patterns")},
-			{"compare_with", text("\"previous\" for the attempt before this one, or the play_id of one of the attempts of the report")}}), true,
+			{"compare_with", text("\"previous\" for the attempt before this one, or the play_id of one of the attempts of the report")},
+			{"hard_spots", boolean("true to read the other attempts of the song too, 8 at most: some seconds more")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply)
 		{
 			const int play = arguments["play"].toInt(0);
@@ -2272,16 +2287,46 @@ void ApplicationTools::addSessionTools()
 				return;
 			}
 			const QString other = arguments["compare_with"].toString();
-			requestReport(arguments, [this, reply, other](const SongReport& report)
+			const bool bHardSpots = arguments["hard_spots"].toBool();
+			requestReport(arguments, [this, reply, other, bHardSpots](const SongReport& report)
 			{
 				if (!report.isValid())
 				{
 					reply(QJsonObject(), "There is no such song in the scores of YARG. The songs played slower than 100 % are not saved by YARG.");
 					return;
 				}
+
+				// After the comparison, if both are asked
+				const auto finish = [this, reply, report, bHardSpots](const QJsonObject& result)
+				{
+					QStringList keys;
+					for (size_t i=0; i+1<report.result.attempts.size() && report.bDetailed; ++i)
+					{
+						if (!report.result.attempts[i].key.isEmpty())
+						{
+							keys << report.result.attempts[i].key;
+						}
+					}
+					if (!bHardSpots || keys.isEmpty())
+					{
+						QJsonObject answer = result;
+						if (bHardSpots)
+						{
+							answer["hard_spots"] = SongHardSpots::create({}, report).toJson();
+						}
+						reply(answer, QString());
+						return;
+					}
+					_pWindow->_pYargListener->requestReports(keys, report.songPath, [reply, report, result](const std::vector<SongReport>& older)
+					{
+						QJsonObject answer = result;
+						answer["hard_spots"] = SongHardSpots::create(older, report).toJson();
+						reply(answer, QString());
+					});
+				};
 				if (other.isEmpty())
 				{
-					reply(report.toJson(), QString());
+					finish(report.toJson());
 					return;
 				}
 
@@ -2298,11 +2343,11 @@ void ApplicationTools::addSessionTools()
 						: "compare_with must be \"previous\" or the play_id of an older attempt of this report, see attempts.");
 					return;
 				}
-				_pWindow->_pYargListener->requestReport(key, [reply, report](const SongReport& before)
+				_pWindow->_pYargListener->requestReport(key, [finish, report](const SongReport& before)
 				{
 					QJsonObject result = report.toJson();
 					result["comparison"] = SongComparison::create(before, report).toJson();
-					reply(result, QString());
+					finish(result);
 				});
 			});
 		});
@@ -3108,11 +3153,18 @@ void ApplicationTools::addPlayTools()
 			{"tempo", integer("Quarter notes per minute, the one of the exercise by default")},
 			{"times", integer("How many times the score is played, 0: until Stop")},
 			{"first_bar", integer("To work on some bars only: number of the first one, as in the report of get_result. They are played 4 times by default, at the tempo of the exercise. This does not change the state of the exercise")},
-			{"last_bar", integer("Same bar as first_bar by default")}
+			{"last_bar", integer("Same bar as first_bar by default")},
+			{"tempo_ladder", boolean("The box \"Raise the tempo by itself\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
+				"5 bpm faster when it is right, slower when it is not, until the goal of the exercise. Without \"tempo\", it begins at 70 % of the tempo of the goal the first time, then after the last attempt. "
+				"Each attempt sends exercise_finished, with tempo_ladder.next_tempo while another one follows. It ends at the goal, with stop_exercise, or when the user plays nothing during one attempt")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply)
 		{
 			ExercisePlayer& rPlayer = _pExercises->getPlayer();
 			ExercisesWidget& rWidget = *_pExercises->getWidget();
+			if (arguments.contains("tempo_ladder"))
+			{
+				_pExercises->setTempoLadder(arguments["tempo_ladder"].toBool()); // Before the tempo is read: it changes it
+			}
 			const int tempo = arguments["tempo"].toInt(rWidget.getTempo());
 			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar");
 			const int times = arguments["times"].toInt(bBars ? int(Exercises::PRACTICE_COUNT) : rWidget.getRepeatCount());
@@ -3146,8 +3198,8 @@ void ApplicationTools::addPlayTools()
 					rWidget.setRepeatCount(times);
 					_pExercises->play(tempo, times);
 				}
-				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isEngineRunning()}, {"last_event", _pExercises->getServer().getLastEvent()},
-					{"next", "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
+				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isEngineRunning()}, {"tempo_ladder", _pExercises->isLadderRunning()},
+					{"last_event", _pExercises->getServer().getLastEvent()}, {"next", "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
 			}
 		});
 
@@ -3162,7 +3214,7 @@ void ApplicationTools::addPlayTools()
 	add("stop_exercise", "Stops the exercise which is being played.", Exercises::createSchema(QJsonObject()), false,
 		[this](const QJsonObject&, const Reply& reply)
 		{
-			_pExercises->getPlayer().stop();
+			_pExercises->stop(); // Also the tempo ladder
 			reply(_pExercises->getState(), QString());
 		});
 
@@ -3583,7 +3635,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 
 void ApplicationTools::addViewTools()
 {
-	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "analysis", "undo", "logs"});
+	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -3629,7 +3681,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 {
 	MainWindow& w = *_pWindow;
 	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
-			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
+			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
 	const QString hiddenTab = arguments["hide_tab"].toString();
@@ -3748,7 +3800,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
 			{"open_window", QApplication::activeModalWidget()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
-			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
+			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
 	if (it==parts.end() || !it->second || it->second->isHidden())
 	{

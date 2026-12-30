@@ -307,6 +307,46 @@ namespace
 			return _result;
 		}
 
+		std::vector<SessionAdvisor::PadCount> measure()
+		{
+			std::vector<SessionAdvisor::PadCount> pads;
+			if (_messages.empty())
+			{
+				return pads;
+			}
+			_bMeasure = true;
+			_outcome = play(_base);
+			findStalls(); // Their hits are not counted
+			const Trigger::List& triggers = _input.pKit->getTriggers();
+			for (size_t i=0; i<triggers.size(); ++i)
+			{
+				findDoubleHits(int(i), triggers[i]);
+				findWeakHits(int(i), triggers[i]);
+				SessionAdvisor::PadCount pad;
+				pad.trigger = triggers[i].name;
+				for (const Hit& hit : _outcome.hits)
+				{
+					if (getTrigger(hit)==int(i) && isKept(hit))
+					{
+						++pad.hits;
+						pad.clipped += hit.velocity>=127;
+					}
+				}
+				const auto getCount = [this](const QString& id)
+				{
+					const auto it = _result.counts.find(id);
+					return it==_result.counts.end() ? 0 : it->second;
+				};
+				pad.doubleHits = getCount("double_hits:"+triggers[i].name);
+				pad.weakHits = getCount("weak_hits:"+triggers[i].name);
+				if (pad.hits>0)
+				{
+					pads.push_back(pad);
+				}
+			}
+			return pads;
+		}
+
 	private:
 		Outcome play(Setup& rSetup) const
 		{
@@ -564,7 +604,7 @@ namespace
 			suggestion.title = tr("Double hits on %1").arg(trigger.name);
 			suggestion.count = int(falseHits.size());
 			addCount(suggestion.id, suggestion.title, suggestion.count);
-			if (suggestion.count<MIN_CASES)
+			if (_bMeasure || suggestion.count<MIN_CASES)
 			{
 				return;
 			}
@@ -675,7 +715,7 @@ namespace
 			suggestion.id = "weak_hits:"+trigger.name;
 			suggestion.title = tr("Very weak hits on %1").arg(trigger.name);
 			addCount(suggestion.id, suggestion.title, int(falseList.size()));
-			if (int(falseList.size())<MIN_CASES)
+			if (_bMeasure || int(falseList.size())<MIN_CASES)
 			{
 				return;
 			}
@@ -1362,6 +1402,7 @@ namespace
 
 	private:
 		const SessionAdvisor::Input&					_input;
+		bool											_bMeasure = false;	///< Only the counts: no setting is searched
 		Setup											_base;		///< Settings of the user
 		MidiSession::List								_messages;	///< Of the part
 		std::vector<const SessionAdvisor::Exercise*>	_exercises;	///< Played in the part
@@ -1380,6 +1421,11 @@ namespace
 SessionAdvisor::Result SessionAdvisor::analyze(const Input& input)
 {
 	return input.pKit && input.pSlot ? Analysis(input).run() : Result();
+}
+
+std::vector<SessionAdvisor::PadCount> SessionAdvisor::measure(const Input& input)
+{
+	return input.pKit && input.pSlot ? Analysis(input).measure() : std::vector<PadCount>();
 }
 
 void SessionAdvisor::apply(const Changes& changes, DrumKitMidiMap& rKit, Slot& rSlot, SessionReplay::Settings& rSettings)

@@ -22,6 +22,7 @@
 #include "Bench.h"
 #include "Test.h"
 
+#include "PadHistory.h"
 #include "SessionAdvisor.h"
 #include "SongEstimate.h"
 #include "SongPlay.h"
@@ -29,6 +30,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
+#include <QtCore/QLocale>
 #include <QtCore/QTemporaryDir>
 
 #include <algorithm>
@@ -289,6 +291,186 @@ TEST(advisor, "a pad which is often at the maximum is a setting of the drum modu
 	// Only a part of the session
 	CHECK(bench.analyze(QStringList(), 0, 500).suggestions.empty());
 	CHECK_EQUAL(bench.analyze(QStringList(), 1000, 2000).hitCount, 6);
+}
+
+TEST(advisor, "the pads of a session are counted without looking for a setting")
+{
+	AdvisorBench bench;
+	const QString snare = bench.getTrigger(Pad::SNARE).name;
+	const QString kick = bench.getTrigger(Pad::BASS_DRUM).name;
+	const QString crash = bench.getTrigger(Pad::RIGHT_CRASH).name;
+	const QString tom = bench.getTrigger(Pad::TOM1).name;
+	for (int i=0; i<8; ++i)
+	{
+		bench.hit(1000+i*500, Pad::SNARE, 100);
+		bench.hit(1000+i*500+18+i, Pad::SNARE, 30); // The pad sends a second hit
+		bench.hit(1000+i*500+250, Pad::BASS_DRUM, 90);
+	}
+	for (int i=0; i<10; ++i)
+	{
+		bench.hit(6000+i*400, Pad::RIGHT_CRASH, i%2 ? 127 : 110);
+		if (i<6)
+		{
+			bench.hit(6000+i*400+3, Pad::TOM1, 12); // The crash shakes the tom
+		}
+	}
+	std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+	SessionAdvisor::Input input;
+	input.messages = bench.messages;
+	input.begin = 0;
+	input.end = 1000000;
+	input.pKit = &bench.kit;
+	input.pSlot = bench.pSlot;
+	input.settings = SessionReplay::Settings{0, 0, 0};
+	const std::vector<SessionAdvisor::PadCount> pads = SessionAdvisor::measure(input);
+	const auto find = [&pads](const QString& name)
+	{
+		const auto it = std::find_if(pads.begin(), pads.end(), [&name](const SessionAdvisor::PadCount& pad) {return pad.trigger==name;});
+		return it==pads.end() ? SessionAdvisor::PadCount() : *it;
+	};
+	CHECK_EQUAL(int(pads.size()), 4); // Only the triggers which were played
+	CHECK(find(snare).hits==16 && find(snare).doubleHits==8 && find(snare).weakHits==0 && find(snare).clipped==0);
+	CHECK(find(kick).hits==8 && find(kick).doubleHits==0);
+	CHECK(find(crash).hits==10 && find(crash).clipped==5);
+	CHECK(find(tom).hits==6 && find(tom).weakHits==6);
+
+	// The same numbers as the analysis
+	const SessionAdvisor::Result result = bench.analyze();
+	CHECK_EQUAL(result.counts.at("double_hits:"+snare), 8);
+	CHECK_EQUAL(result.counts.at("weak_hits:"+tom), 6);
+
+	// A long evening: it is counted when the session is recorded, in the thread of the window
+	AdvisorBench evening;
+	for (int i=0; i<20000; ++i)
+	{
+		evening.hit(1000+i*180, i%4==0 ? Pad::BASS_DRUM : i%4==2 ? Pad::SNARE : Pad::HIHAT, 60+i%60);
+		if (i%50==0)
+		{
+			evening.hit(1000+i*180+15, i%4==0 ? Pad::BASS_DRUM : i%4==2 ? Pad::SNARE : Pad::HIHAT, 20);
+		}
+	}
+	input.messages = evening.messages;
+	input.pKit = &evening.kit;
+	input.pSlot = evening.pSlot;
+	QElapsedTimer timer;
+	timer.start();
+	const std::vector<SessionAdvisor::PadCount> long_ = SessionAdvisor::measure(input);
+	std::cout << "    pads of 20000 hits: " << timer.elapsed() << " ms" << std::endl;
+	CHECK_EQUAL(int(long_.size()), 3);
+	CHECK(timer.elapsed()<2000);
+
+	// Nothing
+	input.messages.clear();
+	CHECK(SessionAdvisor::measure(input).empty());
+	input.pKit = nullptr;
+	CHECK(SessionAdvisor::measure(input).empty());
+}
+
+TEST(advisor, "the pads are compared from one session to the next, for each drum kit")
+{
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("data/pad-history.json");
+	const QDateTime start(QDate(2026, 12, 1), QTime(20, 0));
+	const auto createSession = [&start](int day, const QString& kit, int snareDoubles, int tomWeak, int crashClipped, int snareHits=1000)
+	{
+		PadHistory::Session session;
+		session.id = QString("auto-%1.csv").arg(day);
+		session.date = start.addDays(day);
+		session.kit = kit;
+		session.duration = 1800;
+		session.pads.push_back(PadHistory::Pad{"Snare", snareHits, snareDoubles, 0, 0});
+		session.pads.push_back(PadHistory::Pad{"Tom", 400, 0, tomWeak, 0});
+		session.pads.push_back(PadHistory::Pad{"Crash", 200, 0, 0, crashClipped});
+		session.pads.push_back(PadHistory::Pad{"Ride", 20, 4, 4, 4}); // Not enough hits to say anything
+		return session;
+	};
+	PadHistory history;
+	CHECK(history.open(path).isEmpty());
+	CHECK(history.getSessions().empty() && history.getContent().isEmpty() && history.getKits().isEmpty());
+	CHECK(history.getState().getSummary().startsWith("No session is recorded yet"));
+	CHECK(history.getState("Tama").getSummary().contains("No session of the drum kit \"Tama\""));
+
+	// Two sessions: not compared yet
+	CHECK(history.record(createSession(0, "Tama", 2, 20, 2)).isEmpty());
+	CHECK(history.record(createSession(1, "Tama", 4, 24, 1)).isEmpty());
+	PadHistory::State state = history.getState("Tama");
+	CHECK(state.sessionCount==2 && !state.isCompared() && state.trends.empty());
+	CHECK_EQUAL(state.getSummary().toStdString(), std::string("The pads of \"Tama\" are compared after 3 sessions with this drum kit: 2 for now."));
+	CHECK_EQUAL(int(state.rows.size()), 4);
+	CHECK(state.rows[0].pad.trigger=="Snare" && !state.rows[0].bUsual);
+
+	// The third one: the snare has many more double hits, the tom far fewer weak hits, the crash is the same
+	CHECK(history.record(createSession(3, "Alesis", 300, 0, 0)).isEmpty()); // Another drum kit is never compared
+	CHECK(history.record(createSession(2, "Tama", 30, 4, 2)).isEmpty());
+	state = history.getState("Tama");
+	CHECK(state.sessionCount==3 && state.isCompared());
+	CHECK(state.last==start.addDays(2));
+	CHECK_EQUAL(state.getSummary().toStdString(), std::string("\"Tama\": the last session, compared with the 2 sessions before."));
+	CHECK_EQUAL(int(state.trends.size()), 2);
+	CHECK(state.trends[0].bWorse && state.trends[0].trigger=="Snare" && state.trends[0].kind==PadHistory::DOUBLE_HITS && state.trends[0].count==30);
+	CHECK_EQUAL(PadHistory::getText(state.trends[0]).toStdString(), std::string("Snare: 30 double hits for 1000 hits in the last session, 3 usually"));
+	CHECK(!state.trends[1].bWorse && state.trends[1].trigger=="Tom" && state.trends[1].kind==PadHistory::WEAK_HITS);
+	CHECK_EQUAL(PadHistory::getText(state.trends[1]).toStdString(), std::string("Tom: 10 very weak false hits for 1000 hits in the last session, 55 usually"));
+	CHECK(state.rows[0].bUsual && state.rows[0].usual[PadHistory::DOUBLE_HITS]==3.);
+	CHECK(state.rows[3].pad.trigger=="Ride" && state.rows[3].pad.hits==20 && !state.rows[3].bUsual);
+
+	// The drum kit of the last session by default, and the list of the drum kits
+	CHECK_EQUAL(history.getState().kit.toStdString(), std::string("Alesis"));
+	CHECK_EQUAL(history.getKits().join("|").toStdString(), std::string("Alesis|Tama"));
+	CHECK_EQUAL(history.getState("Alesis").sessionCount, 1);
+
+	// The same session is recorded again while it grows: it replaces itself
+	CHECK(history.record(createSession(2, "Tama", 3, 22, 2)).isEmpty());
+	CHECK_EQUAL(int(history.getSessions().size()), 4);
+	state = history.getState("Tama");
+	CHECK(state.trends.empty());
+	CHECK_EQUAL(state.getSummary().toStdString(), std::string("\"Tama\": no pad has changed in the last session, compared with the 2 sessions before."));
+
+	// A session which is too short is not compared, a rare problem neither
+	PadHistory::Session shortSession = createSession(4, "Tama", 9, 0, 0, 90);
+	shortSession.pads.resize(1);
+	CHECK(history.record(shortSession).isEmpty());
+	CHECK_EQUAL(history.getState("Tama").sessionCount, 3);
+	CHECK(history.record(createSession(5, "Tama", 4, 22, 2)).isEmpty());
+	CHECK(history.getState("Tama").trends.empty()); // 4 double hits for 1000: under the limit
+
+	// For the assistants
+	CHECK(history.record(createSession(6, "Tama", 3, 22, 40)).isEmpty());
+	const QJsonObject json = history.getState("Tama").toJson();
+	CHECK_EQUAL(json["sessions"].toInt(), 5);
+	CHECK(json["compared"].toBool());
+	CHECK_EQUAL(json["changes"].toArray().size(), 1);
+	CHECK_EQUAL(json["changes"].toArray()[0].toObject()["problem"].toString().toStdString(), std::string("hits_at_maximum_velocity"));
+	CHECK_EQUAL(json["changes"].toArray()[0].toObject()["change"].toString().toStdString(), std::string("worse"));
+	CHECK_EQUAL(json["changes"].toArray()[0].toObject()["per_1000_hits"].toDouble(), 200.);
+	CHECK_EQUAL(json["pads_of_last_session"].toArray()[0].toObject()["usual_per_1000_hits"].toObject()["double_hits"].toDouble(), 3.3);
+	CHECK(!json["pads_of_last_session"].toArray()[3].toObject().contains("usual_per_1000_hits"));
+
+	// The file is read again
+	PadHistory other;
+	CHECK(other.open(path).isEmpty());
+	CHECK_EQUAL(int(other.getSessions().size()), 7);
+	CHECK(other.getSessions().front().date==start && other.getSessions().front().pads.size()==4 && other.getSessions().front().pads[1].weakHits==20);
+	CHECK(other.getContent()==history.getContent());
+	CHECK_EQUAL(other.getState("Tama").toJson()["summary"].toString().toStdString(), json["summary"].toString().toStdString());
+
+	// Only the last sessions are kept
+	for (int i=0; i<PadHistory::MAX_SESSIONS+5; ++i)
+	{
+		CHECK(other.record(createSession(10+i, "Tama", 3, 22, 2)).isEmpty());
+	}
+	CHECK_EQUAL(int(other.getSessions().size()), int(PadHistory::MAX_SESSIONS));
+	CHECK_EQUAL(other.getSessions().back().id.toStdString(), QString("auto-%1.csv").arg(10+PadHistory::MAX_SESSIONS+4).toStdString());
+	CHECK_EQUAL(other.getState("Tama").getSummary().toStdString(), std::string("\"Tama\": no pad has changed in the last session, compared with the 10 sessions before."));
+
+	// A damaged file: nothing, and an explanation
+	QFile file(path);
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write("not json");
+	file.close();
+	PadHistory damaged;
+	CHECK(damaged.open(path).startsWith("The history of the pads can't be read"));
+	CHECK(damaged.getSessions().empty());
 }
 
 TEST(advisor, "the exercises say when the hi-hat is in the wrong state, and which setting corrects it")

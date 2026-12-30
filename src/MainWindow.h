@@ -30,6 +30,7 @@
 #include "UserSettings.h"
 #include "SlotItemModel.h"
 #include "AnalysisWidget.h"
+#include "WeekReport.h"
 
 #include "ui_MainWindow.h"
 
@@ -47,6 +48,7 @@ class ParamItemProxyModel;
 class Metronome;
 class MetronomeWidget;
 class Songs;
+class WeekWidget;
 class SongWidget;
 struct SongReport;
 class TimingWidget;
@@ -194,8 +196,20 @@ private:
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
 
+	// Report of the week, see MainWindowWeek.cpp
+	void		createWeekTab();
+	void		updateWeek();
+	/// @param period See WeekReport::Period
+	WeekReport	createWeekReport(int period, int ago, const QString& kit) const;
+	QStringList	getWeekKits() const;		///< Drum kits of the songs and of the exercises
+
 	// Analysis of the session, see MainWindowAnalysis.cpp
 	void		createAnalysisTab();
+	/// The pads of the session which has just been recorded are counted, with the drum kit and the settings of now
+	void		recordPads(const QString& recordingPath);
+	QString		getKitName() const;			///< Name of the file of the drum kit
+	/// @param kit Empty: the drum kit which is used now
+	PadHistory::State getPadState(const QString& kit=QString()) const;
 	/// @return Why there is no new analysis, empty if it is displayed
 	QString		analyzeSession(bool bWhole);
 	SessionAdvisor::Result runAdvisor(const SessionAnalysis& analysis, int begin, int end);
@@ -255,7 +269,14 @@ private:
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
 
+	WeekWidget*				_pWeekWidget;
+	int						_weekPeriod;		///< Displayed in the tab Progress, see WeekReport::Period
+	int						_weeksAgo;			///< 0 for the last period
+	QString					_weekKit;			///< Empty for all the drum kits
+	bool					_bWeekDirty;		///< Something was played since the tab Progress was computed
+
 	AnalysisWidget*			_pAnalysisWidget;
+	PadHistory				_padHistory;		///< Pads of each recorded session
 	std::vector<SessionAnalysis> _analyses;		///< Of the session
 	int						_currentAnalysis;	///< Displayed, -1 if there is none
 	int						_analysisCount;		///< Number of the last one

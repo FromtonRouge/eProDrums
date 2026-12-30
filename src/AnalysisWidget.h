@@ -21,6 +21,7 @@
 #pragma once
 #pragma once
 
+#include "PadHistory.h"
 #include "SessionAdvisor.h"
 
 #include <QtCore/QTime>
@@ -96,6 +97,9 @@ public:
 	/// Instead of the suggestions, for example when nothing was played
 	void setMessage(const QString& text);
 
+	/// Under the analysis: the pads of the last recorded session compared with the sessions before, see PadHistory
+	void setPadHistory(const PadHistory::State& state);
+
 private:
 	QFrame* createCard(const SessionAnalysis& analysis, const SessionAdvisor::Suggestion& suggestion);
 	void addTitle(const QString& text, QWidget* pButton=nullptr);
@@ -110,4 +114,8 @@ private:
 	QLabel*			_pLabelMessage;
 	QWidget*		_pCards;
 	QVBoxLayout*	_pCardsLayout;
+	QLabel*			_pTitlePads;
+	QLabel*			_pLabelPads;
+	QWidget*		_pPadCharts;		///< One curve for each pad which has changed
+	QLabel*			_pLabelPadTable;	///< The last session
 };

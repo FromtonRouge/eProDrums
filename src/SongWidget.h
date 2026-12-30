@@ -22,11 +22,13 @@
 #pragma once
 
 #include "SongComparison.h"
+#include "SongHardSpots.h"
 #include "SongReport.h"
 
 #include <QtWidgets/QWidget>
 
 class MidiMessage;
+class SongBarStrip;
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -143,6 +145,10 @@ signals:
 	/// @param key See SongResult::getKey()
 	void signalComparisonRequested(const QString& key);
 
+	/// The reports of the older attempts of this song are needed: the answer is given to setHardSpots()
+	/// @param keys See SongResult::getKey(). @param songPath The one of the report
+	void signalHardSpotsRequested(const QStringList& keys, const QString& songPath);
+
 public:
 	explicit SongWidget(QWidget* pParent=nullptr);
 
@@ -158,6 +164,10 @@ public:
 	/// @param before Report of the older attempt, not valid if it is not found
 	void setComparison(const SongReport& before, const QString& key);
 	const SongComparison& getComparison() const {return _comparison;}
+
+	/// @param older Reports of the older attempts. @param key The report they were asked for
+	void setHardSpots(const std::vector<SongReport>& older, const QString& key);
+	const SongHardSpots& getHardSpots() const {return _hardSpots;}
 
 	/// Another song is needed, see signalReportRequested()
 	void request(int play);
@@ -177,6 +187,8 @@ private:
 	void updatePassages();
 	void updateAttempts();
 	void updateComparison();
+	void requestHardSpots();
+	void updateHardSpots();
 	QLabel* addTitle(const QString& text);
 
 private:
@@ -191,6 +203,9 @@ private:
 	QString				_comparisonKey;	///< Older attempt chosen by the user, empty for none
 	QString				_comparedKey;	///< Report for which the older attempt was asked
 	bool				_bComparing;	///< The older attempt is being read
+	SongHardSpots		_hardSpots;		///< Bars missed in most of the attempts
+	QString				_hardSpotsKey;	///< Report for which the older attempts were asked
+	bool				_bHardSpots;	///< The older attempts are being read
 
 	QVBoxLayout*		_pLayout;
 	QLabel*				_pLabelCover;
@@ -210,6 +225,10 @@ private:
 	QLabel*				_pLabelAdvice;
 	QLabel*				_pTitleAttempts;
 	SongAttemptsView*	_pAttempts;
+	QWidget*			_pHardSpots;
+	QLabel*				_pLabelHardSpots;
+	SongBarStrip*		_pBarStrip;		///< All the bars of the song
+	QGridLayout*		_pLayoutHardSpots;
 	QLabel*				_pLabelCompare;
 	QComboBox*			_pComboCompare;
 	QWidget*			_pComparison;

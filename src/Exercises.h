@@ -63,6 +63,9 @@ signals:
 	/// The server for an assistant is started or stopped
 	void signalAssistantChanged();
 
+	/// An attempt is written in the statistics
+	void signalAttemptRecorded();
+
 public:
 	/// What the exercises need from the application
 	struct Environment
@@ -204,6 +207,28 @@ public:
 	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
 
 	static const int PRACTICE_COUNT = 4;
+
+	/**
+	 * Tempo ladder: after each attempt played until its end, the same thing starts again by itself at the tempo of ExerciseReport::getNextTempo(),
+	 * until the goal is reached. It stops when the user stops the exercise, or plays nothing during one attempt.
+	 */
+	void setTempoLadder(bool state);
+	bool isTempoLadder() const {return _bLadder;}
+
+	/// @return true from the first attempt of a ladder to its end: between two attempts too
+	bool isLadderRunning() const {return _bLadderRunning;}
+
+	/// @return true between two attempts of a ladder: the next one starts by itself
+	bool isLadderWaiting() const {return _timerLadder.isActive();}
+
+	/// Time between two attempts of a ladder, in ms. Only changed by the tests
+	static int ladderPause;
+
+	/// Stops the exercise, and its tempo ladder
+	void stop();
+
+	/// @return Tempo where the tempo ladder begins this exercise: ExerciseReport::getLadderStart() the first time, then the step after its last attempt. 0 if it is not known
+	int getLadderTempo(const ExerciseList::Node& node) const;
 
 	/// Next and previous exercises of the list, without the ones which are hidden by the search
 	/// @return ExerciseList::ROOT if there is none
@@ -444,6 +469,11 @@ private:
 	void work();
 	void playAgain();
 	void playFaster();	///< The exercise is too easy at this tempo
+	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure);
+	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
+	void playLadderStep();
+	void stopLadder();
+	void showLadderTempo();								///< In the tab, for the exercise which is displayed
 	ExerciseReportView::Neighbor describeNeighbor(int id) const;
 	QString getNumber(const ExerciseList::Node* pNode) const;
 	void closeReport(bool state);
@@ -574,6 +604,22 @@ private:
 	bool				_bRecordBetter;		///< The same hits with better settings replace the result
 	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
+
+	/// Next attempt of the tempo ladder
+	struct LadderStep
+	{
+		int	exercise;
+		int	tempo;
+		int	repeatCount;
+		int	firstMeasure;
+		int	lastMeasure;	///< -1 for the whole exercise
+	};
+	bool				_bLadder;			///< Choice of the user
+	bool				_bLadderRunning;
+	int					_ladderStuck;		///< Attempts in a row at the same tempo which are not right
+	LadderStep			_ladderStep;
+	QString				_ladderText;		///< Displayed on the score
+	QTimer				_timerLadder;		///< Before the next attempt
 	static const int DEFAULT_WAIT = 1500;
 	int					_commandPads[COMMAND_COUNT];
 	bool				_bCommands;			///< The pads can be used as buttons

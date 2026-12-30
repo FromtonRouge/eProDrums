@@ -22,6 +22,8 @@
 #include "ConFile.h"
 #include "Score.h"
 #include "SongComparison.h"
+#include "SongHardSpots.h"
+#include "SongPlay.h"
 #include "SongPassage.h"
 #include "SongReport.h"
 #include "SongScore.h"
@@ -527,6 +529,123 @@ TEST(song, "two attempts of a song are compared")
 	const SongReport& other = SongReport::create(getResult(otherReplay, ""), otherChart, otherReplay);
 	CHECK(other.bDetailed);
 	CHECK(SongComparison::create(other, after).problem.contains("has not the same notes"));
+}
+
+TEST(song, "the bars missed in most of the attempts are the hard spots")
+{
+	const QTemporaryDir dir;
+	const SongChart& chart = createSimpleChart(dir, 8);
+
+	// Four notes of the snare in each bar: the note i is in the bar 1+i/4
+	int minute = 0;
+	const auto createReport = [&chart, &minute](const std::vector<int>& missed, int extraHit=-1)
+	{
+		std::vector<YargReplay::Hit> hits;
+		for (int i=0; i<32; ++i)
+		{
+			if (i%4==0)
+			{
+				hits.push_back({0.5*i+0.005, SongChart::KICK, 1});
+			}
+			if (std::find(missed.begin(), missed.end(), i)==missed.end())
+			{
+				hits.push_back({0.5*i+0.005, SongChart::RED, 1});
+			}
+			if (i==extraHit)
+			{
+				hits.push_back({0.5*i+0.25, SongChart::BLUE, 0.5});
+			}
+		}
+		YargReplay replay = createReplay(hits, 40-int(missed.size()), 40, extraHit<0 ? 0 : 1, 0);
+		replay.players[0].longestStreak = SongPlay::compute(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), replay.players[0]).longestStreak; // YARG gives it
+		SongReport report = SongReport::create(getResult(replay, ""), chart, replay);
+		CHECK_EQUAL(report.problem.toStdString(), std::string());
+		report.result.date = QDateTime(QDate(2026, 12, 24), QTime(21, minute++));
+		return report;
+	};
+	CHECK_EQUAL(SongHardSpots::getMinCount(2), 2);
+	CHECK_EQUAL(SongHardSpots::getMinCount(3), 2);
+	CHECK_EQUAL(SongHardSpots::getMinCount(4), 3);
+	CHECK_EQUAL(SongHardSpots::getMinCount(5), 4);
+	CHECK_EQUAL(SongHardSpots::getMinCount(8), 6);
+
+	// The bars 3 and 4 are missed nearly each time, the bar 6 once, the bar 7 has an extra hit or a missed note three times
+	const std::vector<SongReport> older = {createReport({9, 13}), createReport({8, 9, 14, 20}, 25), createReport({10, 12, 26}), createReport({24})};
+	const SongReport last = createReport({11, 15, 16}, 27);
+	const SongHardSpots spots = SongHardSpots::create(older, last);
+	CHECK_EQUAL(spots.attemptCount, 5);
+	CHECK_EQUAL(spots.getSummary().toStdString(), std::string("The bars with an error in most of your 5 attempts:"));
+	CHECK_EQUAL(int(spots.spots.size()), 2);
+	CHECK_EQUAL(spots.getText(spots.spots[0]).toStdString(), std::string("Bars 3 to 4 (Verse 1): errors in 4 of your 5 attempts"));
+	CHECK_EQUAL(spots.spots[0].errorCount, 9);
+	CHECK_EQUAL(spots.spots[0].lastErrorCount, 2);
+	CHECK_EQUAL(spots.getText(spots.spots[1]).toStdString(), std::string("Bar 7 (Chorus): errors in 4 of your 5 attempts"));
+	CHECK_EQUAL(spots.spots[1].lastErrorCount, 1);
+
+	// All the bars of the song, for the strip: in how many attempts each one has an error
+	CHECK_EQUAL(last.barCount, 8);
+	CHECK_EQUAL(int(spots.barCounts.size()), 8);
+	CHECK(spots.barCounts==std::vector<int>({0, 0, 4, 4, 1, 1, 4, 0}));
+	CHECK(spots.getLevel(1)==0 && spots.getLevel(3)==4 && spots.getLevel(5)==1 && spots.getLevel(9)==0 && spots.getLevel(0)==0);
+	CHECK_EQUAL(spots.getBarText(3).toStdString(), std::string("Bar 3 (Verse 1): errors in 4 of your 5 attempts"));
+	CHECK_EQUAL(spots.getBarText(5).toStdString(), ("Bar 5 ("+spots.findSection(5)+"): errors in 1 of your 5 attempts").toStdString());
+	CHECK(spots.getBarText(8).endsWith(": no error in your 5 attempts"));
+	CHECK(!spots.sections.empty() && spots.sections.back().name=="Chorus" && spots.sections.back().firstBar>=5 && spots.sections.back().firstBar<=7);
+	CHECK_EQUAL(spots.findSection(7).toStdString(), std::string("Chorus"));
+	CHECK_EQUAL(spots.findSection(3).toStdString(), std::string("Verse 1"));
+
+	// For the assistants
+	const QJsonObject json = spots.toJson();
+	CHECK_EQUAL(json["attempts_with_errors_by_bar"].toArray().size(), 8);
+	CHECK_EQUAL(json["attempts_with_errors_by_bar"].toArray()[2].toInt(), 4);
+	CHECK_EQUAL(json["parts"].toArray().last().toObject()["name"].toString().toStdString(), std::string("Chorus"));
+	CHECK_EQUAL(json["attempts_read"].toInt(), 5);
+	CHECK_EQUAL(json["spots"].toArray().size(), 2);
+	CHECK_EQUAL(json["spots"].toArray()[0].toObject()["last_bar"].toInt(), 4);
+	CHECK_EQUAL(json["spots"].toArray()[1].toObject()["part"].toString().toStdString(), std::string("Chorus"));
+	CHECK(!json.contains("why_empty"));
+
+	// Two attempts: only the bars with an error in both. The same attempt twice counts once
+	const SongHardSpots two = SongHardSpots::create({older[0], last, last}, last);
+	CHECK_EQUAL(two.attemptCount, 2);
+	CHECK_EQUAL(int(two.spots.size()), 1);
+	CHECK_EQUAL(two.getText(two.spots[0]).toStdString(), std::string("Bars 3 to 4 (Verse 1): errors in each of your 2 attempts"));
+	CHECK(two.getLevel(3)==4 && two.getLevel(5)==2); // Both attempts, one of them
+	CHECK_EQUAL(two.getBarText(4).toStdString(), std::string("Bar 4 (Verse 1): errors in each of your 2 attempts"));
+
+	// Errors which are never at the same place
+	const SongHardSpots none = SongHardSpots::create({createReport({1}), createReport({30})}, last);
+	CHECK(none.attemptCount==3 && none.spots.empty());
+	CHECK(none.getSummary().startsWith("No bar has an error in most of your 3 attempts"));
+	CHECK(none.toJson()["why_empty"].toString().startsWith("No bar"));
+
+	// What is not used: an attempt without details, another song, no other attempt
+	SongReport notDetailed = older[0];
+	notDetailed.bDetailed = false;
+	const QTemporaryDir otherDir;
+	const SongChart& otherChart = createSimpleChart(otherDir, 4);
+	std::vector<YargReplay::Hit> hits;
+	for (int i=0; i<16; ++i)
+	{
+		hits.push_back({0.5*i, SongChart::RED, 1});
+	}
+	const YargReplay& otherReplay = createReplay(hits, 16, 20, 0, 16);
+	const SongReport& other = SongReport::create(getResult(otherReplay, ""), otherChart, otherReplay);
+	const SongHardSpots alone = SongHardSpots::create({notDetailed, other, SongReport()}, last);
+	CHECK(alone.attemptCount==1 && alone.spots.empty() && alone.barCounts.empty());
+	CHECK(!alone.toJson().contains("attempts_with_errors_by_bar"));
+	CHECK(alone.getSummary().contains("two attempts"));
+	CHECK_EQUAL(SongHardSpots::create(older, notDetailed).attemptCount, 0);
+
+	// Many hard bars: only the ones missed the most often
+	std::vector<int> all;
+	for (int i=0; i<32; i+=8)
+	{
+		all.push_back(i);
+	}
+	const SongHardSpots many = SongHardSpots::create({createReport({0, 8, 16, 24, 29}), createReport({0, 8, 16, 24, 29})}, createReport({0, 8, 16, 24, 29, 20}));
+	CHECK_EQUAL(int(many.spots.size()), 4); // Bars 1, 3, 5 and 7 to 8
+	CHECK_EQUAL(many.spots[0].attemptCount, 3);
 }
 
 TEST(song, "folder of a song")

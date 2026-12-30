@@ -163,6 +163,15 @@
    </attribute>
    <widget class="QWidget" name="dockWidgetContents_9"/>
   </widget>
+  <widget class="QDockWidget" name="dockWidgetWeek">
+   <property name="windowTitle">
+    <string>Progress</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_10"/>
+  </widget>
   <widget class="QDockWidget" name="dockWidgetUndo">
    <property name="windowTitle">
     <string>Undo view</string>

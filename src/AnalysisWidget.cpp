@@ -18,14 +18,15 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // 
 // ============================================================ 
-#pragma once
 #include "AnalysisWidget.h"
 
+#include "ChartView.h"
 #include "Icons.h"
 
 #include <QtCore/QLocale>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QFrame>
+#include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
@@ -45,6 +46,7 @@ namespace
 	const char* const DONE_COLOR("#3fa45b");
 	const int MAX_REFERENCES(6);
 	const int MAX_SOURCES(2);
+	const int MAX_PAD_CHARTS(4);
 
 	const QChar ARROW(0x2192);
 	const QChar CHECK(0x2713);
@@ -148,12 +150,108 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	pLayout->addWidget(_pLabelResults);
 	pLayout->addWidget(_pLabelMessage);
 	pLayout->addWidget(_pCards);
+	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), this);
+	_pTitlePads->setObjectName("labelPadHistoryTitle");
+	_pTitlePads->setContentsMargins(0, 8, 0, 0);
+	_pLabelPads = createLabel(QString(), this);
+	_pLabelPads->setObjectName("labelPadHistory");
+	_pLabelPads->setToolTip(tr("Counted each time a session is recorded, with the settings of that moment. A pad, a cable or a setting of the drum module which gets worse is seen here"));
+	_pPadCharts = new QWidget(this);
+	QGridLayout* pLayoutCharts = new QGridLayout(_pPadCharts);
+	pLayoutCharts->setContentsMargins(0, 4, 0, 0);
+	pLayoutCharts->setHorizontalSpacing(12);
+	_pLabelPadTable = createLabel(QString(), this);
+	_pLabelPadTable->setObjectName("labelPadHistoryTable");
+	_pLabelPadTable->setToolTip(tr("In parentheses: what the same count of hits usually gives with this drum kit"));
+	pLayout->addWidget(_pTitlePads);
+	pLayout->addWidget(_pLabelPads);
+	pLayout->addWidget(_pPadCharts);
+	pLayout->addWidget(_pLabelPadTable);
 	pLayout->addStretch();
 
 	connect(_pButtonAnalyze, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(false);});
 	connect(_pButtonWhole, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(true);});
 	connect(_pCombo, QOverload<int>::of(&QComboBox::activated), this, &AnalysisWidget::signalSelected);
 	setAnalyses(std::vector<SessionAnalysis>(), -1);
+}
+
+void AnalysisWidget::setPadHistory(const PadHistory::State& state)
+{
+	QString text = state.getSummary().toHtmlEscaped();
+	for (const PadHistory::Trend& trend : state.trends)
+	{
+		text += QString("<br><span style=\"color:%1\"><b>%2</b></span> %3").arg(trend.bWorse ? COMPUTER_COLOR : DONE_COLOR, (trend.bWorse ? tr("Worse") : tr("Better")).toHtmlEscaped(), PadHistory::getText(trend).toHtmlEscaped());
+	}
+	_pLabelPads->setText(text);
+
+	// One curve for each pad which has changed: its sessions, the usual value, and the last session in color
+	QGridLayout* pLayoutCharts = static_cast<QGridLayout*>(_pPadCharts->layout());
+	while (QLayoutItem* pItem = pLayoutCharts->takeAt(0))
+	{
+		if (pItem->widget())
+		{
+			pItem->widget()->hide();
+			pItem->widget()->deleteLater();
+		}
+		delete pItem;
+	}
+	int chartCount = 0;
+	for (const PadHistory::Trend& trend : state.trends)
+	{
+		if (chartCount>=MAX_PAD_CHARTS || trend.points.size()<2)
+		{
+			continue;
+		}
+		ChartView::Chart chart;
+		chart.kind = ChartView::LINES;
+		chart.title = tr("%1: %2").arg(trend.trigger, PadHistory::getKindName(trend.kind).toLower());
+		chart.reference = trend.usualRate;
+		chart.referenceLabel = tr("Usually %1 for 1000 hits").arg(PadHistory::getRateText(trend.usualRate));
+		ChartView::Series series;
+		series.name = PadHistory::getKindName(trend.kind);
+		for (const PadHistory::Point& point : trend.points)
+		{
+			chart.labels << QLocale().toString(point.date.date(), "d MMM");
+			chart.tips << tr("%1\n%2 for 1000 hits").arg(QLocale().toString(point.date, QLocale::ShortFormat), PadHistory::getRateText(point.rate));
+			series.values.push_back(point.rate);
+		}
+		series.endLabel = (trend.bWorse ? tr("Worse: %1") : tr("Better: %1")).arg(PadHistory::getRateText(trend.rate));
+		series.endState = trend.bWorse ? ChartView::BAD : ChartView::GOOD;
+		chart.series.push_back(series);
+		ChartView* pChart = new ChartView(_pPadCharts);
+		pChart->setObjectName("chartPadHistory");
+		pChart->setChart(chart);
+		pLayoutCharts->addWidget(pChart, chartCount/2, chartCount%2);
+		++chartCount;
+	}
+	if (chartCount==1)
+	{
+		pLayoutCharts->addItem(new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum), 0, 1); // Not as wide as the tab
+	}
+	pLayoutCharts->setColumnStretch(0, 1);
+	pLayoutCharts->setColumnStretch(1, 1);
+	_pPadCharts->setVisible(chartCount>0);
+
+	text.clear();
+	if (!state.rows.empty())
+	{
+		// What the same count of hits usually gives
+		const auto getCell = [](const PadHistory::Row& row, int count, int kind)
+		{
+			const QString usual = row.bUsual ? QString(" <small>(%1)</small>").arg(qRound(row.usual[kind]*row.pad.hits/1000)) : QString();
+			return QString("<td align=\"right\">%1%2</td>").arg(count).arg(usual);
+		};
+		text += QString("<table cellspacing=\"0\" cellpadding=\"3\"><tr><th align=\"left\">%1</th><th align=\"right\">%2</th><th align=\"right\">%3</th><th align=\"right\">%4</th><th align=\"right\">%5</th></tr>")
+			.arg(tr("Last session").toHtmlEscaped(), tr("Hits").toHtmlEscaped(), tr("Double").toHtmlEscaped(), tr("Very weak").toHtmlEscaped(), tr("At 127").toHtmlEscaped());
+		for (const PadHistory::Row& row : state.rows)
+		{
+			text += QString("<tr><td>%1</td><td align=\"right\">%2</td>%3%4%5</tr>").arg(row.pad.trigger.toHtmlEscaped()).arg(row.pad.hits)
+				.arg(getCell(row, row.pad.doubleHits, PadHistory::DOUBLE_HITS), getCell(row, row.pad.weakHits, PadHistory::WEAK_HITS), getCell(row, row.pad.clipped, PadHistory::CLIPPED));
+		}
+		text += "</table>";
+	}
+	_pLabelPadTable->setText(text);
+	_pLabelPadTable->setVisible(!text.isEmpty());
 }
 
 void AnalysisWidget::clearCards()

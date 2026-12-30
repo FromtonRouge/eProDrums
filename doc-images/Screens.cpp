@@ -58,7 +58,10 @@
 #include "SongPlay.h"
 #include "SongReport.h"
 #include "FakeHistory.h"
+#include "PadHistory.h"
 #include "PatternsWidget.h"
+#include "WeekReport.h"
+#include "WeekWidget.h"
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
@@ -485,6 +488,7 @@ namespace
 			QSettings().setValue("ExerciseList/Cache", QFileInfo(QSettings().fileName()).dir().filePath("scores"));
 			QSettings().setValue("StatisticsFile", QFileInfo(QSettings().fileName()).dir().filePath("statistics.db"));
 			QSettings().setValue("SongHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("songs.db"));
+			QSettings().setValue("PadHistoryFile", QFileInfo(QSettings().fileName()).dir().filePath("pad-history.json"));
 			createAttempts(QSettings().value("StatisticsFile").toString());
 			QSettings().setValue("BeatOffset", 0);
 			QSettings().remove("SongRhythms");
@@ -1324,6 +1328,40 @@ namespace
 			}
 			bench.setTimeRange(28500, 33500);
 			writer.save("screen-analysis-graph.png", pPlot->grab().toImage());
+
+			// The pads of five sessions: the snare has more and more double hits, the crosstalk of the floor tom is gone
+			{
+				const QTemporaryDir padDir;
+				PadHistory history;
+				history.open(padDir.filePath("pad-history.json"));
+				const int SNARE_DOUBLES[] = {3, 5, 2, 4, 31};
+				const int TOM_WEAK[] = {38, 44, 35, 41, 3};
+				for (int i=0; i<5; ++i)
+				{
+					PadHistory::Session session;
+					session.id = QString("auto-%1.csv").arg(i);
+					session.date = QDateTime(QDate(2026, 12, 20+2*i), QTime(21, 0));
+					session.kit = "My kit";
+					session.duration = 2700;
+					session.pads.push_back(PadHistory::Pad{"Snare", 1840+35*i, SNARE_DOUBLES[i], 2, 6+i});
+					session.pads.push_back(PadHistory::Pad{"Hi-Hat", 2610+50*i, 1, 0, 0});
+					session.pads.push_back(PadHistory::Pad{"Bass Drum", 1520+20*i, 4-i%2, 0, 3});
+					session.pads.push_back(PadHistory::Pad{"Floor Tom", 430+12*i, 0, TOM_WEAK[i], 1});
+					session.pads.push_back(PadHistory::Pad{"Right Crash", 260+8*i, 0, 1, 14+i%3});
+					session.pads.push_back(PadHistory::Pad{"Ride", 610+15*i, 0, 0, 0});
+					history.record(session);
+				}
+				AnalysisWidget* pAnalysisWidget = bench.pWindow->findChild<AnalysisWidget*>();
+				const PadHistory::State state = history.getState("My kit");
+				writer.check(state.isCompared() && state.trends.size()==2 && state.trends[0].points.size()==5, "the pads are compared from one session to the next");
+				pAnalysisWidget->setPadHistory(state);
+				wait(100);
+				const QWidget* pTitle = pAnalysisWidget->findChild<QLabel*>("labelPadHistoryTitle");
+				const QWidget* pPads = pAnalysisWidget->findChild<QLabel*>("labelPadHistoryTable");
+				const int top = pTitle->mapTo(pAnalysisWidget, QPoint()).y();
+				writer.save("screen-pad-history.png", pAnalysisWidget->grab(QRect(0, top, pAnalysisWidget->width(), pPads->mapTo(pAnalysisWidget, QPoint()).y()+pPads->height()+6-top)).toImage());
+				pAnalysisWidget->setPadHistory(PadHistory().getState());
+			}
 			if (QPushButton* pApplyAll = bench.pWindow->findChild<QPushButton*>("buttonApplyAll"))
 			{
 				pApplyAll->click();
@@ -1872,6 +1910,24 @@ namespace
 		pWidget->compare(QString());
 		wait(100);
 
+		// The bars which have errors in most of the attempts
+		{
+			const SongReport older = createReport(21, 55, 71, 9, 140, 2, date.addDays(-2));
+			const SongReport oldest = createReport(31, 55, 23, 12, 120, 2, date.addDays(-3));
+			pWidget->setReport(report, -1);
+			pWidget->setHardSpots({before, older, oldest}, report.result.getKey());
+			wait(200);
+			const QWidget* pHardSpots = pWidget->findChild<QWidget*>("songHardSpots");
+			writer.check(pHardSpots && !pWidget->getHardSpots().spots.empty() && !pWidget->getHardSpots().barCounts.empty(), "hard spots of the song");
+			if (pHardSpots)
+			{
+				const int top = pHardSpots->mapTo(pWidget, QPoint()).y()-6;
+				writer.save("screen-song-hard-spots.png", pWidget->grab(QRect(0, top, pWidget->width(), pHardSpots->height()+12)).toImage());
+			}
+			pWidget->setReport(report, -1); // No older replay here: the hard spots go away
+			wait(300);
+		}
+
 		// The hands and the feet of the hardest bars
 		QPushButton* pButton = pWidget->findChild<QPushButton*>("buttonSongPractice");
 		writer.check(pButton!=nullptr, "button Practice");
@@ -2181,6 +2237,100 @@ namespace
 		pTab->showPage(SongTab::PAGE_ALL);
 		wait(200);
 		writer.save("screen-song-patterns.png", pTab->grab().toImage());
+
+		// The last seven days: these songs, and some exercises
+		{
+			std::vector<Statistics::Attempt> attempts;
+			const auto addAttempt = [&attempts](const QString& name, int daysAgo, int right, int duration)
+			{
+				Statistics::Attempt attempt;
+				attempt.exercise = name;
+				attempt.name = name;
+				attempt.date = QDateTime(QDate::currentDate().addDays(-daysAgo), QTime(19, 0)).addSecs(int(attempts.size())*400);
+				attempt.duration = duration;
+				attempt.goal = ExerciseGoal::read(QString(), 90);
+				attempt.played.count = 100;
+				attempt.played.right = right;
+				attempt.played.tempo = attempt.goal.tempo;
+				attempt.played.passCount = attempt.goal.passCount;
+				attempts.push_back(attempt);
+			};
+			for (int i=0; i<9; ++i)
+			{
+				addAttempt(i%2 ? "Paradiddles" : "Rolls", 13-i/3, 80+i, 170);
+			}
+			for (int i=0; i<16; ++i)
+			{
+				addAttempt(i%3==0 ? "Paradiddles" : i%3==1 ? "Rolls" : "Ghost notes on the snare", 6-i/3, i>=13 ? 100 : 84+i, 200);
+			}
+			WeekReport report = WeekReport::create(data, attempts, QDate::currentDate());
+			report.first = QDate(2026, 12, 24); // Always the same dates in the image
+			report.last = QDate(2026, 12, 30);
+			for (size_t i=0; i<report.buckets.size(); ++i)
+			{
+				const QDate day = QDate(2026, 12, 17).addDays(int(i));
+				report.buckets[i].first = day;
+				report.buckets[i].last = day;
+				report.buckets[i].label = QLocale().dayName(day.dayOfWeek(), QLocale::ShortFormat)+"\n"+QString::number(day.day());
+			}
+			writer.check(!report.records.empty() && !report.goals.isEmpty() && report.week.playCount>0 && report.buckets.size()==14, "report of the week");
+			WeekWidget* pWeek = bench.pWindow->findChild<WeekWidget*>();
+			pWeek->setReport(report, {"My kit"}, true);
+			wait(200);
+			const QWidget* pLists = pWeek->findChild<QLabel*>("labelWeekLists");
+			writer.save("screen-progress.png", pWeek->grab(QRect(0, 0, pWeek->width(), pLists->mapTo(pWeek, QPoint()).y()+pLists->height()+8)).toImage());
+
+			// A whole year, invented: more time, harder songs, and the weak patterns which get better
+			WeekReport year = WeekReport::create(data, attempts, QDate::currentDate(), WeekReport::YEAR);
+			year.first = QDate(2026, 1, 1);
+			year.last = QDate(2026, 12, 30);
+			year.dayCount = 364;
+			year.week.playCount = 412;
+			year.week.songCount = 96;
+			year.week.exerciseSeconds = 61*3600+20*60;
+			year.week.attemptCount = 540;
+			year.week.dayCount = 187;
+			year.previous.playCount = 305;
+			year.previous.exerciseSeconds = 38*3600;
+			year.previous.dayCount = 142;
+			year.records = report.records;
+			year.fullCombos.clear();
+			year.fullCombos.resize(9);
+			year.buckets.clear();
+			const double songHours[] = {5.5, 7, 6, 8.5, 9, 4, 3, 9.5, 11, 12.5, 11.5, 14};
+			const double exerciseHours[] = {2, 3, 3.5, 4, 5, 2.5, 1.5, 5.5, 7, 8, 8.5, 10.5};
+			const double percents[] = {84.2, 85.1, 84.6, 86.3, 87, 86.1, 85.4, 87.6, 88.4, 88.1, 89.5, 90.3};
+			const double difficulties[] = {2.4, 2.5, 2.7, 2.7, 2.9, 2.8, 2.8, 3.1, 3.2, 3.4, 3.5, 3.6};
+			for (int month=1; month<=12; ++month)
+			{
+				WeekReport::Bucket bucket;
+				bucket.first = QDate(2026, month, 1);
+				bucket.last = bucket.first.addMonths(1).addDays(-1);
+				bucket.label = QLocale().monthName(month, QLocale::ShortFormat)+(month==1 ? "\n2026" : "");
+				bucket.songSeconds = int(songHours[month-1]*3600);
+				bucket.exerciseSeconds = int(exerciseHours[month-1]*3600);
+				bucket.playCount = int(songHours[month-1]*14);
+				bucket.percent = percents[month-1];
+				bucket.difficulty = difficulties[month-1];
+				year.buckets.push_back(bucket);
+			}
+			year.curveBuckets = year.buckets;
+			year.curves.clear();
+			const auto addCurve = [&year](const QString& name, const std::vector<double>& rates)
+			{
+				WeekReport::Curve curve;
+				curve.name = name;
+				curve.rates = rates;
+				year.curves.push_back(curve);
+			};
+			addCurve("Kick on the last sixteenth", {0.31, 0.3, 0.28, 0.29, 0.25, 0.26, 0.27, 0.22, 0.19, 0.17, 0.15, 0.12});
+			addCurve("Snare on the second sixteenth", {0.22, 0.21, 0.22, 0.2, 0.19, -1, -1, 0.18, 0.17, 0.17, 0.15, 0.14});
+			addCurve("Two kicks in a row", {0.16, 0.17, 0.15, 0.16, 0.15, 0.16, 0.17, 0.16, 0.15, 0.16, 0.17, 0.18});
+			pWeek->setReport(year, {"My kit"}, true);
+			wait(200);
+			const QWidget* pPatterns = pWeek->findChild<QWidget*>("chartWeekPatterns");
+			writer.save("screen-progress-year.png", pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage());
+		}
 
 		// The user adds songs to a setlist
 		SongsWidget* pSongsWidget = bench.pWindow->findChild<SongsWidget*>();

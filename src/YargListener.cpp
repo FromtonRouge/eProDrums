@@ -360,6 +360,26 @@ void YargListener::requestReport(const QString& key, const std::function<void(co
 	QtConcurrent::run(read).then(this, answer);
 }
 
+void YargListener::requestReports(const QStringList& keys, const QString& songPath, const std::function<void(const std::vector<SongReport>&)>& answer)
+{
+	const QStringList directories = getSavedDirectories();
+	const auto read = [directories, keys, songPath]()
+	{
+		std::vector<SongReport> reports;
+		for (const QString& key : keys)
+		{
+			int play = 0;
+			const SongResult& result = SongResult::readPlay(directories, key, play);
+			if (result.isValid())
+			{
+				reports.push_back(SongReport::create(result, songPath));
+			}
+		}
+		return reports;
+	};
+	QtConcurrent::run(read).then(this, answer);
+}
+
 void YargListener::requestReport(int play, const std::function<void(const SongReport&)>& answer)
 {
 	const QStringList directories = getSavedDirectories();

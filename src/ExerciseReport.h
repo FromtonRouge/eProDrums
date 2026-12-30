@@ -68,6 +68,9 @@ public:
 	/// Less is TO_WORK_ON, in %
 	static const int MIN_ALMOST = 70;
 
+	/// Of the tempo of the goal: where the tempo ladder begins an exercise which was never played, see getLadderStart()
+	static const int LADDER_START_PERCENT = 70;
+
 	/// What was played, enough to know the grade
 	struct Played
 	{
@@ -132,6 +135,9 @@ public:
 
 	/// @return Tempo to play now after this result of the whole exercise
 	static int getNextTempo(const ExerciseGoal& goal, const Played& played);
+
+	/// @return First tempo of the tempo ladder for an exercise which was never played, a multiple of the step. 0 if the goal has no tempo
+	static int getLadderStart(const ExerciseGoal& goal);
 
 	/// @return Tempo to play now if this one is too easy: some steps are skipped until the goal, then there is no limit. 0 if it is not too easy
 	static int getFasterTempo(const ExerciseGoal& goal, const Played& played);

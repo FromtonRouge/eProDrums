@@ -190,6 +190,7 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_pEngine(pEngine),
 	_state(EMPTY),
 	_bEngine(false),
+	_bStopped(false),
 	_metronomeDelay(0),
 	_tempo(0),
 	_countDuration(0),
@@ -368,6 +369,7 @@ void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int la
 	}
 
 	_tempo = std::clamp(tempo, double(MIN_TEMPO), double(MAX_TEMPO));
+	_bStopped = false;
 	_passCount = passCount;
 	_startedPasses = 0;
 	_measures.clear();
@@ -410,6 +412,7 @@ void ExercisePlayer::stop()
 {
 	if (isPlaying())
 	{
+		_bStopped = true;
 		finish();
 	}
 }

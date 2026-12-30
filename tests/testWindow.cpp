@@ -71,6 +71,10 @@
 #include "SongPreview.h"
 #include "SongTags.h"
 #include "SongsWidget.h"
+#include "WeekWidget.h"
+#include "ChartView.h"
+#include "PadHistory.h"
+#include "SongBarStrip.h"
 #include "SongWidget.h"
 #include "TrainingSongDlg.h"
 #include "TimingWidget.h"
@@ -4497,7 +4501,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 49);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 51);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -5614,6 +5618,99 @@ TEST(window, "two attempts of a song are compared in the tab Song")
 	CHECK_EQUAL(int(attempts.size()), 3);
 	CHECK_EQUAL(attempts[2].key.toStdString(), played.result.getKey().toStdString());
 
+	// The hard spots are read by themselves: the two attempts with a replay are the same one
+	QWidget* pHardSpots = pWidget->findChild<QWidget*>("songHardSpots");
+	QLabel* pLabelHardSpots = pWidget->findChild<QLabel*>("labelSongHardSpots");
+	CHECK(pHardSpots && pLabelHardSpots);
+	const auto getSpotLabels = [&]()
+	{
+		QStringList texts;
+		for (QLabel* pSpot : pWidget->findChildren<QLabel*>("labelSongHardSpot"))
+		{
+			if (pSpot->isVisibleTo(pWidget))
+			{
+				texts << pSpot->text();
+			}
+		}
+		return texts;
+	};
+	for (int i=0; i<250 && pLabelHardSpots->text().startsWith("Reading"); ++i)
+	{
+		bench.wait(20);
+	}
+	bench.wait(50);
+	CHECK(pHardSpots->isVisibleTo(pWidget));
+	const SongHardSpots hardSpots = pWidget->getHardSpots();
+	CHECK_EQUAL(hardSpots.attemptCount, 2);
+	CHECK(!played.errors.empty() && !hardSpots.spots.empty());
+	CHECK_EQUAL(pLabelHardSpots->text().toStdString(), std::string("The bars with an error in most of your 2 attempts:"));
+	CHECK_EQUAL(int(getSpotLabels().size()), int(hardSpots.spots.size()));
+	CHECK(getSpotLabels().value(0).endsWith(": errors in each of your 2 attempts"));
+
+	// All the bars of the song in one line
+	{
+		SongBarStrip* pStrip = pWidget->findChild<SongBarStrip*>("songBarStrip");
+		CHECK(pStrip && pStrip->isVisibleTo(pWidget));
+		CHECK(!hardSpots.barCounts.empty() && int(hardSpots.barCounts.size())==played.barCount);
+		const int bar = hardSpots.spots[0].firstBar;
+		CHECK_EQUAL(hardSpots.getLevel(bar), 4);
+		const double cellWidth = std::min(14., double(pStrip->width())/hardSpots.barCounts.size());
+		CHECK_EQUAL(pStrip->getBarAt(QPoint(int((bar-0.5)*cellWidth), pStrip->fontMetrics().height()+8)), bar);
+		CHECK_EQUAL(pStrip->getBarAt(QPoint(int((bar-0.5)*cellWidth), 0)), 0); // Above the bars
+		CHECK(!pStrip->grab().toImage().isNull());
+
+		// A long song in a narrow tab, two bars for each pixel: a bar missed in each attempt is seen beside a bar without error,
+		// and the hard spot of the first bars has its number
+		SongHardSpots longSong;
+		longSong.attemptCount = 3;
+		longSong.barCounts.assign(400, 0);
+		longSong.barCounts[0] = longSong.barCounts[1] = longSong.barCounts[119] = 3;
+		SongHardSpots::Spot first;
+		first.firstBar = 1;
+		first.lastBar = 2;
+		first.attemptCount = 3;
+		longSong.spots.push_back(first);
+		SongBarStrip strip;
+		strip.resize(200, strip.sizeHint().height());
+		strip.setHardSpots(longSong);
+		const QImage image = strip.grab().toImage();
+		const bool bDark = strip.palette().color(QPalette::Window).lightness()<128;
+		const int cellTop = strip.fontMetrics().height()+3;
+		CHECK(image.pixelColor(60, cellTop+2).rgb()==ChartView::getLevelColor(4, bDark).rgb()); // The bars 120 and 121
+		CHECK(image.pixelColor(62, cellTop+2).rgb()==ChartView::getLevelColor(0, bDark).rgb());
+		bool bNumber = false;
+		for (int x=0; x<12; ++x)
+		{
+			for (int y=0; y<cellTop-4; ++y)
+			{
+				bNumber = bNumber || image.pixelColor(x, y).rgb()!=image.pixelColor(199, 0).rgb();
+			}
+		}
+		CHECK(bNumber);
+	}
+	{
+		QList<QPushButton*> spotButtons;
+		for (QPushButton* pButton : pWidget->findChildren<QPushButton*>("buttonSongPracticeHardSpot"))
+		{
+			if (pButton->isVisibleTo(pWidget))
+			{
+				spotButtons << pButton;
+			}
+		}
+		CHECK_EQUAL(int(spotButtons.size()), int(hardSpots.spots.size()));
+		const size_t count = bench.rExercises.getList().getExercises().size();
+		CHECK(!spotButtons.isEmpty());
+		spotButtons.value(0)->click();
+		CHECK(bench.rExercises.getList().getExercises().size()>count);
+		CHECK(bench.rExercises.getCurrentNode()->pParent->name.contains(QString::number(hardSpots.spots[0].firstBar)));
+		bench.wait(300);
+		bench.use("show_view", QJsonObject{{"tab", "song"}});
+	}
+
+	// An answer for another song is not used
+	pWidget->setHardSpots({}, "another key");
+	CHECK_EQUAL(pWidget->getHardSpots().attemptCount, 2);
+
 	// Nothing is compared before the user asks for it. The last attempt is not in the list: it is the report
 	CHECK(pCombo->isVisibleTo(pWidget) && !pFrame->isVisibleTo(pWidget));
 	CHECK_EQUAL(pCombo->count(), 3);
@@ -5732,6 +5829,7 @@ TEST(window, "two attempts of a song are compared in the tab Song")
 	other.result.score += 1;
 	pWidget->setReport(other, -1);
 	CHECK(!pFrame->isVisibleTo(pWidget) && !pCombo->isVisibleTo(pWidget));
+	CHECK(!pHardSpots->isVisibleTo(pWidget) && pWidget->getHardSpots().attemptCount==0);
 	CHECK(!pWidget->getComparison().isValid());
 
 	// A song without details: its attempts are displayed, but a click does nothing and the tooltip does not promise it
@@ -5756,6 +5854,14 @@ TEST(window, "two attempts of a song are compared in the tab Song")
 	CHECK_EQUAL(json["right_notes_now"].toInt(), player.rightCount);
 	CHECK(json["bars_with_more_errors"].toArray().isEmpty() && json["pads_which_changed"].toArray().isEmpty());
 	CHECK(!bench.use("get_song_report").contains("comparison"));
+	CHECK(!report.contains("hard_spots") && !bench.use("get_song_report").contains("hard_spots"));
+	const QJsonObject withSpots = bench.use("get_song_report", QJsonObject{{"hard_spots", true}, {"compare_with", "previous"}});
+	CHECK(withSpots.contains("comparison"));
+	CHECK_EQUAL(withSpots["hard_spots"].toObject()["attempts_read"].toInt(), 2);
+	CHECK_EQUAL(withSpots["hard_spots"].toObject()["attempts_with_errors_by_bar"].toArray().size(), qsizetype(hardSpots.barCounts.size()));
+	CHECK_EQUAL(withSpots["hard_spots"].toObject()["spots"].toArray().size(), qsizetype(hardSpots.spots.size()));
+	CHECK_EQUAL(withSpots["hard_spots"].toObject()["spots"].toArray()[0].toObject()["first_bar"].toInt(), hardSpots.spots[0].firstBar);
+	CHECK(bench.use("get_song_report", QJsonObject{{"play", 2}, {"hard_spots", true}})["hard_spots"].toObject()["why_empty"].toString().contains("two attempts"));
 	const QJsonObject oldest = bench.use("get_song_report", QJsonObject{{"compare_with", attempts[0].key}})["comparison"].toObject();
 	CHECK(oldest["why_not_compared"].toString().contains("can not be compared"));
 	CHECK(bench.refuse("get_song_report", QJsonObject{{"compare_with", attempts[2].key}}).contains("older attempt of this report"));
@@ -6887,7 +6993,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 49);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 51);
 	}
 }
 
@@ -7781,7 +7887,8 @@ TEST(export, "everything is in one file")
 	bench.refuse("export_everything", QJsonObject{{"path", path}}); // Nothing is replaced
 
 	const std::map<QString, QByteArray> files = readZip(readFile(path));
-	CHECK_EQUAL(int(files.size()), 6);
+	CHECK_EQUAL(int(files.size()), 7);
+	CHECK(files.count("pad-history.json")==1); // The pads of the session which has just been recorded
 	CHECK(files.at("Exercises/evening.exercise")==result);
 	QString session;
 	for (const auto& file : files)
@@ -7815,7 +7922,7 @@ TEST(export, "everything is in one file")
 
 	const QString only = dir.filePath("settings-only.zip");
 	CHECK_EQUAL(bench.use("export_everything", QJsonObject{{"path", only}, {"files", QJsonArray()}})["not_exported"].toArray().size(), 2);
-	CHECK_EQUAL(int(readZip(readFile(only)).size()), 4);
+	CHECK_EQUAL(int(readZip(readFile(only)).size()), 5);
 	QSettings().remove("ExerciseDir");
 }
 
@@ -8094,7 +8201,8 @@ namespace
 {
 	/// Plays all the notes on time, and stops at the end of the exercise
 	/// @param wrongFrom Moments of the wrong notes: they are not played
-	void playExercise(WindowBench& bench, double wrongFrom=1000, double wrongTo=1000)
+	/// @param extraPad Hit with each note, where the score has nothing: extra hits
+	void playExercise(WindowBench& bench, double wrongFrom=1000, double wrongTo=1000, int extraPad=Pad::UNKNOWN)
 	{
 		ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
 		CHECK(rPlayer.isPlaying());
@@ -8121,6 +8229,10 @@ namespace
 				while (!waiting.empty() && notes[waiting.front()].moment<=position.moment)
 				{
 					bench.send(0x99, inputNote(notes[waiting.front()].padType), 100);
+					if (extraPad!=Pad::UNKNOWN)
+					{
+						bench.send(0x99, inputNote(extraPad), 100);
+					}
 					waiting.erase(waiting.begin());
 				}
 			}
@@ -8134,6 +8246,133 @@ namespace
 	{
 		return bench.pWindow->findChild<ExerciseTree*>("treeExercises")->findItem(bench.pWindow->findChild<Exercises*>()->getCurrent());
 	}
+}
+
+TEST(analysis, "the pads of each recorded session are kept, and compared in the tab Analysis")
+{
+	// Two older sessions of the same drum kit, and one of another drum kit
+	const QString path = QSettings().value("PadHistoryFile").toString();
+	QFile::remove(path);
+	const Trigger::List kitTriggers = createKit().getTriggers();
+	const auto getName = [&kitTriggers](int padType)
+	{
+		const auto it = std::find_if(kitTriggers.begin(), kitTriggers.end(), [padType](const Trigger& trigger) {return trigger.padType==padType;});
+		return it==kitTriggers.end() ? QString() : it->name;
+	};
+	const QString snare = getName(Pad::SNARE);
+	CHECK(!snare.isEmpty());
+	{
+		PadHistory older;
+		CHECK(older.open(path).isEmpty());
+		for (int i=0; i<3; ++i)
+		{
+			PadHistory::Session session;
+			session.id = QString("auto-2026120%1-200000.csv").arg(i+1);
+			session.date = QDateTime(QDate(2026, 12, i+1), QTime(20, 0));
+			session.kit = i==2 ? "Other kit" : "test";
+			session.duration = 600;
+			session.pads.push_back(PadHistory::Pad{snare, 300, 0, 0, i==2 ? 250 : 1});
+			session.pads.push_back(PadHistory::Pad{getName(Pad::BASS_DRUM), 300, 0, 0, 0});
+			CHECK(older.record(session).isEmpty());
+		}
+	}
+
+	QTemporaryDir dir;
+	{
+		ToolBench bench;
+		QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelPadHistory");
+		CHECK(pLabel!=nullptr);
+		QLabel* pTable = bench.pWindow->findChild<QLabel*>("labelPadHistoryTable");
+		CHECK(pTable!=nullptr);
+		CHECK(pLabel->text().startsWith("The pads of &quot;test&quot; are compared after 3 sessions with this drum kit: 2 for now."));
+		CHECK(pTable->text().contains("<table") && pTable->text().contains(snare.toHtmlEscaped()) && !pLabel->text().contains("<table"));
+		CHECK(bench.pWindow->findChildren<ChartView*>("chartPadHistory").isEmpty()); // Nothing is compared yet
+
+		// A session where the snare is nearly always at the maximum
+		CHECK(bench.use("start_drum_kit")["started"].toBool());
+		for (int i=0; i<60; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), i%6 ? 127 : 100);
+			bench.send(0x99, inputNote(Pad::BASS_DRUM), 100);
+			bench.send(0x99, inputNote(Pad::TOM1), 90);
+			bench.send(0x99, inputNote(Pad::RIGHT_CRASH), 110);
+			bench.wait(2);
+		}
+		bench.wait(50);
+		bench.use("stop_drum_kit");
+		bench.wait(50);
+		const QString text = pLabel->text();
+		CHECK(text.startsWith("&quot;test&quot;: the last session, compared with the 2 sessions before."));
+		CHECK(text.contains("Worse") && text.contains(snare.toHtmlEscaped()+": ") && text.contains("hits at the maximum velocity for 1000 hits in the last session"));
+		CHECK(!text.contains("Better"));
+
+		// Its curve: the two sessions before and this one, which is far above what is usual
+		const QList<ChartView*> charts = bench.pWindow->findChildren<ChartView*>("chartPadHistory");
+		CHECK_EQUAL(int(charts.size()), 1);
+		if (charts.size()==1)
+		{
+			const ChartView::Chart& chart = charts[0]->getChart();
+			CHECK(chart.kind==ChartView::LINES && chart.title.startsWith(snare+": hits at the maximum velocity"));
+			CHECK_EQUAL(int(chart.labels.size()), 3);
+			CHECK_EQUAL(int(chart.series[0].values.size()), 3);
+			CHECK(chart.series[0].endState==ChartView::BAD && chart.series[0].endLabel.startsWith("Worse: "));
+			CHECK(chart.series[0].values[2]>100*chart.reference && chart.referenceLabel.startsWith("Usually ") && chart.referenceLabel.endsWith(" for 1000 hits"));
+			CHECK(chart.tips[2].contains("for 1000 hits"));
+			CHECK(!charts[0]->grab().toImage().isNull());
+		}
+
+		// An assistant
+		const QJsonObject json = bench.use("get_pad_history");
+		CHECK_EQUAL(json["drum_kit"].toString().toStdString(), std::string("test"));
+		CHECK_EQUAL(json["sessions"].toInt(), 3);
+		CHECK_EQUAL(json["sessions_recorded"].toInt(), 4);
+		CHECK_EQUAL(json["drum_kits"].toArray().size(), 2);
+		CHECK_EQUAL(json["changes"].toArray().size(), 1);
+		const QJsonObject change = json["changes"].toArray()[0].toObject();
+		CHECK_EQUAL(change["trigger"].toString().toStdString(), snare.toStdString());
+		CHECK_EQUAL(change["count_in_last_session"].toInt(), 50);
+		CHECK_EQUAL(change["change"].toString().toStdString(), std::string("worse"));
+		CHECK_EQUAL(change["history"].toArray().size(), 3);
+		CHECK_EQUAL(change["history"].toArray()[2].toObject()["per_1000_hits"].toDouble(), change["per_1000_hits"].toDouble());
+		CHECK_EQUAL(json["pads_of_last_session"].toArray().size(), 4);
+		CHECK_EQUAL(bench.use("get_pad_history", QJsonObject{{"kit", "Other kit"}})["sessions"].toInt(), 1);
+		CHECK(bench.use("get_pad_history", QJsonObject{{"kit", "Unknown"}})["summary"].toString().contains("No session of the drum kit"));
+
+		// The drum kit is started again: another session. It is recorded by the export, then again when the drum kit is stopped: it is counted once
+		bench.use("start_drum_kit");
+		for (int i=0; i<10; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), 127);
+			bench.wait(2);
+		}
+		bench.wait(50);
+		bench.use("export_everything", QJsonObject{{"path", dir.filePath("export.zip")}});
+		CHECK_EQUAL(bench.use("get_pad_history")["sessions_recorded"].toInt(), 5);
+		CHECK(readZip(readFile(dir.filePath("export.zip"))).at("pad-history.json").contains("\"clipped\": 50"));
+		for (int i=0; i<10; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), 127);
+			bench.wait(2);
+		}
+		bench.wait(50);
+		bench.use("stop_drum_kit");
+		bench.wait(50);
+
+		// Too short to be compared: the last long session is still the one which is displayed
+		const QJsonObject again = bench.use("get_pad_history");
+		CHECK_EQUAL(again["sessions_recorded"].toInt(), 5);
+		CHECK_EQUAL(again["sessions"].toInt(), 3);
+		CHECK_EQUAL(again["changes"].toArray()[0].toObject()["count_in_last_session"].toInt(), 50);
+	}
+
+	// Kept for the next time
+	PadHistory kept;
+	CHECK(kept.open(path).isEmpty());
+	CHECK_EQUAL(int(kept.getSessions().size()), 5);
+	CHECK_EQUAL(kept.getSessions().back().kit.toStdString(), std::string("test"));
+	CHECK(kept.getSessions().back().pads.size()==1 && kept.getSessions().back().pads[0].hits==20 && kept.getSessions().back().pads[0].clipped==20);
+	CHECK(kept.getSessions().back().id.startsWith("auto-") && kept.getSessions().back().id.endsWith(".csv"));
+	QFile::remove(path);
 }
 
 TEST(reportwindow, "a report at the end of an exercise, and the color of the exercise in the list")
@@ -8438,6 +8677,205 @@ TEST(reportsettings, "the user plays faster if the exercise is too easy")
 	CHECK_EQUAL(rPlayer.getTake().tempo, 95.);
 	CHECK_EQUAL(bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->value(), 95);
 	rPlayer.stop();
+}
+
+TEST(window, "the tab Progress tells what was done in a week, a month, a year or since the beginning, with its charts")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	WeekWidget* pWidget = bench.pWindow->findChild<WeekWidget*>();
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetWeek");
+	CHECK(pWidget && pDock);
+	const auto getText = [pWidget](const char* pName) {return pWidget->findChild<QLabel*>(pName)->text().toStdString();};
+	const auto waitFor = [&bench](const std::function<bool()>& condition)
+	{
+		for (int i=0; i<500 && !condition(); ++i)
+		{
+			bench.wait(10);
+		}
+		CHECK(condition());
+	};
+
+	// The songs of YARG are only read when the tab is displayed
+	CHECK(!rSongs.getHistory().isRead() && !rSongs.getHistory().isReading());
+	CHECK_EQUAL(pDock->windowTitle().toStdString(), std::string("Progress"));
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	CHECK(pWidget->isVisible());
+	waitFor([&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading();});
+	bench.wait(50);
+	CHECK_EQUAL(getText("labelWeekMessage"), std::string("Nothing was played in these seven days."));
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("0"));
+	CHECK(!pWidget->findChild<QComboBox*>("comboBoxWeekKit")->isVisibleTo(pWidget));
+	CHECK(!pWidget->findChild<QToolButton*>("buttonWeekNext")->isEnabled());
+	ChartView* pChartTime = pWidget->findChild<ChartView*>("chartWeekTime");
+	ChartView* pChartResult = pWidget->findChild<ChartView*>("chartWeekResult");
+	ChartView* pChartDifficulty = pWidget->findChild<ChartView*>("chartWeekDifficulty");
+	ChartView* pChartPatterns = pWidget->findChild<ChartView*>("chartWeekPatterns");
+	CHECK(pChartTime && pChartResult && pChartDifficulty && pChartPatterns);
+	{
+		// The same value everywhere: the scale is under it, not above 100 %
+		ChartView chart;
+		ChartView::Chart same;
+		same.kind = ChartView::LINES;
+		same.bFromZero = false;
+		same.unit = " %";
+		same.labels = QStringList{"a", "b"};
+		same.tips = QStringList{"", ""};
+		same.series.resize(1);
+		same.series[0].values = {100, 100};
+		chart.setChart(same);
+		CHECK_EQUAL(chart.getTickTexts().join(" ").toStdString(), "90 95 100 %");
+		same.series[0].values = {0, 0};
+		same.unit.clear();
+		chart.setChart(same);
+		const QStringList ticks = chart.getTickTexts();
+		CHECK_EQUAL(ticks.size(), 3);
+		CHECK_EQUAL(ticks.join(" ").toStdString(), QString("%1 %2 %3").arg(QLocale().toString(0., 'f', 1), QLocale().toString(0.5, 'f', 1), QLocale().toString(1., 'f', 1)).toStdString());
+	}
+	CHECK(!pChartTime->isVisibleTo(pWidget) && !pChartResult->isVisibleTo(pWidget) && !pChartPatterns->isVisibleTo(pWidget)); // Nothing to draw
+	CHECK(pWidget->findChild<QPushButton*>("buttonPeriodWeek")->isChecked());
+
+	// An invented history: a record, a new song and a first full combo in the week
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	for (const char* szTitle : {"A", "B", "C"})
+	{
+		history.addSong(szTitle, "Rock", 3, 120);
+	}
+	history.addPlay("A", 20, 80);
+	history.addPlay("B", 9, 90).kit = "Other";
+	history.addPlay("A", 2, 85).kit = "Mine";
+	history.addPlay("B", 1, 100).kit = "Mine";
+	history.addPlay("C", 0, 60).kit = "Mine";
+	rSongs.getHistory().setData(history.data);
+	bench.wait(50);
+	CHECK(pWidget->findChild<QLabel*>("labelWeekMessage")->isHidden());
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("3"));
+	CHECK_EQUAL(getText("labelWeekSongsDetail"), std::string("3 different ones. Seven days before: 1"));
+	CHECK_EQUAL(getText("labelWeekDaysDetail"), std::string("Seven days before: 1"));
+	CHECK_EQUAL(getText("labelWeekRecords"), std::string("2"));
+	CHECK_EQUAL(getText("labelWeekRecordsDetail"), std::string("First full combos: 1"));
+	CHECK_EQUAL(getText("labelWeekDays"), std::string("3 of 7"));
+	CHECK_EQUAL(getText("labelWeekExercises"), std::string("0 min"));
+	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last seven days: "));
+	const QString lists = pWidget->findChild<QLabel*>("labelWeekLists")->text();
+	CHECK(lists.contains("Records beaten") && lists.contains("B - Band: 100 %, 90 % before") && lists.contains("A - Band: 85 %, 80 % before"));
+	CHECK(lists.contains("New songs") && lists.contains("C - Band: 60 %") && lists.contains("First full combos"));
+	CHECK(lists.indexOf("B - Band: 100 %")<lists.indexOf("A - Band: 85 %"));
+
+	// The charts: the seven days, after the seven days before
+	{
+		CHECK(pChartTime->isVisibleTo(pWidget) && pChartResult->isVisibleTo(pWidget) && pChartDifficulty->isVisibleTo(pWidget));
+		CHECK(!pChartPatterns->isVisibleTo(pWidget)); // Not in a week
+		const ChartView::Chart& time = pChartTime->getChart();
+		CHECK_EQUAL(time.title.toStdString(), std::string("Minutes played each day"));
+		CHECK(time.kind==ChartView::COLUMNS && time.separator==7);
+		CHECK_EQUAL(int(time.labels.size()), 14);
+		CHECK_EQUAL(int(time.series.size()), 2);
+		CHECK_EQUAL(time.series[0].name.toStdString(), std::string("Songs in YARG"));
+		CHECK(std::abs(time.series[0].values[13]-200/60.)<1e-9 && time.series[0].values[10]==0 && time.series[1].values[13]==0);
+		CHECK(time.tips[13].contains("Songs in YARG: 3 min") && time.tips[10].isEmpty());
+		const ChartView::Chart& result = pChartResult->getChart();
+		CHECK(result.kind==ChartView::LINES && !result.bFromZero);
+		CHECK(result.series[0].values[13]==60 && result.series[0].values[12]==100 && result.series[0].values[4]==90 && !ChartView::isValue(result.series[0].values[10]));
+		CHECK_EQUAL(result.series[0].endLabel.toStdString(), QString("%1 %").arg(QLocale().toString(60., 'f', 1)).toStdString());
+		CHECK_EQUAL(pChartDifficulty->getChart().series[0].values[13], 3.);
+
+		// The place of a column, for its tool tip
+		pWidget->resize(700, pWidget->sizeHint().height());
+		bench.wait(30);
+		CHECK_EQUAL(pChartTime->getLabelAt(QPoint(pChartTime->width()-14, pChartTime->height()/2)), 13);
+		CHECK_EQUAL(pChartTime->getLabelAt(QPoint(1, pChartTime->height()/2)), -1); // The scale
+		CHECK(!pChartTime->grab().toImage().isNull());
+	}
+
+	// A month, a year, everything
+	const auto choose = [pWidget](const char* pName) {pWidget->findChild<QPushButton*>(pName)->click();};
+	choose("buttonPeriodMonth");
+	CHECK(pWidget->getReport().period==WeekReport::MONTH && pWidget->findChild<QPushButton*>("buttonPeriodMonth")->isChecked());
+	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last 30 days: "));
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("5"));
+	CHECK_EQUAL(getText("labelWeekSongsDetail"), std::string("3 different ones. 30 days before: 0"));
+	CHECK_EQUAL(getText("labelWeekDays"), std::string("5 of 30"));
+	CHECK_EQUAL(int(pChartTime->getChart().labels.size()), 30);
+	CHECK_EQUAL(pChartTime->getChart().separator, 0);
+	choose("buttonPeriodYear");
+	CHECK(pWidget->getReport().period==WeekReport::YEAR);
+	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last 12 months: "));
+	CHECK_EQUAL(int(pChartTime->getChart().labels.size()), 12);
+	CHECK_EQUAL(pChartTime->getChart().title.toStdString(), std::string("Hours played each month"));
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("5"));
+	pWidget->findChild<QToolButton*>("buttonWeekPrevious")->click();
+	CHECK(pWidget->getReport().ago==1 && pWidget->getReport().period==WeekReport::YEAR);
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("0"));
+	choose("buttonPeriodAll");
+	CHECK(pWidget->getReport().period==WeekReport::ALL && pWidget->getReport().ago==0);
+	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Everything since "));
+	CHECK(!pWidget->findChild<QToolButton*>("buttonWeekPrevious")->isEnabled() && !pWidget->findChild<QToolButton*>("buttonWeekNext")->isEnabled());
+	CHECK_EQUAL(getText("labelWeekSongsDetail"), std::string("3 different ones")); // Nothing before
+	CHECK_EQUAL(getText("labelWeekDaysDetail"), std::string());
+	CHECK(pChartTime->getChart().labels.size()>=1 && pChartTime->getChart().labels.size()<=2); // One month, two if the month has just begun
+	choose("buttonPeriodWeek");
+	CHECK(pWidget->getReport().period==WeekReport::WEEK && pWidget->findChild<QToolButton*>("buttonWeekPrevious")->isEnabled());
+
+	// The seven days before, and back
+	QToolButton* pPrevious = pWidget->findChild<QToolButton*>("buttonWeekPrevious");
+	QToolButton* pNext = pWidget->findChild<QToolButton*>("buttonWeekNext");
+	pPrevious->click();
+	CHECK_EQUAL(pWidget->getReport().ago, 1);
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("1"));
+	CHECK(!pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last"));
+	CHECK(pNext->isEnabled());
+	pNext->click();
+	CHECK(pWidget->getReport().ago==0 && !pNext->isEnabled());
+
+	// Two drum kits: the choice is there
+	QComboBox* pKits = pWidget->findChild<QComboBox*>("comboBoxWeekKit");
+	CHECK(pKits->isVisibleTo(pWidget));
+	CHECK_EQUAL(pKits->count(), 3);
+	pKits->setCurrentIndex(pKits->findData("Other"));
+	emit pKits->activated(pKits->currentIndex());
+	CHECK_EQUAL(pWidget->getReport().kit.toStdString(), std::string("Other"));
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("0"));
+	CHECK_EQUAL(pKits->currentData().toString().toStdString(), std::string("Other"));
+	pKits->setCurrentIndex(0);
+	emit pKits->activated(0);
+	CHECK_EQUAL(getText("labelWeekSongs"), std::string("3"));
+
+	// An exercise is played: the tab follows. In the tests, all the tabs are visible together
+	selectExercise(bench, 4);
+	bench.wait(30);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	CHECK_EQUAL(pWidget->getReport().week.attemptCount, 1);
+	CHECK(getText("labelWeekExercisesDetail").rfind("1 attempts.", 0)==0);
+	CHECK(pChartTime->getChart().series[1].values[13]>0); // The exercise of today
+	CHECK(pWidget->findChild<QLabel*>("labelWeekLists")->text().contains("Exercises: goal reached for the first time"));
+
+	// An assistant
+	const QJsonObject json = bench.use("get_progress_report");
+	CHECK_EQUAL(json["period"].toString().toStdString(), std::string("week"));
+	CHECK_EQUAL(json["this_period"].toObject()["songs_played"].toInt(), 3);
+	CHECK_EQUAL(json["this_period"].toObject()["exercise_attempts"].toInt(), 1);
+	CHECK_EQUAL(json["records_beaten"].toArray().size(), 2);
+	CHECK_EQUAL(json["drum_kits"].toArray().size(), 3); // With the one of the exercises
+	CHECK_EQUAL(json["chart"].toArray().size(), 3); // The days where something was played
+	CHECK_EQUAL(json["chart"].toArray()[2].toObject()["average_result_percent"].toDouble(), 60.);
+	CHECK(json["chart"].toArray()[2].toObject()["exercise_minutes"].toInt()>=0);
+	CHECK_EQUAL(bench.use("get_progress_report", QJsonObject{{"ago", 1}, {"kit", "Other"}})["this_period"].toObject()["songs_played"].toInt(), 1);
+	const QJsonObject month = bench.use("get_progress_report", QJsonObject{{"period", "month"}});
+	CHECK_EQUAL(month["this_period"].toObject()["songs_played"].toInt(), 5);
+	CHECK_EQUAL(month["days"].toInt(), 30);
+	CHECK_EQUAL(month["chart"].toArray().size(), 5);
+	CHECK(!bench.use("get_progress_report", QJsonObject{{"period", "all"}}).contains("same_time_before"));
+	CHECK(bench.refuse("get_progress_report", QJsonObject{{"ago", -1}}).contains("0 or more"));
+	CHECK(bench.refuse("get_progress_report", QJsonObject{{"period", "decade"}}).contains("week, month, year or all"));
+	CHECK(!bench.use("take_screenshot", QJsonObject{{"part", "progress"}}).contains("error"));
 }
 
 TEST(reportsettings, "the wheel only changes the field where the user has clicked")
@@ -9992,6 +10430,177 @@ namespace
 		pDock->raise();
 		bench.wait(40);
 	}
+}
+
+TEST(tempoladder, "the tempo rises by itself after an attempt which is right")
+{
+	const int oldPause = Exercises::ladderPause;
+	Exercises::ladderPause = 400;
+	{
+		ToolBench bench;
+		Exercises& rExercises = bench.rExercises;
+		ExercisePlayer& rPlayer = rExercises.getPlayer();
+		ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+		const Statistics& statistics = rExercises.getStatistics();
+		const auto waitForPlay = [&]()
+		{
+			for (int i=0; i<300 && !rPlayer.isPlaying(); ++i)
+			{
+				bench.wait(10);
+			}
+			CHECK(rPlayer.isPlaying());
+		};
+		const auto getLastTempo = [&statistics]() {return statistics.getAttempts().empty() ? 0 : qRound(statistics.getAttempts().back().played.tempo);};
+		CHECK(!pLadder->isChecked() && !rExercises.isTempoLadder());
+		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
+		CHECK(!bench.use("show_exercise", {{"title", "Ladder"}, {"instructions", "Goal: 90 % at 300 bpm"}, {"lilypond", "sn4 bd sn bd"}, {"tempo", 300}}).contains("error"));
+		CHECK_EQUAL(pTempo->value(), 300);
+		bench.pWindow->findChild<QSpinBox*>("spinBoxRepeat")->setValue(1); // A short test
+		const ExerciseList::Node* pNode = rExercises.getCurrentNode();
+		CHECK(pNode!=nullptr);
+
+		// Never played: it begins at 70 % of the tempo of the goal
+		pLadder->click();
+		CHECK(rExercises.isTempoLadder() && QSettings().value("ExerciseTempoLadder").toBool());
+		CHECK_EQUAL(pTempo->value(), 210);
+		CHECK(bench.use("get_state")["tempo_ladder"].toObject()["enabled"].toBool());
+
+		// Right: 5 bpm faster by itself, without the report, until the goal
+		pTempo->setValue(295);
+		pPlay->click();
+		CHECK(rPlayer.isPlaying() && rExercises.isLadderRunning() && !rExercises.isLadderWaiting());
+		playExercise(bench);
+		CHECK(rExercises.isLadderRunning() && rExercises.isLadderWaiting() && !pView->isReportVisible());
+		CHECK_EQUAL(pView->getHint().toStdString(), "100 % at 295 bpm: now faster, 300 bpm");
+		CHECK_EQUAL(pPlay->text().toStdString(), "Stop");
+		CHECK_EQUAL(bench.use("get_state")["tempo_ladder"].toObject()["next_tempo"].toInt(), 300);
+		CHECK(bench.refuse("open_exercise", {{"id", pNode->id}}).contains("playing"));
+		waitForPlay();
+		CHECK(!rPlayer.isPractice());
+		CHECK_EQUAL(rPlayer.getTake().tempo, 300.);
+		CHECK_EQUAL(pTempo->value(), 300);
+		playExercise(bench);
+		CHECK(!rExercises.isLadderRunning() && !rExercises.isLadderWaiting() && pView->isReportVisible() && pView->getHint().isEmpty());
+		CHECK(pView->getReportView()->getReport().grade==ExerciseReport::DONE);
+		CHECK_EQUAL(int(statistics.getAttempts().size()), 2);
+		CHECK_EQUAL(getLastTempo(), 300);
+		CHECK_EQUAL(pPlay->text().toStdString(), "Play the Exercise");
+		CHECK_EQUAL(rExercises.getLadderTempo(*pNode), 300); // The next time: after the last attempt
+
+		// The other cases with two bars only, which are short: they also get faster, until the tempo of the goal
+		clickBar(pView, 1);
+		clickBar(pView, 2, Qt::ShiftModifier);
+		CHECK(pView->getFirstBar()==1 && pView->getLastBar()==2);
+		pTempo->setValue(290);
+		pPlay->click();
+		CHECK(rPlayer.isPlaying() && rPlayer.isPractice() && rExercises.isLadderRunning());
+
+		// Not right: the same tempo once more, then slower
+		std::vector<double> moments;
+		for (const Score::Note& note : rPlayer.getScore().getNotes())
+		{
+			if (note.padType!=Pad::UNKNOWN && rPlayer.getTake().contains(note))
+			{
+				moments.push_back(note.moment);
+			}
+		}
+		std::sort(moments.begin(), moments.end());
+		CHECK(moments.size()>=4);
+		const size_t missed = std::max<size_t>(1, moments.size()/5);
+		const double wrongFrom = moments[moments.size()-missed];
+		playExercise(bench, wrongFrom);
+		const int percent = statistics.getAttempts().back().played.getPercent(); // The report is not shown
+		CHECK(percent>=70 && percent<90);
+		CHECK(statistics.getAttempts().back().isPractice());
+		CHECK(rExercises.isLadderWaiting());
+		CHECK_EQUAL(pView->getHint().toStdString(), QString("%1 % at 290 bpm: once more").arg(percent).toStdString());
+		waitForPlay();
+		CHECK(rPlayer.isPractice() && rPlayer.getTake().firstMeasure==1 && rPlayer.getTake().lastMeasure==2);
+		CHECK_EQUAL(rPlayer.getTake().tempo, 290.);
+		playExercise(bench, wrongFrom);
+		CHECK_EQUAL(pView->getHint().toStdString(), QString("%1 % at 290 bpm: now slower, 285 bpm").arg(percent).toStdString());
+		waitForPlay();
+		CHECK_EQUAL(rPlayer.getTake().tempo, 285.);
+
+		// Stopped by the user while playing: no other attempt
+		pPlay->click();
+		CHECK(!rPlayer.isPlaying() && !rExercises.isLadderRunning() && !rExercises.isLadderWaiting());
+		bench.wait(Exercises::ladderPause+100);
+		CHECK(!rPlayer.isPlaying());
+
+		// Right at the tempo of the goal: the bars are finished
+		pTempo->setValue(295);
+		pPlay->click();
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting() && !pView->isReportVisible());
+		waitForPlay();
+		CHECK_EQUAL(rPlayer.getTake().tempo, 300.);
+		playExercise(bench);
+		CHECK(!rExercises.isLadderRunning() && !rExercises.isLadderWaiting() && pView->isReportVisible());
+
+		// Stopped between two attempts: the report of the last one
+		pTempo->setValue(290);
+		pPlay->click();
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting() && !pView->isReportVisible());
+		pPlay->click();
+		CHECK(!rPlayer.isPlaying() && !rExercises.isLadderRunning() && !rExercises.isLadderWaiting() && pView->isReportVisible());
+		bench.wait(Exercises::ladderPause+100);
+		CHECK(!rPlayer.isPlaying());
+		CHECK_EQUAL(getLastTempo(), 290);
+
+		// Nothing is played during one attempt: it ends
+		const size_t count = statistics.getAttempts().size();
+		pPlay->click();
+		playExercise(bench, 0);
+		CHECK(!rExercises.isLadderRunning() && !rExercises.isLadderWaiting() && pView->isReportVisible());
+		CHECK_EQUAL(statistics.getAttempts().size(), count);
+
+		// "Until Stop" has no end: the tempo does not change
+		rExercises.play(290, 0);
+		CHECK(rPlayer.isPlaying() && !rExercises.isLadderRunning());
+		rExercises.stop();
+
+		// By an assistant
+		QJsonObject played = bench.use("play_exercise", {{"tempo", 295}, {"times", 1}, {"tempo_ladder", true}});
+		CHECK(played["playing"].toBool() && played["tempo_ladder"].toBool());
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting());
+		const QJsonObject stopped = bench.use("stop_exercise");
+		CHECK(!rExercises.isLadderWaiting() && !rExercises.isLadderRunning() && !stopped["tempo_ladder"].toObject().contains("next_tempo"));
+		played = bench.use("play_exercise", {{"tempo", 295}, {"times", 1}, {"tempo_ladder", false}});
+		CHECK(played["playing"].toBool() && !played["tempo_ladder"].toBool() && !pLadder->isChecked());
+		playExercise(bench);
+		CHECK(!rExercises.isLadderWaiting() && pView->isReportVisible());
+
+		// Unchecked between two attempts
+		pLadder->click();
+		pTempo->setValue(290);
+		pPlay->click();
+		playExercise(bench);
+		CHECK(rExercises.isLadderWaiting());
+		pLadder->click();
+		CHECK(!rExercises.isLadderWaiting() && !rExercises.isLadderRunning() && pView->isReportVisible());
+
+		// Right at the tempo of the goal, with too many extra hits: it is not done, and the same attempt would come again for ever. It ends, the report says why
+		pView->setSelection(-1, -1);
+		pLadder->click();
+		pTempo->setValue(300);
+		pPlay->click();
+		CHECK(rPlayer.isPlaying() && !rPlayer.isPractice() && rExercises.isLadderRunning());
+		playExercise(bench, 1000, 1000, Pad::TOM1);
+		const ExerciseReport extras = pView->getReportView()->getReport();
+		CHECK(extras.grade==ExerciseReport::ALMOST && extras.played.getPercent()>=90 && extras.played.extraCount>3);
+		CHECK(!rExercises.isLadderRunning() && !rExercises.isLadderWaiting() && pView->isReportVisible());
+		pLadder->click();
+		CHECK(!rExercises.isTempoLadder());
+		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(true);
+	}
+	Exercises::ladderPause = oldPause;
+	QSettings().remove("ExerciseTempoLadder");
 }
 
 TEST(exerciseflow, "the first bar is chosen with a click on the score")

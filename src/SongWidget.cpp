@@ -22,6 +22,7 @@
 #include "SongWidget.h"
 #include "EProPlot.h"
 #include "MidiMessage.h"
+#include "SongBarStrip.h"
 #include "SongPassage.h"
 
 #include <QtCore/QLocale>
@@ -86,6 +87,20 @@ namespace
 			QPainter painter(this);
 			painter.fillRect(rect(), QColor(COLOR_GOOD.red(), COLOR_GOOD.green(), COLOR_GOOD.blue(), 40));
 			painter.fillRect(QRect(0, 0, 3, height()), COLOR_GOOD);
+		}
+	};
+
+	class HardSpotsFrame : public QWidget
+	{
+	public:
+		explicit HardSpotsFrame(QWidget* pParent):QWidget(pParent) {}
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter(this);
+			painter.fillRect(rect(), QColor(COLOR_EARLY.red(), COLOR_EARLY.green(), COLOR_EARLY.blue(), 36));
+			painter.fillRect(QRect(0, 0, 3, height()), COLOR_EARLY);
 		}
 	};
 
@@ -490,6 +505,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_reportIgnoredCount(-1),
 	_bRequested(false),
 	_bComparing(false),
+	_bHardSpots(false),
 	_pLayout(new QVBoxLayout(this))
 {
 	const auto setFont = [](QLabel* pLabel, double size, bool bBold)
@@ -626,6 +642,28 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 		}
 	});
 
+	// Bars missed in most of the attempts
+	_pHardSpots = new HardSpotsFrame(this);
+	_pHardSpots->setObjectName("songHardSpots");
+	_pHardSpots->setToolTip(tr("The bars with a missed note or an extra hit in at least two thirds of your last attempts of this song, the ones missed the most often first"));
+	QVBoxLayout* pLayoutHardSpots = new QVBoxLayout(_pHardSpots);
+	pLayoutHardSpots->setContentsMargins(11, 6, 8, 6);
+	QLabel* pTitleHardSpots = new QLabel(tr("Hard spots"), _pHardSpots);
+	setFont(pTitleHardSpots, 1, true);
+	pLayoutHardSpots->addWidget(pTitleHardSpots);
+	_pLabelHardSpots = new QLabel(_pHardSpots);
+	_pLabelHardSpots->setObjectName("labelSongHardSpots");
+	_pLabelHardSpots->setWordWrap(true);
+	_pLabelHardSpots->setTextFormat(Qt::PlainText);
+	pLayoutHardSpots->addWidget(_pLabelHardSpots);
+	_pBarStrip = new SongBarStrip(_pHardSpots);
+	_pBarStrip->setObjectName("songBarStrip");
+	pLayoutHardSpots->addWidget(_pBarStrip);
+	_pLayoutHardSpots = new QGridLayout();
+	_pLayoutHardSpots->setColumnStretch(0, 1);
+	pLayoutHardSpots->addLayout(_pLayoutHardSpots);
+	_pLayout->addWidget(_pHardSpots);
+
 	// Comparison with an older attempt
 	_pLabelCompare = new QLabel(tr("Compare with"), this);
 	_pComboCompare = new QComboBox(this);
@@ -737,11 +775,78 @@ void SongWidget::setReport(const SongReport& report, int play, const QString& ke
 	_reportIgnoredCount = play<0 ? _ignoredCount : -1;
 	_pButtonPrevious->setEnabled(true);
 	updateAttempts();
+	_hardSpots = SongHardSpots();
+	_hardSpotsKey = _report.result.getKey();
+	QStringList olderKeys;
+	for (size_t i=0; i+1<_report.result.attempts.size() && _report.bDetailed; ++i)
+	{
+		if (!_report.result.attempts[i].key.isEmpty())
+		{
+			olderKeys << _report.result.attempts[i].key;
+		}
+	}
+	_bHardSpots = !olderKeys.isEmpty();
 	updateReport();
 	emit signalReport();
 	if (_bComparing)
 	{
 		emit signalComparisonRequested(_comparisonKey);
+	}
+	if (_bHardSpots)
+	{
+		emit signalHardSpotsRequested(olderKeys, _report.songPath);
+	}
+}
+
+void SongWidget::setHardSpots(const std::vector<SongReport>& older, const QString& key)
+{
+	if (!_bHardSpots || key!=_hardSpotsKey || key!=_report.result.getKey())
+	{
+		return; // Too late: another song
+	}
+	_bHardSpots = false;
+	_hardSpots = SongHardSpots::create(older, _report);
+	updateReport();
+}
+
+/// One line and one button for each group of bars
+void SongWidget::updateHardSpots()
+{
+	while (QLayoutItem* pItem = _pLayoutHardSpots->takeAt(0))
+	{
+		pItem->widget()->hide();
+		pItem->widget()->deleteLater(); // The button can be the one which was clicked
+		delete pItem;
+	}
+	const bool bVisible = _report.isValid() && _report.bDetailed && (_bHardSpots || _hardSpots.attemptCount>=SongHardSpots::MIN_ATTEMPTS);
+	_pHardSpots->setVisible(bVisible);
+	_pBarStrip->setVisible(bVisible && !_bHardSpots && !_hardSpots.barCounts.empty());
+	if (!bVisible)
+	{
+		return;
+	}
+	if (_bHardSpots)
+	{
+		_pLabelHardSpots->setText(tr("Reading your other attempts..."));
+		return;
+	}
+	_pLabelHardSpots->setText(_hardSpots.getSummary());
+	_pBarStrip->setHardSpots(_hardSpots);
+	for (const SongHardSpots::Spot& spot : _hardSpots.spots)
+	{
+		const int row = _pLayoutHardSpots->rowCount();
+		const int firstBar = spot.firstBar;
+		const int lastBar = std::min(spot.lastBar, firstBar+SongPassage::MAX_BARS-1);
+		QLabel* pLabel = new QLabel(_hardSpots.getText(spot), _pHardSpots);
+		pLabel->setObjectName("labelSongHardSpot");
+		pLabel->setTextFormat(Qt::PlainText);
+		pLabel->setWordWrap(true);
+		QPushButton* pButton = new QPushButton(tr("Practice"), _pHardSpots);
+		pButton->setObjectName("buttonSongPracticeHardSpot");
+		pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
+		connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
+		_pLayoutHardSpots->addWidget(pLabel, row, 0);
+		_pLayoutHardSpots->addWidget(pButton, row, 1);
 	}
 }
 
@@ -925,6 +1030,7 @@ void SongWidget::updateReport()
 		_pAttempts->setAttempts(result.attempts); // Before the comparison, which frames one of them
 	}
 	updateComparison();
+	updateHardSpots();
 	if (!bValid)
 	{
 		_pLabelCover->hide();

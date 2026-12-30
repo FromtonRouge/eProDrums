@@ -313,6 +313,11 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	std::vector<std::pair<double, double>> offsets;
 
 	const auto getBar = [&chart](double time) {return int(std::floor(chart.getMeasure(time+EPSILON)))+1;};
+	report.barCount = getBar(report.length);
+	for (Part& rPart : report.parts)
+	{
+		rPart.firstBar = getBar(rPart.start);
+	}
 	const auto getPart = [&report](double time)
 	{
 		size_t index = 0;

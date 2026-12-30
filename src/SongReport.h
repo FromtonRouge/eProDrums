@@ -70,6 +70,7 @@ struct SongReport
 		QString	name;
 		double	start = 0;	///< In s
 		double	end = 0;
+		int		firstBar = 0;	///< From 1, 0 if it is not known
 	};
 
 	/// Some bars with several errors
@@ -146,6 +147,7 @@ struct SongReport
 	bool					bKicks = true;		///< False: played without the bass drum, an option of YARG
 	int						longestStreak = 0;
 	double					length = 0;			///< In s, time of the last note
+	int						barCount = 0;		///< Bar of the last note, 0 if it is not known
 	Timing					timing;
 	std::vector<Pad>		pads;
 	std::vector<Part>		parts;

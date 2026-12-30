@@ -186,6 +186,19 @@ public:
 
 	static Result analyze(const Input& input);
 
+	/// What a trigger has sent in a part of a session
+	struct PadCount
+	{
+		QString	trigger;
+		int		hits = 0;		///< Not removed by the settings
+		int		doubleHits = 0;	///< Same count as in the analysis: the ones which are not removed
+		int		weakHits = 0;	///< Very weak false hits
+		int		clipped = 0;	///< Hits at the maximum velocity
+	};
+
+	/// Only the counts of analyze() for each trigger, without looking for any setting: much faster. The triggers without a hit are not in the list
+	static std::vector<PadCount> measure(const Input& input);
+
 	/// The settings of a trigger are changed in the copy of the kit, the other ones in the slot and the settings
 	static void apply(const Changes& changes, DrumKitMidiMap& rKit, Slot& rSlot, SessionReplay::Settings& rSettings);
 
