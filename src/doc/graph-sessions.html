@@ -350,7 +350,17 @@
 <li><b>statistics.db</b>: all your attempts of the <a href="exercises.html#statistics">exercises</a>;</li>
 <li><a name="export-yarg"></a><b>the songs played in YARG</b> in these sessions, in the folder <code>Yarg</code>: their scores with your previous attempts, their replays, and their notes without the sound. It is what is needed for the <a href="#song-report">report of each song</a>: which notes were missed, and where. A song without replay in YARG, or which is not found in the folders of YARG, has no report: the message at the bottom of the window says how many songs are complete.</li>
 </ul>
-<p>On the other computer, extract the files. The sessions and the results can be dropped on the main window, and the configuration is opened with File, Open. For the songs, choose the extracted folder <code>Yarg</code> as the <a href="#yarg-folder">folder of YARG</a> in the settings: the songs are then in the tab Song and in the list of the songs, as on your computer. YARG is not needed there.</p>
+<h3><a name="open-export"></a>Open an export</h3>
+<p>On the other computer, menu File, then <b>Open Export...</b>, or drop the file .zip on the main window. A second eProDrums opens with everything of the export, as on the computer where it was written:</p>
+<ul>
+<li>its configuration, its drum kit and its triggers, the selected slot and the other settings (beat offset, sound delay...);</li>
+<li>its last session in the graph. The other ones are in File, Open Session;</li>
+<li>its statistics of the exercises, and its songs of YARG in the tab Song and in the list of the songs. YARG is not needed.</li>
+</ul>
+<p><b>Nothing is changed for you</b>: this second eProDrums works on a temporary copy of the archive and has its own settings, which are removed when you close it. Your settings, your sessions, your statistics and your scores are not read nor written by it, and your usual eProDrums can stay open beside it. Its title and the bottom of its window show the name of the export. It does not use the midi devices and does not listen to YARG: it is there to look, to replay the sessions with other settings and to run the <a href="#analysis">analysis</a>, not to play.</p>
+<p>The exercises are the ones of eProDrums: the pack and the scores of the other computer are not in the export.</p>
+<p>The same thing from a command line: <code>eProDrums --export file.zip</code>.</p>
+<p>You can also extract the files yourself: the sessions and the results can be dropped on the main window, the configuration is opened with File, Open, and the extracted folder <code>Yarg</code> can be chosen as the <a href="#yarg-folder">folder of YARG</a> in the settings. This way changes your own settings.</p>
 <p>The replays have the names of the players, and the notes are the ones of your songs. Uncheck <b>The songs played in YARG</b> in the window of the export if the file is for someone who should not have them. Nothing is changed in the files of YARG.</p>
 <p>All the sessions of the archive have the current settings with them: if you want to compare two settings, export after each one.</p>
 <hr />

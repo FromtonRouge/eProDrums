@@ -34,6 +34,8 @@
 #include "EProPlot.h"
 #include "Export.h"
 #include "ExportDlg.h"
+#include "ExportVisit.h"
+#include "ZipReader.h"
 #include "Exercises.h"
 #include "ExerciseReportView.h"
 #include "ExercisesWidget.h"
@@ -4495,7 +4497,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 48);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 49);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -6669,7 +6671,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 48);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 49);
 	}
 }
 
@@ -7624,6 +7626,161 @@ TEST(export, "the user chooses what is exported")
 	pTree->topLevelItem(1)->setCheckState(0, Qt::Checked);
 	CHECK(!dialog.getItems()[0].bSelected && dialog.getItems()[1].bSelected);
 	CHECK_EQUAL(ExportDlg({}, "settings").getItems().size(), size_t(0));
+}
+
+TEST(export, "an archive is read, and not a damaged or a dangerous one")
+{
+	const QDateTime now = QDateTime::currentDateTime();
+	const QByteArray big(20000, 'x');
+	ZipWriter writer;
+	writer.add("a.txt", "hello", now);
+	writer.add(QString::fromUtf8("Sessions/\xc3\xa9t\xc3\xa9.csv"), big, now);
+	writer.add("empty", "", now);
+	const QByteArray zip = writer.finish();
+	CHECK(zip.size()<big.size()/10);
+	ZipReader::Files files;
+	CHECK_EQUAL(ZipReader::read(zip, files).toStdString(), "");
+	CHECK_EQUAL(int(files.size()), 3);
+	CHECK(files[0].first=="a.txt" && files[0].second=="hello");
+	CHECK(files[1].first==QString::fromUtf8("Sessions/\xc3\xa9t\xc3\xa9.csv") && files[1].second==big);
+	CHECK(files[2].first=="empty" && files[2].second.isEmpty());
+	CHECK_EQUAL(ZipReader::read(ZipWriter().finish(), files).toStdString(), "");
+	CHECK(files.empty());
+
+	// A file which would be written out of the folder of the copy
+	for (const char* szName : {"../a.txt", "/a.txt", "C:/a.txt", "a\\b.txt", "a/../b.txt", "a//b.txt", "a./b.txt", "a/b "})
+	{
+		ZipWriter other;
+		other.add("good.txt", "1", now);
+		other.add(szName, "2", now);
+		CHECK(ZipReader::read(other.finish(), files).contains("not allowed"));
+		CHECK(files.empty());
+	}
+
+	// Damaged, cut, too big for the caller, or something else
+	QByteArray damaged = zip;
+	damaged[damaged.indexOf("hello")] = 'j';
+	CHECK(ZipReader::read(damaged, files).contains("a.txt"));
+	damaged = zip;
+	const qsizetype packed = damaged.indexOf(QString::fromUtf8("\xc3\xa9t\xc3\xa9.csv").toUtf8())+12;
+	damaged[packed] = char(damaged[packed]^0x55);
+	CHECK(!ZipReader::read(damaged, files).isEmpty() && files.empty());
+	for (qsizetype size : {zip.size()-1, zip.size()-30, zip.size()/2, qsizetype(10), qsizetype(0)})
+	{
+		CHECK(!ZipReader::read(zip.left(size), files).isEmpty());
+	}
+	CHECK(!ZipReader::read(zip, files, 1000).isEmpty());
+	CHECK_EQUAL(ZipReader::read(zip, files, 20005).toStdString(), "");
+	CHECK(!ZipReader::read("time_ms,status,data1,data2\n1,2,3,4\n", files).isEmpty());
+}
+
+TEST(export, "an export is opened in its own eProDrums, and the settings of the user are not changed")
+{
+	QTemporaryDir dir;
+	const QDateTime now = QDateTime::currentDateTime();
+	const QString path = dir.filePath("export.zip");
+	const QString other = dir.filePath("accounts.zip");
+	{
+		ZipWriter writer;
+		writer.add("accounts.csv", "date,amount\n1,2\n", now);
+		writeFile(other, writer.finish(), now);
+	}
+	QString slotName;
+	{
+		ToolBench bench;
+		QSettings().setValue("ExerciseAssistantDirect", true);
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"yarg.beat_offset_ms", 33}}}, {"reason", "As on the other computer"}});
+		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
+		slotName = bench.getSlot(1)->getName();
+		for (int i=0; i<3; ++i)
+		{
+			bench.send(0x99, inputNote(Pad::SNARE), 100);
+			bench.wait(50);
+		}
+		bench.use("export_everything", QJsonObject{{"path", path}});
+
+		// Another program is started only for an export
+		CHECK(bench.refuse("open_export", QJsonObject{{"path", dir.filePath("missing.zip")}}).contains("complete path"));
+		CHECK(bench.refuse("open_export", QJsonObject{{"path", other}}).contains("Export Everything"));
+		const int port = QUrl(bench.rExercises.getServer().getAddress()).port();
+		CHECK(bench.refuse("open_export", QJsonObject{{"path", path}, {"mcp_port", port}}).contains("another port"));
+		CHECK(!ExportVisit::start(dir.filePath("missing.zip")).isEmpty());
+		CHECK_EQUAL(ExportVisit::check(path).toStdString(), "");
+	}
+
+	// The settings of the user of this computer
+	QSettings().setValue("BeatOffset", 7);
+	QSettings().setValue("ExerciseAssistant", true);
+	QSettings().setValue("ExerciseList/File", dir.filePath("mine.exercisepack"));
+	QSettings().setValue("ExerciseList/Modified", false);
+	QSettings().setValue("GraphLanes", true);
+	QSettings().setValue("LastSelectedSlotIndex", 0); // Not the slot of the export
+	QSettings().sync();
+	const QString userFile = QSettings().fileName();
+	const QString userDir = QFileInfo(QFileInfo(userFile).path()).path();
+	const QByteArray userSettings = readFile(userFile);
+	const QString yargDirectory = YargListener::defaultDirectory;
+
+	CHECK(!ExportVisit::isActive());
+	CHECK(ExportVisit::open(other, dir.filePath("refused")).contains("Export Everything"));
+	CHECK(!ExportVisit::isActive() && QSettings().fileName()==userFile);
+	const QString copy = dir.filePath("copy");
+	CHECK(QDir().mkpath(copy));
+	CHECK_EQUAL(ExportVisit::open(path, copy).toStdString(), "");
+	CHECK(ExportVisit::isActive());
+	CHECK_EQUAL(ExportVisit::getName().toStdString(), "export.zip");
+	{
+		const QSettings visit;
+		CHECK(visit.fileName().startsWith(copy+"/visit/"));
+		CHECK(visit.value("GraphLanes").toBool()); // The display of the user
+		CHECK_EQUAL(visit.value("UserSettingsFile").toString().toStdString(), (copy+"/export/test.epd").toStdString());
+		CHECK_EQUAL(visit.value("DrumKitConfigFile").toString().toStdString(), (copy+"/export/test.kit").toStdString());
+		CHECK(QFileInfo(visit.value("TriggersConfigFile").toString()).isFile());
+		CHECK(visit.value("RecordingDir").toString()==copy+"/export/Sessions" && visit.value("StatisticsFile").toString().startsWith(copy));
+		CHECK(visit.value("MidiIn").toString().isEmpty() && visit.value("MidiOut").toString().isEmpty());
+		CHECK(!visit.contains("ExerciseAssistant") && !visit.contains("ExerciseList/File") && visit.value("ExerciseList/Copy").toString().startsWith(copy+"/visit/"));
+		CHECK_EQUAL(YargListener::defaultDirectory.toStdString(), (copy+"/export/Yarg").toStdString());
+		CHECK(QFileInfo(ExportVisit::getLastSession()).isFile());
+	}
+	{
+		FakePortMidi::input.clear();
+		MainWindow window;
+		window.show();
+		window.showExportVisit();
+		WindowBench::wait(100);
+		CHECK(window.windowTitle().contains("Export export.zip") && window.windowTitle().contains("test.epd"));
+		CHECK(window.findChild<QLabel*>("labelExportVisit")!=nullptr);
+		Exercises* pExercises = window.findChild<Exercises*>();
+		CHECK(!pExercises->getServer().isRunning()); // Not the one of the user
+		CHECK_EQUAL(pExercises->getServer().start(0).toStdString(), "");
+		McpClient client(pExercises->getServer().getAddress());
+		const QJsonObject state = client.useTool("get_state", QJsonObject());
+		CHECK_EQUAL(state["slot"].toString().toStdString(), slotName.toStdString());
+		CHECK_EQUAL(state["hits_played_or_opened"].toInt(), 3);
+		CHECK(state["session_in_graph"].toString().startsWith("auto-"));
+		CHECK(!state["drum_kit_started"].toBool());
+		CHECK_EQUAL(client.useTool("list_settings", QJsonObject())["application_values"].toObject()["yarg.beat_offset_ms"].toInt(), 33);
+		CHECK(state["exercise_pack"].toObject()["file"].toString().isEmpty());
+
+		// The hits of the drum kit are for the usual eProDrums
+		FakePortMidi::input.push_back(FakePortMidi::Message{0, 0x99, inputNote(Pad::SNARE), 100});
+		WindowBench::wait(50);
+		CHECK_EQUAL(client.useTool("get_state", QJsonObject())["hits_played_or_opened"].toInt(), 3);
+		FakePortMidi::input.clear();
+	}
+
+	// Back to the usual program for the next tests: nothing has changed for the user
+	ExportVisit::close();
+	QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, userDir);
+	YargListener::defaultDirectory = yargDirectory;
+	CHECK(!ExportVisit::isActive());
+	CHECK_EQUAL(QSettings().fileName().toStdString(), userFile.toStdString());
+	CHECK(readFile(userFile)==userSettings);
+	CHECK_EQUAL(QSettings().value("BeatOffset").toInt(), 7);
+	for (const char* szKey : {"BeatOffset", "ExerciseAssistant", "ExerciseList/File", "ExerciseList/Modified", "GraphLanes", "ExerciseAssistantDirect"})
+	{
+		QSettings().remove(szKey);
+	}
 }
 
 TEST(exercisewindow, "all the scores of a folder are drawn in advance")

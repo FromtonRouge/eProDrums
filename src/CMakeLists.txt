@@ -62,6 +62,8 @@ set(EPRODRUMS_HEADERS
     Export.h
     ExportDlg.h
     YargExport.h
+    ExportVisit.h
+    ZipReader.h
     FlamLearner.h
     ForceLearner.h
     SoundDelayLearner.h
@@ -238,6 +240,8 @@ set(EPRODRUMS_SOURCES
     Export.cpp
     ExportDlg.cpp
     YargExport.cpp
+    ExportVisit.cpp
+    ZipReader.cpp
     FlamLearner.cpp
     ForceLearner.cpp
     SoundDelayLearner.cpp

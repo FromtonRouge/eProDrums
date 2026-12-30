@@ -2227,6 +2227,34 @@ void ApplicationTools::addSessionTools()
 			{"yarg_songs", boolean("false: without the songs of YARG. The replays have the names of the players. True by default")}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
 
+	add("open_export", "Opens a file written by export_everything or by File, Export Everything, in another eProDrums: its sessions (the last one is displayed), its configuration, its drum kit, its statistics and its songs of YARG, "
+		"with the settings of the computer where it was written. Nothing is changed in this eProDrums, in its settings or in the files of the user, and the other eProDrums does not use the midi devices. "
+		"It has its own MCP server: connect to the address of the answer after some seconds to study the export with the same tools (get_advice, get_song_report, get_statistics...). The user closes its window when it is finished.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"path", text("Complete path of the file .zip")},
+			{"mcp_port", integer(QString("Port of the MCP server of the other eProDrums, %1 by default. 0: without this server, only for the user").arg(McpServer::DEFAULT_PORT+1))}
+		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply)
+		{
+			const QString path = arguments["path"].toString();
+			const int port = arguments["mcp_port"].toInt(McpServer::DEFAULT_PORT+1);
+			QString error = !ExerciseList::isLocalPath(path) || !QFileInfo(path).isFile() ? QString("A complete path of a file of this computer is expected.")
+				: port<0 || port>65535 || (port>0 && _pWindow->_pExercises->getServer().getAddress().contains(QString(":%1/").arg(port))) ? QString("mcp_port must be another port than the one of this server.") : QString();
+			error = error.isEmpty() ? _pWindow->openExport(path, port) : error;
+			if (!error.isEmpty())
+			{
+				reply(QJsonObject(), error);
+				return;
+			}
+			QJsonObject result{{"opened", path}};
+			if (port>0)
+			{
+				result["mcp"] = QString("http://127.0.0.1:%1/mcp").arg(port);
+				result["next"] = "Wait some seconds, then connect to this address: it is the eProDrums of the export.";
+			}
+			reply(result, QString());
+		});
+
 	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
 		"hardest bars, errors one by one, last attempts, and advice. Same thing as the tab Song. It reads the files of YARG: the game can be closed. Bars are counted from 1 in the song. "
 		"When detailed is false, only the result is known: see why_not_detailed. A long list of songs can take up to one minute.",

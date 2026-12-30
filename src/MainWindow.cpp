@@ -56,6 +56,7 @@
 #include "TriggerConfig.h"
 #include "Exercises.h"
 #include "ExportDlg.h"
+#include "ExportVisit.h"
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
@@ -137,7 +138,7 @@ MainWindow::MainWindow():
 	setupUi(this);
 	new FieldFilter(this);
 	setAcceptDrops(true);
-	setWindowTitle(QApplication::applicationName());
+	updateTitle(QString());
 	setWindowIcon(Icons::getApplication());
 
 	// Proxy model for Pad Settings
@@ -165,6 +166,7 @@ MainWindow::MainWindow():
 	actionReplay_Session->setIcon(Icons::get(Icons::SESSION_REPLAY));
 	actionShow_Recordings->setIcon(Icons::get(Icons::OPEN));
 	actionExport->setIcon(Icons::get(Icons::EXPORT));
+	actionOpen_Export->setIcon(Icons::get(Icons::OPEN));
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));
@@ -282,7 +284,7 @@ MainWindow::MainWindow():
 	for (int id=0; id<Settings::SHORTCUT_COUNT; ++id)
 	{
 		const QString& error = updateSlotShortcut(id);
-		if (!error.isEmpty())
+		if (!error.isEmpty() && !ExportVisit::isActive())
 		{
 			std::cout << QString("%1: %2").arg(_pSettings->getSlotShortcut(Settings::SlotShortcut(id)).toString(), error).toStdString() << std::endl;
 		}
@@ -324,7 +326,10 @@ MainWindow::MainWindow():
 	// The network is only used when the beats are displayed
 	_pYargListener = new YargListener(this);
 	_pYargListener->setDirectory(_pSettings->getYargDir());
-	connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
+	if (!ExportVisit::isActive()) // An export is not played: the usual eProDrums listens to YARG
+	{
+		connect(_pGrapSubWindow, SIGNAL(signalBeatsVisible(bool)), _pYargListener, SLOT(setEnabled(bool)));
+	}
 	connect(_pYargListener, SIGNAL(signalBeat(int)), &_midiEngine, SLOT(onBeat(int)));
 	connect(&_midiEngine, SIGNAL(signalBeat(int, int, int)), _pGrapSubWindow, SLOT(onBeat(int, int, int)));
 	connect(_pYargListener, &YargListener::signalSection, &_midiEngine, &MidiEngine::onSection);
@@ -673,7 +678,7 @@ MainWindow::MainWindow():
 	}
 	_pMetronomeWidget->setClockDevices(clockDevices, _pSettings->getMetronomeClock());
 	_pMidiDevicesWidget->setMidiOutDevices(_midiEngine.getMidiOutDevices());
-	if (_pMidiDevicesWidget->setMidiIn(_pSettings->getMidiIn()) && _pMidiDevicesWidget->setMidiOut(_pSettings->getMidiOut()))
+	if (!ExportVisit::isActive() && _pMidiDevicesWidget->setMidiIn(_pSettings->getMidiIn()) && _pMidiDevicesWidget->setMidiOut(_pSettings->getMidiOut()))
 	{
 		_pMidiDevicesWidget->onMidiStart();
 	}
@@ -915,7 +920,7 @@ QString MainWindow::readUserSettings(const std::string& szFilePath)
 		_pSettings->reloadDrumKitMidiMap();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
 
-		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
+		updateTitle(pathConfig.filename().string().c_str());
 		_pSpinBoxInputBuffer->setValue(_userSettings.bufferLength);
 
 		// Set curve visibility
@@ -964,7 +969,7 @@ QString MainWindow::writeUserSettings(const std::string& szFilePath, bool bCopy)
 		}
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
-		setWindowTitle(QString("%1 - [%2]").arg(QApplication::applicationName()).arg(pathConfig.filename().string().c_str()));
+		updateTitle(pathConfig.filename().string().c_str());
 	}
 	catch (const std::exception& e)
 	{
@@ -1142,6 +1147,80 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 	return Export::write(filePath, files, items);
 }
 
+void MainWindow::updateTitle(const QString& fileName)
+{
+	QString title = QApplication::applicationName();
+	if (ExportVisit::isActive())
+	{
+		title += " - "+tr("Export %1").arg(ExportVisit::getName());
+	}
+	setWindowTitle(fileName.isEmpty() ? title : QString("%1 - [%2]").arg(title, fileName));
+}
+
+void MainWindow::on_actionOpen_Export_triggered()
+{
+	QSettings* pSettings = _pSettings->getQSettings();
+	const QString& directory = pSettings->value("ExportDir", QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
+	const QString& filePath = QFileDialog::getOpenFileName(this, tr("Open an export"), directory, tr("Archive (*.zip)"));
+	if (filePath.isEmpty())
+	{
+		return;
+	}
+	const QString& error = openExport(filePath);
+	if (!error.isEmpty())
+	{
+		QMessageBox::critical(this, tr("Open Export"), error);
+		return;
+	}
+	pSettings->setValue("ExportDir", QFileInfo(filePath).absolutePath());
+}
+
+QString MainWindow::openExport(const QString& filePath, int mcpPort)
+{
+	QApplication::setOverrideCursor(Qt::WaitCursor);
+	const QString& error = ExportVisit::start(filePath, mcpPort);
+	QApplication::restoreOverrideCursor();
+	if (error.isEmpty())
+	{
+		statusbar->showMessage(tr("%1 is opened in another eProDrums: nothing is changed here").arg(QDir::toNativeSeparators(filePath)));
+	}
+	return error;
+}
+
+void MainWindow::showExportVisit()
+{
+	if (!ExportVisit::isActive())
+	{
+		return;
+	}
+
+	// The other settings of the export. Its folders and its devices are not in it
+	const QJsonObject& settings = ExportVisit::getSettings();
+	for (const ApplicationTools::Parameter& parameter : _pTools->getParameters())
+	{
+		const QJsonValue& value = settings[parameter.key];
+		if (!value.isUndefined() && parameter.key!="metronome.midi_clock" && parameter.key!="yarg.folder" && parameter.check(value).isEmpty() && parameter.get()!=value)
+		{
+			parameter.set(value); // What can not be set here keeps the value of this computer
+		}
+	}
+	const Slot::List& configSlots = _userSettings.configSlots;
+	const auto itSlot = std::find_if(configSlots.begin(), configSlots.end(), [](const Slot::Ptr& pSlot) {return pSlot->getName()==ExportVisit::getSlotName();});
+	if (itSlot!=configSlots.end() && listViewSlots->selectionModel())
+	{
+		listViewSlots->selectionModel()->setCurrentIndex(_pSlotItemModel->index(int(itSlot-configSlots.begin()), 0), QItemSelectionModel::ClearAndSelect);
+	}
+	_pUndoStack->clear();
+
+	QLabel* pLabel = new QLabel(tr("Export %1: your settings and your files are not changed").arg(ExportVisit::getName()), this);
+	pLabel->setObjectName("labelExportVisit");
+	statusbar->insertPermanentWidget(0, pLabel);
+	if (!ExportVisit::getLastSession().isEmpty())
+	{
+		openSession(ExportVisit::getLastSession());
+	}
+}
+
 void MainWindow::on_actionExport_triggered()
 {
 	Export::List items;
@@ -1237,6 +1316,10 @@ void MainWindow::updateSessionLabel()
 
 QString MainWindow::updateSlotShortcut(int id)
 {
+	if (ExportVisit::isActive())
+	{
+		return QString(); // The keys stay to the usual eProDrums
+	}
 	return _pGlobalShortcuts->setShortcut(id, _pSettings->getSlotShortcut(static_cast<Settings::SlotShortcut>(id)));
 }
 
@@ -2011,14 +2094,14 @@ void MainWindow::restoreLayout()
 	pSelected->raise();
 }
 
-/// @return First session or all the exercises of the dragged files, empty if there is none
+/// @return First session or export, or all the exercises of the dragged files, empty if there is none
 static QStringList getDroppedFiles(const QMimeData* pData)
 {
 	QStringList paths;
 	for (const QUrl& url : pData->urls())
 	{
 		const QString path = url.toLocalFile();
-		if (url.isLocalFile() && path.endsWith(".csv", Qt::CaseInsensitive))
+		if (url.isLocalFile() && (path.endsWith(".csv", Qt::CaseInsensitive) || path.endsWith(".zip", Qt::CaseInsensitive)))
 		{
 			return {path};
 		}
@@ -2051,6 +2134,14 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 			if (Exercises::isExerciseFile(filePaths.front()))
 			{
 				_pExercises->open(filePaths);
+			}
+			else if (filePaths.front().endsWith(".zip", Qt::CaseInsensitive))
+			{
+				const QString& error = openExport(filePaths.front());
+				if (!error.isEmpty())
+				{
+					QMessageBox::critical(this, tr("Open Export"), error);
+				}
 			}
 			else
 			{

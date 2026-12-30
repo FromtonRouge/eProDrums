@@ -90,6 +90,16 @@ public:
 	/// Until eProDrums is closed: the choice of the user in the tab Exercises is not changed
 	void startMcpServer(int port);
 
+	/// When this eProDrums is the one of an export: its settings, its slot and its last session. See ExportVisit
+	void showExportVisit();
+
+	/**
+	 * Opens a file written by Export Everything in another eProDrums: nothing is changed here.
+	 * @param mcpPort For an assistant in the other eProDrums, 0 without it
+	 * @return Error message, empty if it is started
+	 */
+	QString openExport(const QString& filePath, int mcpPort=0);
+
 signals:
 	void signalLog(const QString&);
 
@@ -101,6 +111,7 @@ private slots:
 	void on_actionSave_Session_triggered();
 	void on_actionShow_Recordings_triggered();
 	void on_actionExport_triggered();
+	void on_actionOpen_Export_triggered();
 	void on_actionReplay_Session_triggered();
 	void on_actionQuit_triggered();
 	void on_actionAssistant_triggered();
@@ -146,6 +157,9 @@ private:
 	int			getSelectedSlotRow() const;
 	void		selectLastSlot();
 	void		openSession(const QString& filePath);
+
+	/// "eProDrums - [file]", with the name of the export if there is one
+	void		updateTitle(const QString& fileName);
 	void		showSession(const QString& szName);
 	void updateSessionLabel();
 	void saveRecording();

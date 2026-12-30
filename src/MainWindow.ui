@@ -58,6 +58,7 @@
     <addaction name="actionReplay_Session"/>
     <addaction name="actionShow_Recordings"/>
     <addaction name="actionExport"/>
+    <addaction name="actionOpen_Export"/>
     <addaction name="separator"/>
     <addaction name="actionQuit"/>
    </widget>
@@ -295,6 +296,14 @@
    </property>
    <property name="statusTip">
     <string>One file with the sessions, the results of the exercises and all the settings, to study them on another computer</string>
+   </property>
+  </action>
+  <action name="actionOpen_Export">
+   <property name="text">
+    <string>Open Export...</string>
+   </property>
+   <property name="statusTip">
+    <string>Look at a file written by Export Everything in another eProDrums: your settings and your files are not changed</string>
    </property>
   </action>
   <action name="actionReplay_Session">
