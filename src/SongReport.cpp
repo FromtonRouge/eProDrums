@@ -144,7 +144,8 @@ namespace
 		path = path.isEmpty() && !pBeats ? SongReport::findSong(SongReport::getSongDirectories(result.editionDirectory), replay.songChecksum, replay.song) : path;
 		if (path.isEmpty())
 		{
-			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read.");
+			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read. "
+				"The songs of the official setlist of YARG are encrypted files (.yargsong): eProDrums can not read their notes.");
 			return report;
 		}
 
