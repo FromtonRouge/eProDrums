@@ -1671,7 +1671,8 @@ QString YargExercise::write(const Recipe& input, const DrumSamples& samples, con
 	}
 
 	// The notes at the end: without them it is not a song for YARG, nor an exercise in the list
-	if (!writeFile(dir.filePath("notes.mid"), createMidi(recipe)))
+	const char* const WORK_NOTES = "notes.mid.new";
+	if (!writeFile(dir.filePath(WORK_NOTES), createMidi(recipe)))
 	{
 		return fail(writeError);
 	}
@@ -1681,7 +1682,17 @@ QString YargExercise::write(const Recipe& input, const DrumSamples& samples, con
 	{
 		return fail(tr("The previous exercise can't be replaced: %1").arg(QDir::toNativeSeparators(replaced)));
 	}
-	rResult.directory = QDir().rename(dir.path(), finalPath) ? finalPath : dir.path(); // Complete in both cases
+
+	// In its place first, then its notes: it is never seen in the work folder. Complete even if it stays there
+	if (QDir().rename(dir.path(), finalPath))
+	{
+		dir.setPath(finalPath);
+	}
+	if (!QFile::rename(dir.filePath(WORK_NOTES), dir.filePath("notes.mid")))
+	{
+		return fail(writeError);
+	}
+	rResult.directory = dir.path();
 	return QString();
 }
 

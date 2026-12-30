@@ -149,15 +149,12 @@ std::vector<SessionAdvisor::Song> MainWindow::findAnalysisSongs(int begin, int e
 			if (YargReplay::read(key, replay) && replay.speed==1 && SongChart::read(itReport->songPath, song.chart))
 			{
 				const SongResult& played = itReport->result;
-				const auto itPlayer = std::find_if(replay.players.begin(), replay.players.end(), [&played](const YargReplay::Player& player)
-				{
-					return player.instrument==played.instrument && player.difficulty==played.difficulty && player.score==played.score && player.rightCount==played.rightCount && player.noteCount==played.noteCount;
-				});
-				if (itPlayer!=replay.players.end())
+				const YargReplay::Player* pPlayer = replay.findPlayer(played.instrument, played.difficulty, played.score, played.rightCount, played.noteCount);
+				if (pPlayer)
 				{
 					song.name = played.song;
-					song.player = *itPlayer;
-					song.track = song.chart.getTrack(SongChart::Mode(itReport->mode), played.difficulty, itPlayer->bAllActivators, itPlayer->bKicks);
+					song.player = *pPlayer;
+					song.track = song.chart.getTrack(SongChart::Mode(itReport->mode), played.difficulty, pPlayer->bAllActivators, pPlayer->bKicks);
 				}
 			}
 			_analysisSongs[key] = song; // Also if it can't be read: not tried again

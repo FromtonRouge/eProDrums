@@ -205,8 +205,8 @@ namespace
 	{
 		const int MAX_MULTIPLIER = 1000;
 		const int MAX_FREE_NOTES = 50; // A note of the free ending played too early is right, but YARG does not count it in the notes of the song
-		rPlayer.score = rReader.getInt();
-		rReader.skip(4);
+		const qint64 committed = rReader.getInt();
+		const qint64 pending = rReader.getInt();
 		qint64 score = rReader.getInt(); // Of the notes
 		rReader.skip(4);
 		score += rReader.getInt(); // Of the multiplier
@@ -216,15 +216,24 @@ namespace
 		const int bandMultiplier = rReader.getInt();
 		rPlayer.rightCount = rReader.getInt();
 		rPlayer.noteCount = rReader.getInt();
-		rReader.skip(4+4+8+4+4+1+4+4+(version>=17 ? 4 : 0)+4); // Star power, solos
+		rReader.skip(4+4+8+4+4+1+4+4+(version>=17 ? 4 : 0)); // Star power
+		const qint64 soloBonus = rReader.getInt();
 		score += rReader.getInt(); // Of the star power
 		rReader.skip(version>=16 ? 4 : 0);
 		rPlayer.extraHitCount = rReader.getInt();
 		rReader.skip(4*4); // Ghost notes and accents
 		const int bonus = rReader.getInt();
+
+		// As YARG shows it and saves it in its scores: the bonus of the solos is not in the score of the notes
+		const int MAX_SCORE = 100000000;
+		if (pending<0 || soloBonus<0 || committed<0 || committed+pending+soloBonus>MAX_SCORE)
+		{
+			return false;
+		}
+		rPlayer.score = int(committed+pending+soloBonus);
 		return rReader.isOk() && rPlayer.noteCount>0 && rPlayer.rightCount>=0 && rPlayer.rightCount<=rPlayer.noteCount+(bScore ? MAX_FREE_NOTES : 0) && rPlayer.longestStreak>=0
 			&& rPlayer.longestStreak<=rPlayer.rightCount && rPlayer.extraHitCount>=0 && multiplier>0 && multiplier<=MAX_MULTIPLIER && bandMultiplier>=0
-			&& bandMultiplier<=MAX_MULTIPLIER && (!bScore || rPlayer.score==score || rPlayer.score==score+bonus);
+			&& bandMultiplier<=MAX_MULTIPLIER && (!bScore || committed==score || committed==score+bonus);
 	}
 
 	int getPad(int instrument, bool bElite, int action)
@@ -278,6 +287,28 @@ namespace
 		}
 		return rReader.isOk();
 	}
+}
+
+const YargReplay::Player* YargReplay::findPlayer(int instrument, int difficulty, int score, int rightCount, int noteCount) const
+{
+	const Player* pLower = nullptr;
+	int lowerCount = 0;
+	for (const Player& player : players)
+	{
+		if (player.instrument==instrument && player.difficulty==difficulty && player.rightCount==rightCount && player.noteCount==noteCount)
+		{
+			if (player.score==score)
+			{
+				return &player;
+			}
+			if (player.score<score)
+			{
+				pLower = &player;
+				++lowerCount;
+			}
+		}
+	}
+	return lowerCount==1 ? pLower : nullptr; // The bonus of a free ending is in the score of YARG, not in the replay
 }
 
 double YargReplay::Window::getLength(double distance) const

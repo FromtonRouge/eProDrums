@@ -71,7 +71,7 @@ public:
 		Window			window;
 
 		// Counted by YARG
-		int				score = 0;
+		int				score = 0;			///< With the bonus of the solos
 		int				rightCount = 0;
 		int				noteCount = 0;
 		int				extraHitCount = 0;
@@ -83,6 +83,9 @@ public:
 public:
 	/// Only the players with drums are read. @param pError Why the replay can not be read
 	static bool read(const QString& path, YargReplay& rReplay, QString* pError=nullptr);
+
+	/// @return Player of a result of YARG, null if this replay is not the one of this result
+	const Player* findPlayer(int instrument, int difficulty, int score, int rightCount, int noteCount) const;
 
 	QString				song;
 	QString				artist;

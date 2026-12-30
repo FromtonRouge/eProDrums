@@ -5065,8 +5065,12 @@ TEST(yargexercise, "window, manager and assistant")
 	for (int i=0; i<2000 && bench.use("get_state")["yarg_exercise_being_written"].toBool(); ++i)
 	{
 		++seenCount;
-		const bool bThere = QFileInfo::exists(dir.filePath("YARG Songs/Mine"));
-		CHECK(!bThere || (QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")) && QFileInfo::exists(dir.filePath("YARG Songs/Mine/drums_4.opus"))));
+		const bool bThere = QFileInfo::exists(dir.filePath("YARG Songs/Mine/notes.mid")); // A song for YARG
+		CHECK(!bThere || QFileInfo::exists(dir.filePath("YARG Songs/Mine/drums_4.opus")));
+		for (const QString& work : QDir(dir.filePath("YARG Songs")).entryList({"*.new*"}, QDir::Dirs))
+		{
+			CHECK(!QFileInfo::exists(dir.filePath("YARG Songs/"+work+"/notes.mid"))); // Never a song in the work folder
+		}
 		for (const QJsonValue& exercise : bench.use("list_yarg_exercises")["exercises"].toArray())
 		{
 			CHECK(QFileInfo::exists(exercise.toObject()["folder"].toString()+"/drums_4.opus"));
@@ -8659,7 +8663,8 @@ TEST(exercisewindow, "all the scores of a folder are drawn in advance")
 		CHECK_EQUAL(getCount(), cancelled);
 		CHECK(cancelled<44);
 		bench.use("edit_exercise_pack", {{"action", "draw_folder"}});
-		CHECK_EQUAL(rExercises.getState()["scores_being_drawn"].toObject()["done"].toInt(), cancelled-25);
+		const int done = rExercises.getState()["scores_being_drawn"].toObject()["done"].toInt(); // The next ones may already be drawn
+		CHECK(done>=cancelled-25 && done<=19);
 		CHECK(wait());
 		CHECK_EQUAL(getCount(), 44);
 

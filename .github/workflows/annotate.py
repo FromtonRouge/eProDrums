@@ -30,6 +30,20 @@ for index, line in enumerate(lines):
         break
 if errors:
     annotate("Errors", "\n".join(errors[:100]))
+
+# What a test which stops at once has written
+aborted = [index for index, line in enumerate(lines) if "Subprocess aborted" in line or "SEGFAULT" in line or "Exception:" in line]
+for index in aborted[:2]:
+    output = []
+    for line in lines[index+1:index+60]:
+        if re.match(r"\s*(Start +\d+:|\d+/\d+ Test)", line):
+            if output:
+                break
+            continue
+        if line.strip():
+            output.append(line[:400])
+    name = re.search(r"Test +#\d+: (\w+)", lines[index])
+    annotate("Output of " + (name.group(1) if name else "a test"), "\n".join(output) or "Nothing was written")
 annotate("End of the log", "\n".join(line[:300] for line in lines[-60:]))
 
 # Library that vcpkg could not build
