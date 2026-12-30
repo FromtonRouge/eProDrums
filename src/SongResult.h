@@ -57,6 +57,13 @@ struct SongResult
 	/// All the songs played with the drums in all the editions of YARG, the oldest one first. Without the extra hits and the previous attempts
 	static std::vector<SongResult> readAll(const QStringList& directories);
 
+	/**
+	 * Copy of the score database of an edition of YARG with only the songs of these plays, and all their attempts. Nothing is changed in the files of YARG.
+	 * @param plays Results read in this edition, the other ones are ignored
+	 * @return Content of the file, empty if the scores can not be read
+	 */
+	static QByteArray exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays);
+
 	/// @param index 0 for the last song played with the drums, 1 for the one before... @return Not valid if there is none
 	static SongResult readPlay(const QStringList& directories, int index);
 

@@ -305,6 +305,52 @@ std::vector<SongResult> SongResult::readAll(const QStringList& directories)
 	return readRows(directories, [](sqlite3_stmt* pStatement, SongResult& rResult) {rResult.replayPath = findReplay(pStatement, rResult.editionDirectory);});
 }
 
+QByteArray SongResult::exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays)
+{
+	QByteArray content;
+	sqlite3* pSource = nullptr;
+	sqlite3* pCopy = nullptr;
+	if (sqlite3_open_v2((editionDirectory+"/scores/scores.db").toUtf8().constData(), &pSource, SQLITE_OPEN_READONLY, nullptr)==SQLITE_OK && sqlite3_open(":memory:", &pCopy)==SQLITE_OK)
+	{
+		sqlite3_busy_timeout(pSource, BUSY_TIMEOUT);
+		sqlite3_backup* pBackup = sqlite3_backup_init(pCopy, "main", pSource, "main");
+		bool bOk = pBackup && sqlite3_backup_step(pBackup, -1)==SQLITE_DONE;
+		bOk = pBackup && sqlite3_backup_finish(pBackup)==SQLITE_OK && bOk;
+
+		// The games of these plays, then all the games of the same songs: the previous attempts
+		sqlite3_stmt* pStatement = nullptr;
+		bOk = bOk && sqlite3_exec(pCopy, "CREATE TEMP TABLE KeptPlays (Id integer)", nullptr, nullptr, nullptr)==SQLITE_OK
+			&& sqlite3_prepare_v2(pCopy, "INSERT INTO KeptPlays SELECT Id FROM GameRecords WHERE Date BETWEEN ? AND ?", -1, &pStatement, nullptr)==SQLITE_OK;
+		for (const SongResult& play : plays)
+		{
+			if (bOk && play.editionDirectory==editionDirectory)
+			{
+				sqlite3_bind_int64(pStatement, 1, toTicks(play.date));
+				sqlite3_bind_int64(pStatement, 2, toTicks(play.date.addMSecs(1)));
+				bOk = sqlite3_step(pStatement)==SQLITE_DONE;
+				sqlite3_reset(pStatement);
+			}
+		}
+		sqlite3_finalize(pStatement);
+		bOk = bOk && sqlite3_exec(pCopy,
+			"CREATE TEMP TABLE KeptGames AS SELECT g.Id FROM GameRecords g WHERE EXISTS"
+			" (SELECT 1 FROM GameRecords k WHERE k.Id IN (SELECT Id FROM KeptPlays) AND k.SongName IS g.SongName AND k.SongArtist IS g.SongArtist);"
+			"DELETE FROM PlayerScores WHERE GameRecordId NOT IN (SELECT Id FROM KeptGames);"
+			"DELETE FROM GameRecords WHERE Id NOT IN (SELECT Id FROM KeptGames);"
+			"DROP TABLE KeptPlays; DROP TABLE KeptGames; VACUUM;", nullptr, nullptr, nullptr)==SQLITE_OK;
+		if (bOk)
+		{
+			sqlite3_int64 size = 0;
+			unsigned char* pData = sqlite3_serialize(pCopy, "main", &size, 0);
+			content = QByteArray(reinterpret_cast<const char*>(pData), pData ? qsizetype(size) : 0);
+			sqlite3_free(pData);
+		}
+	}
+	sqlite3_close(pCopy);
+	sqlite3_close(pSource);
+	return content;
+}
+
 QString SongResult::getKey() const
 {
 	return QString("%1 %2 %3 %4").arg(date.toString("yyyyMMddHHmmsszzz")).arg(instrument).arg(difficulty).arg(score);

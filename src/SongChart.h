@@ -179,6 +179,18 @@ public:
 	 */
 	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr);
 
+	/// In the song.ini of the copy of a song which comes from a package for Rock Band: it is read with the rules of YARG for the packages
+	static const char* const PACKAGE_KEY;
+
+	/**
+	 * To copy the notes of a song without its sound.
+	 * @param path As for read()
+	 * @param rFileName Name to give to the copy: notes.mid or notes.chart
+	 * @param rbPackage true if the song is in a package for Rock Band, see PACKAGE_KEY
+	 * @return Content of the file of the notes, empty if it can not be read
+	 */
+	static QByteArray readNotes(const QString& path, QString& rFileName, bool& rbPackage);
+
 	/// Same checksum as in the scores and in the replays of YARG, empty if the file can not be read
 	static QByteArray computeChecksum(const QString& path);
 

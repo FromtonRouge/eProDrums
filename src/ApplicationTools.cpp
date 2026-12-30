@@ -2217,12 +2217,14 @@ void ApplicationTools::addSessionTools()
 			reply(error.isEmpty() ? QJsonObject{{"saved", path}} : QJsonObject(), error);
 		});
 
-	add("export_everything", "Writes a new zip file with what is needed to study the drumming on another computer: sessions, results of the exercises, configuration, drum kit, triggers and other settings. As File, Export Everything. "
+	add("export_everything", "Writes a new zip file with what is needed to study the drumming on another computer: sessions, results of the exercises, configuration, drum kit, triggers and other settings, "
+		"and in the folder Yarg the songs played in YARG in these sessions (their scores, their replays and their notes without the sound): on the other computer, give this folder as yarg.folder for get_song_report. As File, Export Everything. "
 		"The sessions and the results of the last hours are written if files is missing: the answer also gives the other ones.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"path", text("Complete path of a new file .zip")},
-			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}}
+			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}},
+			{"yarg_songs", boolean("false: without the songs of YARG. The replays have the names of the players. True by default")}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
 
 	add("get_song_report", "Report of a song played in YARG, computed from its replay with the rules of the game: missed notes, extra hits, timing (positive: late) of each pad and of each part of the song, "
@@ -2897,7 +2899,8 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 			error = QString("Unknown file: %1. Without \"files\", the answer gives all the names.").arg(names.first());
 		}
 	}
-	error = error.isEmpty() ? _pWindow->writeExport(path, items) : error;
+	std::vector<YargExport::Song> songs;
+	error = error.isEmpty() ? _pWindow->writeExport(path, items, arguments["yarg_songs"].toBool(true) ? &songs : nullptr) : error;
 	if (!error.isEmpty())
 	{
 		reply(QJsonObject(), error);
@@ -2908,7 +2911,18 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 	{
 		(item.bSelected ? files : others).append(QJsonObject{{"file", item.name}, {"content", item.text}, {"date", item.date.toString(Qt::ISODate)}});
 	}
-	reply(QJsonObject{{"saved", path}, {"files", files}, {"not_exported", others}}, QString());
+	QJsonArray yargSongs;
+	for (const YargExport::Song& song : songs)
+	{
+		yargSongs.append(QJsonObject{{"song", song.name}, {"replay", song.bReplay}, {"notes", song.bNotes}});
+	}
+	QJsonObject result{{"saved", path}, {"files", files}, {"not_exported", others}};
+	if (!yargSongs.isEmpty())
+	{
+		result["yarg_songs"] = yargSongs;
+		result["yarg_songs_help"] = "A report needs the replay and the notes. replay false: YARG has not kept it. notes false: the song was not found in the folders of YARG.";
+	}
+	reply(result, QString());
 }
 
 QJsonObject ApplicationTools::getReport() const

@@ -61,6 +61,7 @@ set(EPRODRUMS_HEADERS
     ExerciseTree.h
     Export.h
     ExportDlg.h
+    YargExport.h
     FlamLearner.h
     ForceLearner.h
     SoundDelayLearner.h
@@ -236,6 +237,7 @@ set(EPRODRUMS_SOURCES
     ExerciseTree.cpp
     Export.cpp
     ExportDlg.cpp
+    YargExport.cpp
     FlamLearner.cpp
     ForceLearner.cpp
     SoundDelayLearner.cpp

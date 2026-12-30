@@ -23,6 +23,7 @@
 #include "Icons.h"
 
 #include <QtCore/QLocale>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
@@ -32,7 +33,8 @@
 
 ExportDlg::ExportDlg(const Export::List& items, const QString& settings, QWidget* pParent): QDialog(pParent),
 	_items(items),
-	_pTree(new QTreeWidget(this))
+	_pTree(new QTreeWidget(this)),
+	_pCheckBoxYarg(new QCheckBox(tr("The songs played in YARG in these sessions: their scores, their replays and their notes, without the sound"), this))
 {
 	setWindowTitle(tr("Export Everything"));
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
@@ -61,6 +63,12 @@ ExportDlg::ExportDlg(const Export::List& items, const QString& settings, QWidget
 	_pTree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 	pLayout->addWidget(_pTree, 1);
 
+	_pCheckBoxYarg->setObjectName("checkBoxYargSongs");
+	_pCheckBoxYarg->setChecked(true);
+	_pCheckBoxYarg->setToolTip(tr("For the report of each song on the other computer: which notes were missed, and where.\n"
+		"The replays have the names of the players. Uncheck it if you give the file to someone who should not have them, or the notes of your songs."));
+	pLayout->addWidget(_pCheckBoxYarg);
+
 	QLabel* pLabelSettings = new QLabel(tr("Always exported: %1.").arg(settings), this);
 	pLabelSettings->setWordWrap(true);
 	pLayout->addWidget(pLabelSettings);
@@ -77,6 +85,11 @@ ExportDlg::ExportDlg(const Export::List& items, const QString& settings, QWidget
 	connect(pButtonExport, &QPushButton::clicked, this, &QDialog::accept);
 	connect(pButtonCancel, &QPushButton::clicked, this, &QDialog::reject);
 	resize(680, 420);
+}
+
+bool ExportDlg::isYargSongs() const
+{
+	return _pCheckBoxYarg->isChecked();
 }
 
 Export::List ExportDlg::getItems() const

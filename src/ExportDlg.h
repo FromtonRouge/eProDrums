@@ -25,6 +25,7 @@
 
 #include <QtWidgets/QDialog>
 
+class QCheckBox;
 class QTreeWidget;
 
 /**
@@ -41,7 +42,11 @@ public:
 	/// @return All the items, with the choice of the user
 	Export::List getItems() const;
 
+	/// @return true to export also the songs played in YARG in these sessions, see YargExport
+	bool isYargSongs() const;
+
 private:
 	Export::List	_items;
 	QTreeWidget*	_pTree;
+	QCheckBox*		_pCheckBoxYarg;
 };

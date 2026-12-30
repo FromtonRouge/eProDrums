@@ -769,6 +769,23 @@ QString SongChart::findNotes(const QString& path)
 	return QString();
 }
 
+const char* const SongChart::PACKAGE_KEY = "eprodrums_package";
+
+QByteArray SongChart::readNotes(const QString& path, QString& rFileName, bool& rbPackage)
+{
+	QString name;
+	const QString package = ConFile::split(path, name);
+	rbPackage = !package.isEmpty();
+	if (rbPackage)
+	{
+		rFileName = "notes.mid";
+		return readPackage(package, name);
+	}
+	QFile file(findNotes(path));
+	rFileName = QFileInfo(file.fileName()).fileName();
+	return !rFileName.isEmpty() && file.open(QIODevice::ReadOnly) && file.size()<=MAX_SIZE ? file.readAll() : QByteArray();
+}
+
 QByteArray SongChart::computeChecksum(const QString& path)
 {
 	QString name;
@@ -849,6 +866,11 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
 				else if ((key=="multiplier_note" || key=="star_power_note") && value.toInt()==103)
 				{
 					chart._starPowerNote = 103; // Old songs
+				}
+				else if (key==PACKAGE_KEY && value=="true")
+				{
+					chart._drums = DRUMS_FOUR_LANES;
+					chart._snap = PACKAGE_SNAP;
 				}
 			}
 		}

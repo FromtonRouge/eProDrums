@@ -171,7 +171,9 @@ QStringList SongReport::getSongDirectories(const QString& editionDirectory, bool
 	const QJsonDocument document = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()) : QJsonDocument();
 	for (const QJsonValue& value : document.object()["SongFolders"].toArray())
 	{
-		directories << value.toString();
+		// YARG writes complete paths. An export of eProDrums has its songs next to its scores, on any computer
+		const QString folder = value.toString();
+		directories << (!folder.isEmpty() && QDir::isRelativePath(folder) ? QDir(editionDirectory).filePath(folder) : folder);
 	}
 	if (pbRead)
 	{

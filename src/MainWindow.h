@@ -26,6 +26,7 @@
 #include "StreamSink.h"
 #include "GraphSubWindow.h"
 #include "Export.h"
+#include "YargExport.h"
 #include "UserSettings.h"
 #include "SlotItemModel.h"
 #include "AnalysisWidget.h"
@@ -152,8 +153,9 @@ private:
 	/// @return Error message, empty if everything which was played is in the list
 	QString		findExportItems(Export::List& rItems);
 
+	/// @param pSongs If it is given: the songs played in YARG in the exported sessions are written too, see YargExport
 	/// @return Error message, empty if the file is written. See Export
-	QString		writeExport(const QString& filePath, const Export::List& items);
+	QString		writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs=nullptr);
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();

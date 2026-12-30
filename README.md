@@ -22,7 +22,7 @@ Features
 
 - **One slot per game**: ready-to-use settings for Rock Band and for YARG Elite Drums. Change the slot without leaving the game, with the keyboard or with the drum kit.
 - **Chameleon crashes, flams and ghost notes**: play them for real without breaking your combo. eProDrums can find the settings of your flams while you play them with the metronome.
-- **Sessions**: everything you play is recorded. Replay a song with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it. **Export Everything** puts the sessions, the results of the exercises and all the settings in one file, to study them on another computer.
+- **Sessions**: everything you play is recorded. Replay a song with other settings, without the drum kit. Click on an ignored hit to see the setting that ignored it. **Export Everything** puts the sessions, the results of the exercises, all the settings and the songs played in YARG (scores, replays, notes without the sound) in one file, to study them on another computer.
 - **Metronome**: tempo, time signature, tap tempo, pattern of clicks with your own sounds, silent measures to practice your timing, or the midi clock of another device. Its clicks are displayed behind your hits.
 - **Timing**: are you early or late? The average and the regularity of your hits, for each pad.
 

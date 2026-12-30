@@ -7435,6 +7435,108 @@ TEST(export, "the last sessions and results are selected")
 	CHECK(!Export::write(saved.filePath("nothing/export.zip"), {}, items).isEmpty());
 }
 
+TEST(export, "the songs played in YARG are exported with their replays and their notes")
+{
+	QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	YargListener::defaultDirectory = yarg;
+	const QString songs(TEST_SONGS_DIR);
+	const QDateTime now = QDateTime::currentDateTime();
+	Scores scores(yarg+"/release", true);
+	const auto add = [&](const QDateTime& date, const QString& name, const QString& song, const QString& replayPath)
+	{
+		YargReplay replay;
+		CHECK(YargReplay::read(replayPath, replay));
+		const YargReplay::Player& player = replay.players[0];
+		scores.addSong(date, name, song, replayPath, QString("%1, %2, %3, 3, %4, %5, 0, 0, 0.7").arg(player.instrument).arg(player.difficulty).arg(player.score).arg(player.rightCount).arg(player.noteCount-player.rightCount));
+	};
+	scores.addSong(now.addDays(-3), "Mine", songs+"/chart", "", "21, 5, 10, 1, 5, 20, 0, 0, 0.2"); // A previous attempt
+	add(now.addSecs(-900), "Mine", songs+"/chart", songs+"/chart/prodrums-expertplus-1.replay");
+	add(now.addSecs(-600), "Packed", songs+"/package/song_rb3con", songs+"/package/prodrums-expert-0.replay");
+	add(now.addSecs(-300), "Other", songs+"/four lanes", songs+"/four lanes/prodrums-expert-0.replay"); // Not in the session
+	scores.addSong(now.addSecs(-200), "Lost", songs+"/chart", "", "21, 4, 77, 1, 5, 20, 0, 0, 0.2"); // Its replay was not kept
+	const auto save = [&now](const QString& path, const QByteArray& data)
+	{
+		CHECK(QDir().mkpath(QFileInfo(path).path()));
+		writeFile(path, data, now);
+	};
+	save(yarg+"/release/settings.json", QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{songs}}}).toJson());
+
+	const std::vector<SongResult> all = SongResult::readAll({yarg});
+	CHECK_EQUAL(int(all.size()), 5);
+	QByteArray session = createSession(3, "Mine - Band");
+	for (size_t i : {size_t(1), size_t(2), size_t(4)})
+	{
+		session += "2500,249,1,0,"+all[i].toString().toUtf8()+"\n";
+	}
+	SongResult unknown = all[1];
+	unknown.score += 1;
+	session += "2600,249,1,0,"+unknown.toString().toUtf8()+"\n"; // Not in the scores of YARG
+
+	CHECK(YargExport::findPlays({createSession(3, "Mine - Band")}, {yarg}).empty());
+	const std::vector<SongResult> plays = YargExport::findPlays({session, session}, {yarg});
+	CHECK_EQUAL(int(plays.size()), 3);
+	std::vector<YargExport::Song> exported;
+	const Export::Files files = YargExport::create(plays, nullptr, exported);
+	QStringList names;
+	for (const auto& file : files)
+	{
+		names << file.first;
+		save(dir.filePath("other computer/"+file.first), file.second);
+	}
+	names.sort();
+	CHECK_EQUAL(names.join("|").toStdString(), std::string("Yarg/release/scores/replays/Mine.replay|Yarg/release/scores/replays/Packed.replay|Yarg/release/scores/scores.db|Yarg/release/settings.json"
+		"|Yarg/release/songs/Mine - Band/notes.chart|Yarg/release/songs/Mine - Band/song.ini|Yarg/release/songs/Packed - Band/notes.mid|Yarg/release/songs/Packed - Band/song.ini"));
+	CHECK_EQUAL(int(exported.size()), 3);
+	CHECK(exported[0].bReplay && exported[0].bNotes && exported[1].bReplay && exported[1].bNotes);
+	CHECK(exported[2].name=="Lost - Band" && !exported[2].bReplay && !exported[2].bNotes);
+
+	// On another computer: the same reports, with only the folder of the export
+	const std::vector<SongResult> copies = SongResult::readAll({dir.filePath("other computer/Yarg")});
+	CHECK_EQUAL(int(copies.size()), 4); // With the previous attempt, without the song which is not in the session
+	CHECK(std::none_of(copies.begin(), copies.end(), [](const SongResult& result) {return result.song.startsWith("Other");}));
+	for (size_t i : {size_t(1), size_t(2)})
+	{
+		const SongReport expected = SongReport::create(all[i], QString());
+		const SongReport report = SongReport::create(copies[i], QString());
+		CHECK_EQUAL(report.problem.toStdString(), std::string());
+		CHECK(report.bDetailed && expected.bDetailed);
+		CHECK(report.songPath.startsWith(dir.filePath("other computer/Yarg/release/songs/")));
+		CHECK_EQUAL(report.longestStreak, expected.longestStreak);
+		CHECK_EQUAL(report.result.extraHitCount, expected.result.extraHitCount);
+	}
+	CHECK(!SongReport::create(copies[3], QString()).bDetailed);
+
+	// Nothing is exported without the scores of YARG
+	std::vector<SongResult> moved = plays;
+	for (SongResult& rPlay : moved)
+	{
+		rPlay.editionDirectory = dir.filePath("missing");
+	}
+	CHECK(YargExport::create(moved, nullptr, exported).empty());
+	CHECK_EQUAL(int(exported.size()), 3);
+
+	// With the window
+	ToolBench bench;
+	save(QSettings().value("RecordingDir").toString()+"/auto-20261229-210000.csv", session);
+	const QString path = dir.filePath("export.zip");
+	const QJsonObject reply = bench.use("export_everything", QJsonObject{{"path", path}});
+	const QJsonArray yargSongs = reply["yarg_songs"].toArray();
+	CHECK_EQUAL(yargSongs.size(), 3);
+	CHECK(yargSongs[1]["song"].toString()=="Packed - Band" && yargSongs[1]["replay"].toBool() && yargSongs[1]["notes"].toBool());
+	CHECK(!yargSongs[2]["replay"].toBool());
+	const std::map<QString, QByteArray> zip = readZip(readFile(path));
+	for (const auto& file : files)
+	{
+		CHECK(zip.count(file.first)==1 && (file.first.endsWith(".db") || zip.at(file.first)==file.second));
+	}
+	const QString without = dir.filePath("without.zip");
+	CHECK(!bench.use("export_everything", QJsonObject{{"path", without}, {"yarg_songs", false}}).contains("yarg_songs"));
+	const std::map<QString, QByteArray> settingsOnly = readZip(readFile(without));
+	CHECK(std::none_of(settingsOnly.begin(), settingsOnly.end(), [](const std::pair<const QString, QByteArray>& file) {return file.first.startsWith("Yarg/");}));
+	CHECK_EQUAL(int(settingsOnly.size())+int(files.size()), int(zip.size()));
+}
+
 TEST(export, "everything is in one file")
 {
 	QTemporaryDir dir;

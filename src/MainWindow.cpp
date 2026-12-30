@@ -1072,7 +1072,7 @@ QString MainWindow::findExportItems(Export::List& rItems)
 	return QString();
 }
 
-QString MainWindow::writeExport(const QString& filePath, const Export::List& items)
+QString MainWindow::writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs)
 {
 	const auto getName = [](const fs::path& path, const QString& defaultName, const QString& suffix)
 	{
@@ -1111,6 +1111,34 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 	{
 		files.push_back(std::make_pair(QString("statistics.db"), statistics));
 	}
+	if (pSongs)
+	{
+		std::vector<QByteArray> sessions;
+		for (const Export::Item& item : items)
+		{
+			if (item.bSelected && item.name.endsWith(".csv"))
+			{
+				sessions.push_back(item.data);
+			}
+		}
+		QApplication::setOverrideCursor(Qt::WaitCursor);
+		const std::vector<SongResult>& plays = YargExport::findPlays(sessions, _pYargListener->getSavedDirectories());
+		const Export::Files& songs = YargExport::create(plays, [this](const SongResult& play)
+		{
+			// Known since the song was played, or by the list of the songs
+			for (const SongReport& report : _songReports)
+			{
+				if (report.result.song==play.song && !report.songPath.isEmpty())
+				{
+					return report.songPath;
+				}
+			}
+			const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(SongHistory::getSongId(play));
+			return pSong ? pSong->path : QString();
+		}, *pSongs);
+		QApplication::restoreOverrideCursor();
+		files.insert(files.end(), songs.begin(), songs.end());
+	}
 	return Export::write(filePath, files, items);
 }
 
@@ -1138,14 +1166,17 @@ void MainWindow::on_actionExport_triggered()
 	{
 		return;
 	}
-	const QString& error = writeExport(filePath, dialog.getItems());
+	std::vector<YargExport::Song> songs;
+	const QString& error = writeExport(filePath, dialog.getItems(), dialog.isYargSongs() ? &songs : nullptr);
 	if (!error.isEmpty())
 	{
 		QMessageBox::critical(this, tr("Export Everything"), error);
 		return;
 	}
 	pSettings->setValue("ExportDir", QFileInfo(filePath).absolutePath());
-	statusbar->showMessage(tr("Exported: %1").arg(QDir::toNativeSeparators(filePath)));
+	const int complete = int(std::count_if(songs.begin(), songs.end(), [](const YargExport::Song& song) {return song.bReplay && song.bNotes;}));
+	statusbar->showMessage(songs.empty() ? tr("Exported: %1").arg(QDir::toNativeSeparators(filePath))
+		: tr("Exported: %1, with the replay and the notes of %2 of the %3 songs played in YARG").arg(QDir::toNativeSeparators(filePath)).arg(complete).arg(songs.size()));
 }
 
 void MainWindow::on_actionReplay_Session_triggered()
