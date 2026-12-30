@@ -39,22 +39,28 @@ public:
 	{
 		// Hands
 		FILLS,				///< Short parts on the snare and the toms
+		KICK_FILLS,			///< The ones with the bass drum between the hands
 		SNARE_ROLLS,		///< Special lanes of the snare: the extra hits are free
+		OTHER_ROLLS,		///< Special lanes of a tom or of a cymbal
+		TWO_PAD_ROLLS,		///< Special lanes with two pads, one hand on each
 		FAST_SNARE,			///< The usual fast parts outside the lanes: each hit counts
 		FLAMS,				///< Snare and first tom together
 		TOM_GROOVES,		///< Beats of the long parts on the toms
 		FAST_CYMBALS,		///< Beats of fast notes on the hi-hat or on the ride
 		DYNAMICS,			///< Ghost notes and accents
 		SOLOS,
+		BLAST_BEATS,		///< Beats of the fast parts with the snare and the bass drum all the time
 
 		// Feet and hi-hat
 		HI_HAT_OPENINGS,	///< Probable ones: from the drummer on the screen
 		DISCO,				///< Beats of the marked parts
 		FAST_KICK,			///< Pairs of fast notes in Expert, with one foot
+		OFFBEAT_KICK,		///< Beats with the bass drum alone on a weak sixteenth note
 		DOUBLE_PEDAL,		///< Notes which are only in Expert+
 
 		// Rhythm and reading
 		TRIPLETS,			///< Beats
+		SHUFFLE,			///< Beats with the first and the last note of a triplet
 		OTHER_METERS,		///< Bars which are not in 4/4
 		READING,			///< Beats which were not in the last bars
 
@@ -96,7 +102,7 @@ public:
 	/// Every song has something to read: it is only compared with the other songs
 	static bool isRelative(int technique) {return technique==READING;}
 
-	static int getMinCount(int technique) {return technique==TRIPLETS ? 8 : technique==FAST_KICK ? 4 : 1;}
+	static int getMinCount(int technique) {return technique==TRIPLETS || technique==SHUFFLE || technique==OFFBEAT_KICK ? 8 : technique==FAST_KICK || technique==BLAST_BEATS ? 4 : 1;}
 	static int getGroup(int technique) {return technique<HI_HAT_OPENINGS ? HANDS : technique<TRIPLETS ? FEET : RHYTHM;}
 	static QString getGroupName(int group);
 	static QString getName(int technique);

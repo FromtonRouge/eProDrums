@@ -236,11 +236,8 @@ public:
 	 */
 	bool		isChameleonWith(int padType) const;
 
-	/**
-	 * Compute flams, ghosts on current and next midi message.
-	 * @return midi message to send if any
-	 */
-	void applyFlamAndGhost(const List& drumKit, const MidiMessage::DictHistory& lastMsgSent, MidiMessage* pCurrent, MidiMessage* pNext, MidiMessage::List& rResult);
+	/// The second hit of a flam is changed to the pad chosen for the flams
+	void applyFlam(const List& drumKit, const MidiMessage::DictHistory& lastMsgSent, MidiMessage* pCurrent);
 
 	/**
 	 * @param curve See funcFlams
@@ -266,7 +263,7 @@ public:
 	Property<QString>::Ptr		color;				///! Not saved
 	Property<int>::Ptr			defaultOutputNote;
 	Property<int>::Ptr			typeFlam;
-	Property<int>::Ptr			ghostVelocityLimit;
+	Property<int>::Ptr			ghostVelocityLimit;		///< Not used any more: kept to read and write the same files
 	Property<bool>::Ptr			isFlamActivated;
 	Property<QPolygonF>::Ptr	funcFlams;
 	Property<int>::Ptr			flamCancelDuringRoll;

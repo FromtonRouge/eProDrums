@@ -98,7 +98,6 @@ private:
 	Step					_step;
 	int						_beat;			///< Beats since the beginning of the step
 	int						_lastTime;		///< Of the last hit
-	int						_removedCount;	///< Ghost notes removed by the settings of the pad
 	QString					_otherPad;		///< Last pad hit by mistake
 	ForceLearner			_learner;
 	ForceLearner::Result	_result;

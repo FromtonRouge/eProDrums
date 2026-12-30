@@ -59,6 +59,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <map>
+#include <memory>
 
 namespace
 {
@@ -826,6 +829,12 @@ void YargExerciseDlg::chooseExercises()
 	QDialog dialog(this);
 	dialog.setWindowTitle(tr("Exercises of my list"));
 	QVBoxLayout* pLayout = new QVBoxLayout(&dialog);
+	QLineEdit* pSearch = new QLineEdit(&dialog);
+	pSearch->setObjectName("editYargChooseSearch");
+	pSearch->setPlaceholderText(tr("Search..."));
+	pSearch->setClearButtonEnabled(true);
+	pSearch->setToolTip(tr("Words of the name or of the folder, in any order"));
+	pLayout->addWidget(pSearch);
 	QTreeWidget* pTree = new QTreeWidget(&dialog);
 	pTree->setObjectName("treeYargChoose");
 	pTree->setHeaderHidden(true);
@@ -841,6 +850,43 @@ void YargExerciseDlg::chooseExercises()
 	addNodes(exercises.getList().getScores(), pScores, exercises);
 	pPack->setExpanded(true);
 	pScores->setExpanded(true);
+
+	// The folders opened by a search are closed again when the field is cleared
+	const std::shared_ptr<std::map<QTreeWidgetItem*, bool>> pExpanded = std::make_shared<std::map<QTreeWidgetItem*, bool>>();
+	connect(pSearch, &QLineEdit::textChanged, pTree, [pTree, pExpanded](const QString& text)
+	{
+		const QStringList words = text.simplified().split(' ', Qt::SkipEmptyParts);
+		if (words.isEmpty())
+		{
+			for (const auto& state : *pExpanded)
+			{
+				state.first->setExpanded(state.second);
+			}
+			pExpanded->clear();
+		}
+		// @return true if the item or one of its children is shown. An exercise has the names of its folders
+		const std::function<bool(QTreeWidgetItem*, const QString&)> filter = [&](QTreeWidgetItem* pItem, const QString& folders)
+		{
+			const QString name = folders+'/'+pItem->text(0);
+			bool bShown = pItem->childCount()==0 && std::all_of(words.begin(), words.end(), [&name](const QString& word) {return name.contains(word, Qt::CaseInsensitive);});
+			for (int i=0; i<pItem->childCount(); ++i)
+			{
+				bShown = filter(pItem->child(i), name) || bShown;
+			}
+			pItem->setHidden(!words.isEmpty() && !bShown);
+			if (!words.isEmpty() && bShown && pItem->childCount()>0)
+			{
+				pExpanded->insert({pItem, pItem->isExpanded()}); // Only the first time
+				pItem->setExpanded(true);
+			}
+			return bShown;
+		};
+		for (int i=0; i<pTree->topLevelItemCount(); ++i)
+		{
+			filter(pTree->topLevelItem(i), QString());
+		}
+	});
+	pSearch->setFocus();
 	pLayout->addWidget(pTree, 1);
 	pLayout->addWidget(createHint(tr("A folder adds all its exercises. The full score of a song can't be chosen: this song is already in YARG."), &dialog));
 	QDialogButtonBox* pButtons = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel, &dialog);

@@ -1269,7 +1269,6 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 
 	if (currentMsg.isNoteOnMsg() && !currentMsg.isAlreadyModified())
 	{
-		MidiMessage::List messagesToSend;
 		switch (currentMsg.padType)
 		{
 		case Pad::HIHAT_PEDAL:
@@ -1388,11 +1387,9 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 				currentMsg.hiHatState = hitState;
 				currentMsg.hiHatReason = hitReason;
 
-				// Flam and ghost
 				if (!currentMsg.isIgnored())
 				{
-					pElHihat->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElHihat), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
+					pElHihat->applyFlam(pads, lastMsgSent, &currentMsg);
 				}
 				break;
 			}
@@ -1412,10 +1409,7 @@ void MidiEngine::computeMessage(MidiMessage& currentMsg, MidiMessage::DictHistor
 			{
 				if (!applyChameleon(currentMsg, lastMsgSent))
 				{
-					// Flam and ghost
-					const Pad::Ptr& pElement = pads[currentMsg.padType];
-					pElement->applyFlamAndGhost(pads, lastMsgSent, &currentMsg, getNextMessage(pElement), messagesToSend);
-					sendMidiMessages(messagesToSend, true);
+					pads[currentMsg.padType]->applyFlam(pads, lastMsgSent, &currentMsg);
 				}
 				break;
 			}

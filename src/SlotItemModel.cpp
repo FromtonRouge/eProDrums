@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "SlotItemModel.h"
+#include "Icons.h"
 #include "UniqueName.h"
 #include "Settings.h"
 #include "HiHatPedalElement.h"
@@ -104,6 +105,11 @@ QVariant SlotItemModel::data(const QModelIndex& index, int role) const
 	case Qt::DisplayRole:
 		{
 			result = pSlot->getName();
+			break;
+		}
+	case Qt::DecorationRole:
+		{
+			result = Icons::get(Icons::SLOT);
 			break;
 		}
 	case SLOT_ROLE:

@@ -1419,7 +1419,6 @@ namespace
 		writer.save("screen-pad-hi-hat.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_HIHAT, 490));
 		writer.save("screen-pad-foot-splash.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FOOT_CANCEL, 390));
 		writer.save("screen-pad-flams.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_FLAMS, 215));
-		writer.save("screen-pad-ghost.png", grabPadSettings(bench, ParamItemProxyModel::TYPE_GHOST_NOTES, 390));
 
 		// Functions of the snare flam
 		bench.selectPadSettings(ParamItemProxyModel::TYPE_FLAMS);

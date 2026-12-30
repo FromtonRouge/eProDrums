@@ -33,8 +33,7 @@ public:
 		TYPE_HIHAT,
 		TYPE_CRASHES,
 		TYPE_FOOT_CANCEL,
-		TYPE_FLAMS,
-		TYPE_GHOST_NOTES
+		TYPE_FLAMS
 	};
 
 public:

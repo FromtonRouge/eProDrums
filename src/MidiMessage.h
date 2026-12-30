@@ -42,7 +42,7 @@ public:
 	enum IgnoreReason
 	{
 		NOT_IGNORED=0,
-		IGNORED_BECAUSE_GHOST,
+		IGNORED_BECAUSE_GHOST,			///< Only in the old sessions: the pads had a limit for the ghost notes
 		IGNORED_BECAUSE_FOOT_CANCEL,	///< Foot splash cancel from the speed of the pedal
 		IGNORED_BECAUSE_PEDAL_HIT,		///< Foot splash cancel after a pedal hit
 		IGNORED_BECAUSE_OPEN,		///< Cancel while open

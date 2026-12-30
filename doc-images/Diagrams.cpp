@@ -366,27 +366,6 @@ namespace
 		return canvas.save(dir, "diagram-flam.png");
 	}
 
-	bool createGhost(const QDir& dir)
-	{
-		Canvas canvas(680, 190);
-		const QColor red = padColor(Pad::SNARE);
-		const qreal bottom = 150;
-		const qreal limit = 38;
-		canvas.area(QPolygonF(QRectF(20, bottom-limit, 490, limit)));
-		canvas.hit(60, bottom, 105, red, QObject::tr("sent"));
-		canvas.ignoredHit(130, bottom, 22);
-		canvas.ignoredHit(200, bottom, 28);
-		canvas.hit(270, bottom, 100, red, QObject::tr("sent"));
-		canvas.ignoredHit(340, bottom, 18);
-		canvas.hit(410, bottom, 62, red, QObject::tr("sent"));
-		canvas.ignoredHit(480, bottom, 26);
-		canvas.label(520, bottom-limit, QObject::tr("Velocity limit"), COLOR_LIMIT);
-		canvas.label(520, bottom-limit/2+3, QObject::tr("ghost notes, ignored"), COLOR_TEXT, true);
-		canvas.axis(20, 660, bottom);
-		canvas.label(20, 12, QObject::tr("Velocity"), COLOR_LIMIT, false, 11);
-		return canvas.save(dir, "diagram-ghost.png");
-	}
-
 	/// The same hits in the two templates
 	bool createSlots(const QDir& dir)
 	{
@@ -451,7 +430,7 @@ bool Diagrams::create(const QString& directory)
 {
 	const QDir dir(directory);
 	bool bOk = true;
-	for (bool (*pCreate)(const QDir&) : {createFlow, createConnections, createChain, createDoubleHits, createFootSplash, createChameleon, createFlam, createGhost, createSlots, createBuffer})
+	for (bool (*pCreate)(const QDir&) : {createFlow, createConnections, createChain, createDoubleHits, createFootSplash, createChameleon, createFlam, createSlots, createBuffer})
 	{
 		bOk = pCreate(dir) && bOk;
 	}

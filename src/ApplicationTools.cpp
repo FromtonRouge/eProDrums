@@ -1678,7 +1678,7 @@ void ApplicationTools::addDrumKitTools()
 		{"pad", text("Pad played by the trigger, or \"Next slot\" or \"Previous slot\"")},
 		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger"}, {"items", Exercises::createSchema(QJsonObject
 			{{"note", integer("0 to 127")}, {"zone", choice(zones)}}, {"note"})}}},
-		{"minimum_velocity", integer("0 to 127. The hits under this velocity are false hits, for all the slots: vibrations, foot moving on the pedal. 0: disabled. The ghost_velocity of a slot is for the real ghost notes that one game does not want")},
+		{"minimum_velocity", integer("0 to 127. The hits under this velocity are false hits, for all the slots: vibrations, foot moving on the pedal. 0: disabled")},
 		{"mask_time_ms", integer("0 to 200. A hit nearer than this time from the previous one is a false hit, 0: disabled")},
 		{"retrig_window_ms", integer("0 to 1000. Time after a hit during which the weaker hits are false hits, the threshold decreases during this time")},
 		{"retrig_level", integer("0 to 100. Velocity, in % of the previous hit, under which a hit is false, 0: disabled")}

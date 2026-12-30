@@ -807,6 +807,82 @@ TEST(patterns, "techniques of a song: feet and rhythm")
 	CHECK_EQUAL(techniques.getRate(SongTechniques::FAST_CYMBALS, 120), 4.);
 }
 
+TEST(patterns, "techniques of a song: shuffle, off-beat kick, fills with the kick and blast beats")
+{
+	const int BAR = 1920;
+	std::vector<std::pair<int, int>> notes;
+	const auto add = [&notes](int tick, int pad) {notes.push_back({tick, pad});};
+	for (int beat=0; beat<8; ++beat)
+	{
+		// Bars 1 and 2, a shuffle: the first and the last note of each triplet on the hi-hat
+		add(480*beat, SongChart::YELLOW_CYMBAL);
+		add(480*beat+320, SongChart::YELLOW_CYMBAL);
+		add(480*beat, SongChart::KICK);
+
+		// Bars 3 and 4: eighth notes, the bass drum on the beat and on the last sixteenth note
+		add(2*BAR+480*beat, SongChart::YELLOW_CYMBAL);
+		add(2*BAR+480*beat+240, SongChart::YELLOW_CYMBAL);
+		add(2*BAR+480*beat, SongChart::KICK);
+		add(2*BAR+480*beat+360, SongChart::KICK);
+	}
+	// Bar 5: the last sixteenth note after another bass drum is a fast kick, not an off-beat one
+	add(4*BAR, SongChart::YELLOW_CYMBAL);
+	add(4*BAR+240, SongChart::KICK);
+	add(4*BAR+360, SongChart::KICK);
+
+	// Bar 6, a fill with the bass drum between the hands, twice. Bar 8: a fill with the bass drum under the first tom only
+	const int kickFill[] = {SongChart::RED, SongChart::RED, SongChart::KICK, SongChart::YELLOW, SongChart::YELLOW, SongChart::KICK, SongChart::BLUE, SongChart::BLUE};
+	for (int i=0; i<8; ++i)
+	{
+		add(5*BAR+120*i, kickFill[i]);
+		add(7*BAR+120*i, SongChart::YELLOW);
+	}
+	add(7*BAR, SongChart::KICK);
+
+	// Bars 10 and 11, a blast beat: the snare, the bass drum and the ride on all the sixteenth notes, 8 times in a second
+	for (int i=0; i<16; ++i)
+	{
+		add(9*BAR+120*i, SongChart::KICK);
+		add(9*BAR+120*i, SongChart::RED);
+		add(9*BAR+120*i, SongChart::BLUE_CYMBAL);
+
+		// Bars 13 and 14: as fast, but the bass drum is only on the beats
+		add(12*BAR+120*i, SongChart::RED);
+		if (i%4==0)
+		{
+			add(12*BAR+120*i, SongChart::KICK);
+		}
+	}
+	std::sort(notes.begin(), notes.end());
+	const QTemporaryDir dir;
+	const SongTechniques techniques = SongTechniques::compute(createChart(dir, notes));
+	CHECK_EQUAL(techniques.get(SongTechniques::SHUFFLE), 8);
+	CHECK(techniques.has(SongTechniques::SHUFFLE));
+	CHECK_EQUAL(techniques.get(SongTechniques::TRIPLETS), 8);
+	CHECK_EQUAL(techniques.get(SongTechniques::OFFBEAT_KICK), 9); // With the second bass drum of the fill
+	CHECK(techniques.has(SongTechniques::OFFBEAT_KICK));
+	CHECK_EQUAL(techniques.get(SongTechniques::FILLS), 3);
+	CHECK_EQUAL(techniques.get(SongTechniques::KICK_FILLS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::BLAST_BEATS), 4);
+	CHECK(techniques.has(SongTechniques::BLAST_BEATS));
+	CHECK_EQUAL(techniques.get(SongTechniques::OTHER_ROLLS), 0);
+	CHECK_EQUAL(techniques.get(SongTechniques::TWO_PAD_ROLLS), 0);
+	CHECK(techniques.getTexts().contains("blast beats: 4 beats") && techniques.getTexts().contains("fills with the kick: 1") && techniques.getTexts().contains("shuffle: 8 beats"));
+
+	// The names of the database and of the assistants
+	for (int i=0; i<SongTechniques::COUNT; ++i)
+	{
+		CHECK(!SongTechniques::getKey(i).isEmpty() && !SongTechniques::getName(i).isEmpty() && !SongTechniques::getToolTip(i).isEmpty());
+		CHECK_EQUAL(SongTechniques::fromKey(SongTechniques::getKey(i)), i);
+	}
+	CHECK_EQUAL(SongTechniques::getKey(SongTechniques::BLAST_BEATS).toStdString(), std::string("blast_beats"));
+	CHECK_EQUAL(SongTechniques::getGroup(SongTechniques::BLAST_BEATS), int(SongTechniques::HANDS));
+	CHECK_EQUAL(SongTechniques::getGroup(SongTechniques::OFFBEAT_KICK), int(SongTechniques::FEET));
+	CHECK_EQUAL(SongTechniques::getGroup(SongTechniques::SHUFFLE), int(SongTechniques::RHYTHM));
+	CHECK(SongTechniques::fromString(techniques.toString()).get(SongTechniques::BLAST_BEATS)==4);
+	CHECK(SongTechniques::fromString("1 2 3 4 5 6 7 8 9 10 11 12 13 14 15").get(SongTechniques::FILLS)==SongTechniques::UNKNOWN); // Kept by an older version
+}
+
 TEST(patterns, "techniques of a song: marks of a midi file")
 {
 	std::vector<std::pair<int, QByteArray>> events;
@@ -833,6 +909,13 @@ TEST(patterns, "techniques of a song: marks of a midi file")
 		add(480*8+60*i, 97, 30, i==0 ? 127 : i==1 ? 1 : 100);
 	}
 	add(480*12, 103, 480);
+	add(480*16, 126, 480);			// Lane of a cymbal
+	add(480*20, 127, 480);			// Lane of two pads: the snare and a cymbal
+	for (int i=0; i<8; ++i)
+	{
+		add(480*16+60*i, 100, 30);
+		add(480*20+60*i, i%2==0 ? 97 : 99, 30);
+	}
 	events.push_back({480*13, QByteArray("\xFF\x01\x0F", 3)+"[mix 3 drums0d]"});
 	events.push_back({480*14, QByteArray("\xFF\x01\x15", 3)+"[mix 3 drums0dnoflip]"});
 	events.push_back({480*15, QByteArray("\xFF\x01\x0E", 3)+"[mix 3 drums0]"});
@@ -847,7 +930,10 @@ TEST(patterns, "techniques of a song: marks of a midi file")
 	CHECK_EQUAL(techniques.get(SongTechniques::HI_HAT_OPENINGS), 2);
 	CHECK_EQUAL(techniques.get(SongTechniques::DOUBLE_PEDAL), 1);
 	CHECK_EQUAL(techniques.get(SongTechniques::SNARE_ROLLS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::OTHER_ROLLS), 1);
+	CHECK_EQUAL(techniques.get(SongTechniques::TWO_PAD_ROLLS), 1);
 	CHECK_EQUAL(techniques.get(SongTechniques::FAST_SNARE), 0); // The extra hits are free in the lane
+	CHECK_EQUAL(techniques.get(SongTechniques::BLAST_BEATS), 0);
 	CHECK_EQUAL(techniques.get(SongTechniques::DYNAMICS), 2);
 	CHECK_EQUAL(techniques.get(SongTechniques::SOLOS), 1);
 	CHECK_EQUAL(techniques.get(SongTechniques::DISCO), 2);
