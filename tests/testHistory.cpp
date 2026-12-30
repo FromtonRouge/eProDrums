@@ -416,6 +416,87 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(aloneTechniques.get(SongTechniques::READING)>0);
 }
 
+TEST(song, "score of the four lanes: the cymbals and the flams are read in the moves of the drummer")
+{
+	const int KICK = 96, RED = 97, YELLOW = 98, BLUE = 99, GREEN = 100;
+	const int YELLOW_TOM = 110, BLUE_TOM = 111, GREEN_TOM = 112;
+	const int PEDAL_UP = 25, SNARE_LEFT = 26, SNARE_RIGHT = 27, HI_HAT = 31, LEFT_CRASH = 36, RIGHT_CRASH = 38, RIDE = 42, TOM_1 = 46, TOM_2_LEFT = 48, TOM_2_RIGHT = 49, FLOOR_TOM = 50;
+	MidiEvents drums;
+	const auto add = [&drums](int tick, std::initializer_list<int> pitches)
+	{
+		for (int pitch : pitches)
+		{
+			addMidiNote(drums, tick, pitch);
+		}
+	};
+
+	drums.push_back({0, QByteArray("\xFF\x01\x15", 3)+"ENABLE_CHART_DYNAMICS"}); // The accents are written
+
+	// Bar 1, the cymbals: the open hi-hat is on blue, the pedal stays up under the ride, a crash is on any color, and the last note has no move
+	add(0, {YELLOW, HI_HAT});
+	add(240, {BLUE, HI_HAT});
+	addMidiNote(drums, 240, PEDAL_UP, 480);
+	add(480, {BLUE, RIDE});
+	add(720, {BLUE, LEFT_CRASH});
+	add(960, {GREEN, RIGHT_CRASH});
+	add(1200, {GREEN, RIDE});
+	add(1440, {YELLOW, GREEN, LEFT_CRASH, RIGHT_CRASH});
+	add(1680, {BLUE});
+
+	// Bar 2: a flam on the snare, the second hand a little late. The snare with the first tom. A flam on the second tom. Two toms
+	addMidiNote(drums, 1920, RED);
+	addMidiNote(drums, 1920, YELLOW, 60, 127); // The accent is only on the second pad
+	add(1920, {YELLOW_TOM, SNARE_RIGHT});
+	add(1940, {SNARE_LEFT});
+	add(2400, {RED, YELLOW, YELLOW_TOM, SNARE_RIGHT, TOM_1});
+	add(2880, {YELLOW, BLUE, YELLOW_TOM, BLUE_TOM, TOM_2_LEFT, TOM_2_RIGHT});
+	add(3360, {BLUE, GREEN, BLUE_TOM, GREEN_TOM, TOM_2_LEFT, FLOOR_TOM});
+
+	// Bars 3 and 4, without the hands of the drummer: a flam is guessed, but not in a rhythm on the tom. Then two cymbals for one hand on the right crash: the green one
+	add(3840, {KICK});
+	add(4320, {RED, YELLOW, YELLOW_TOM});
+	add(4800, {YELLOW, GREEN, RIGHT_CRASH});
+	add(5760, {YELLOW, YELLOW_TOM});
+	add(6240, {RED, YELLOW, YELLOW_TOM});
+	add(6720, {YELLOW, YELLOW_TOM});
+
+	const SongChart& chart = readMidi(createMidi(drums));
+	const SongChart::Track& track = chart.getScoreTrack(SongChart::PRO, SongChart::EXPERT);
+	CHECK(!track.bElite);
+	const SongChart::Note* pOpen = findNote(track, 240, SongChart::BLUE_CYMBAL); // The pad of the game is kept
+	CHECK(pOpen && pOpen->cymbal==SongChart::CYMBAL_HI_HAT && pOpen->bOpen);
+	const SongChart::Note* pSecond = findNote(track, 1920, SongChart::YELLOW);
+	CHECK(pSecond && pSecond->bSecondHand);
+	const SongChart::Note* pGame = findNote(chart.getTrack(SongChart::PRO, SongChart::EXPERT), 240, SongChart::BLUE_CYMBAL); // Nothing for the game
+	CHECK(pGame && pGame->cymbal==SongChart::CYMBAL_OF_COLOR && !pGame->bOpen);
+
+	// The yellow tom of the flam was missed: it is the snare of the score
+	const QString text = SongPassage(chart, track, 0, 3, {{2., SongChart::YELLOW}}).getText("", "", 100);
+	const QString orange = "\\tweak color \"#f07800\" ";
+	CHECK(text.contains("hhc8 hho8 cymr8 cymca8 cymc8 cymr8 <cymca cymc>8 cymr8 |"));
+	CHECK(text.contains("\\acciaccatura sn8 "+orange+"sn4-> <sn tomh>4 \\acciaccatura tomml8 tomml4 <tomml tomfl>4 |"));
+	CHECK(text.contains("r4 \\acciaccatura sn8 sn4 <hhc cymc>4 r4 |"));
+	CHECK(text.contains("tomh4 <sn tomh>4 tomh4 r4 |"));
+	CHECK_EQUAL(SongTechniques::compute(chart).get(SongTechniques::FLAMS), 2); // On the snare only
+
+	// Only the pedal of the hi-hat is written: the yellow cymbal is the hi-hat
+	MidiEvents pedal;
+	addMidiNote(pedal, 0, YELLOW);
+	addMidiNote(pedal, 480, YELLOW);
+	addMidiNote(pedal, 480, BLUE);
+	addMidiNote(pedal, 960, YELLOW_TOM); // Not five lanes
+	addMidiNote(pedal, 400, PEDAL_UP, 200);
+	const SongChart& pedalChart = readMidi(createMidi(pedal));
+	CHECK(SongPassage(pedalChart, pedalChart.getScoreTrack(SongChart::PRO, SongChart::EXPERT), 0, 0).getText("", "", 100).contains("hhc4 <hho cymr>4 r2 |"));
+
+	// The five lanes have no tom to write a flam
+	const SongChart::Track& five = chart.getScoreTrack(SongChart::FIVE_LANES, SongChart::EXPERT);
+	CHECK(std::none_of(five.chords.begin(), five.chords.end(), [](const SongChart::Chord& chord)
+	{
+		return std::any_of(chord.notes.begin(), chord.notes.end(), [](const SongChart::Note& note) {return note.bFlam || note.bSecondHand || note.cymbal!=SongChart::CYMBAL_OF_COLOR;});
+	}));
+}
+
 TEST(song, "track of the Elite Drums: the pedal under the hi-hat, the flams of YARG and the colors of the four lanes")
 {
 	const int EXPERT = 72; // Pedal of the hi-hat

@@ -51,8 +51,9 @@ namespace
 		return !bFiveLanes && pad>=SongChart::YELLOW_CYMBAL && pad<=SongChart::GREEN_CYMBAL ? pad-SongChart::YELLOW_CYMBAL+SongChart::YELLOW : pad;
 	}
 
-	const char* getDrum(int pad, bool bFiveLanes)
+	const char* getDrum(const SongChart::Note& note, bool bFiveLanes)
 	{
+		const int pad = note.pad;
 		if (bFiveLanes)
 		{
 			switch (pad)
@@ -64,6 +65,14 @@ namespace
 				case SongChart::FIVE_GREEN: return "tomfl";
 				default: return "bd";
 			}
+		}
+		switch (note.cymbal) // The one hit by the drummer on the screen, when the author wrote it: an open hi-hat is often on the blue cymbal
+		{
+			case SongChart::CYMBAL_HI_HAT: return note.bOpen ? "hho" : "hhc";
+			case SongChart::CYMBAL_RIDE: return "cymr";
+			case SongChart::CYMBAL_LEFT_CRASH: return "cymca";
+			case SongChart::CYMBAL_RIGHT_CRASH: return "cymc";
+			default: break;
 		}
 		switch (pad)
 		{
@@ -249,14 +258,21 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 						missedPads.push_back(other.second);
 					}
 				}
+				const auto isMissed = [&](const SongChart::Note& note)
+				{
+					return std::any_of(missedPads.begin(), missedPads.end(), [&](int pad) {return toPlain(pad, track.bFiveLanes)==toPlain(note.pad, track.bFiveLanes);});
+				};
 				for (const SongChart::Note& note : chord.notes)
 				{
-					const bool bMissed = track.bElite ? isEliteMissed(chord, note, missedPads) : std::any_of(missedPads.begin(), missedPads.end(), [&](int pad)
+					if (note.bSecondHand)
 					{
-						return toPlain(pad, track.bFiveLanes)==toPlain(note.pad, track.bFiveLanes);
-					});
+						hand.bAccent = hand.bAccent || note.bAccent;
+						continue; // A flam is two pads in the game, and one drum in the score
+					}
+					const bool bOtherMissed = !track.bElite && note.bFlam && std::any_of(chord.notes.begin(), chord.notes.end(), [&](const SongChart::Note& other) {return other.bSecondHand && isMissed(other);});
+					const bool bMissed = track.bElite ? isEliteMissed(chord, note, missedPads) : isMissed(note) || bOtherMissed;
 					const bool bFoot = track.isFoot(note);
-					const QString drum = track.bElite ? getEliteDrum(note) : getDrum(note.pad, track.bFiveLanes);
+					const QString drum = track.bElite ? getEliteDrum(note) : getDrum(note, track.bFiveLanes);
 					Hit& rHit = bFoot ? foot : hand;
 					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && !bFoot ? "\\ghost " : "")+drum;
 					rHit.bAccent = rHit.bAccent || note.bAccent;
@@ -309,7 +325,9 @@ SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
 		for (const PatternNote& note : bars[i])
 		{
 			Hit& rHit = (note.pad==SongChart::KICK ? feet : hands).insert({note.position, Hit{double(note.position), QStringList(), QStringList(), false}}).first->second;
-			rHit.drums << QString(note.bMissed ? MISSED_MARK : "")+getDrum(note.pad, false);
+			SongChart::Note drum;
+			drum.pad = note.pad;
+			rHit.drums << QString(note.bMissed ? MISSED_MARK : "")+getDrum(drum, false);
 		}
 		const auto toHits = [](const std::map<int, Hit>& items)
 		{

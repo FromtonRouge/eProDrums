@@ -87,6 +87,16 @@ public:
 		ELITE_PAD_COUNT
 	};
 
+	/// Cymbal of a real kit, for a note of the four lanes
+	enum Cymbal
+	{
+		CYMBAL_OF_COLOR,	///< Not known: the usual one of its color
+		CYMBAL_HI_HAT,
+		CYMBAL_RIDE,
+		CYMBAL_LEFT_CRASH,
+		CYMBAL_RIGHT_CRASH
+	};
+
 	struct Note
 	{
 		int		pad = KICK;
@@ -100,10 +110,12 @@ public:
 		bool	bKickLane = false;
 		bool	bKickLaneStart = false;
 		bool	bKickLaneEnd = false;
-		bool	bFlam = false;		///< Elite Drums only, as the next ones. On the bass drum: the two pedals together, in Expert+
-		bool	bFlatFlam = false;	///< The two hands exactly together on the same pad: one hit is enough
-		bool	bOpen = false;		///< Open hi-hat, or splash with the pedal
-		bool	bAnyHiHat = false;	///< Open or closed: the author lets the drummer choose
+		bool	bFlam = false;		///< Elite Drums, or track of a score. On the bass drum: the two pedals together, in Expert+
+		bool	bFlatFlam = false;	///< Elite Drums only: the two hands exactly together on the same pad, one hit is enough
+		bool	bOpen = false;		///< Open hi-hat, or splash with the pedal. Elite Drums, or track of a score
+		bool	bAnyHiHat = false;	///< Elite Drums only. Open or closed: the author lets the drummer choose
+		int		cymbal = CYMBAL_OF_COLOR;	///< Track of a score only, as the next one: the cymbal hit by the drummer, whatever its color
+		bool	bSecondHand = false;///< Other pad of a flam: the two pads are one drum for a drummer
 		int		forcedColor = -1;	///< Color chosen by the author for the four lanes: 0 for red to 3 for green, -1 if there is none
 
 		bool isLane() const {return bTremolo || bTrill;}
@@ -151,6 +163,8 @@ public:
 	/// What the authors write for the drummer on the screen, or for other games. It does not change the notes
 	struct Hints
 	{
+		static const int TOM_COUNT = 3;
+
 		/// In ticks
 		struct Part
 		{
@@ -160,6 +174,10 @@ public:
 
 		std::vector<quint32>	hiHatHits;		///< The hand is on the hi-hat, whatever the pad of the note
 		std::vector<Part>		hiHatOpen;
+		std::vector<quint32>	rideHits;
+		std::vector<quint32>	crashHits[2];	///< The left one, near the hi-hat, then the right one, near the ride
+		std::vector<quint32>	snareHits;		///< One for each hand: two at the same time are a flam
+		std::vector<quint32>	tomHits[TOM_COUNT];	///< From the first tom to the floor tom
 		std::vector<Part>		disco;			///< Marked by the author, in Expert: in the usual track or in the one of the Elite Drums
 		std::vector<Part>		solos;
 		bool					bDynamics = false;	///< The ghost notes and the accents are written
@@ -212,6 +230,14 @@ public:
 
 	/// To write a score: the track of the Elite Drums if the song has one, because it is the nearest one to what a drummer plays. Never for the five lanes
 	Track getScoreTrack(Mode mode, int difficulty, bool bKicks=true) const;
+
+	/**
+	 * The authors of a song for four lanes write an open hi-hat on the blue cymbal, a crash on any color, and a flam on two pads: the snare and the first tom, or two toms.
+	 * Marks these notes for a score: cymbal, bOpen, bFlam and bSecondHand. The pads are not changed.
+	 * Read in the moves of the drummer on the screen. Where they are not written, a flam on the snare is guessed, and nothing else.
+	 * @param rTrack Of the Pro Drums. Nothing is done with the other ones
+	 */
+	void markScore(Track& rTrack) const;
 
 	/**
 	 * To analyze a song which has only a track for the Elite Drums: the notes that YARG gives to a player of the Pro Drums.

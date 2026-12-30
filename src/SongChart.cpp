@@ -469,8 +469,16 @@ private:
 		const int GHOST = 1;
 		const int SOLO = 103;
 		const int HI_HAT_OPEN = 25; // Moves of the drummer on the screen
+		const int FIRST_SNARE_HAND = 26; // Left hand, right hand, then the same ones for a soft hit
+		const int LAST_SNARE_HAND = 29;
 		const int HI_HAT_LEFT_HAND = 30;
 		const int HI_HAT_RIGHT_HAND = 31;
+		const int RIDE_RIGHT_HAND = 42;
+		const int RIDE_LEFT_HAND = 43;
+		const int LEFT_CRASH[] = {34, 35, 36, 37, 40}; // Near the hi-hat: hard or soft hit, each hand, choke
+		const int RIGHT_CRASH[] = {38, 39, 41, 44, 45}; // Near the ride
+		const int FIRST_TOM_HAND = 46; // Two hands for each tom
+		const int LAST_TOM_HAND = 51;
 		if (pitch==_rChart._starPowerNote)
 		{
 			addPhrase(PHRASE_STAR_POWER, tick, end);
@@ -486,6 +494,26 @@ private:
 		else if (pitch==HI_HAT_LEFT_HAND || pitch==HI_HAT_RIGHT_HAND)
 		{
 			_rChart._hints.hiHatHits.push_back(tick);
+		}
+		else if (pitch==RIDE_RIGHT_HAND || pitch==RIDE_LEFT_HAND)
+		{
+			_rChart._hints.rideHits.push_back(tick);
+		}
+		else if (std::find(std::begin(LEFT_CRASH), std::end(LEFT_CRASH), pitch)!=std::end(LEFT_CRASH))
+		{
+			_rChart._hints.crashHits[0].push_back(tick);
+		}
+		else if (std::find(std::begin(RIGHT_CRASH), std::end(RIGHT_CRASH), pitch)!=std::end(RIGHT_CRASH))
+		{
+			_rChart._hints.crashHits[1].push_back(tick);
+		}
+		else if (pitch>=FIRST_SNARE_HAND && pitch<=LAST_SNARE_HAND)
+		{
+			_rChart._hints.snareHits.push_back(tick);
+		}
+		else if (pitch>=FIRST_TOM_HAND && pitch<=LAST_TOM_HAND)
+		{
+			_rChart._hints.tomHits[(pitch-FIRST_TOM_HAND)/2].push_back(tick);
 		}
 		else if (pitch>=110 && pitch<=112)
 		{
@@ -1057,6 +1085,14 @@ void SongChart::finish()
 	_hints.disco = _elite[DIFFICULTY_COUNT-1].disco;
 
 	std::sort(_hints.hiHatHits.begin(), _hints.hiHatHits.end());
+	std::sort(_hints.rideHits.begin(), _hints.rideHits.end());
+	std::sort(_hints.crashHits[0].begin(), _hints.crashHits[0].end());
+	std::sort(_hints.crashHits[1].begin(), _hints.crashHits[1].end());
+	std::sort(_hints.snareHits.begin(), _hints.snareHits.end());
+	for (std::vector<quint32>& rHits : _hints.tomHits)
+	{
+		std::sort(rHits.begin(), rHits.end());
+	}
 	const std::vector<Flip>& flips = _tracks[DIFFICULTY_COUNT-1].flips;
 	for (size_t i=0; i<flips.size(); ++i)
 	{
@@ -1506,7 +1542,148 @@ SongChart::Track SongChart::getScoreTrack(Mode mode, int difficulty, bool bKicks
 			return elite;
 		}
 	}
-	return getTrack(mode, difficulty, false, bKicks);
+	Track track = getTrack(mode, difficulty, false, bKicks);
+	if (mode==PRO)
+	{
+		markScore(track);
+	}
+	return track;
+}
+
+void SongChart::markScore(Track& rTrack) const
+{
+	if (rTrack.bElite || rTrack.bFiveLanes)
+	{
+		return;
+	}
+	const quint32 resolution = quint32(_resolution);
+	const quint32 margin = resolution/32; // The moves are not always exactly at the time of the notes
+	const auto count = [](const std::vector<quint32>& hits, quint32 start, quint32 end)
+	{
+		return int(std::lower_bound(hits.begin(), hits.end(), end)-std::lower_bound(hits.begin(), hits.end(), start));
+	};
+	const auto find = [](Chord& rChord, int pad)
+	{
+		const auto it = std::find_if(rChord.notes.begin(), rChord.notes.end(), [pad](const Note& note) {return note.pad==pad;});
+		return it!=rChord.notes.end() ? &*it : nullptr;
+	};
+
+	// For each color of cymbal, from yellow: the cymbals of a real kit, from the most usual one
+	const int COLOR_COUNT = 3;
+	const int CHOICE_COUNT = 4;
+	const int CHOICES[COLOR_COUNT][CHOICE_COUNT] =
+	{
+		{CYMBAL_HI_HAT, CYMBAL_LEFT_CRASH, CYMBAL_RIGHT_CRASH, CYMBAL_RIDE},
+		{CYMBAL_RIDE, CYMBAL_HI_HAT, CYMBAL_LEFT_CRASH, CYMBAL_RIGHT_CRASH},
+		{CYMBAL_RIGHT_CRASH, CYMBAL_LEFT_CRASH, CYMBAL_RIDE, CYMBAL_HI_HAT}
+	};
+
+	struct TomChord // To guess a flam where the hands of the drummer are not written
+	{
+		size_t	index;
+		bool	bSnare;
+		bool	bGuess;
+	};
+	std::vector<TomChord> tomChords;
+	for (size_t i=0; i<rTrack.chords.size(); ++i)
+	{
+		Chord& rChord = rTrack.chords[i];
+		const quint32 tick = rChord.tick;
+		const quint32 start = tick>margin ? tick-margin : 0;
+
+		// The cymbals hit by the drummer: the notes take the ones which are the nearest to their colors, the best choices first
+		bool hit[CYMBAL_RIGHT_CRASH+1] = {};
+		hit[CYMBAL_HI_HAT] = count(_hints.hiHatHits, start, tick+margin+1)>0;
+		hit[CYMBAL_RIDE] = count(_hints.rideHits, start, tick+margin+1)>0;
+		hit[CYMBAL_LEFT_CRASH] = count(_hints.crashHits[0], start, tick+margin+1)>0;
+		hit[CYMBAL_RIGHT_CRASH] = count(_hints.crashHits[1], start, tick+margin+1)>0;
+		Note* const cymbals[] = {find(rChord, YELLOW_CYMBAL), find(rChord, BLUE_CYMBAL), find(rChord, GREEN_CYMBAL)};
+		for (int choice=0; choice<CHOICE_COUNT; ++choice)
+		{
+			for (int color=0; color<COLOR_COUNT; ++color)
+			{
+				const int cymbal = CHOICES[color][choice];
+				if (cymbals[color] && cymbals[color]->cymbal==CYMBAL_OF_COLOR && hit[cymbal])
+				{
+					cymbals[color]->cymbal = cymbal;
+					hit[cymbal] = false;
+				}
+			}
+		}
+		if (cymbals[0] && cymbals[0]->cymbal==CYMBAL_OF_COLOR && _hints.hiHatHits.empty())
+		{
+			cymbals[0]->cymbal = CYMBAL_HI_HAT; // Only the pedal is written: the yellow cymbal is the hi-hat
+		}
+		for (Note* pCymbal : cymbals)
+		{
+			if (pCymbal && pCymbal->cymbal==CYMBAL_HI_HAT)
+			{
+				pCymbal->bOpen = std::any_of(_hints.hiHatOpen.begin(), _hints.hiHatOpen.end(), [tick, margin](const Hints::Part& part) {return tick+margin>=part.start && tick+margin<part.end;});
+			}
+		}
+
+		// A flam: the second hand comes a little after the first one, before the next note
+		Note* const pSnare = find(rChord, RED);
+		Note* const toms[] = {find(rChord, YELLOW), find(rChord, BLUE), find(rChord, GREEN)};
+		const int tomCount = int(std::count_if(std::begin(toms), std::end(toms), [](const Note* pTom) {return pTom!=nullptr;}));
+		const int handCount = int(std::count_if(rChord.notes.begin(), rChord.notes.end(), [](const Note& note) {return note.pad!=KICK;}));
+		const quint32 next = i+1<rTrack.chords.size() ? rTrack.chords[i+1].tick : tick+resolution;
+		const quint32 after = std::min(resolution/8, next-tick);
+		const quint32 end = tick+(after>2*margin ? after-margin : margin+1);
+		const int snareHits = count(_hints.snareHits, start, end);
+		int tomHits[Hints::TOM_COUNT];
+		int allTomHits = 0;
+		for (int tom=0; tom<Hints::TOM_COUNT; ++tom)
+		{
+			tomHits[tom] = count(_hints.tomHits[tom], start, end);
+			allTomHits += tomHits[tom];
+		}
+		const bool bWritten = snareHits+allTomHits>=2; // The two hands
+		const bool bSnareFlam = handCount==2 && pSnare && toms[0];
+		if (bSnareFlam && bWritten && allTomHits==0)
+		{
+			pSnare->bFlam = true;
+			toms[0]->bSecondHand = true;
+		}
+		else if (handCount==2 && tomCount==2 && toms[1] && bWritten && snareHits==0)
+		{
+			// The two hands on the same tom: the author needs a second pad, the next one
+			for (int tom=0; tom<Hints::TOM_COUNT; ++tom)
+			{
+				if (tomHits[tom]>=2 && allTomHits==tomHits[tom])
+				{
+					Note* const pFirst = toms[0] ? toms[0] : toms[1];
+					Note* const pLast = toms[2] ? toms[2] : toms[1];
+					Note* const pFlam = toms[tom] ? toms[tom] : tom==0 ? pFirst : pLast;
+					pFlam->bFlam = true;
+					(pFlam==pFirst ? pLast : pFirst)->bSecondHand = true;
+				}
+			}
+		}
+		if (tomCount>0)
+		{
+			tomChords.push_back({i, pSnare!=nullptr, bSnareFlam && !bWritten});
+		}
+	}
+
+	// Guessed: the snare and the first tom together. But not when the other hand plays the rhythm on the toms, before and after the snare
+	const auto isRhythm = [&](const TomChord& chord, const TomChord& other)
+	{
+		const quint32 a = rTrack.chords[chord.index].tick;
+		const quint32 b = rTrack.chords[other.index].tick;
+		const quint32 distance = a>b ? a-b : b-a;
+		return !chord.bSnare && distance>resolution*3/10 && distance<=resolution*11/10; // Slower than the sixteenth notes: a flam can also be in a fast fill on the toms
+	};
+	for (size_t i=0; i<tomChords.size(); ++i)
+	{
+		const bool bRhythm = i>0 && i+1<tomChords.size() && isRhythm(tomChords[i-1], tomChords[i]) && isRhythm(tomChords[i+1], tomChords[i]);
+		if (tomChords[i].bGuess && !bRhythm)
+		{
+			Chord& rChord = rTrack.chords[tomChords[i].index];
+			find(rChord, RED)->bFlam = true;
+			find(rChord, YELLOW)->bSecondHand = true;
+		}
+	}
 }
 
 SongChart::Track SongChart::toPro(const Track& elite)
