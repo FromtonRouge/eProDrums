@@ -83,6 +83,9 @@ public:
 	/// The song is read again, with the notes of this difficulty: the ones of the Elite Drums if the song has them. @return false if it is not possible
 	static bool readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError=nullptr);
 
+	/// Id of the song in the library, see SongHistory::getSongId()
+	static QString getSongId(const SongReport& report);
+
 	/// "Bars 20 to 23 (Chorus 1)", the name of the part is only known for the hardest bars of the report
 	static QString getBarsText(const SongReport& report, int firstBar, int lastBar);
 
@@ -103,8 +106,19 @@ public:
 	/// Quarter notes per minute in the song, on average
 	double getTempo() const {return _tempo;}
 
-	/// @param tempo Written in the score. @return Content of a file .ly
-	QString getText(const QString& title, const QString& instructions, int tempo, Part part=PART_ALL) const;
+	/**
+	 * @param tempo Written in the score
+	 * @param songId To play the music of the song with the exercise, see Score::Song. Empty without it
+	 * @param songTempo Tempo of the exercise at which the bars last as long as in the song
+	 * @return Content of a file .ly
+	 */
+	QString getText(const QString& title, const QString& instructions, int tempo, Part part=PART_ALL, const QString& songId=QString(), double songTempo=0) const;
+
+	/// In s in the song: beginning of each bar and end of the last one. Empty without a song
+	const std::vector<double>& getTimes() const {return _times;}
+
+	/// Comments of a score for the music of its song, empty if something is missing
+	static QString writeSong(const QString& songId, double songTempo, const std::vector<double>& times, size_t barCount);
 
 	/// Written notes of a bar, the feet are the second voice. A very long bar of the song is written as several ones
 	struct WrittenBar
@@ -151,6 +165,7 @@ private:
 	static QString write(const Bar& bar, const Hits& hits, char rest);
 
 	std::vector<Bar>	_bars;
+	std::vector<double>	_times;
 	double				_tempo;
 	bool				_bExact;
 };

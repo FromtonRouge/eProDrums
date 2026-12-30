@@ -21,6 +21,7 @@
 
 #include "SongInfo.h"
 #include "ConFile.h"
+#include "SngFile.h"
 #include "SongChart.h"
 
 #include <QtCore/QBuffer>
@@ -75,6 +76,14 @@ namespace
 	QImage limitSize(const QImage& image)
 	{
 		return image.width()>SongInfo::MAX_COVER || image.height()>SongInfo::MAX_COVER ? image.scaled(SongInfo::MAX_COVER, SongInfo::MAX_COVER, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
+	}
+
+	QImage readCover(QByteArray data)
+	{
+		QBuffer buffer(&data);
+		QImageReader reader(&buffer);
+		reader.setDecideFormatFromContent(true);
+		return limitSize(reader.read());
 	}
 
 	/// Lines "key = value"
@@ -256,6 +265,28 @@ QString SongInfo::getStyleKey(const QString& style)
 SongInfo SongInfo::read(const QString& songPath, bool bCover)
 {
 	SongInfo info;
+	if (SngFile::isSong(songPath))
+	{
+		SngFile song(songPath);
+		if (!song.open())
+		{
+			return info;
+		}
+		readLines(song.getIni(), info);
+		if ((info.year.isEmpty() || info.charter.isEmpty() || info.title.isEmpty()) && song.findNotes().endsWith(".chart"))
+		{
+			const QString text = SongChart::decode(song.read(song.findNotes(), MAX_IMAGE_SIZE));
+			readLines(text.left(text.indexOf('}')), info); // Only [Song]
+		}
+		for (const char* szImage : {"album.png", "album.jpg", "album.jpeg", "album.bmp"})
+		{
+			if (bCover && info.cover.isNull() && song.contains(szImage))
+			{
+				info.cover = readCover(song.read(szImage, MAX_IMAGE_SIZE));
+			}
+		}
+		return info;
+	}
 	QString name;
 	const QString package = ConFile::split(songPath, name);
 	if (!package.isEmpty())
@@ -286,11 +317,7 @@ SongInfo SongInfo::read(const QString& songPath, bool bCover)
 	}
 	for (const QString& image : dir.entryList({"album.png", "album.jpg", "album.jpeg", "album.bmp"}, QDir::Files))
 	{
-		QByteArray data = readFile(dir.filePath(image), MAX_IMAGE_SIZE);
-		QBuffer buffer(&data);
-		QImageReader reader(&buffer);
-		reader.setDecideFormatFromContent(true);
-		info.cover = limitSize(reader.read());
+		info.cover = readCover(readFile(dir.filePath(image), MAX_IMAGE_SIZE));
 		if (!info.cover.isNull())
 		{
 			break;

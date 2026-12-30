@@ -47,6 +47,7 @@
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QTabBar>
@@ -198,6 +199,43 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pResult->addWidget(_pButtonSave);
 	pResult->addStretch(1);
 	pLayout->addLayout(pResult);
+
+	// The music of the song, and its drums
+	_pMusic = new QWidget(this);
+	_pMusic->setObjectName("widgetMusic");
+	QGridLayout* pMusic = new QGridLayout(_pMusic);
+	pMusic->setContentsMargins(0, 0, 0, 0);
+	_pCheckBoxMusic = new QCheckBox(tr("Music of the song"), _pMusic);
+	_pCheckBoxMusic->setObjectName("checkBoxMusic");
+	_pCheckBoxMusic->setIcon(Icons::get(Icons::SONG));
+	_pSliderMusic = new QSlider(Qt::Horizontal, _pMusic);
+	_pSliderMusic->setObjectName("sliderMusicVolume");
+	_pSliderMusic->setRange(0, 100);
+	_pSliderMusic->setToolTip(tr("Volume of the music"));
+	_pLabelSongDrums = new QLabel(tr("Drums of the song"), _pMusic);
+	_pLabelSongDrums->setObjectName("labelSongDrums");
+	_pSliderSongDrums = new QSlider(Qt::Horizontal, _pMusic);
+	_pSliderSongDrums->setObjectName("sliderSongDrumsVolume");
+	_pSliderSongDrums->setRange(0, 100);
+	const QString drumsTip = tr("Volume of the drums of the song.\nAt the left: the music without its drums. Higher: you hear what the drummer plays.");
+	_pLabelSongDrums->setToolTip(drumsTip);
+	_pSliderSongDrums->setToolTip(drumsTip);
+	pMusic->addWidget(_pCheckBoxMusic, 0, 0);
+	pMusic->addWidget(_pSliderMusic, 0, 1);
+	pMusic->addWidget(_pLabelSongDrums, 1, 0);
+	pMusic->addWidget(_pSliderSongDrums, 1, 1);
+	pMusic->setColumnStretch(1, 1);
+	_bMusicFound = false;
+	_bSongDrums = false;
+	connect(_pCheckBoxMusic, &QCheckBox::toggled, this, [this](bool state)
+	{
+		updateMusic();
+		emit signalMusic(state);
+	});
+	connect(_pSliderMusic, &QSlider::valueChanged, this, &ExercisesWidget::signalMusicVolume);
+	connect(_pSliderSongDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalSongDrumsVolume);
+	_pMusic->hide();
+	pLayout->addWidget(_pMusic);
 
 	_pCheckBoxColors = new QCheckBox(tr("Colors while playing"), this);
 	_pCheckBoxColors->setObjectName("checkBoxColors");
@@ -939,6 +977,37 @@ bool ExercisesWidget::isPreciseTime() const
 	return _pCheckBoxPrecise->isChecked();
 }
 
+void ExercisesWidget::setMusic(bool state) {_pCheckBoxMusic->setChecked(state);}
+bool ExercisesWidget::isMusic() const {return _pCheckBoxMusic->isChecked();}
+void ExercisesWidget::setMusicVolume(int percent) {_pSliderMusic->setValue(percent);}
+int ExercisesWidget::getMusicVolume() const {return _pSliderMusic->value();}
+void ExercisesWidget::setSongDrumsVolume(int percent) {_pSliderSongDrums->setValue(percent);}
+int ExercisesWidget::getSongDrumsVolume() const {return _pSliderSongDrums->value();}
+
+void ExercisesWidget::setMusicState(bool bSong, bool bFound, bool bDrums)
+{
+	_bMusicFound = bFound;
+	_bSongDrums = bFound && bDrums;
+	_pCheckBoxMusic->setText(bFound && !bDrums ? tr("Music of the song, with its drums") : tr("Music of the song"));
+	_pCheckBoxMusic->setToolTip(!bFound ? tr("The sound files of this song are not found on this computer")
+			: tr("The song is heard with the exercise, at its tempo: slower or faster, it keeps its pitch.\nThe clicks of the metronome follow the song.")
+				+(bDrums ? QString() : "\n"+tr("This song has no separate file for its drums: they can't be removed.")));
+	_pMusic->setVisible(bSong);
+	updateMusic();
+}
+
+/// The volumes can be changed while playing
+void ExercisesWidget::updateMusic()
+{
+	const bool bPlaying = _pPlayer->isPlaying() || _bChaining;
+	const bool bMusic = _bMusicFound && _pCheckBoxMusic->isChecked();
+	_pCheckBoxMusic->setEnabled(_bMusicFound && !bPlaying);
+	_pSliderMusic->setEnabled(bMusic);
+	_pLabelSongDrums->setVisible(_bSongDrums);
+	_pSliderSongDrums->setVisible(_bSongDrums);
+	_pSliderSongDrums->setEnabled(bMusic);
+}
+
 void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped)
 {
 	const QString text = bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
@@ -1132,6 +1201,7 @@ void ExercisesWidget::onStateChanged()
 	_pSpinBoxRepeat->setEnabled(!bPlaying);
 	_pButtonSave->setEnabled(_pPlayer->getState()==ExercisePlayer::FINISHED);
 	_pButtonLearnForce->setEnabled(_pCheckBoxForce->isChecked() && !bPlaying);
+	updateMusic();
 	_pButtonFind->setEnabled(_pPlayer->getState()==ExercisePlayer::FINISHED && _pPlayer->getReport().pads.count(Pad::HIHAT)>0);
 }
 

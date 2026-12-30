@@ -130,6 +130,9 @@ public:
 
 	void render(float* pSamples, int count, int rate, const ClickHandler& clickHandler);
 
+	/// Samples from the first click to the next sample of render(), negative before this click. Not with the midi clock
+	long long getPosition(int rate) const {return _sampleCount-(long long)(START_WAIT*rate+0.5);}
+
 	/**
 	 * Same thing with the tempo of a midi clock.
 	 * @param time When the first sample will be heard
@@ -163,6 +166,9 @@ private:
 	std::vector<Sound>	_playing;	///< The ones not finished
 	int					_startCount;	///< See MidiClock
 	double				_nextPosition;	///< Same unit as MidiClock
+	long long			_sampleCount;	///< Since the beginning, not with the midi clock
+
+	static constexpr double START_WAIT = 0.1; ///< In s: the first click must not be cut by the start of the device
 };
 
 /**
@@ -205,6 +211,16 @@ public:
 
 	const MetronomeSounds& getSounds() const {return _sounds;}
 	void setSounds(const MetronomeSounds& sounds);
+
+	/**
+	 * Adds a sound to the clicks, on the same samples: the music of a song... Called from the thread of the sound.
+	 * @param pSamples Left and right samples, interleaved
+	 * @param position Samples from the first click of the run to the first of these samples, negative before this click
+	 */
+	typedef std::function<void(float* pSamples, int count, long long position)> Companion;
+
+	/// Used by the runs started after it, never with the midi clock. An empty one removes it at once
+	void setCompanion(const Companion& companion);
 
 	/**
 	 * With the midi clock, another device gives the tempo, starts and stops the metronome.
@@ -250,4 +266,7 @@ private:
 	MidiClock						_clock;
 	int								_run;		///< The outputs and signals of the previous runs are ignored
 	MetronomeRenderer				_renderer;
+	Companion						_companion;	///< Protected by _mutex
+	long long						_companionPosition;	///< Of the last samples of the clicks
+	bool							_bCompanionPosition;	///< false when these samples have no position: midi clock, old run
 };

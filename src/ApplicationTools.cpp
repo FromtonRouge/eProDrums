@@ -866,6 +866,12 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 			"true: as in its Precision profile, from %2 ms when the notes are far from each other to %3 ms when they are near. The last result is computed again with the same hits")
 			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2), true,
 		[this]() {return _pExercises->getWidget()->isPreciseTime();}, [this](bool value) {_pExercises->getWidget()->setPreciseTime(value);});
+	addSwitch("exercises.music", "With an exercise which comes from a song (a passage to practice, or its full score), the sound files of the song are played with it, at the tempo of the exercise and at the same pitch. "
+			"get_state tells if the exercise which is shown has this music", true, [this]() {return _pExercises->getWidget()->isMusic();}, [this](bool value) {_pExercises->getWidget()->setMusic(value);});
+	addNumber("exercises.music_volume", "Volume of the music of the song, in percent, without its drums if they have their own files", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getMusicVolume();}, [this](int value) {_pExercises->getWidget()->setMusicVolume(value);});
+	addNumber("exercises.song_drums_volume", "Volume of the drums of the song, in percent. 0: the user plays without them. More: they hear what the drummer plays", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getSongDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setSongDrumsVolume(value);});
 	addSwitch("exercises.colors_while_playing", "Color of each note just after the hit", true, [this]() {return _pExercises->getWidget()->isLiveColors();}, [this](bool value) {_pExercises->getWidget()->setLiveColors(value);});
 	return list;
 }
@@ -2378,7 +2384,7 @@ void ApplicationTools::addSessionTools()
 		});
 
 	add("practice_song", "Makes exercises with some bars of a song played in YARG, as the buttons Practice of the tab Song: the hands only, all the notes slowly, then these bars with the ones around them at the tempo of the song. "
-		"They are added to My Scores (my_scores in list_exercises) in the folder My Songs, the exercise pack does not change, and the first one is shown. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
+		"They are added to My Scores (my_scores in list_exercises) in the folder My Songs, the exercise pack does not change, and the first one is shown. The music of the song is played with them when its sound files are on this computer: see song_music in get_state, and the settings exercises.music, exercises.music_volume and exercises.song_drums_volume. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
 		"With full_score, there is only one exercise: the score of the whole song, with the names of its parts, its tempo, the repeats, the endings and the D.S. al Coda. LilyPond needs about 20 seconds to draw it. "
 		"Then play_exercise when the user is ready, and open_exercise for the next one.",
 		Exercises::createSchema(QJsonObject

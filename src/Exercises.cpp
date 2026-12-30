@@ -84,6 +84,13 @@ namespace
 	const char* const KEY_GHOSTS("ExerciseGhostLimit");
 	const char* const KEY_ACCENTS("ExerciseAccentPercent");
 	const char* const KEY_PRECISE("ExercisePreciseTime");
+	const char* const KEY_MUSIC("ExerciseMusic");
+	const char* const KEY_MUSIC_VOLUME("ExerciseMusicVolume");
+	const char* const KEY_SONG_DRUMS_VOLUME("ExerciseSongDrumsVolume");
+	const int MUSIC_VOLUME = 70; // In percent, the first time
+
+	/// The middle of a slider is far less loud than its end
+	double toGain(int percent) {return std::pow(std::clamp(percent, 0, 100)/100., 2);}
 	const char* const KEY_LADDER("ExerciseTempoLadder");
 	const char* const KEY_STATS_GEOMETRY("ExerciseStatisticsGeometry");
 	const int LADDER_STEP(5);			// bpm, slower after two attempts at the same tempo which are not right
@@ -132,11 +139,11 @@ namespace
 		return text.isEmpty() || RESERVED.match(text).hasMatch() ? "_"+text : text;
 	}
 
-	/// @return The notes of a score: without its title, its instructions and the marks of the missed notes
+	/// @return The notes of a score: without its title, its instructions, the marks of the missed notes and the place of its bars in the song
 	QString getMusic(const QString& source)
 	{
 		static const QRegularExpression TEXTS("^%+\\s*(?:title|instructions):.*$", QRegularExpression::MultilineOption);
-		return SongPassage::removeMarks(source).remove(TEXTS);
+		return SongPassage::removeMarks(Score::Song::remove(source)).remove(TEXTS);
 	}
 
 	/// @return true if it is in these folders of "My Scores", from the first level
@@ -651,6 +658,31 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		_bRecordBetter = true;
 	});
 	updateKit();
+
+	// Music of the song with the exercises which come from a song
+	_pWidget->setMusic(_environment.pSettings->value(KEY_MUSIC, true).toBool());
+	_pWidget->setMusicVolume(_environment.pSettings->value(KEY_MUSIC_VOLUME, MUSIC_VOLUME).toInt());
+	_pWidget->setSongDrumsVolume(_environment.pSettings->value(KEY_SONG_DRUMS_VOLUME, 0).toInt());
+	_player.setMusic(_pWidget->isMusic());
+	_player.setMusicVolume(toGain(_pWidget->getMusicVolume()));
+	_player.setSongDrumsVolume(toGain(_pWidget->getSongDrumsVolume()));
+	_player.setMusicFunction([this](const QString& songId) {return findMusic(songId);});
+	connect(_pWidget, &ExercisesWidget::signalMusic, this, [this](bool state)
+	{
+		_environment.pSettings->setValue(KEY_MUSIC, state);
+		_player.setMusic(state);
+	});
+	connect(_pWidget, &ExercisesWidget::signalMusicVolume, this, [this](int percent)
+	{
+		_environment.pSettings->setValue(KEY_MUSIC_VOLUME, percent);
+		_player.setMusicVolume(toGain(percent));
+	});
+	connect(_pWidget, &ExercisesWidget::signalSongDrumsVolume, this, [this](int percent)
+	{
+		_environment.pSettings->setValue(KEY_SONG_DRUMS_VOLUME, percent);
+		_player.setSongDrumsVolume(toGain(percent));
+	});
+	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateMusic);
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
 	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
@@ -703,6 +735,24 @@ void Exercises::learnForce()
 	{
 		setDrumCommands(true);
 	}
+}
+
+/// The files which are not found are searched again the next time: the library of the songs is perhaps not read yet
+SongAudio::Files Exercises::findMusic(const QString& songId) const
+{
+	if (songId!=_musicId || _musicFiles.isEmpty())
+	{
+		_musicId = songId;
+		_musicFiles = _environment.findSongPath ? SongAudio::find(_environment.findSongPath(songId)) : SongAudio::Files();
+	}
+	return _musicFiles;
+}
+
+void Exercises::updateMusic()
+{
+	const Score::Song& song = _player.getScore().getSong();
+	const SongAudio::Files files = song.isEmpty() ? SongAudio::Files() : findMusic(song.id);
+	_pWidget->setMusicState(!song.isEmpty(), !files.isEmpty(), !files.drumPaths.isEmpty());
 }
 
 void Exercises::updateKit()
@@ -1113,6 +1163,10 @@ void Exercises::display(const ExerciseList::Node& node)
 	}
 	const Slot::Ptr pSlot = _environment.getSlot();
 	_player.setTake(node.take, pSlot ? node.take.play(_environment.getKit(), *pSlot, _environment.getBuffer()) : std::vector<ScoreMatcher::Hit>());
+	if (node.score.source!=node.take.score.source && Score::Song::remove(node.score.source)==Score::Song::remove(node.take.score.source))
+	{
+		_player.setSource(node.score.source); // The song was found after this result, see addWritten()
+	}
 }
 
 /// The score is still displayed, until the user chooses another one
@@ -1497,6 +1551,20 @@ QString Exercises::addWritten(const QStringList& folders, const std::vector<Song
 			{
 				(*it)->score = pNode->score; // Not the same missed notes as the last time
 				setModified(**it);
+			}
+			else if (!(*it)->take.isEmpty())
+			{
+				// Already played: its notes and its result stay. It only learns where its bars are in the song, for the music
+				const QString source = Score::Song::copy(exercise.text, (*it)->score.source);
+				if (source!=(*it)->score.source)
+				{
+					(*it)->score.source = source;
+					setModified(**it);
+					if ((*it)->id==_current)
+					{
+						_player.setSource(source);
+					}
+				}
 			}
 			continue;
 		}
@@ -4278,6 +4346,14 @@ QJsonObject Exercises::getState() const
 	if (_player.getState()!=ExercisePlayer::EMPTY)
 	{
 		object["exercise"] = _player.getScore().title;
+		const Score::Song& song = _player.getScore().getSong();
+		if (!song.isEmpty())
+		{
+			// The exercise comes from a song: its music can be played with it, see the settings exercises.music
+			const SongAudio::Files files = findMusic(song.id);
+			object["song_music"] = QJsonObject{{"sound_files_found", !files.isEmpty()}, {"drums_in_their_own_files", !files.drumPaths.isEmpty()}, {"tempo_of_the_song", song.tempo},
+					{"playing", _player.isMusicPlaying()}};
+		}
 		object["tempo"] = _pWidget->getTempo();
 		object["times"] = _pWidget->getRepeatCount();
 		QJsonObject ladder{{"enabled", _bLadder}};

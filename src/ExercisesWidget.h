@@ -40,6 +40,7 @@ class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QProgressBar;
+class QSlider;
 class QPushButton;
 class QSpinBox;
 class QStackedWidget;
@@ -105,6 +106,9 @@ signals:
 	void signalForceCheck();	///< Changed by the user, see getForceCheck()
 	void signalLearnForce();
 	void signalPreciseTime(bool);
+	void signalMusic(bool);
+	void signalMusicVolume(int percent);
+	void signalSongDrumsVolume(int percent);
 	void signalDrumCommands(bool);
 	void signalCommandPads();
 
@@ -189,6 +193,24 @@ public:
 	void setPreciseTime(bool state);
 	bool isPreciseTime() const;
 
+	/// The music of the song is played with an exercise which comes from a song
+	void setMusic(bool state);
+	bool isMusic() const;
+
+	/// In percent. The drums of the song have their own volume
+	void setMusicVolume(int percent);
+	int getMusicVolume() const;
+	void setSongDrumsVolume(int percent);
+	int getSongDrumsVolume() const;
+
+	/**
+	 * What can be heard with the exercise which is shown. Nothing is shown about the music if it does not come from a song.
+	 * @param bSong The exercise comes from a song
+	 * @param bFound The sound files of the song are found
+	 * @param bDrums The drums have their own files
+	 */
+	void setMusicState(bool bSong, bool bFound, bool bDrums);
+
 	/// What the drum kit can't do is not checked: the user is told
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
@@ -252,6 +274,7 @@ private:
 
 private:
 	void updateForce();
+	void updateMusic();
 
 private:
 	ExercisePlayer*	_pPlayer;
@@ -305,6 +328,13 @@ private:
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
 	QCheckBox*		_pCheckBoxPrecise;
+	QWidget*		_pMusic;			///< Only with an exercise which comes from a song
+	QCheckBox*		_pCheckBoxMusic;
+	QSlider*		_pSliderMusic;
+	QLabel*			_pLabelSongDrums;
+	QSlider*		_pSliderSongDrums;
+	bool			_bMusicFound;
+	bool			_bSongDrums;
 	QLabel*			_pLabelHiHatLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;

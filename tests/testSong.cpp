@@ -21,6 +21,8 @@
 
 #include "ConFile.h"
 #include "Score.h"
+#include "SngFile.h"
+#include "SngWriter.h"
 #include "SongComparison.h"
 #include "SongHardSpots.h"
 #include "SongPlay.h"
@@ -954,6 +956,13 @@ TEST(song, "some bars of a song become exercises")
 		CHECK(!SongPassage::removeMarks(exercise.text).contains("color"));
 	}
 
+	// Each exercise knows its bars in the song, for its music: 2 s for each bar here. Slower exercises too
+	const QString link = QString("%% song: %1\n%% song-tempo: 120\n").arg(SongPassage::getSongId(report));
+	CHECK(!SongPassage::getSongId(report).isEmpty());
+	CHECK(exercises[0].text.contains(link+"%% song-times: 4.0000 6.0000 8.0000\n"));
+	CHECK(exercises[1].text.contains(link+"%% song-times: 4.0000 6.0000 8.0000\n"));
+	CHECK(exercises[2].text.contains(link+"%% song-times: 0.0000 2.0000 4.0000 6.0000 8.0000 10.0000\n"));
+
 	// The end of the song has nothing after it
 	CHECK_EQUAL(int(SongPassage::createExercises(report, 8, 8).size()), 3);
 	for (const std::pair<int, int>& bars : {std::make_pair(0, 1), std::make_pair(5, 4), std::make_pair(8, 9), std::make_pair(1, 100)})
@@ -1028,6 +1037,8 @@ TEST(song, "rhythms of the exercises")
 		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
 		const SongScore score(chart, track, SongPassage::getBarCount(chart, track));
 		const QString text = score.getText("", "");
+		CHECK(!text.contains("song-times")); // Only when the song is known
+		CHECK_EQUAL(int(score.getText("", "", "abc").section("song-times:", 1).section('\n', 0, 0).split(' ', Qt::SkipEmptyParts).size()), score.getBarCount()+1);
 		CHECK_EQUAL(int(SongPassage(chart, track, 0, SongPassage::getBarCount(chart, track)-1).getText("", "", 100).count("sn")), int(ticks.size())); // Without repeats
 		return (score.isExact() ? "" : "irregular: ")+text.section("\\compressEmptyMeasures", 1).section("\\bar", 0, 0).remove("\\tempo 4 = 120 ").simplified().toStdString();
 	};
@@ -1141,6 +1152,136 @@ TEST(song, "the score of a whole song has repeats, endings and a coda")
 	{
 		CHECK(rests.find(szName)!=std::string::npos);
 	}
+}
+
+TEST(song, "songs in one file")
+{
+	const auto load = [](const QString& path)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	};
+	const QTemporaryDir dir;
+	const QByteArray notes = load(SONGS+"/four lanes/notes.mid");
+	QImage image(300, 300, QImage::Format_RGB32);
+	image.fill(QColor(30, 30, 200));
+	CHECK(image.save(dir.filePath("album.png"), "PNG"));
+	const QByteArray sound(70000, 's');
+	const std::vector<std::pair<QString, QString>> texts = {{"name", "Invented in one file"}, {"artist", "Nobody"}, {"charter", "me"}, {"year", "2001"}, {"pro_drums", "True"}, {"five_lane_drums", "False"}};
+	const QString path = dir.filePath("Nobody - Invented (me).sng");
+	CHECK(SngWriter::save(path, texts, {{"song.opus", sound}, {"Notes.mid", notes}, {"album.png", load(dir.filePath("album.png"))}, {"empty.txt", QByteArray()}}));
+
+	// The files are found in any case, and read from any place
+	CHECK(SngFile::isSong(path));
+	CHECK(!SngFile::isSong(dir.path()) && !SngFile::isSong(dir.filePath("missing.sng")) && !SngFile::isSong(SONGS+"/four lanes/notes.mid"));
+	SngFile file(path);
+	CHECK(file.open());
+	CHECK_EQUAL(file.getNames().join(' ').toStdString(), std::string("album.png empty.txt notes.mid song.opus"));
+	CHECK(file.contains("NOTES.MID") && !file.contains("notes.chart"));
+	CHECK_EQUAL(file.findNotes().toStdString(), std::string("notes.mid"));
+	CHECK(file.read("notes.mid")==notes);
+	CHECK(file.read("song.opus")==sound);
+	CHECK(file.read("song.opus", 1000).isEmpty() && file.read("missing.mid").isEmpty() && file.read("empty.txt").isEmpty());
+	CHECK(file.getIni().startsWith("[song]\nname = Invented in one file\nartist = Nobody\n"));
+	CHECK(!file.openFile("missing.mid"));
+	std::unique_ptr<QIODevice> pPart = file.openFile("notes.mid");
+	CHECK(pPart && pPart->size()==notes.size() && !pPart->isSequential());
+	CHECK(pPart->peek(4)=="MThd" && pPart->pos()==0);
+	CHECK(pPart->readAll()==notes && pPart->read(10).isEmpty());
+	CHECK(pPart->seek(notes.size()-300) && pPart->read(1000)==notes.right(300)); // Its end is not the one of the song
+	CHECK(pPart->seek(257) && pPart->read(700)==notes.mid(257, 700) && pPart->pos()==957);
+	QString name;
+	CHECK(SngFile::split(path, name)==path && name.isEmpty());
+	CHECK(SngFile::split(path+"/song.opus", name)==path && name=="song.opus");
+	CHECK(SngFile::split(dir.filePath("song.opus"), name).isEmpty());
+	pPart = SngFile::openDevice(path+"/song.opus");
+	CHECK(pPart && pPart->readAll()==sound);
+	CHECK(!SngFile::openDevice(path+"/guitar.opus") && !SngFile::openDevice(dir.filePath("missing.wav")));
+	pPart = SngFile::openDevice(dir.filePath("album.png"));
+	CHECK(pPart && pPart->readAll()==load(dir.filePath("album.png")));
+
+	// The same song as its folder: notes, checksum of YARG, texts and cover
+	SongChart chart;
+	SongChart folder;
+	QString error;
+	CHECK(SongChart::read(path, chart, &error));
+	CHECK(SongChart::read(SONGS+"/four lanes", folder));
+	CHECK(error.isEmpty());
+	const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+	CHECK(!track.chords.empty());
+	CHECK_EQUAL(int(track.chords.size()), int(folder.getTrack(SongChart::PRO, SongChart::EXPERT).chords.size()));
+	const QByteArray checksum = SongChart::computeChecksum(SONGS+"/four lanes");
+	CHECK(!checksum.isEmpty() && SongChart::computeChecksum(path)==checksum);
+	CHECK(SongChart::findSong(path, checksum)==path);
+	CHECK(SongChart::findSong(path, QByteArray(20, 'x')).isEmpty() && SongChart::findSong(path, QByteArray()).isEmpty());
+	CHECK(SongReport::findSong({dir.path()}, checksum, "Invented")==path);
+	CHECK(SongReport::findSong({dir.path()}, checksum, "Another name")==path);
+	QString fileName;
+	bool bPackage = true;
+	CHECK(SongChart::readNotes(path, fileName, bPackage)==notes);
+	CHECK(fileName=="notes.mid" && !bPackage);
+	CHECK(SongChart::readIni(path).contains("charter = me"));
+	CHECK(SongChart::readIni(SONGS+"/four lanes").contains("charter = me") && SongChart::readIni(dir.path()).isEmpty());
+	const SongInfo info = SongInfo::read(path);
+	CHECK_EQUAL(info.title.toStdString(), std::string("Invented in one file"));
+	CHECK_EQUAL(info.artist.toStdString(), std::string("Nobody"));
+	CHECK_EQUAL(info.year.toStdString(), std::string("2001"));
+	CHECK_EQUAL(info.cover.width(), 300);
+	CHECK(SongInfo::read(path, false).cover.isNull());
+
+	// With the five lanes of its header, or with a chart file and its own texts
+	const QString five = dir.filePath("five.sng");
+	CHECK(SngWriter::save(five, {{"five_lane_drums", "True"}}, {{"notes.mid", load(SONGS+"/five lanes/notes.mid")}}));
+	const auto getPads = [](const SongChart& song)
+	{
+		QString pads;
+		for (const SongChart::Chord& chord : song.getTrack(SongChart::FIVE_LANES, SongChart::EXPERT).chords)
+		{
+			for (const SongChart::Note& note : chord.notes)
+			{
+				pads += QString::number(note.pad);
+			}
+		}
+		return pads;
+	};
+	CHECK(SongChart::read(five, chart) && SongChart::read(SONGS+"/five lanes", folder));
+	CHECK(!getPads(chart).isEmpty() && getPads(chart)==getPads(folder));
+	CHECK(SngWriter::save(five, {{"five_lane_drums", "False"}}, {{"notes.mid", load(SONGS+"/five lanes/notes.mid")}}));
+	CHECK(SongChart::read(five, chart) && getPads(chart)!=getPads(folder));
+	const QString text = dir.filePath("text.sng");
+	CHECK(SngWriter::save(text, {}, {{"notes.chart", load(SONGS+"/chart/notes.chart")}}));
+	CHECK(SongChart::read(text, chart) && SongChart::read(SONGS+"/chart", folder));
+	CHECK_EQUAL(int(chart.getTrack(SongChart::PRO, SongChart::EXPERT).chords.size()), int(folder.getTrack(SongChart::PRO, SongChart::EXPERT).chords.size()));
+	CHECK(SongChart::computeChecksum(text)==SongChart::computeChecksum(SONGS+"/chart"));
+	CHECK(SongInfo::read(text).title.isEmpty() && SongInfo::read(text).cover.isNull());
+
+	// Not a song, damaged, or without notes: it is said
+	const QByteArray whole = load(path);
+	const auto write = [&](const QString& name, const QByteArray& data)
+	{
+		QFile damaged(dir.filePath(name));
+		CHECK(damaged.open(QIODevice::WriteOnly) && damaged.write(data)==data.size());
+		return dir.filePath(name);
+	};
+	for (const QByteArray& data : {QByteArray(), QByteArray("Not a song"), whole.left(20), whole.left(60), whole.left(200), QByteArray(whole).replace("SNGPKG", "SNGPKX"), whole.left(whole.size()-1000),
+		QByteArray("SNGPKG")+QByteArray(20, 0)+QByteArray(8, char(0xFF))+whole.mid(34), QByteArray("SNGPKG")+QByteArray(60, char(0xFF))})
+	{
+		const QString damaged = write("damaged.sng", data);
+		CHECK(!SngFile(damaged).open());
+		error.clear();
+		CHECK(!SongChart::read(damaged, chart, &error));
+		CHECK(!error.isEmpty());
+		CHECK(SongChart::computeChecksum(damaged).isEmpty() && SongChart::findSong(damaged, checksum).isEmpty());
+		CHECK(SongInfo::read(damaged).title.isEmpty() && SongChart::readIni(damaged).isEmpty());
+		CHECK(!SngFile::openDevice(damaged+"/song.opus"));
+	}
+	const QString silent = dir.filePath("silent.sng");
+	CHECK(SngWriter::save(silent, texts, {{"song.opus", sound}}));
+	error.clear();
+	CHECK(SngFile(silent).open() && !SongChart::read(silent, chart, &error));
+	CHECK(error.contains("notes.mid"));
+	CHECK(SongChart::computeChecksum(silent).isEmpty());
 }
 
 TEST(song, "cover, year and charter of a song")

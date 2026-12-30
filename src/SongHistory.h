@@ -173,6 +173,9 @@ public:
 
 	const Data& getData() const {return *_pData;}
 
+	/// Folder of a song, or its file in a package: in the songs which are read, otherwise in the library found the last time. Empty if it is not known
+	QString findPath(const QString& songId) const;
+
 	/// Another number when the songs or the plays have changed, and not only the setlists
 	int getRevision() const {return _revision;}
 

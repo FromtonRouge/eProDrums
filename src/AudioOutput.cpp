@@ -117,8 +117,8 @@ namespace
 		{
 			ma_device_config config = ma_device_config_init(ma_device_type_playback);
 			config.playback.format = ma_format_f32;
-			config.playback.channels = 1; // Copied to all the channels of the device
-			config.sampleRate = 48000;
+			config.playback.channels = 2; // Left and right, mixed by the system on a device with one channel
+			config.sampleRate = RATE;
 			config.performanceProfile = ma_performance_profile_low_latency;
 			config.dataCallback = &DeviceOutput::onData;
 			config.notificationCallback = &DeviceOutput::onNotification;
@@ -162,7 +162,23 @@ namespace
 			DeviceOutput* pThis = static_cast<DeviceOutput*>(pDevice->pUserData);
 			const int rate = int(pDevice->sampleRate);
 			const long long time = pThis->computeTime(rate);
-			pThis->_render(static_cast<float*>(pOutput), int(count), rate, time);
+			// The mono samples go to the two channels, then the music is added
+			float* pSamples = static_cast<float*>(pOutput);
+			std::vector<float>& rMono = pThis->_mono;
+			rMono.resize(count);
+			pThis->_render(rMono.data(), int(count), rate, time);
+			for (ma_uint32 i=0; i<count; ++i)
+			{
+				pSamples[2*i] = pSamples[2*i+1] = rMono[i];
+			}
+			if (pThis->_stereoRender)
+			{
+				pThis->_stereoRender(pSamples, int(count), rate);
+				for (ma_uint32 i=0; i<2*count; ++i)
+				{
+					pSamples[i] = std::min(1.f, std::max(-1.f, pSamples[i]));
+				}
+			}
 			pThis->_writtenCount += count;
 		}
 
@@ -209,6 +225,7 @@ namespace
 		Render					_render;
 		ErrorHandler			_errorHandler;
 		std::atomic<long long>	_writtenCount;
+		std::vector<float>		_mono;				///< Only used by the sound thread
 
 		// Only used by the sound thread, in ns
 		double					_startTime;			///< First call
@@ -233,6 +250,109 @@ bool AudioOutput::decode(const void* pData, size_t size, int rate, double maxDur
 	ma_decoder_uninit(&decoder);
 	rSamples.resize(size_t(count)*size_t(channelCount));
 	return count>0;
+}
+
+namespace
+{
+	class DecoderStream : public AudioOutput::Stream
+	{
+	public:
+		explicit DecoderStream(const AudioOutput::Source& source):_source(source), _bOpen(false)
+		{
+			const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, AudioOutput::RATE);
+			_bOpen = ma_decoder_init(&DecoderStream::onRead, &DecoderStream::onSeek, this, &config, &_decoder)==MA_SUCCESS;
+		}
+
+		virtual ~DecoderStream()
+		{
+			if (_bOpen)
+			{
+				ma_decoder_uninit(&_decoder);
+			}
+		}
+
+		bool isOpen() const {return _bOpen;}
+
+		virtual bool seek(long long frame)
+		{
+			return ma_decoder_seek_to_pcm_frame(&_decoder, ma_uint64(std::max(0LL, frame)))==MA_SUCCESS;
+		}
+
+		virtual int read(float* pSamples, int frameCount)
+		{
+			ma_uint64 count = 0;
+			ma_decoder_read_pcm_frames(&_decoder, pSamples, ma_uint64(frameCount), &count);
+			return int(count);
+		}
+
+	private:
+		static ma_result onRead(ma_decoder* pDecoder, void* pBuffer, size_t size, size_t* pRead)
+		{
+			const size_t count = static_cast<DecoderStream*>(pDecoder->pUserData)->_source.read(pBuffer, size);
+			if (pRead)
+			{
+				*pRead = count;
+			}
+			return count>0 || size==0 ? MA_SUCCESS : MA_AT_END;
+		}
+
+		static ma_result onSeek(ma_decoder* pDecoder, ma_int64 offset, ma_seek_origin origin)
+		{
+			const int from = origin==ma_seek_origin_start ? 0 : origin==ma_seek_origin_current ? 1 : 2;
+			return static_cast<DecoderStream*>(pDecoder->pUserData)->_source.seek(offset, from) ? MA_SUCCESS : MA_ERROR;
+		}
+
+		AudioOutput::Source	_source;
+		ma_decoder			_decoder;
+		bool				_bOpen;
+	};
+}
+
+std::unique_ptr<AudioOutput::Stream> AudioOutput::open(const Source& source)
+{
+	std::unique_ptr<DecoderStream> pStream(new DecoderStream(source));
+	return pStream->isOpen() ? std::unique_ptr<Stream>(std::move(pStream)) : std::unique_ptr<Stream>();
+}
+
+struct AudioOutput::Resampler::Data
+{
+	ma_linear_resampler	resampler;
+	bool				bOpen = false;
+};
+
+AudioOutput::Resampler::Resampler(int channelCount, int rateIn, int rateOut):_pData(new Data)
+{
+	const ma_linear_resampler_config config = ma_linear_resampler_config_init(ma_format_f32, ma_uint32(channelCount), ma_uint32(rateIn), ma_uint32(rateOut));
+	_pData->bOpen = ma_linear_resampler_init(&config, nullptr, &_pData->resampler)==MA_SUCCESS;
+}
+
+AudioOutput::Resampler::~Resampler()
+{
+	if (_pData->bOpen)
+	{
+		ma_linear_resampler_uninit(&_pData->resampler, nullptr);
+	}
+}
+
+int AudioOutput::Resampler::process(const float* pIn, int& rInCount, float* pOut, int outCount)
+{
+	ma_uint64 in = ma_uint64(rInCount);
+	ma_uint64 out = ma_uint64(outCount);
+	if (!_pData->bOpen || ma_linear_resampler_process_pcm_frames(&_pData->resampler, pIn, &in, pOut, &out)!=MA_SUCCESS)
+	{
+		rInCount = 0;
+		return 0;
+	}
+	rInCount = int(in);
+	return int(out);
+}
+
+void AudioOutput::Resampler::reset()
+{
+	if (_pData->bOpen)
+	{
+		ma_linear_resampler_reset(&_pData->resampler);
+	}
 }
 
 AudioOutput::Factory AudioOutput::factory = []() {return std::unique_ptr<AudioOutput>(new DeviceOutput());};

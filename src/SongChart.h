@@ -28,7 +28,7 @@
 #include <vector>
 
 /**
- * Drum part of a song of YARG: a folder with song.ini and notes.mid or notes.chart, or a song in a package for Rock Band (see ConFile). The notes are the ones that YARG gives to the player.
+ * Drum part of a song of YARG: a folder with song.ini and notes.mid or notes.chart, the same files in one file (see SngFile), or a song in a package for Rock Band (see ConFile). The notes are the ones that YARG gives to the player.
  */
 class SongChart
 {
@@ -192,7 +192,7 @@ public:
 public:
 	/**
 	 * Can be slow with a shared folder. Nothing is changed in the files.
-	 * @param path Folder of the song, or a file of a package. The first song if it is only the package
+	 * @param path Folder of the song, song in one file (see SngFile), or a file of a package. The first song if it is only the package
 	 * @param pError Why the song can not be read
 	 */
 	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr);
@@ -209,6 +209,9 @@ public:
 	 */
 	static QByteArray readNotes(const QString& path, QString& rFileName, bool& rbPackage);
 
+	/// @param path Folder of the song, or song in one file. @return Text of its song.ini, empty without it
+	static QString readIni(const QString& path);
+
 	/// Same checksum as in the scores and in the replays of YARG, empty if the file can not be read
 	static QByteArray computeChecksum(const QString& path);
 
@@ -218,7 +221,7 @@ public:
 	/// notes.mid, notes.midi or notes.chart, empty if the folder is not a song
 	static QString findNotes(const QString& path);
 
-	/// @param path Folder of a song, or a package: each of its songs is compared. @return Path for read(), empty if the song is not there
+	/// @param path Folder of a song, song in one file, or a package: each of its songs is compared. @return Path for read(), empty if the song is not there
 	static QString findSong(const QString& path, const QByteArray& checksum);
 
 	/**

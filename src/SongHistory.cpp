@@ -21,6 +21,7 @@
 
 #include "SongHistory.h"
 #include "ConFile.h"
+#include "SngFile.h"
 #include "SongInfo.h"
 #include "SongPassage.h"
 #include "SongReport.h"
@@ -338,9 +339,9 @@ namespace
 
 		void addPlace(const QString& place, bool bFolder, std::vector<File>& rNews, std::set<QString>& rSeen)
 		{
-			// Any file without a usual extension can be a package for Rock Band
+			// Any file without a usual extension can be a package for Rock Band. A ".sng" file is a song in one file
 			static const QSet<QString> KNOWN = {"ini", "mid", "midi", "chart", "ogg", "opus", "mp3", "wav", "flac", "aiff", "png", "jpg", "jpeg", "bmp", "gif", "webp", "mp4", "webm", "avi", "mkv", "mpeg", "ogv", "txt", "json", "dta", "mogg",
-				"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll",
+				"milo_xbox", "png_xbox", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll",
 				"dat", "eof", "reapeaks", "rpp-bak", "yargup", "ds_store", "xml", "log", "bak", "tmp", "pdf", "html", "url", "lnk"};
 			if (!bFolder && KNOWN.contains(QFileInfo(place).suffix().toLower()))
 			{
@@ -372,7 +373,7 @@ namespace
 		{
 			QStringList paths(place);
 			QString name;
-			if (!ConFile::split(place, name).isEmpty())
+			if (!SngFile::isSong(place) && !ConFile::split(place, name).isEmpty())
 			{
 				paths.clear();
 				ConFile file(place);
@@ -579,6 +580,25 @@ QString SongHistory::open(const QString& path)
 		return tr("The history of the songs can't be read in %1: %2").arg(path, error);
 	}
 	readSetlists();
+	return QString();
+}
+
+QString SongHistory::findPath(const QString& songId) const
+{
+	const Song* pSong = _pData->find(songId);
+	if (pSong && !pSong->path.isEmpty())
+	{
+		return pSong->path;
+	}
+	if (_pDatabase && !songId.isEmpty())
+	{
+		Statement statement(_pDatabase, "SELECT path FROM library WHERE id=? LIMIT 1");
+		statement << songId;
+		if (statement.next())
+		{
+			return statement.toText(0);
+		}
+	}
 	return QString();
 }
 

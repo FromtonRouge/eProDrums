@@ -25,6 +25,7 @@
 #include "Score.h"
 #include "ScoreMatcher.h"
 #include "Slot.h"
+#include "SongAudio.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonObject>
@@ -34,11 +35,13 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 class DrumKitMidiMap;
 class MidiEngine;
 class MidiMessage;
+class SongMusic;
 
 /**
  * An exercise played by the user: the messages of the drum kit can be played again with other settings.
@@ -149,6 +152,31 @@ public:
 	typedef std::function<QString(int beatCount, int beatUnit)> PatternFunction;
 	void setPatternFunction(const PatternFunction& getPattern) {_getPattern = getPattern;}
 
+	/**
+	 * The same notes with other comments: the place of the bars in their song, for the music of the next start().
+	 * The result which is shown keeps the times it was played with.
+	 */
+	void setSource(const QString& source);
+
+	/// @return Sound files of a song, from its id: see Score::Song. Empty if the song is not found, or has no sound
+	typedef std::function<SongAudio::Files(const QString& songId)> MusicFunction;
+	void setMusicFunction(const MusicFunction& findMusic) {_findMusic = findMusic;}
+
+	/// The music of the song is played without its drums, with an exercise which comes from a song. Used by the next start()
+	void setMusic(bool state) {_bMusic = state;}
+	bool isMusic() const {return _bMusic;}
+
+	/// @param volume From 0 to 1, used at once
+	void setMusicVolume(double volume);
+	double getMusicVolume() const {return _musicVolume;}
+
+	/// Volume of the drums of the song, from 0 to 1, used at once: 0 to play without them, more to hear what the drummer plays
+	void setSongDrumsVolume(double volume);
+	double getSongDrumsVolume() const {return _songDrumsVolume;}
+
+	/// The music is played with the exercise which is started
+	bool isMusicPlaying() const {return _pMusic!=nullptr;}
+
 	/// How the accents and the ghost notes are checked. The result is computed again
 	void setForceCheck(const ScoreMatcher::ForceCheck& check);
 	const ScoreMatcher::ForceCheck& getForceCheck() const {return _force;}
@@ -223,6 +251,8 @@ private:
 	double getFirstMoment() const;
 	double getLastMoment() const;
 	void addPass();
+	void startMusic();
+	void stopMusic();
 	void finish();
 	void updateReport();
 	void setState(State state);
@@ -255,4 +285,9 @@ private:
 	bool				_bNoControl;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
+	MusicFunction		_findMusic;
+	bool				_bMusic;
+	double				_musicVolume;
+	double				_songDrumsVolume;
+	std::shared_ptr<SongMusic> _pMusic;	///< Null without music
 };

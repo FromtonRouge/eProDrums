@@ -144,7 +144,7 @@ namespace
 		path = path.isEmpty() && !pBeats ? SongReport::findSong(SongReport::getSongDirectories(result.editionDirectory), replay.songChecksum, replay.song) : path;
 		if (path.isEmpty())
 		{
-			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read. "
+			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart, the songs in one file (.sng) and the packages for Rock Band (CON) can be read. "
 				"The songs of the official setlist of YARG are encrypted files (.yargsong): eProDrums can not read their notes.");
 			return report;
 		}
@@ -198,9 +198,9 @@ QString SongReport::findSong(const QStringList& directories, const QByteArray& c
 	timer.start();
 	const QString title = simplify(name);
 	QStringList others;
-	// The packages for Rock Band have any extension, or none: the known files of the other songs are not opened
+	// The packages for Rock Band have any extension, or none: the known files of the other songs are not opened. A ".sng" file is a song
 	const QStringList known = {"ini", "mid", "midi", "chart", "ogg", "opus", "mp3", "wav", "flac", "png", "jpg", "jpeg", "bmp", "gif", "mp4", "webm", "avi", "mkv", "txt", "json", "dta", "mogg",
-		"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db"};
+		"milo_xbox", "png_xbox", "yargsong", "yarground", "zip", "rar", "7z", "db"};
 	for (const QString& directory : directories)
 	{
 		if (directory.isEmpty())

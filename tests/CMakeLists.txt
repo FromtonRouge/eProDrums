@@ -53,6 +53,7 @@ function(eprodrums_add_program NAME)
         Ogg::ogg
         Opus::opus
         eProDrumsAudio
+        eProDrumsMusic
     )
     eprodrums_copy_jpeg(${NAME})
 endfunction()
@@ -62,6 +63,7 @@ eprodrums_add_program(eProDrumsTests
     FakeHistory.h
     FakeLilypond.h
     Foot.h
+    SngWriter.h
     HiHatLearnDrummer.h
     Test.h
     YargScores.h
@@ -82,6 +84,7 @@ eprodrums_add_program(eProDrumsTests
     testHistory.cpp
     testIgnoredHits.cpp
     testMetronome.cpp
+    testMusic.cpp
     testMidiClock.cpp
     testReplay.cpp
     testSlotChange.cpp
@@ -92,8 +95,9 @@ eprodrums_add_program(eProDrumsTests
     testWindow.cpp
     testYarg.cpp
 )
+target_link_libraries(eProDrumsTests PRIVATE Vorbis::vorbisenc) # The tests of the music write their own sound files
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity objectives patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
+foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity music objectives patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

@@ -50,6 +50,7 @@ SongScore::SongScore(const SongChart& chart, const SongChart::Track& track, int 
 {
 	const SongPassage passage(chart, track, 0, barCount-1);
 	_bExact = passage.isExact();
+	_times = passage.getTimes();
 	for (const SongPassage::WrittenBar& written : passage.getWrittenBars())
 	{
 		_bars.push_back({written, 0, QString(), 0});
@@ -108,7 +109,7 @@ std::vector<SongPassage::Exercise> SongScore::createExercises(const SongReport& 
 		texts << tr("The rhythm of the song is irregular in some bars: their notes are written on the nearest usual division of the beat.");
 	}
 	const QString title = report.result.song.simplified();
-	return {{mode.isEmpty() ? tr("Full score") : tr("Full score (%1)").arg(mode), score.getText(title, texts.join(' ')), score.getTempo(), 1}};
+	return {{mode.isEmpty() ? tr("Full score") : tr("Full score (%1)").arg(mode), score.getText(title, texts.join(' '), SongPassage::getSongId(report)), score.getTempo(), 1}};
 }
 
 bool SongScore::hasRepeatsInReturn() const
@@ -378,7 +379,7 @@ QString SongScore::getSection(int first, int period, const std::vector<int>& pas
 	return names.join("  ");
 }
 
-QString SongScore::getText(const QString& title, const QString& instructions) const
+QString SongScore::getText(const QString& title, const QString& instructions, const QString& songId) const
 {
 	QString hands;
 	QString feet;
@@ -491,6 +492,8 @@ QString SongScore::getText(const QString& title, const QString& instructions) co
 		bBegin = true; // Already on another line
 		addBlocks(_blocks[3], 0);
 	}
-	return QString("%% title: %1\n%% instructions: %2\n\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n    \\new DrumVoice \\drummode {\n    \\voiceOne \\numericTimeSignature \\compressEmptyMeasures\n    %3\\bar \"|.\"\n    }\n"
-			"    \\new DrumVoice \\drummode {\n    \\voiceTwo\n    %4}\n  >>\n  \\layout { }\n}\n").arg(title, instructions, hands, feet);
+	// The tempo written on the first bar is the one of the exercise
+	const double songTempo = _bars.empty() ? 0 : isCompound(_bars.front().written) ? 1.5*std::lround(_bars.front().tempo/1.5) : _bars.front().tempo;
+	return QString("%% title: %1\n%% instructions: %2\n%5\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n    \\new DrumVoice \\drummode {\n    \\voiceOne \\numericTimeSignature \\compressEmptyMeasures\n    %3\\bar \"|.\"\n    }\n"
+			"    \\new DrumVoice \\drummode {\n    \\voiceTwo\n    %4}\n  >>\n  \\layout { }\n}\n").arg(title, instructions, hands, feet, SongPassage::writeSong(songId, songTempo, _times, _bars.size()));
 }

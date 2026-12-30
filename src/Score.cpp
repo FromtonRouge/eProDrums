@@ -624,8 +624,80 @@ bool Score::isTempoChanged() const
 	return std::any_of(_measures.begin(), _measures.end(), [this](const Measure& measure) {return std::abs(measure.tempo-getTempo())>0.01;});
 }
 
+QString Score::Song::write() const
+{
+	QStringList texts;
+	for (double time : times)
+	{
+		texts << QString::number(time, 'f', 4);
+	}
+	return QString("%% song: %1\n%% song-tempo: %2\n%% song-times: %3\n").arg(id, QString::number(tempo, 'g', 8), texts.join(' '));
+}
+
+namespace
+{
+	const QRegularExpression SONG_LINES("^%+[ \\t]*song(?:-tempo|-times)?:.*\\n?", QRegularExpression::MultilineOption);
+}
+
+QString Score::Song::remove(const QString& source)
+{
+	return source.contains("song") ? QString(source).remove(SONG_LINES) : source;
+}
+
+QString Score::Song::copy(const QString& from, const QString& to)
+{
+	QString lines;
+	for (QRegularExpressionMatchIterator it=SONG_LINES.globalMatch(from); it.hasNext();)
+	{
+		const QString line = it.next().captured(0);
+		lines += line.endsWith('\n') ? line : line+"\n";
+	}
+	QString source = remove(to);
+	const qsizetype version = source.indexOf("\\version"); // Where SongPassage writes them: after the texts
+	return source.insert(version<0 || (version>0 && source[version-1]!='\n') ? 0 : version, lines);
+}
+
+const Score::Song& Score::getSong() const
+{
+	// Asked for each measure of each hit: the same text is first known by its shared characters, without reading them
+	if (_bSongRead && _songMeasures==_measures.size() && _songSource.size()==source.size() && (_songSource.constData()==source.constData() || _songSource==source))
+	{
+		return _song;
+	}
+	_bSongRead = true;
+	_songMeasures = _measures.size();
+	_songSource = source;
+	_song = Song();
+	if (!source.contains("song-times:"))
+	{
+		return _song;
+	}
+	const auto find = [this](const char* pattern) {return QRegularExpression(pattern, QRegularExpression::MultilineOption).match(source).captured(1).trimmed();};
+	Song song;
+	song.id = find("^%+\\s*song:(.*)$");
+	song.tempo = find("^%+\\s*song-tempo:(.*)$").toDouble();
+	bool bOk = !song.id.isEmpty() && song.tempo>0;
+	for (const QString& text : find("^%+\\s*song-times:(.*)$").split(' ', Qt::SkipEmptyParts))
+	{
+		bool bNumber = false;
+		const double time = text.toDouble(&bNumber);
+		bOk = bOk && bNumber && (song.times.empty() || time>song.times.back());
+		song.times.push_back(time);
+	}
+	if (bOk && !_measures.empty() && song.times.size()==_measures.size()+1)
+	{
+		_song = song;
+	}
+	return _song;
+}
+
 double Score::getDuration(int measure, double tempo) const
 {
+	const Song& song = getSong();
+	if (!song.isEmpty())
+	{
+		return (song.times[size_t(measure)+1]-song.times[size_t(measure)])*song.tempo/tempo;
+	}
 	const Measure& current = _measures[measure];
 	return current.length*4*60/(tempo*(current.tempo>0 ? current.tempo/getTempo() : 1));
 }

@@ -181,7 +181,7 @@ Export::Files YargExport::create(const std::vector<SongResult>& plays, const std
 			files.push_back(std::make_pair(songFolder+fileName, notes));
 			const QByteArray& ini = bPackage
 				? QString("[song]\nname = %1\nartist = %2\n%3 = true\n").arg(play.title.isEmpty() ? play.song : play.title, play.artist, SongChart::PACKAGE_KEY).toUtf8()
-				: read(path+"/song.ini", MAX_INI_SIZE);
+				: SongChart::readIni(path).toUtf8().left(MAX_INI_SIZE);
 			if (!ini.isEmpty())
 			{
 				files.push_back(std::make_pair(songFolder+"song.ini", ini));

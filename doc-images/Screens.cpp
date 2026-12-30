@@ -91,6 +91,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
+#include <QtCore/QDataStream>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTextStream>
 #include <QtCore/QTimer>
@@ -1863,6 +1864,22 @@ namespace
 		file.open(QIODevice::WriteOnly);
 		file.write(createSongText().toUtf8());
 		file.close();
+		for (const char* pName : {"song.wav", "drums.wav"})
+		{
+			// The music of the song: a silence is enough here
+			QFile sound(dir.filePath(pName));
+			sound.open(QIODevice::WriteOnly);
+			QDataStream stream(&sound);
+			stream.setByteOrder(QDataStream::LittleEndian);
+			const quint32 SIZE = 2*48000;
+			sound.write("RIFF");
+			stream << quint32(36+SIZE);
+			sound.write("WAVEfmt ");
+			stream << quint32(16) << quint16(1) << quint16(1) << quint32(48000) << quint32(96000) << quint16(2) << quint16(16);
+			sound.write("data");
+			stream << SIZE;
+			sound.write(QByteArray(int(SIZE), 0));
+		}
 		SongChart chart;
 		writer.check(SongChart::read(dir.path(), chart), "song of the report");
 		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
@@ -2008,6 +2025,17 @@ namespace
 		wait(300);
 		writer.save("screen-song-practice.png", bench.pWindow->grab().toImage());
 
+		// The music of the song can be heard with them
+		{
+			const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("widgetMusic");
+			QWidget* pPanel = bench.pWindow->findChild<ExercisesWidget*>();
+			const QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxMusic");
+			writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in the exercise");
+			writer.check(pMusic->isVisibleTo(pPanel) && pCheckBox->isEnabled() && pCheckBox->isChecked(), "music of the song");
+			writer.check(bench.pWindow->findChild<QWidget*>("sliderSongDrumsVolume")->isVisibleTo(pPanel), "drums of the song");
+			writer.save("screen-exercise-music.png", pPanel->grab(QRect(0, pMusic->mapTo(pPanel, QPoint()).y()-8, pPanel->width(), pMusic->height()+16)).toImage());
+		}
+
 		// The whole song
 		rExercises.getPlayer().setScore(Score());
 		pWidget->findChild<QPushButton*>("buttonSongScore")->click();
@@ -2016,6 +2044,7 @@ namespace
 			wait(50);
 		}
 		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "score of the song");
+		writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in its score, with its repeats");
 		wait(300);
 		writer.save("screen-song-score.png", bench.pWindow->grab().toImage());
 

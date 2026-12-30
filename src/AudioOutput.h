@@ -36,6 +36,9 @@ public:
 	 * @param time When the first sample will be heard, in nanoseconds (std::chrono::steady_clock)
 	 */
 	typedef std::function<void(float* pSamples, int count, int rate, long long time)> Render;
+
+	/// Adds samples to the two channels, after the mono ones: the left and the right samples are interleaved. Called right after Render, from the same thread
+	typedef std::function<void(float* pSamples, int count, int rate)> StereoRender;
 	typedef std::function<void(const std::string& error)> ErrorHandler;
 
 	/// Creates the output of the default device
@@ -43,6 +46,9 @@ public:
 
 public:
 	virtual ~AudioOutput() {}
+
+	/// Before start(): music on the two channels, over the mono samples
+	void setStereoRender(const StereoRender& render) {_stereoRender = render;}
 
 	/// Both functions are called from the thread of the output
 	virtual void start(const Render& render, const ErrorHandler& errorHandler) = 0;
@@ -61,4 +67,57 @@ public:
 
 	/// Only replaced by the tests
 	static Factory factory;
+
+	static constexpr int RATE = 48000;	///< Asked to the device
+
+	/// What a sound file is read from
+	struct Source
+	{
+		std::function<size_t(void* pData, size_t size)>	read;	///< @return Bytes read
+		std::function<bool(long long offset, int origin)>	seek;	///< origin: 0 from the beginning, 1 from the current place, 2 from the end
+	};
+
+	/**
+	 * A long sound file read little by little (wav, flac or mp3): always in stereo, at RATE.
+	 */
+	class Stream
+	{
+	public:
+		virtual ~Stream() {}
+
+		/// @param frame From the beginning, a frame is one sample of each channel
+		virtual bool seek(long long frame) = 0;
+
+		/// @return Frames read, less than asked at the end of the file
+		virtual int read(float* pSamples, int frameCount) = 0;
+	};
+
+	/// @return Null if the file is not a sound
+	static std::unique_ptr<Stream> open(const Source& source);
+
+	/**
+	 * Changes the rate of interleaved samples, little by little.
+	 */
+	class Resampler
+	{
+	public:
+		Resampler(int channelCount, int rateIn, int rateOut);
+		~Resampler();
+
+		/**
+		 * @param rInCount Frames given, then frames used
+		 * @return Frames written
+		 */
+		int process(const float* pIn, int& rInCount, float* pOut, int outCount);
+
+		/// After a jump in the sound
+		void reset();
+
+	private:
+		struct Data;
+		std::unique_ptr<Data> _pData;
+	};
+
+protected:
+	StereoRender _stereoRender;
 };

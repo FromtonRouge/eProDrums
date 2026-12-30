@@ -85,9 +85,10 @@ MetronomeRenderer::MetronomeRenderer():
 	_measure(_clicks.front()),
 	_measureIndex(0),
 	_nextClick(0),
-	_wait(0.1), // The first click must not be cut by the start of the device
+	_wait(START_WAIT),
 	_startCount(0),
-	_nextPosition(0)
+	_nextPosition(0),
+	_sampleCount(0)
 {
 }
 
@@ -165,6 +166,7 @@ void MetronomeRenderer::render(float* pSamples, int count, int rate, const Click
 		}
 	}
 	_wait -= double(count)/rate;
+	_sampleCount += count;
 	mix(pSamples, count, rate, newSounds);
 }
 
@@ -253,7 +255,9 @@ Metronome::Metronome(QObject* pParent): QObject(pParent),
 	_bFirstBeat(false),
 	_tempo(0),
 	_program(_rhythm),
-	_run(0)
+	_run(0),
+	_companionPosition(0),
+	_bCompanionPosition(false)
 {
 	_clockTimer.setInterval(100);
 	connect(&_clockTimer, SIGNAL(timeout()), this, SLOT(updateClock()));
@@ -307,6 +311,13 @@ void Metronome::setSounds(const MetronomeSounds& sounds)
 	_sounds = sounds;
 	std::lock_guard<std::mutex> lock(_mutex);
 	_renderer.setSounds(sounds);
+}
+
+void Metronome::setCompanion(const Companion& companion)
+{
+	Companion previous = companion; // Destroyed after the lock
+	std::lock_guard<std::mutex> lock(_mutex);
+	std::swap(_companion, previous);
 }
 
 void Metronome::resetRenderer()
@@ -435,9 +446,18 @@ void Metronome::openOutput()
 		run = ++_run;
 		resetRenderer();
 	}
+	_pOutput->setStereoRender([this, run](float* pSamples, int count, int)
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (run==_run && _bCompanionPosition && _companion)
+		{
+			_companion(pSamples, count, _companionPosition);
+		}
+	});
 	_pOutput->start([this, run](float* pSamples, int count, int rate, long long time)
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
+		_bCompanionPosition = false;
 		if (run!=_run)
 		{
 			std::fill(pSamples, pSamples+count, 0.f);
@@ -461,6 +481,8 @@ void Metronome::openOutput()
 		}
 		else
 		{
+			_companionPosition = _renderer.getPosition(rate);
+			_bCompanionPosition = rate==AudioOutput::RATE;
 			_renderer.render(pSamples, count, rate, clickHandler);
 		}
 	},

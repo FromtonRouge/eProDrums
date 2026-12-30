@@ -132,6 +132,12 @@ public:
 	/// For the score of a song which was never played: only its files. @return Not detailed if they are not known
 	SongReport createReport(const QString& songId) const;
 
+	/// Folder of a song, or its file in a package, for the music of its exercises. Empty if it is not known
+	QString findSongPath(const QString& songId) const;
+
+	/// Where the song of a report is, for findSongPath(): it is not always in the folders of YARG
+	void rememberSongPath(const SongReport& report);
+
 	/// The report of the last play of this song is displayed in the tab. @return false if it is not known
 	bool showReport(const QString& songId);
 
@@ -296,6 +302,7 @@ private:
 
 private:
 	SongHistory					_history;
+	std::map<QString, QString>	_songPaths;		///< See rememberSongPath()
 	SongCovers					_covers;
 	YargListener*				_pListener;
 	mutable int					_exerciseCount;	///< -1 if it is not read

@@ -238,6 +238,20 @@ SongReport Songs::createReport(const QString& songId) const
 	return report;
 }
 
+QString Songs::findSongPath(const QString& songId) const
+{
+	const auto it = _songPaths.find(songId);
+	return it!=_songPaths.end() ? it->second : _history.findPath(songId);
+}
+
+void Songs::rememberSongPath(const SongReport& report)
+{
+	if (!report.songPath.isEmpty())
+	{
+		_songPaths[SongPassage::getSongId(report)] = report.songPath;
+	}
+}
+
 const SongHistory::Play* Songs::findPlay(const QString& songId) const
 {
 	const std::vector<SongHistory::Play>& plays = _history.getData().plays;

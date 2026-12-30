@@ -132,6 +132,7 @@ void MainWindow::toLog(const std::string& szText)
 MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
 	_pSettings(new Settings()),
+	_pSongs(nullptr),
 	_pExercises(nullptr),
 	_pTools(nullptr),
 	_pGuide(nullptr)
@@ -580,6 +581,7 @@ MainWindow::MainWindow():
 	environment.getPattern = [this](int beatCount, int beatUnit) {return _pMetronomeWidget->getPattern(beatCount, beatUnit);};
 	environment.getKitName = [this]() {return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();};
 	environment.isActive = []() {return QGuiApplication::applicationState()==Qt::ApplicationActive;};
+	environment.findSongPath = [this](const QString& songId) {return _pSongs ? _pSongs->findSongPath(songId) : QString();};
 	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
 	_pExercises = new Exercises(environment, _pMetronome, &_midiEngine, this);
 	delete dockWidgetExercises->widget();
@@ -647,6 +649,7 @@ MainWindow::MainWindow():
 	createWeekTab();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
+	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateMusic); // The songs are read after the exercises: the sound files are found now
 	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
 	{
 		const QString& error = showSongScore(_pSongs->createReport(songId));
@@ -1704,6 +1707,7 @@ QString MainWindow::practiceSong(const SongReport& report, int firstBar, int las
 	}
 	dockWidgetExercises->show();
 	dockWidgetExercises->raise();
+	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), exercises, callback, pIds);
 }
 
@@ -1718,6 +1722,7 @@ QString MainWindow::showSongScore(const SongReport& report, const std::function<
 	}
 	dockWidgetExercises->show();
 	dockWidgetExercises->raise();
+	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, QString(), exercises, callback, pIds);
 }
 

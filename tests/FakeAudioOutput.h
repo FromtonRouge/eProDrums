@@ -53,8 +53,16 @@ public:
 	void play(int count, long long time)
 	{
 		std::vector<float> samples(count);
-		_render(samples.data(), count, 48000, time);
+		_render(samples.data(), count, RATE, time);
+		if (_stereoRender)
+		{
+			std::vector<float> stereo(2*size_t(count));
+			_stereoRender(stereo.data(), count, RATE);
+			music.insert(music.end(), stereo.begin(), stereo.end());
+		}
 	}
+
+	std::vector<float> music; ///< What the stereo function has added, left and right samples interleaved
 
 	void fail(const std::string& error) {_errorHandler(error);}
 

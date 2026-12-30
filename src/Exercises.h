@@ -88,6 +88,7 @@ public:
 		std::function<int()>									getMetronomeDelay;
 		ExercisePlayer::PatternFunction							getPattern;		///< Clicks of the metronome
 		std::function<QString()>								getKitName;		///< For the statistics
+		std::function<QString(const QString&)>					findSongPath;	///< Folder of a song from its id, for the music of its exercises. Can be empty
 		std::function<bool()>									isActive;		///< The user looks at eProDrums, not at the game
 		std::function<void(const Slot::Ptr&, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>&)> applySettings; ///< With an undo
 	};
@@ -200,6 +201,12 @@ public:
 
 	/// The drum kit has changed. What it can't do with its hi-hat pedal is not checked in the exercises: see ScoreMatcher::Options
 	void updateKit();
+
+	/// What can be heard with the exercise which is shown: the sound files of its song are searched
+	void updateMusic();
+
+	/// Sound files of a song, empty if they are not found
+	SongAudio::Files findMusic(const QString& songId) const;
 
 	/// @return true if Next Exercise skips it: an exercise of the pack which is about what the drum kit can't do
 	bool isOutOfReach(const ExerciseList::Node& node) const;
@@ -707,6 +714,8 @@ private:
 	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
 	bool				_bReportClosed;		///< By the user
 	bool				_bRecordBetter;		///< The same hits with better settings replace the result
+	mutable QString				_musicId;		///< Song of _musicFiles
+	mutable SongAudio::Files	_musicFiles;	///< Only kept when they are found
 	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
 

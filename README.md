@@ -56,13 +56,14 @@ Features
 - **Beats of the song** behind your hits while you play, even if YARG is on another computer. The result is saved at the end.
 - **Report of each song**: missed notes, extra hits, bars to work on, and two attempts compared.
 - **Exercises from a song**: the bars that you miss, or the score of the whole song. The Elite Drums track is used when the song has one.
+- **Music of the song** behind these exercises: without its drums or with them, from any bar, slower at the same pitch.
 - **All your songs**: sort them by result, difficulty, tempo or style. Icons show what is in each one: fills, snare rolls, double pedal...
 - **Patterns that you miss** in several songs, and the pads that you mix up, with exercises that come back until you know them.
 - **Exercise for YARG**: eProDrums writes an exercise that you play in the game, to read these patterns on the highway. Drums and metronome only, with your result part by part.
 - **New songs to try**: the probable result of a song never played, and the ones that will help you to progress.
 - **Setlists**: yours or proposed, followed while you play. A setlist can become a playlist of YARG.
 
-Songs in folders (`notes.mid` or `notes.chart`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.
+Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.
 
 ![Report of a song: result, bars to work on, timing, last attempts, each pad and each part](src/doc/images/readme-song.png)
 

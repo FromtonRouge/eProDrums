@@ -146,6 +146,9 @@ set(EPRODRUMS_HEADERS
     PatternTraining.h
     PatternView.h
     SongAnalysis.h
+    SngFile.h
+    SongAudio.h
+    SongMusic.h
     SongCards.h
     SongChart.h
     SongComparison.h
@@ -370,6 +373,9 @@ set(EPRODRUMS_SOURCES
     PatternTraining.cpp
     PatternView.cpp
     SongAnalysis.cpp
+    SngFile.cpp
+    SongAudio.cpp
+    SongMusic.cpp
     SongCards.cpp
     SongChart.cpp
     SongComparison.cpp
@@ -486,6 +492,7 @@ target_link_libraries(eProDrums PRIVATE
     Ogg::ogg
     Opus::opus
     eProDrumsAudio
+    eProDrumsMusic
 )
 
 eprodrums_copy_jpeg(eProDrums)

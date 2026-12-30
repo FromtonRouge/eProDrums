@@ -24,6 +24,7 @@
 #include "MidiMessage.h"
 #include "Pad.h"
 #include "PortMidiLibrary.h"
+#include "SongMusic.h"
 
 #include <QtCore/QJsonArray>
 
@@ -200,7 +201,10 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_bReportDirty(false),
 	_bPrecise(false),
 	_bNoPedal(false),
-	_bNoControl(false)
+	_bNoControl(false),
+	_bMusic(false),
+	_musicVolume(1),
+	_songDrumsVolume(0)
 {
 	_timer.setInterval(TIMER_PERIOD);
 	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
@@ -218,6 +222,7 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 
 ExercisePlayer::~ExercisePlayer()
 {
+	stopMusic();
 	_pMetronome->disconnect(this);
 }
 
@@ -397,15 +402,82 @@ void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int la
 	}
 
 	_rhythm = createRhythm(0);
+	startMusic();
 	_metronome.start([this](const Rhythm& userRhythm) {return createProgram(userRhythm);});
 	if (!_pMetronome->isRunning())
 	{
+		stopMusic();
 		_metronome.restore();
 		return;
 	}
 	_timer.start();
 	setState(COUNTING);
 	emit signalReportChanged();
+}
+
+/// The music follows the samples of the clicks: its first sample is the one of the first click of the count
+void ExercisePlayer::startMusic()
+{
+	const Score::Song& song = _score.getSong();
+	if (!_bMusic || song.isEmpty() || !_findMusic)
+	{
+		return;
+	}
+	const SongAudio::Files files = _findMusic(song.id);
+	if (files.isEmpty())
+	{
+		return;
+	}
+	SongMusic::Plan plan;
+	plan.paths = files.paths;
+	plan.drumPaths = files.drumPaths;
+	plan.delay = files.delay;
+	plan.begin = song.times[size_t(_take.firstMeasure)];
+	plan.end = song.times[size_t(_take.firstMeasure+getPassLength())];
+	plan.speed = _tempo/song.tempo;
+	plan.count = _countDuration/1000;
+	plan.passCount = _passCount;
+	_pMusic.reset(new SongMusic(plan));
+	_pMusic->setVolume(_musicVolume);
+	_pMusic->setDrumsVolume(_songDrumsVolume);
+	const std::shared_ptr<SongMusic> pMusic = _pMusic;
+	_pMetronome->setCompanion([pMusic](float* pSamples, int count, long long position) {pMusic->render(pSamples, count, position);});
+}
+
+void ExercisePlayer::setSource(const QString& source)
+{
+	if (!isPlaying() && !_score.isEmpty() && source!=_score.source)
+	{
+		_score.source = source;
+		emit signalScoreChanged();
+	}
+}
+
+void ExercisePlayer::stopMusic()
+{
+	if (_pMusic)
+	{
+		_pMetronome->setCompanion(Metronome::Companion());
+		_pMusic.reset();
+	}
+}
+
+void ExercisePlayer::setMusicVolume(double volume)
+{
+	_musicVolume = std::clamp(volume, 0., 1.);
+	if (_pMusic)
+	{
+		_pMusic->setVolume(_musicVolume);
+	}
+}
+
+void ExercisePlayer::setSongDrumsVolume(double volume)
+{
+	_songDrumsVolume = std::clamp(volume, 0., 1.);
+	if (_pMusic)
+	{
+		_pMusic->setDrumsVolume(_songDrumsVolume);
+	}
 }
 
 void ExercisePlayer::stop()
@@ -424,6 +496,7 @@ void ExercisePlayer::finish()
 	const int now = getNow();
 	updateReport();
 	_state = bPlayed && _bEngine ? FINISHED : READY; // First: the metronome sends a signal
+	stopMusic();
 	_metronome.restore();
 	if (_state==FINISHED)
 	{

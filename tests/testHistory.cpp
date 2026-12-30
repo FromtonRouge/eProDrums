@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 
+#include "SngWriter.h"
 #include "SongHistory.h"
 #include "SongPassage.h"
 #include "SongReport.h"
@@ -1298,6 +1299,50 @@ TEST(history, "nothing is forgotten when a file can not be read")
 	CHECK(!read().find(data.plays[0].songId)->path.isEmpty());
 	setSongFolder(yarg+"/nightly", dir.filePath("empty"));
 	CHECK(read().find(data.plays[0].songId)->path.isEmpty());
+}
+
+TEST(history, "a song in one file is one of the songs of the folders")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	const QString edition = yarg+"/release";
+	const QString database = dir.filePath("songs.db");
+	Scores scores(edition, true);
+	setSongFolder(edition, dir.filePath("songs"));
+	CHECK(QDir().mkpath(dir.filePath("songs/pack")));
+	QFile notes(SONGS+"/four lanes/notes.mid");
+	CHECK(notes.open(QIODevice::ReadOnly));
+	const QString path = dir.filePath("songs/pack/Nobody - One file.sng");
+	CHECK(SngWriter::save(path, {{"name", "One file"}, {"artist", "Nobody"}, {"genre", "Rock"}, {"pro_drums", "True"}}, {{"notes.mid", notes.readAll()}, {"song.opus", QByteArray(1000, 's')}}));
+	CHECK(SngWriter::save(dir.filePath("songs/pack/Empty.sng"), {{"name", "Empty"}}, {}));
+	QFile other(dir.filePath("songs/pack/Text.sng"));
+	CHECK(other.open(QIODevice::WriteOnly) && other.write("Not a song")>0);
+	other.close();
+
+	QStringList steps;
+	const auto watch = [&steps](const QString& text) {steps << text; return true;};
+	SongHistory::Data data = SongHistory::read(database, {yarg}, watch);
+	CHECK_EQUAL(int(data.songs.size()), 1);
+	const QString id = QString::fromLatin1(SongChart::computeChecksum(SONGS+"/four lanes").toHex());
+	const SongHistory::Song* pSong = data.find(id);
+	CHECK(pSong!=nullptr);
+	if (pSong)
+	{
+		CHECK_EQUAL(pSong->path.toStdString(), path.toStdString());
+		CHECK_EQUAL(pSong->title.toStdString(), std::string("One file"));
+		CHECK_EQUAL(pSong->artist.toStdString(), std::string("Nobody"));
+		CHECK(pSong->hasNotes() && pSong->tempo>0 && pSong->length>0);
+	}
+
+	// Read once, found again by its id, forgotten when it is deleted
+	steps.clear();
+	CHECK_EQUAL(int(SongHistory::read(database, {yarg}, watch).songs.size()), 1);
+	CHECK(!steps.join(' ').contains("One file"));
+	SongHistory history;
+	CHECK(history.open(database).isEmpty());
+	CHECK_EQUAL(history.findPath(id).toStdString(), path.toStdString());
+	CHECK(QFile::remove(path));
+	CHECK(SongHistory::read(database, {yarg}, watch).songs.empty());
 }
 
 TEST(history, "the first version of the file is still read")

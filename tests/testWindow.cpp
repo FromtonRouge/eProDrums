@@ -6155,6 +6155,41 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.refuse("practice_song", QJsonObject{{"full_score", true}, {"first_bar", 2}}).contains("whole song"));
 
+	// Written before the music of the songs: the same bars are not there twice. They learn where they are in the song, also when they were played
+	{
+		ExerciseList::Node* pOld = bench.rExercises.getList().find(practiceId);
+		const QString linked = pOld->score.source;
+		const QString key = pOld->getKey();
+		CHECK(linked.contains("%% song-times:"));
+		pOld->score.source = Score::Song::remove(linked);
+		CHECK(!pOld->score.source.contains("song-times") && !pOld->score.source.contains("%% song:"));
+		CHECK_EQUAL(pOld->getKey().toStdString(), key.toStdString()); // Its statistics stay
+		CHECK_EQUAL(bench.use("practice_song")["exercises"].toArray()[0].toObject()["id"].toInt(), practiceId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		CHECK(bench.rExercises.getList().find(practiceId)->score.source==linked);
+
+		for (int i=0; i<200 && bench.rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			bench.wait(25); // It is drawn again
+		}
+		CHECK(!bench.rExercises.getPlayer().getScore().isEmpty());
+		pOld = bench.rExercises.getList().find(practiceId);
+		pOld->score.source = Score::Song::remove(linked);
+		pOld->take.score = bench.rExercises.getPlayer().getScore();
+		pOld->take.score.source = pOld->score.source;
+		pOld->take.tempo = 70;
+		pOld->take.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!pOld->take.isEmpty());
+		CHECK_EQUAL(bench.use("practice_song")["exercises"].toArray()[0].toObject()["id"].toInt(), practiceId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		pOld = bench.rExercises.getList().find(practiceId);
+		CHECK(pOld->score.source==linked && !pOld->take.isEmpty());
+		CHECK(!pOld->take.score.source.contains("song-times")); // The result keeps the times it was played with
+		CHECK(bench.rExercises.getPlayer().getScore().source==linked); // The next attempt has the music
+		pOld->take = ExerciseTake();
+		bench.use("practice_song", QJsonObject{{"full_score", true}});
+	}
+
 	// Written by another version, with other words under the title: the score is not there twice, and it gets the new words
 	ExerciseList::Node* pOldScore = bench.rExercises.getList().find(scoreId);
 	const QString newSource = pOldScore->score.source;
@@ -13301,4 +13336,143 @@ TEST(guide, "a double click, Esc before the shortcuts and a line far in a long l
 	CHECK(!getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"id\": \"x\"}, {\"text\": \"b\", \"id\": \"x\"}]}").isEmpty());
 	CHECK(!getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"answers\": [\"Yes\", \"yes\"]}]}").isEmpty());
 	CHECK(getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"id\": \"x\", \"answers\": [\"Yes\", \"No\"]}]}").isEmpty());
+}
+
+/**
+ * The music of a song behind its exercises: the option, the two volumes, and what an assistant sees.
+ */
+TEST(music, "the music of a song is an option of its exercises, with the volume of its drums")
+{
+	// Two songs with a short sound: the second one has no file for its drums
+	const QTemporaryDir dir;
+	const auto writeSound = [&](const QString& name)
+	{
+		QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+		const int SAMPLE_COUNT = 48000*20;
+		QDataStream stream(&file);
+		stream.setByteOrder(QDataStream::LittleEndian);
+		file.write("RIFF");
+		stream << quint32(36+SAMPLE_COUNT*2);
+		file.write("WAVEfmt ");
+		stream << quint32(16) << quint16(1) << quint16(1) << quint32(48000) << quint32(96000) << quint16(2) << quint16(16);
+		file.write("data");
+		stream << quint32(SAMPLE_COUNT*2);
+		for (int i=0; i<SAMPLE_COUNT; ++i)
+		{
+			stream << qint16(i%96<48 ? 8000 : -8000);
+		}
+	};
+	writeSound("first/song.wav");
+	writeSound("first/drums.wav");
+	writeSound("second/song.wav");
+	SongReport first;
+	first.result.song = "Mine - Band";
+	first.songPath = dir.filePath("first");
+	SongReport second;
+	second.result.song = "Other - Band";
+	second.songPath = dir.filePath("second");
+
+	{
+		ToolBench bench;
+		const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("widgetMusic");
+		const QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxMusic");
+		const QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderMusicVolume");
+		const QSlider* pDrums = bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume");
+		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+		CHECK(pMusic && pCheckBox && pVolume && pDrums);
+		CHECK(bench.getValue("exercises.music").toBool());
+		CHECK_EQUAL(bench.getValue("exercises.music_volume").toInt(), 70);
+		CHECK_EQUAL(bench.getValue("exercises.song_drums_volume").toInt(), 0);
+
+		// An exercise of the pack has no song
+		const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+		bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+		CHECK(pMusic->isHidden());
+		CHECK(!bench.use("get_state").contains("song_music"));
+		const QString source = rPlayer.getScore().source;
+
+		// An exercise made from a song knows the times of its bars in the song
+		const int measureCount = FakeLilypond::read(FakeLilypond::getFiles().back()).getMeasureCount();
+		const auto add = [&](const SongReport& report)
+		{
+			Score::Song song;
+			song.id = SongPassage::getSongId(report);
+			song.tempo = 100;
+			for (int i=0; i<=measureCount; ++i)
+			{
+				song.times.push_back(1+2.4*i);
+			}
+			std::vector<int> ids;
+			CHECK_EQUAL(bench.rExercises.addSong(report.result.song, QString(), {SongPassage::Exercise{"Bars", song.write()+"% "+report.result.song+"\n"+source, 100, 1}}, Exercises::Callback(), &ids).toStdString(), "");
+			for (int i=0; i<200 && rPlayer.getScore().getSong().isEmpty(); ++i)
+			{
+				bench.wait(25); // It is drawn
+			}
+			CHECK_EQUAL(rPlayer.getScore().getSong().id.toStdString(), song.id.toStdString());
+			CHECK_EQUAL(int(ids.size()), 1);
+			return ids.empty() ? 0 : ids[0];
+		};
+
+		// Its sound files are not on this computer: the option tells it
+		const int firstId = add(first);
+		CHECK(pMusic->isVisibleTo(pMusic->window()));
+		CHECK(!pCheckBox->isEnabled() && pCheckBox->toolTip().contains("not found"));
+		CHECK(!pVolume->isEnabled() && pDrums->isHidden());
+		QJsonObject state = bench.use("get_state")["song_music"].toObject();
+		CHECK(!state["sound_files_found"].toBool() && !state["playing"].toBool());
+		CHECK_EQUAL(state["tempo_of_the_song"].toDouble(), 100.);
+		bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying());
+		bench.use("stop_exercise");
+
+		// They are found when the songs are known
+		Songs* pSongs = bench.pWindow->findChild<Songs*>();
+		pSongs->rememberSongPath(first);
+		pSongs->rememberSongPath(second);
+		emit pSongs->signalChanged();
+		CHECK(pCheckBox->isEnabled() && pCheckBox->isChecked());
+		CHECK_EQUAL(pCheckBox->text().toStdString(), std::string("Music of the song"));
+		CHECK(pVolume->isEnabled() && pDrums->isEnabled() && pDrums->isVisibleTo(pMusic->window()));
+		CHECK_EQUAL(pVolume->value(), 70);
+		CHECK_EQUAL(pDrums->value(), 0);
+		state = bench.use("get_state")["song_music"].toObject();
+		CHECK(state["sound_files_found"].toBool() && state["drums_in_their_own_files"].toBool() && !state["playing"].toBool());
+
+		// It is played with the exercise. The volumes can change while playing, not the option
+		bench.use("play_exercise", QJsonObject{{"tempo", 80}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && rPlayer.isMusicPlaying());
+		CHECK(bench.use("get_state")["song_music"].toObject()["playing"].toBool());
+		CHECK(!pCheckBox->isEnabled() && pVolume->isEnabled() && pDrums->isEnabled());
+		bench.use("stop_exercise");
+		CHECK(!rPlayer.isMusicPlaying());
+		CHECK(pCheckBox->isEnabled());
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music_volume", 40}, {"exercises.song_drums_volume", 55}}}, {"reason", "Test"}});
+		CHECK_EQUAL(pVolume->value(), 40);
+		CHECK_EQUAL(pDrums->value(), 55);
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music_volume", 150}}}, {"reason", "Test"}}).isEmpty());
+
+		// A song with one sound file keeps its drums
+		const int secondId = add(second);
+		CHECK(secondId!=firstId);
+		CHECK(pCheckBox->isEnabled());
+		CHECK_EQUAL(pCheckBox->text().toStdString(), std::string("Music of the song, with its drums"));
+		CHECK(pCheckBox->toolTip().contains("can't be removed"));
+		CHECK(pDrums->isHidden());
+		CHECK(!bench.use("get_state")["song_music"].toObject()["drums_in_their_own_files"].toBool());
+
+		// Without the option, the exercise is played as before
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music", false}}}, {"reason", "Test"}});
+		CHECK(!pCheckBox->isChecked() && !pVolume->isEnabled());
+		bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying());
+		bench.use("stop_exercise");
+	}
+
+	// The option and the volumes are kept
+	WindowBench bench(QKeySequence(), false, false, true);
+	CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxMusic")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->value(), 40);
+	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->value(), 55);
 }

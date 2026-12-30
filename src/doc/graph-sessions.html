@@ -127,7 +127,7 @@
 <p>Drums and Pro Drums have all these details, and the 5-lane drums too. There is only the result, with the reason below it:</p>
 <ul>
 <li>for the <b>Elite Drums</b>;</li>
-<li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, and the packages for Rock Band (CON files). It can not read the <tt>.sng</tt> files, nor the <tt>.yargsong</tt> files: the songs of the official setlist of YARG are encrypted. If YARG is on another computer, its songs must have the same path on this one;</li>
+<li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, the songs in one file (<tt>.sng</tt>) and the packages for Rock Band (CON files). It can not read the <tt>.yargsong</tt> files: the songs of the official setlist of YARG are encrypted. If YARG is on another computer, its songs must have the same path on this one;</li>
 <li>if eProDrums does not find the same count of right notes as YARG, for example after a change of the rules of the game: it prefers to display nothing instead of wrong numbers.</li>
 </ul>
 
@@ -197,6 +197,25 @@
 <li>his two hands on the same drum are a flam: one note with a grace note, on the snare or on a tom.</li>
 </ul>
 <p>Without these moves, a cymbal is the usual one of its color: hi-hat on yellow, ride on blue, crash on green. And the snare with the yellow tom is a flam, except when your other hand plays a rhythm on the toms. It is the same in the bars to practice. A score made before this version is not changed: click again on <b>Full Score</b> or on <b>Practice</b>.</p>
+
+<h3><a name="song-music"></a>Music of the song</h3>
+<p>The bars to practice and the score of the whole song are played with the music of the song. In the panel <a href="exercises.html">Exercises</a>, two lines appear under the result when the exercise comes from a song:</p>
+<p align="center"><img src="images/screen-exercise-music.png" alt="Music of the song, and the volume of its drums" /></p>
+<ul>
+<li><b>Music of the song</b>: check it to hear the song with the exercise, with its volume. All the sound files of the song are played together, except the ones of the drums and of the crowd.</li>
+<li><b>Drums of the song</b>: at the left, you are the only drummer. Higher, you hear what the drummer of the song plays. The two volumes can be changed while you play.</li>
+<li><b>From any bar</b>: select some bars in the score, the music begins there. During the count, you hear the bar before.</li>
+<li><b>At any tempo</b>: slower or faster, the music keeps its pitch. At the tempo of the song, it is the sound of the files, unchanged.</li>
+<li>The <b>clicks</b> of the metronome follow the song: each bar lasts as long as in the song, even where its tempo moves a bit.</li>
+<li>When the exercise is repeated, the music comes back to the first bar with it.</li>
+</ul>
+<p>What is needed:</p>
+<ul>
+<li>the song with its sound files, in its folder or in one <tt>.sng</tt> file: Ogg (Vorbis or Opus), MP3, WAV or FLAC. A song in a package for Rock Band, or of the official setlist of YARG (<tt>.yargsong</tt>), has no music here;</li>
+<li>a song with only one sound file has its drums in it: they can't be removed, and the line tells it;</li>
+<li>an exercise made before this version does not know its song: click again on <b>Practice</b> or on <b>Full Score</b>, it keeps its results.</li>
+</ul>
+<p>The files of the song are only read, where they are: nothing is copied, and an exported score has no music.</p>
 
 <h2><a name="metronome"></a>Practice with the metronome</h2>
 <p>The top of the window always shows its tempo and its time signature: click on them to see all the settings, or on the arrow to play it. The settings are in a dock behind the slots. You can move it with the mouse, so that it stays visible, or close it: the metronome goes on without it.</p>

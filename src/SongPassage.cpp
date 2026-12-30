@@ -20,6 +20,8 @@
 // ============================================================ 
 
 #include "SongPassage.h"
+#include "Score.h"
+#include "SongHistory.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QStringList>
@@ -293,6 +295,7 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 			bar.hands = quantize(hands, bar);
 			bar.feet = quantize(feet, bar);
 			_bars.push_back(bar);
+			_times.push_back(chart.toTime(bar.start));
 			_bExact = _bExact && (bSameLength || (hands.empty() && feet.empty()));
 			notesBegin = notesEnd;
 		}
@@ -302,6 +305,25 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 		minutes += length/chart.getTempo(measure.start);
 	}
 	_tempo = minutes>0 ? quarters/minutes : 120;
+	if (!_bars.empty())
+	{
+		_times.push_back(chart.toTime(_bars.back().end));
+	}
+}
+
+/// A bar which is not written, because it is too short, makes the bar before a bit longer: the music is never cut
+QString SongPassage::writeSong(const QString& songId, double songTempo, const std::vector<double>& times, size_t barCount)
+{
+	const bool bOrdered = std::adjacent_find(times.begin(), times.end(), [](double first, double second) {return second<=first;})==times.end();
+	if (songId.simplified().isEmpty() || songTempo<=0 || barCount==0 || times.size()!=barCount+1 || !bOrdered)
+	{
+		return QString();
+	}
+	Score::Song song;
+	song.id = songId.simplified();
+	song.tempo = songTempo;
+	song.times = times;
+	return song.write();
 }
 
 SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
@@ -512,7 +534,7 @@ QString SongPassage::write(const Bar& bar, const Hits& hits, char rest)
 	return text;
 }
 
-QString SongPassage::getText(const QString& title, const QString& instructions, int tempo, Part part) const
+QString SongPassage::getText(const QString& title, const QString& instructions, int tempo, Part part, const QString& songId, double songTempo) const
 {
 	const auto writeVoice = [&](bool bHands, char rest)
 	{
@@ -547,7 +569,7 @@ QString SongPassage::getText(const QString& title, const QString& instructions, 
 	{
 		voices += QString("    \\new DrumVoice \\drummode {\n    \\stemDown \\autoBreaksOff \\numericTimeSignature %1    \\bar \"|.\"\n    }\n").arg(writeVoice(false, 'r'));
 	}
-	return QString("%% title: %1\n%% instructions: %2\n\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n%3  >>\n  \\layout { }\n}\n").arg(title, instructions, voices);
+	return QString("%% title: %1\n%% instructions: %2\n%4\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n%3  >>\n  \\layout { }\n}\n").arg(title, instructions, voices, writeSong(songId, songTempo, _times, _bars.size()));
 }
 
 std::vector<SongPassage::WrittenBar> SongPassage::getWrittenBars() const
@@ -657,7 +679,7 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 		}
 		texts << tr("Orange: the notes that you missed in the song.") << tr("Goal: 90 % at %1 bpm.").arg(songTempo);
 		const QString title = QString("%1: %2").arg(SongReport::getBarsText(firstBar, lastBar, QString()), name.toLower());
-		exercises.push_back({QString("%1. %2").arg(exercises.size()+1).arg(name), score.getText(title, texts.join(' '), tempo, part), tempo, REPEAT_COUNT});
+		exercises.push_back({QString("%1. %2").arg(exercises.size()+1).arg(name), score.getText(title, texts.join(' '), tempo, part, getSongId(report), songTempo), tempo, REPEAT_COUNT});
 	};
 	if (passage.hasNotes(PART_HANDS) && passage.hasNotes(PART_FEET))
 	{
@@ -667,6 +689,11 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 			tr("All the notes of these bars, slowly at first. When it is easy, use Play Faster until the tempo of the song."), slowTempo, PART_ALL);
 	add(inSong, tr("In the song"), tr("At the tempo of the song, with the bars before and after: arrive in the passage and leave it without a stop."), songTempo, PART_ALL);
 	return exercises;
+}
+
+QString SongPassage::getSongId(const SongReport& report)
+{
+	return SongHistory::getSongId(report.result);
 }
 
 QString SongPassage::getBarsText(const SongReport& report, int firstBar, int lastBar)

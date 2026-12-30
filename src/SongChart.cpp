@@ -21,6 +21,7 @@
 
 #include "SongChart.h"
 #include "ConFile.h"
+#include "SngFile.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
@@ -807,6 +808,13 @@ const char* const SongChart::PACKAGE_KEY = "eprodrums_package";
 
 QByteArray SongChart::readNotes(const QString& path, QString& rFileName, bool& rbPackage)
 {
+	rbPackage = false;
+	if (SngFile::isSong(path))
+	{
+		SngFile song(path);
+		rFileName = song.open() ? song.findNotes() : QString();
+		return rFileName.isEmpty() ? QByteArray() : song.read(rFileName, MAX_SIZE);
+	}
 	QString name;
 	const QString package = ConFile::split(path, name);
 	rbPackage = !package.isEmpty();
@@ -820,8 +828,27 @@ QByteArray SongChart::readNotes(const QString& path, QString& rFileName, bool& r
 	return !rFileName.isEmpty() && file.open(QIODevice::ReadOnly) && file.size()<=MAX_SIZE ? file.readAll() : QByteArray();
 }
 
+QString SongChart::readIni(const QString& path)
+{
+	if (SngFile::isSong(path))
+	{
+		SngFile song(path);
+		return song.open() ? song.getIni() : QString();
+	}
+	const int MAX_INI_SIZE = 1024*1024;
+	QFile ini(path+"/song.ini");
+	return ini.open(QIODevice::ReadOnly) ? decode(ini.read(MAX_INI_SIZE)) : QString();
+}
+
 QByteArray SongChart::computeChecksum(const QString& path)
 {
+	if (SngFile::isSong(path))
+	{
+		QString fileName;
+		bool bPackage = false;
+		const QByteArray& data = readNotes(path, fileName, bPackage);
+		return data.isEmpty() ? QByteArray() : QCryptographicHash::hash(data, QCryptographicHash::Sha1); // As YARG does
+	}
 	QString name;
 	const QString package = ConFile::split(path, name);
 	if (!package.isEmpty())
@@ -837,7 +864,7 @@ QByteArray SongChart::computeChecksum(const QString& path)
 QString SongChart::findSong(const QString& path, const QByteArray& checksum)
 {
 	QString name;
-	const QString package = ConFile::split(path, name);
+	const QString package = SngFile::isSong(path) ? QString() : ConFile::split(path, name);
 	if (package.isEmpty())
 	{
 		return !checksum.isEmpty() && computeChecksum(path)==checksum ? path : QString();
@@ -861,10 +888,44 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
 	QString error;
 	SongChart chart;
 	QString name;
-	const QString package = ConFile::split(path, name);
-	QFile file(package.isEmpty() ? findNotes(path) : QString());
+	const bool bOneFile = SngFile::isSong(path);
+	const QString package = bOneFile ? QString() : ConFile::split(path, name);
+	QFile file(package.isEmpty() && !bOneFile ? findNotes(path) : QString());
 	bool bOk = false;
-	if (!package.isEmpty())
+	const auto readSettings = [&chart](const QString& ini)
+	{
+		for (const QString& line : ini.split('\n'))
+		{
+			const QString key = line.section('=', 0, 0).trimmed().toLower();
+			const QString value = line.section('=', 1).trimmed().toLower();
+			if (key=="five_lane_drums" && !value.isEmpty())
+			{
+				chart._drums = value=="true" || value.toInt()!=0 ? DRUMS_FIVE_LANES : DRUMS_FOUR_LANES;
+			}
+			else if ((key=="multiplier_note" || key=="star_power_note") && value.toInt()==103)
+			{
+				chart._starPowerNote = 103; // Old songs
+			}
+			else if (key==PACKAGE_KEY && value=="true")
+			{
+				chart._drums = DRUMS_FOUR_LANES;
+				chart._snap = PACKAGE_SNAP;
+			}
+		}
+	};
+	if (bOneFile)
+	{
+		QString fileName;
+		bool bPackage = false;
+		const QByteArray data = readNotes(path, fileName, bPackage);
+		readSettings(readIni(path));
+		bOk = !data.isEmpty() && (fileName.endsWith(".chart") ? Text(chart, data).read(error) : Midi(chart, data).read(error));
+		if (!bOk)
+		{
+			error = fileName.isEmpty() ? tr("There is no notes.mid nor notes.chart in %1").arg(path) : data.isEmpty() ? tr("%1 can not be read").arg(path) : tr("%1 can not be used: %2").arg(path, error);
+		}
+	}
+	else if (!package.isEmpty())
 	{
 		const QByteArray data = readPackage(package, name);
 		chart._drums = DRUMS_FOUR_LANES;
@@ -885,30 +946,7 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
 	}
 	else
 	{
-		QFile ini(path+"/song.ini");
-		if (ini.open(QIODevice::ReadOnly))
-		{
-			const int MAX_INI_SIZE = 1024*1024;
-			for (const QString& line : SongChart::decode(ini.read(MAX_INI_SIZE)).split('\n'))
-			{
-				const QString key = line.section('=', 0, 0).trimmed().toLower();
-				const QString value = line.section('=', 1).trimmed().toLower();
-				if (key=="five_lane_drums" && !value.isEmpty())
-				{
-					chart._drums = value=="true" || value.toInt()!=0 ? DRUMS_FIVE_LANES : DRUMS_FOUR_LANES;
-				}
-				else if ((key=="multiplier_note" || key=="star_power_note") && value.toInt()==103)
-				{
-					chart._starPowerNote = 103; // Old songs
-				}
-				else if (key==PACKAGE_KEY && value=="true")
-				{
-					chart._drums = DRUMS_FOUR_LANES;
-					chart._snap = PACKAGE_SNAP;
-				}
-			}
-		}
-
+		readSettings(readIni(path));
 		const QByteArray data = file.readAll();
 		bOk = file.fileName().endsWith(".chart") ? Text(chart, data).read(error) : Midi(chart, data).read(error);
 		if (!bOk)

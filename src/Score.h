@@ -125,8 +125,33 @@ public:
 	/// @return true if the tempo is not the same in the whole score
 	bool isTempoChanged() const;
 
+	/**
+	 * Where a score written from a song comes from: its music can be played with it.
+	 * Written in comments of the source, without any path.
+	 */
+	struct Song
+	{
+		QString				id;			///< See SongHistory::getSongId()
+		double				tempo = 0;	///< Tempo of the exercise at which the measures last as long as in the song
+		std::vector<double>	times;		///< In s in the song: beginning of each measure of the performance, and end of the last one
+
+		bool isEmpty() const {return times.empty();}
+
+		/// Comments for the source
+		QString write() const;
+
+		/// @return The source of a score without these comments: the same notes are the same exercise, with or without its song
+		static QString remove(const QString& source);
+
+		/// @return The source "to" with the comments of the source "from", in the place of its own
+		static QString copy(const QString& from, const QString& to);
+	};
+
+	/// Empty if the score does not come from a song, or if its measures are not the ones of the comments
+	const Song& getSong() const;
+
 	/// @param tempo At the beginning, in quarter notes per minute. The other ones change in the same way
-	/// @return Duration of a measure of the performance, in seconds
+	/// @return Duration of a measure of the performance, in seconds. With a song, each measure keeps the place it has in the song
 	double getDuration(int measure, double tempo) const;
 	double getDuration(double tempo) const;					///< Of the whole performance
 
@@ -196,4 +221,8 @@ private:
 	std::vector<Measure>	_measures;
 	std::vector<Measure>	_drawnMeasures;
 	double					_length;
+	mutable QString			_songSource;	///< Source read by getSong()
+	mutable size_t			_songMeasures = 0;
+	mutable bool			_bSongRead = false;
+	mutable Song			_song;
 };
