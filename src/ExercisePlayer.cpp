@@ -127,6 +127,7 @@ ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>&
 	options.bNoPedal = bNoPedal;
 	options.bNoControl = bNoControl;
 	options.missingSounds = missingSounds;
+	options.bOneCrash = bOneCrash;
 	options.begin = begin;
 	options.end = end;
 	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW, options);
@@ -205,6 +206,7 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_bPrecise(false),
 	_bNoPedal(false),
 	_missingSounds(0),
+	_bOneCrash(false),
 	_bNoControl(false),
 	_bMusic(false),
 	_musicVolume(1),
@@ -270,6 +272,7 @@ void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMa
 	_take.bNoPedal = _bNoPedal;
 	_take.bNoControl = _bNoControl;
 	_take.missingSounds = _missingSounds;
+	_take.bOneCrash = _bOneCrash;
 	_report = _take.compare(_hits);
 	if (!bSameScore)
 	{
@@ -537,6 +540,7 @@ void ExercisePlayer::finish()
 		_take.bNoPedal = _bNoPedal;
 		_take.bNoControl = _bNoControl;
 		_take.missingSounds = _missingSounds;
+		_take.bOneCrash = _bOneCrash;
 		_report = _take.compare(_hits);
 	}
 	else
@@ -551,21 +555,27 @@ void ExercisePlayer::finish()
 
 void ExercisePlayer::addPass()
 {
+	_take.expected.resize(_take.expected.size()+_score.getNotes().size());
+	computeExpected(_startedPasses++);
+}
+
+/// Of a repetition which is started
+void ExercisePlayer::computeExpected(int pass)
+{
 	const std::vector<Score::Note>& notes = _score.getNotes();
 	const double begin = getFirstMoment();
 	const double end = getLastMoment();
 	for (size_t i=0; i<notes.size(); ++i)
 	{
 		const bool bPlayed = _take.contains(notes[i]);
-		double time = getTime(_startedPasses, bPlayed ? notes[i].moment : std::clamp(notes[i].moment, begin, end));
+		double time = getTime(pass, bPlayed ? notes[i].moment : std::clamp(notes[i].moment, begin, end));
 		if (notes[i].bGrace && bPlayed)
 		{
 			time -= ScoreMatcher::GRACE_TIME;
 		}
-		_take.expected.push_back(ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace, notes[i].force,
-				notes[i].roll>0 && bPlayed ? getTime(_startedPasses, std::min(notes[i].moment+notes[i].roll, end)) : 0, notes[i].sound});
+		_take.expected[pass*notes.size()+i] = ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace, notes[i].force,
+				notes[i].roll>0 && bPlayed ? getTime(pass, std::min(notes[i].moment+notes[i].roll, end)) : 0, notes[i].sound};
 	}
-	++_startedPasses;
 }
 
 void ExercisePlayer::onBeat(qint64 time, int type)
@@ -581,6 +591,14 @@ void ExercisePlayer::onBeat(qint64 time, int type)
 			return;
 		}
 		_measures.push_back(getNow()+(time-PortMidiLibrary::now())/1e6+_metronomeDelay);
+
+		// The sound may have stopped for a moment: the notes from the previous click are where they are really heard
+		const int previous = std::max(0, int(_measures.size())-3); // From 0, without the count
+		for (int pass=previous/getPassLength(); pass<_startedPasses; ++pass)
+		{
+			computeExpected(pass);
+			_bReportDirty = true;
+		}
 	}
 }
 
@@ -619,6 +637,7 @@ void ExercisePlayer::updateReport()
 		options.bNoPedal = _bNoPedal;
 		options.bNoControl = _bNoControl;
 		options.missingSounds = _missingSounds;
+		options.bOneCrash = _bOneCrash;
 		options.begin = _measures.empty() ? options.begin : getMeasureTime(1);
 		options.end = _measures.empty() || _passCount==0 ? options.end : getMeasureTime(1+_passCount*getPassLength());
 		_report = ScoreMatcher::compare(_take.expected, _hits, getNow(), options);
@@ -665,20 +684,22 @@ void ExercisePlayer::setPreciseTime(bool state)
 	}
 }
 
-void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl, int missingSounds)
+void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl, int missingSounds, bool bOneCrash)
 {
-	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl && missingSounds==_missingSounds)
+	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl && missingSounds==_missingSounds && bOneCrash==_bOneCrash)
 	{
 		return;
 	}
 	_bNoPedal = bNoPedal;
 	_bNoControl = bNoControl;
 	_missingSounds = missingSounds;
+	_bOneCrash = bOneCrash;
 	if (_state==FINISHED)
 	{
 		_take.bNoPedal = _bNoPedal;
 		_take.bNoControl = _bNoControl;
 		_take.missingSounds = _missingSounds;
+		_take.bOneCrash = _bOneCrash;
 		_report = _take.compare(_hits);
 		emit signalStateChanged();
 		emit signalReportChanged();

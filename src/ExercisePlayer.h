@@ -48,7 +48,7 @@ class SongMusic;
  */
 struct ExerciseTake
 {
-	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0) {}
+	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0), bOneCrash(false) {}
 
 	Score								score;
 	double								tempo;		///< Quarter notes per minute
@@ -63,6 +63,7 @@ struct ExerciseTake
 	bool								bNoPedal;	///< No trigger for the hi-hat pedal, see ScoreMatcher::Options. Not saved: it comes from the drum kit
 	bool								bNoControl;	///< No controller for the hi-hat pedal, see ScoreMatcher::Options. Not saved either
 	int									missingSounds;	///< Of the triggers, see ScoreMatcher::Options. Not saved either
+	bool								bOneCrash;	///< Of the triggers too, see ScoreMatcher::Options. Not saved either
 
 	bool isEmpty() const {return expected.empty();}
 
@@ -189,10 +190,11 @@ public:
 	/// What the drum kit can't do is not checked. The result is computed again
 	/// @param bNoPedal No trigger is the hi-hat pedal: its notes are not counted
 	/// @param bNoControl The pedal has no midi controller: the state of the hi-hat is not checked
-	void setKit(bool bNoPedal, bool bNoControl, int missingSounds=0);
+	void setKit(bool bNoPedal, bool bNoControl, int missingSounds=0, bool bOneCrash=false);
 	bool isNoHiHatPedal() const {return _bNoPedal;}
 	bool isNoHiHatControl() const {return _bNoControl;}
 	int getMissingSounds() const {return _missingSounds;} ///< See ScoreMatcher::Options
+	bool isOneCrash() const {return _bOneCrash;} ///< See ScoreMatcher::Options
 
 	/// Hit at a moment when nothing is written
 	struct RestHit
@@ -253,6 +255,7 @@ private:
 	double getFirstMoment() const;
 	double getLastMoment() const;
 	void addPass();
+	void computeExpected(int pass);
 	void startMusic();
 	void stopMusic();
 	void finish();
@@ -285,6 +288,7 @@ private:
 	bool				_bPrecise;
 	bool				_bNoPedal;
 	int					_missingSounds;
+	bool				_bOneCrash;
 	bool				_bNoControl;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing

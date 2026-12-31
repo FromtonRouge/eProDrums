@@ -35,6 +35,7 @@ set(EPRODRUMS_HEADERS
     AddMidiNote.h
     ApplicationTools.h
     AnyProperty.h
+    ArchiveFile.h
     AudioOutput.h
     BorderFrame.h
     BeatCurve.h
@@ -474,6 +475,8 @@ qt_add_executable(eProDrums WIN32
 if(MSVC)
     target_compile_options(eProDrums PRIVATE /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
     target_compile_definitions(eProDrums PRIVATE _SCL_SECURE_NO_WARNINGS)
+    # Nothing replaces <codecvt>
+    set_source_files_properties(Settings.cpp PROPERTIES COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
 else()
     target_compile_options(eProDrums PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
 endif()

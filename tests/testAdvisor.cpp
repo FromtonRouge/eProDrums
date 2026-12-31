@@ -911,6 +911,133 @@ TEST(advisor, "a freeze of the computer is found: its hits are not the ones of t
 	}
 }
 
+namespace
+{
+	/// The beats of a song of YARG which is stopped: the hits are recorded at their right time
+	/// @param stops Beginnings, between two beats. The first beats after it are late, then the next one is at its place
+	AdvisorBench createLateBeats(const std::vector<int>& stops, int beatTime=450, const QStringList& rhythms=QStringList())
+	{
+		AdvisorBench bench;
+		const int END = 300000;
+		bench.messages.push_back(MidiSession::Message{500, MidiSession::STATUS_SONG, 0, 0, "Invented Song"});
+		for (int i=0; 1000+i*beatTime<END; ++i)
+		{
+			int time = 1000+i*beatTime;
+			bench.hit(time, i%2 ? Pad::SNARE : Pad::BASS_DRUM, 90);
+			bool bLost = false;
+			for (int stop : stops)
+			{
+				const int end = stop+1080;
+				if (time>stop && time<=end)
+				{
+					bLost = time+beatTime<=stop+650; // Only one beat for each time YARG goes on
+					time = time<=stop+650 ? stop+650 : end;
+				}
+			}
+			if (!bLost)
+			{
+				bench.messages.push_back(MidiSession::Message{time, MidiSession::STATUS_BEAT, MidiSession::BEAT_STRONG, MidiSession::SOURCE_YARG, QString()});
+			}
+		}
+		if (!rhythms.isEmpty())
+		{
+			bench.messages.push_back(MidiSession::Message{1000, MidiSession::STATUS_RHYTHM, 0, 0, "133 4/4"});
+		}
+		for (int i=0; i<rhythms.size(); ++i)
+		{
+			bench.messages.push_back(MidiSession::Message{stops[i], MidiSession::STATUS_RHYTHM, 0, 0, rhythms[i]});
+		}
+		bench.messages.push_back(MidiSession::Message{END, MidiSession::STATUS_SONG, MidiSession::SONG_RESULT, 0, QString()});
+		std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+		return bench;
+	}
+
+	/// Only beats, the first one at 1000 ms
+	AdvisorBench createBeats(const std::vector<int>& intervals)
+	{
+		AdvisorBench bench;
+		int time = 1000;
+		bench.hit(time, Pad::SNARE, 90);
+		for (int interval : intervals)
+		{
+			bench.messages.push_back(MidiSession::Message{time, MidiSession::STATUS_BEAT, MidiSession::BEAT_STRONG, MidiSession::SOURCE_YARG, QString()});
+			time += interval;
+		}
+		return bench;
+	}
+}
+
+TEST(advisor, "a freeze of YARG is found in its beats when the hits have their right time")
+{
+	CHECK(createLateBeats({}).analyze().stalls.empty());
+
+	// With one beat every 450 ms, the ones of 60400 and 60850 are late, the one of 61300 is at its place
+	const std::vector<int> stops = {60000, 120000, 240000};
+	for (int beatTime : {450, 640, 330})
+	{
+		std::vector<int> begins; // Just before a beat
+		for (int stop : stops)
+		{
+			begins.push_back(1000+(stop-1000)/beatTime*beatTime-50);
+		}
+		const SessionAdvisor::Result result = createLateBeats(begins, beatTime).analyze();
+		CHECK_EQUAL(int(result.stalls.size()), 3);
+		CHECK(std::abs(result.stallPeriod-60000)<=1000);
+	}
+	const SessionAdvisor::Result result = createLateBeats({60000}).analyze();
+	CHECK_EQUAL(int(result.stalls.size()), 1);
+	const SessionAdvisor::Suggestion* pSuggestion = result.find("freezes");
+	CHECK(pSuggestion!=nullptr);
+	if (pSuggestion && result.stalls.size()==1)
+	{
+		const SessionAdvisor::Stall& stall = result.stalls[0];
+		CHECK_EQUAL(stall.time, 61080);
+		CHECK_EQUAL(stall.silence, 680);
+		CHECK_EQUAL(stall.hitCount, 2);
+		CHECK(!stall.bTogether && stall.beats==SessionAdvisor::Stall::BEATS_STOPPED && stall.song=="Invented Song");
+		CHECK_EQUAL(pSuggestion->title.toStdString(), "1 freeze: YARG stops, then goes on");
+		CHECK_EQUAL(pSuggestion->evidence.toStdString(), "The beats of YARG stopped for 0.7 s. Hits played meanwhile: 2. "
+			"YARG can receive these hits late, or lose some of them: the notes missed there are not yours, and no setting of eProDrums corrects it.");
+		const QJsonObject json = result.toJson()["freezes"][0].toObject();
+		CHECK(json["yarg_stopped_for_ms"].toInt()==680 && json["hits_played_meanwhile"].toInt()==2 && json["beats_of_yarg"].toString()=="stopped_too");
+	}
+
+	// Another unit of beat moves the beats. A beat which is lost only changes their count
+	CHECK(createLateBeats(stops, 450, {"133 6/8", "133 4/4", "133 6/8"}).analyze().stalls.empty());
+	CHECK_EQUAL(int(createLateBeats(stops, 450, {"133 3/4", "133 4/4", "133 3/4"}).analyze().stalls.size()), 3);
+
+	// The ends of the freezes are not precise, and nothing is found during a long time
+	const SessionAdvisor::Result distant = createLateBeats({32000, 63100, 96000, 224100}).analyze();
+	CHECK_EQUAL(int(distant.stalls.size()), 4);
+	CHECK(std::abs(distant.stallPeriod-32000)<=200);
+
+	// Only the part which is analyzed
+	CHECK_EQUAL(int(createLateBeats(stops).analyze(QStringList(), 100000, 200000).stalls.size()), 1);
+}
+
+TEST(advisor, "the beats of a song which changes are not a freeze")
+{
+	const std::vector<int> usual(12, 450);
+	const auto analyze = [&usual](const std::vector<int>& change, int next)
+	{
+		std::vector<int> intervals = usual;
+		intervals.insert(intervals.end(), change.begin(), change.end());
+		intervals.insert(intervals.end(), 12, next);
+		return createBeats(intervals).analyze().stalls.size();
+	};
+	CHECK_EQUAL(int(analyze({1080, 420, 300}, 450)), 1); // A freeze
+	CHECK_EQUAL(int(createBeats({474, 462, 462, 473, 462, 473, 462, 474, 462, 1459, 791, 130, 436, 472, 462, 473, 462}).analyze().stalls.size()), 1); // Another one, with the precision of YARG
+	CHECK_EQUAL(int(analyze({900}, 450)), 0); // A beat which is not received
+	CHECK_EQUAL(int(analyze({700}, 450)), 0); // A longer beat: the next ones are moved
+	CHECK_EQUAL(int(analyze({}, 700)), 0); // Slower
+	CHECK_EQUAL(int(analyze({500, 560, 640, 740, 860}, 450)), 0); // Slower and slower, then as before
+	CHECK_EQUAL(int(analyze({6000, 420, 300}, 450)), 0); // A pause
+	for (int pause=600; pause<1500; ++pause)
+	{
+		CHECK_EQUAL(int(analyze({pause, 446, 454, 447, 452, 449}, 450)), 0); // A short one: the next beats are all moved by the same time
+	}
+}
+
 TEST(advisor, "what a drummer can play is not a freeze")
 {
 	// All the limbs together after a silence, with crosstalk on the other pads

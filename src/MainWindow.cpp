@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "ArchiveFile.h"
 #include "DockIcons.h"
 #include "FieldFilter.h"
 #include "ProposalBanner.h"
@@ -108,7 +109,6 @@
 #include <boost/algorithm/string/trim.hpp>
 namespace fs = boost::filesystem;
 
-#include <fstream>
 #include <sstream>
 #include <exception>
 #include <algorithm>
@@ -918,9 +918,11 @@ void MainWindow::on_actionOpen_triggered()
 		return;
 	}
 
-	loadUserSettings(filePath.toStdString());
-	saveGraphCurves();
-	selectLastSlot();
+	if (loadUserSettings(filePath.toStdString()))
+	{
+		saveGraphCurves();
+		selectLastSlot();
+	}
 }
 
 void MainWindow::saveGraphCurves()
@@ -928,40 +930,45 @@ void MainWindow::saveGraphCurves()
 	_pSettings->setGraphCurves(QString::fromStdString(_userSettings.curveVisibility.to_string()));
 }
 
-void MainWindow::loadUserSettings(const std::string& szFilePath)
+bool MainWindow::loadUserSettings(const std::string& szFilePath)
 {
 	if (!fs::is_regular_file(szFilePath))
 	{
-		return;
+		return false;
 	}
 
 	const QString& error = readUserSettings(szFilePath);
 	if (!error.isEmpty())
 	{
-		QMessageBox::critical(this, "Error while loading configuration", QString("Error while loading configuration. Reason : %1").arg(error));
-		_userSettings.configSlots.clear();
-		_pSettings->setUserSettingsFile("./");
+		// The current configuration and its file have not changed
+		if (_userSettings.filePath.empty())
+		{
+			_pSettings->setUserSettingsFile("./");
+		}
+		QMessageBox::critical(this, tr("Error while loading configuration"), tr("Error while loading the configuration.\n%1\n%2").arg(QString::fromStdString(szFilePath), error));
 	}
+	return error.isEmpty();
 }
 
 QString MainWindow::readUserSettings(const std::string& szFilePath)
 {
 	Mutex::scoped_lock lock(_mutex);
 
+	const fs::path pathConfig(szFilePath);
+	UserSettings userSettings(_userSettings);
+	const QString& error = ArchiveFile::read(QString::fromStdString(szFilePath), "_userSettings", userSettings);
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+	if (userSettings.configSlots.empty())
+	{
+		userSettings.configSlots.push_back(createDefaultSlot());
+	}
+
 	try
 	{
-		fs::path pathConfig(szFilePath);
-		std::ifstream ifs(pathConfig.generic_string().c_str());
-		if (!ifs.good())
-		{
-			return tr("This file can't be read");
-		}
-
-		UserSettings userSettings(_userSettings);
-		{
-			boost::archive::xml_iarchive ia(ifs);
-			ia >> boost::serialization::make_nvp("_userSettings", userSettings);
-		}
+		_pUndoStack->clear(); // The changes of the slots which are not here anymore
 		_userSettings = userSettings;
 		_userSettings.filePath = pathConfig.generic_string();
 
@@ -995,38 +1002,17 @@ void MainWindow::saveUserSettings(const std::string& szFilePath)
 
 QString MainWindow::writeUserSettings(const std::string& szFilePath, bool bCopy)
 {
-	try
-	{
-		_pGrapSubWindow->saveCurveVisibility();
+	_pGrapSubWindow->saveCurveVisibility();
 
-		fs::path pathConfig(szFilePath);
-		std::ofstream ofs(pathConfig.generic_string().c_str());
-		if (!ofs.good())
-		{
-			return tr("This file can't be written");
-		}
-		{
-			boost::archive::xml_oarchive oa(ofs);
-			oa << BOOST_SERIALIZATION_NVP(_userSettings);
-		} // The end of the archive is written by the destructor
-		ofs.close();
-		if (ofs.fail())
-		{
-			return tr("The file is not complete, the disk may be full");
-		}
-		if (bCopy)
-		{
-			return QString();
-		}
+	const QString& error = ArchiveFile::write(QString::fromStdString(szFilePath), "_userSettings", _userSettings);
+	if (error.isEmpty() && !bCopy)
+	{
+		const fs::path pathConfig(szFilePath);
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
 		updateTitle(pathConfig.filename().string().c_str());
 	}
-	catch (const std::exception& e)
-	{
-		return e.what();
-	}
-	return QString();
+	return error;
 }
 
 void MainWindow::on_actionSave_triggered()

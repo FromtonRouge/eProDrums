@@ -5728,6 +5728,7 @@ TEST(window, "songs, patterns and setlists")
 	pWidget->findChild<QPushButton*>("buttonSongsAll")->click();
 	CHECK_EQUAL(pTree->topLevelItemCount(), 15);
 	CHECK(pWidget->findChild<QLabel*>("labelSongCount")->text().startsWith("15 songs, 6 played"));
+
 	if (!qEnvironmentVariableIsEmpty("EPRODRUMS_TEST_IMAGES"))
 	{
 		bench.pWindow->grab().save(qEnvironmentVariable("EPRODRUMS_TEST_IMAGES")+"/songs.png");
@@ -7848,6 +7849,210 @@ TEST(mcpfiles, "the notes which are not in the drum kit are not double hits")
 	CHECK_EQUAL(hits[1]["ms_after_previous"].toInt(), 30);
 }
 
+namespace
+{
+	QByteArray readFile(const QString& path)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	}
+
+	void replaceFile(const QString& path, const QByteArray& content)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(content)==content.size());
+	}
+
+	/// Command Open of the menu
+	void openConfiguration(WindowBench& bench, const QString& path, bool bError)
+	{
+		Test::isDialogExpected() = true;
+		int errorCount = 0;
+		onNextWindow([&](QWidget* pDialog)
+		{
+			QLineEdit* pEdit = pDialog->findChild<QLineEdit*>("fileNameEdit");
+			CHECK(pEdit!=nullptr);
+			if (pEdit)
+			{
+				pEdit->setText(QDir::toNativeSeparators(path));
+				if (bError)
+				{
+					onNextWindow([&](QWidget* pBox) {errorCount += qobject_cast<QMessageBox*>(pBox) ? 1 : 0;});
+				}
+				static_cast<QDialog*>(pDialog)->accept();
+			}
+		});
+		CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionOpen_triggered"));
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(errorCount, int(bError));
+	}
+
+	QStringList getSlotNames(const WindowBench& bench)
+	{
+		QStringList names;
+		for (int i=0; i<bench.pSlots->model()->rowCount(); ++i) {names << bench.pSlots->model()->index(i, 0).data().toString();}
+		return names;
+	}
+}
+
+TEST(mcpfiles, "a damaged configuration does not replace the current one")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	const QString good = QSettings().value("UserSettingsFile").toString();
+	CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+	const QByteArray content = readFile(good);
+	const QStringList names = getSlotNames(bench);
+	CHECK_EQUAL(int(names.size()), 2);
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
+	const QString damaged = dir.filePath("damaged.epd");
+	for (const QByteArray& bytes : {QByteArray(), QByteArray("abc"), content.left(content.size()/2)})
+	{
+		replaceFile(damaged, bytes);
+		openConfiguration(bench, damaged, true);
+		CHECK(getSlotNames(bench)==names);
+		CHECK_EQUAL(bench.getSelectedSlot(), 1);
+		CHECK_EQUAL(QSettings().value("UserSettingsFile").toString().toStdString(), good.toStdString());
+		CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+		CHECK(readFile(good)==content);
+		CHECK(readFile(damaged)==bytes);
+	}
+}
+
+TEST(mcpfiles, "another configuration: its slots only, never none")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	QUndoStack* pStack = bench.pWindow->findChild<QUndoStack*>();
+	const QStringList names = getSlotNames(bench);
+	const QString copy = dir.filePath("copy.epd");
+	CHECK(QFile::copy(QSettings().value("UserSettingsFile").toString(), copy));
+
+	// The changes of the old slots can't be undone in the new ones
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(0, 0));
+	QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+	CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+	CHECK(pStack->canUndo());
+	openConfiguration(bench, copy, false);
+	CHECK(getSlotNames(bench)==names);
+	CHECK(!pStack->canUndo() && !pStack->canRedo());
+	pStack->undo();
+	CHECK(getSlotNames(bench)==names);
+
+	// The last slot stays
+	for (int i=0; i<4; ++i)
+	{
+		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(0, 0));
+		QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+		bench.wait(5);
+	}
+	CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	CHECK(!bench.pSlots->model()->index(-1, 0).isValid());
+	CHECK(!bench.pSlots->model()->data(QModelIndex()).isValid());
+
+	// A file without any slot, saved by an older version after an error
+	const QString empty = dir.filePath("empty.epd");
+	{
+		std::ofstream ofs(empty.toStdString().c_str());
+		boost::archive::xml_oarchive oa(ofs);
+		const UserSettings _userSettings;
+		oa << BOOST_SERIALIZATION_NVP(_userSettings);
+	}
+	openConfiguration(bench, empty, false);
+	CHECK_EQUAL(getSlotNames(bench).join(',').toStdString(), std::string("default"));
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	CHECK_EQUAL(int(bench.takeNotes().size()), 1);
+	bench.clickOnRun("Running");
+}
+
+TEST(mcpfiles, "names of the files with accents")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	const QString first = QSettings().value("UserSettingsFile").toString();
+	const QString accent = QString("%1t%1 ").arg(QChar(0xE9))+QChar(0x65E5)+QChar(0xD83E)+QChar(0xDD41); // Also a letter of Japan and an emoji
+	const QString slotsPath = dir.filePath(accent+".epd");
+	const QString kitPath = dir.filePath(accent+".kit");
+	CHECK(QFile::copy(first, slotsPath));
+	openConfiguration(bench, slotsPath, false);
+	CHECK(bench.pWindow->windowTitle().contains(accent));
+	QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+	CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+	CHECK(readFile(slotsPath)!=readFile(first));
+	{
+		Settings settings;
+		settings.saveDrumKitMidiMap(kitPath.toStdString());
+		CHECK_EQUAL(QString::fromStdString(settings.getDrumKitConfigPath().generic_string()).toUtf8().toHex().toStdString(), kitPath.toUtf8().toHex().toStdString());
+	}
+	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).join('|').toUtf8().toHex().toStdString(), (accent+".epd|"+accent+".kit").toUtf8().toHex().toStdString());
+
+	// They are read at the next start
+	const auto restart = [&]()
+	{
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		bench.pSlots = bench.pWindow->findChild<SlotListView*>();
+		CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+		CHECK(bench.pWindow->windowTitle().contains(accent));
+	};
+	restart();
+
+	// Written under another name by an older version
+	const QString simple = QString("%1.epd").arg(QChar(0xE9));
+	const QString wrong = QString::fromLocal8Bit(simple.toUtf8());
+	if (wrong!=simple)
+	{
+		CHECK(QFile::rename(slotsPath, dir.filePath(wrong)));
+		QSettings().setValue("UserSettingsFile", dir.filePath(simple));
+		bench.pWindow.reset();
+		{
+			Settings settings;
+		}
+		CHECK(QFile::exists(dir.filePath(simple)) && !QFile::exists(dir.filePath(wrong)));
+	}
+}
+
+TEST(mcpfiles, "a damaged drum kit does not stop eProDrums")
+{
+	WindowBench bench;
+	const QString kitPath = QSettings().value("DrumKitConfigFile").toString();
+	const QByteArray content = readFile(kitPath);
+	CHECK(content.size()>1000);
+	bench.pWindow.reset();
+	for (const QByteArray& bytes : {QByteArray(), QByteArray("abc"), content.left(content.size()/2)})
+	{
+		replaceFile(kitPath, bytes);
+		QSettings().setValue("DrumKitConfigFile", kitPath);
+		int errorCount = 0;
+		onNextWindow([&](QWidget* pDialog) {errorCount += qobject_cast<QMessageBox*>(pDialog) ? 1 : 0;});
+		Test::isDialogExpected() = true;
+		bench.pWindow.reset(new MainWindow());
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(errorCount, 1);
+		CHECK(readFile(kitPath)==bytes); // Maybe the user can repair it
+		CHECK(QSettings().value("DrumKitConfigFile").toString().isEmpty());
+		bench.pWindow.reset();
+	}
+
+	// Another one is opened: the current drum kit stays
+	replaceFile(kitPath, content);
+	QTemporaryDir dir;
+	const QString damaged = dir.filePath("damaged.kit");
+	replaceFile(damaged, "abc");
+	QSettings().setValue("DrumKitConfigFile", kitPath);
+	Settings settings;
+	const size_t triggerCount = settings.getDrumKitMidiMap()->getTriggers().size();
+	onNextWindow([](QWidget*) {});
+	Test::isDialogExpected() = true;
+	settings.loadDrumKitMidiMap(damaged.toStdString());
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(settings.getDrumKitMidiMap()->getTriggers().size(), triggerCount);
+	CHECK_EQUAL(QSettings().value("DrumKitConfigFile").toString().toStdString(), kitPath.toStdString());
+}
+
 TEST(mcpfiles, "the server starts when all the tools are ready")
 {
 	WindowBench bench;
@@ -8535,13 +8740,6 @@ namespace
 		}
 		CHECK_EQUAL(position, end);
 		return files;
-	}
-
-	QByteArray readFile(const QString& path)
-	{
-		QFile file(path);
-		CHECK(file.open(QIODevice::ReadOnly));
-		return file.readAll();
 	}
 
 	void writeFile(const QString& path, const QByteArray& data, const QDateTime& date)
@@ -10392,6 +10590,61 @@ TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not ch
 	CHECK_EQUAL(bench.use("get_kit")["hihat_control_cc"].toInt(), 7);
 	CHECK(!rPlayer.isNoHiHatControl() && rPlayer.isNoHiHatPedal());
 	CHECK(pLabel->text().contains("No trigger") && !pLabel->text().contains("open or closed"));
+}
+
+TEST(reportsettings, "two crashes together are a hi-hat and a crash on a drum kit which has only one crash")
+{
+	ToolBench bench;
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
+	ExerciseTake take;
+	const QStringList& files = FakeLilypond::getFiles();
+	const auto it = std::find_if(files.begin(), files.end(), [](const QString& file) {return file.contains("7-crashes");});
+	CHECK(it!=files.end());
+	const Score original = FakeLilypond::read(*it);
+	CHECK_EQUAL(take.score.load(original.getSvg(), original.toJson()["notes"].toString().toUtf8()).toStdString(), "");
+	take.tempo = 80;
+	take.begin = 1000;
+	take.end = int(1000+take.score.getDuration(80)*1000);
+
+	// The hi-hat replaces the second crash
+	std::vector<ScoreMatcher::Hit> hits;
+	std::set<std::pair<int, int>> done;
+	int replacedCount = 0;
+	for (const Score::Note& note : take.score.getNotes())
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+note.moment*3000, note.padType, note.hiHat, note.bGrace, note.force, 0});
+		ScoreMatcher::Hit hit = ScoreMatcher::Hit();
+		hit.time = int(take.expected.back().time);
+		hit.padType = ScoreMatcher::getInstrument(note.padType);
+		hit.hiHat = note.hiHat;
+		hit.velocity = 100;
+		hit.padType = done.insert(std::make_pair(hit.time, hit.padType)).second ? hit.padType : int(Pad::HIHAT);
+		replacedCount += hit.padType!=ScoreMatcher::getInstrument(note.padType) ? 1 : 0;
+		hits.push_back(hit);
+	}
+	const int count = int(take.expected.size());
+	CHECK_EQUAL(replacedCount, 8);
+	rPlayer.setTake(take, hits);
+	CHECK(rPlayer.getReport().all.count==count && rPlayer.getReport().all.right==count-replacedCount);
+	CHECK(!pLabel->text().contains("only one crash") && !bench.use("get_result")["two_crashes_together_on_hihat_and_crash"].toBool());
+
+	QJsonArray removed;
+	bool bFound = false;
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		const bool bCrash = trigger["pad"].toString().contains("crash", Qt::CaseInsensitive);
+		if (bCrash && bFound) {removed.append(trigger["trigger"]);}
+		bFound |= bCrash;
+	}
+	CHECK(!removed.isEmpty());
+	bench.use("change_kit", QJsonObject{{"remove_triggers", removed}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK(rPlayer.isOneCrash() && rPlayer.getReport().bOneCrash);
+	CHECK(rPlayer.getReport().all.count==count && rPlayer.getReport().all.right==count); // The last result follows the drum kit
+	CHECK(!pLabel->isHidden() && pLabel->text().contains("only one crash"));
+	CHECK(bench.use("get_result")["two_crashes_together_on_hihat_and_crash"].toBool());
 }
 
 TEST(reportsettings, "an exercise about the hi-hat pedal is skipped by a drum kit which has none")

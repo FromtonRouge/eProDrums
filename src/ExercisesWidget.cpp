@@ -1053,13 +1053,13 @@ ExercisesWidget::MusicState ExercisesWidget::getMusicState() const
 	return MusicState{!_pMusic->isHidden(), _bSongDrums, _pCheckBoxMusic->isEnabled(), _pSliderMusic->isEnabled(), _pCheckBoxMusic->toolTip()};
 }
 
-void ExercisesWidget::setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& missingSounds)
+void ExercisesWidget::setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& limits)
 {
 	QString text = bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
 		: bNoControl ? tr("Your hi-hat pedal has no controller: open or closed, a hit on the hi-hat is right.")
 		: bNoPedal ? tr("No trigger of your drum kit is the hi-hat pedal: its notes are not counted.") : QString();
 	text += bSkipped ? " "+tr("This exercise is about it: Next Exercise skips it.") : QString();
-	_pLabelKitLimits->setText((QStringList(missingSounds) << text).join("\n").trimmed());
+	_pLabelKitLimits->setText((QStringList(limits) << text).join("\n").trimmed());
 	_pLabelKitLimits->setVisible(!_pLabelKitLimits->text().isEmpty());
 }
 

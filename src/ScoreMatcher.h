@@ -104,7 +104,7 @@ public:
 
 	struct Options
 	{
-		Options(): begin(-1e12), end(1e12), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0) {}
+		Options(): begin(-1e12), end(1e12), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0), bOneCrash(false) {}
 
 		ForceCheck	force;
 		double		begin;	///< Of the exercise, in ms: the user can play what they want before and after
@@ -113,6 +113,7 @@ public:
 		bool		bNoPedal;	///< No trigger of the drum kit is the hi-hat pedal: its notes are not counted
 		bool		bNoControl;	///< The controller of the hi-hat pedal was never received: the state of the hi-hat is not known, so it is not checked
 		int			missingSounds;	///< The ones that the triggers do not have, see DrumSound::getMissing(): these notes are normal ones
+		bool		bOneCrash;	///< See DrumSound::isOneCrash(): where two crashes are written together, the left one is expected on the hi-hat
 	};
 
 	struct Result
@@ -146,7 +147,7 @@ public:
 
 	struct Report
 	{
-		Report(): saturatedCount(0) {for (int& rCount : counts) {rCount = 0;}}
+		Report(): saturatedCount(0), bOneCrash(false) {for (int& rCount : counts) {rCount = 0;}}
 
 		std::vector<Result>		notes;			///< One for each expected note
 		std::vector<int>		extraHits;		///< Indexes of the hits which are not in the score
@@ -157,6 +158,7 @@ public:
 		std::map<int, Stats>	pads;
 		std::vector<SoundError>	soundErrors;	///< One for each kind of mistake
 		std::vector<DrumSound::Type> missingSounds;	///< Written in the score, but not in the triggers
+		bool					bOneCrash;		///< Some crashes are expected on the hi-hat, see Options::bOneCrash
 
 		int getPlayedCount() const {return all.count;} ///< Without the pending notes
 
@@ -194,6 +196,8 @@ private:
 	 */
 	static bool isRightSound(DrumSound::Type expected, DrumSound::Type played, int writtenSounds);
 	static bool isRightHiHat(Score::HiHat expected, Score::HiHat played);
+	/// Two crashes written together become a hi-hat and a crash. @param rNotes Of the score @return false if there is none
+	static bool keepOneCrash(std::vector<Expected>& rNotes);
 	static void checkForce(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const ForceCheck& check, Report& rReport);
 	static void findRestHits(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const Options& options, Report& rReport);
 };

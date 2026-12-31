@@ -73,7 +73,7 @@ int SlotItemModel::rowCount(const QModelIndex&) const
 
 QModelIndex SlotItemModel::index(int row, int column, const QModelIndex& ) const
 {
-	if (_pSlots && row < static_cast<int>(_pSlots->size()))
+	if (_pSlots && row>=0 && row < static_cast<int>(_pSlots->size()))
 	{
 		return createIndex(row, column, row);
 	}
@@ -88,7 +88,7 @@ QModelIndex SlotItemModel::parent(const QModelIndex&) const
 QVariant SlotItemModel::data(const QModelIndex& index, int role) const
 {
 	QVariant result;
-	if (!_pSlots)
+	if (!_pSlots || !index.isValid())
 	{
 		return result;
 	}

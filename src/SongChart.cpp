@@ -537,7 +537,7 @@ private:
 			const int difficulty = velocity<21 || velocity>50 ? 3 : velocity<=30 ? 0 : velocity<=40 ? 1 : 2;
 			addPhrase(pitch==125 ? PHRASE_KICK_LANE : pitch==126 ? PHRASE_TREMOLO : PHRASE_TRILL, tick, end, difficulty);
 		}
-		else if (pitch>=FIRST_NOTE-1 && pitch<FIRST_NOTE+OCTAVE*DIFFICULTY_COUNT && (pitch-FIRST_NOTE+1)%OCTAVE<int(std::size(LANES)))
+		else if (pitch>=FIRST_NOTE-1 && pitch<FIRST_NOTE-1+OCTAVE*DIFFICULTY_COUNT && (pitch-FIRST_NOTE+1)%OCTAVE<int(std::size(LANES)))
 		{
 			const int index = (pitch-FIRST_NOTE+1)%OCTAVE;
 			const int lane = LANES[index];

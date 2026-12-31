@@ -437,6 +437,10 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 			advice << DrumSound::getMissingText(sound);
 		}
 	}
+	if (advice.size()<MAX_ADVICE && report.bOneCrash)
+	{
+		advice << DrumSound::getOneCrashText();
+	}
 	if (advice.size()<MAX_ADVICE && report.saturatedCount>=MIN_ERRORS)
 	{
 		advice << tr("The accents are not checked: your other hits already have the maximum velocity. Lower the gain of this pad in the drum module.");

@@ -154,7 +154,7 @@ private:
 
 	/// The errors are shown to the user
 	void saveUserSettings(const std::string& szFilePath);
-	void loadUserSettings(const std::string& szFilePath);
+	bool loadUserSettings(const std::string& szFilePath); ///< @return false if nothing is loaded
 
 	/**
 	 * @param bCopy The current configuration stays the same

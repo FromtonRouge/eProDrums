@@ -24,6 +24,7 @@ function(eprodrums_add_program NAME)
 
     if(MSVC)
         target_compile_options(${NAME} PRIVATE /MP /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+        set_source_files_properties("${CMAKE_SOURCE_DIR}/src/Settings.cpp" PROPERTIES COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
         target_compile_definitions(${NAME} PRIVATE _SCL_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${NAME} PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")

@@ -66,6 +66,35 @@ int DrumSound::getMissing(const Trigger::List& triggers)
 	return missing;
 }
 
+bool DrumSound::isOneCrash(const Trigger::List& triggers)
+{
+	int count = 0;
+	bool bHiHat = false;
+	std::set<int> usedNotes; // As in getMissing()
+	for (const Trigger& trigger : triggers)
+	{
+		bool bUsed = false;
+		for (size_t i=0; i<trigger.inputNotes.size(); ++i)
+		{
+			bUsed |= usedNotes.insert(trigger.inputNotes.at(i).midiNote).second;
+		}
+		if (!bUsed || trigger.padType<0 || trigger.padType>=Pad::TYPE_COUNT)
+		{
+			continue;
+		}
+		const bool bElement = trigger.element==Trigger::CRASH || trigger.element==Trigger::SPLASH || trigger.element==Trigger::CHINA;
+		const bool bPad = Pad::isCrash(trigger.padType) && trigger.element!=Trigger::RIDE && trigger.element!=Trigger::SNARE; // As in ScoreMatcher::read()
+		count += bElement || bPad ? 1 : 0;
+		bHiHat |= trigger.padType==Pad::HIHAT && !bElement;
+	}
+	return count==1 && bHiHat;
+}
+
+QString DrumSound::getOneCrashText()
+{
+	return tr("Your drum kit has only one crash: play the left and the right ones on it. Where two are written together, hit your hi-hat and your crash, the yellow and green cymbals of Rock Band.");
+}
+
 QString DrumSound::getName(Type type, int padType)
 {
 	switch (type)

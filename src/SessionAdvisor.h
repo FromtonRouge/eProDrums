@@ -109,7 +109,7 @@ public:
 		bool	bSong;
 	};
 
-	/// A freeze: nothing comes from the drum kit, then all the hits played meanwhile come in the same instant
+	/// A freeze: all the hits played meanwhile come in the same instant, or only YARG stops and the hits have their right time
 	struct Stall
 	{
 		enum Beats
@@ -119,11 +119,12 @@ public:
 			BEATS_REGULAR	///< Only the drum kit stops
 		};
 
-		int		time;		///< When the hits come, in ms
-		int		silence;	///< Time without any message of the drum kit before, in ms
-		int		hitCount;
+		int		time;		///< End of the freeze, in ms: when the hits come, or the last late beat of YARG
+		int		silence;	///< Time without any message of the drum kit before, or without YARG, in ms
+		int		hitCount;	///< Hits received together, or played meanwhile
 		Beats	beats;
 		QString	song;		///< Played at this time, can be empty
+		bool	bTogether;	///< The hits come in the same instant
 	};
 
 	struct Exercise

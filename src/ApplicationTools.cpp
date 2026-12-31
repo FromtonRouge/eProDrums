@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "ApplicationTools.h"
+#include "ArchiveFile.h"
 #include "Guide.h"
 #include "EProPlot.h"
 #include "Exercises.h"
@@ -75,7 +76,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -252,28 +252,6 @@ namespace
 	}
 
 	QString toPath(const boost::filesystem::path& path) {return QString::fromStdString(path.generic_string());}
-
-	/// @return Error message, empty if the drum kit is read
-	QString readKit(const QString& path, DrumKitMidiMap& rKit)
-	{
-		try
-		{
-			DrumKitMidiMap kit;
-			std::ifstream ifs(path.toStdString().c_str());
-			if (!ifs.good())
-			{
-				return QObject::tr("This file can't be read");
-			}
-			boost::archive::xml_iarchive ia(ifs);
-			ia >> boost::serialization::make_nvp("_drumKitMidiMap", kit);
-			rKit = kit;
-		}
-		catch (const std::exception& e)
-		{
-			return e.what();
-		}
-		return QString();
-	}
 
 	QString getPadName(int type) {return type==Pad::UNKNOWN ? QString("Unknown") : Pad::getName(Pad::Type(type));}
 
@@ -2080,7 +2058,7 @@ QString ApplicationTools::applyKit(const QJsonObject& arguments)
 	DrumKitMidiMap kit(previousKit);
 	if (!openKit.isEmpty())
 	{
-		const QString& readError = readKit(openKit, kit);
+		const QString& readError = ArchiveFile::read(openKit, "_drumKitMidiMap", kit);
 		if (!readError.isEmpty())
 		{
 			return QString("%1: %2").arg(openKit, readError);
@@ -2193,7 +2171,7 @@ void ApplicationTools::addSessionTools()
 		});
 
 	add("get_advice", "Same as the button Analyze of the tab Analysis: looks at what was played since the last analysis, or in the whole session, and finds double hits, very weak false hits, wrong states of the hi-hat "
-		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
+		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together, or the beats of YARG stop, then go on; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
 		"with a mark in the graph. It can take a few seconds: not while the user is playing. Then apply_advice.",
 		Exercises::createSchema(QJsonObject{{"whole_session", boolean("The whole session, otherwise only what was played since the last analysis")}}), false,
 		[this](const QJsonObject& arguments, const Reply& reply)

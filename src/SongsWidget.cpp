@@ -1031,8 +1031,8 @@ void SongsWidget::updateSongs()
 	const QStringList selection = _pSongs->getSelection();
 
 	_pTree->setUpdatesEnabled(false);
-	_pTree->setSortingEnabled(false);
 	_pTree->clear();
+	_pTree->setSortingEnabled(false); // After clear(): it computes the width of the columns with all the rows
 	int playCount = 0;
 	int playedCount = 0;
 	const QColor newColor = SongCards::getNewColor(palette());
@@ -1118,7 +1118,7 @@ void SongsWidget::updateSongs()
 	}
 	_pTree->addTopLevelItems(items);
 	_pTree->setSortingEnabled(true);
-	for (QTreeWidgetItem* pItem : items)
+	for (QTreeWidgetItem* pItem : selection.isEmpty() ? QList<QTreeWidgetItem*>() : items)
 	{
 		pItem->setSelected(selection.contains(pItem->data(COLUMN_SONG, ROLE_ID).toString()));
 	}
@@ -1148,7 +1148,8 @@ void SongsWidget::updateSongs()
 QStringList SongsWidget::getSelectedIds() const
 {
 	QStringList ids;
-	for (int i=0; i<_pTree->topLevelItemCount(); ++i)
+	const bool bSelection = _pTree->selectionModel()->hasSelection();
+	for (int i=0; bSelection && i<_pTree->topLevelItemCount(); ++i)
 	{
 		const QTreeWidgetItem* pItem = _pTree->topLevelItem(i);
 		if (pItem->isSelected())

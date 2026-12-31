@@ -115,6 +115,7 @@ private:
 	void resetHiHat();
 	void detectClosing(const MidiMessage& currentMsg);
 	bool isClosing(int time) const;
+	const MidiMessage& getPedalReference(const MidiMessage& currentMsg) const;
 	bool classify(MidiMessage& midiMessage);
 	bool isFalseHit(MidiMessage& midiMessage);
 	void notifyIgnoredHit(MidiMessage& midiMessage);
@@ -146,6 +147,7 @@ private:
 	const MidiMessage*	_pTransformed = NULL;	///< Still in the buffer while it is transformed, but it is not its own next message
 	MidiMessage::List	_falseHits;		///< Not processed, only waiting for the length of the buffer before being displayed
 	MidiMessage			_lastHiHatMsgControl;
+	MidiMessage			_olderHiHatMsgControl;	///< Last one with an earlier time than _lastHiHatMsgControl
 	MidiMessage			_currentHiHatMsgControl;
 	MidiMessage::DictHistory	_lastMsgSent;
 	int							_pedalStep = 127;	///< Smallest movement of the hi-hat pedal
@@ -166,6 +168,7 @@ private:
 	bool						_bSlotRequested;
 	int							_slotRequestTime;
 	PtTimestamp					_processTime; ///< Time of the last processMidi()
+	PtTimestamp					_lastInputTime = 0;	///< Of the last message of the drum kit: the time never goes back
 	PtTimestamp					_replayTime;
 	SongRhythm					_songRhythm;	///< Last one sent
 	int							_lastMeasure;	///< Time of the last measure of the song, -1 if there is none

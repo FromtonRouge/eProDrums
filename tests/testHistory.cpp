@@ -654,6 +654,25 @@ TEST(song, "midi file which goes on with the last status after a text")
 	CHECK(error.contains("damaged"));
 }
 
+TEST(song, "the notes around the ones of the pads are not read")
+{
+	// The last one of Expert is 100, the second bass drum of Expert is 95. 107 would be the one of another difficulty
+	const auto count = [](const std::vector<int>& pitches)
+	{
+		MidiEvents events;
+		for (int i=0; i<int(pitches.size()); ++i)
+		{
+			const char on[] = {char(0x90), char(pitches[i]), 100};
+			const char off[] = {char(0x80), char(pitches[i]), 0};
+			events.push_back({i*240, QByteArray(on, 3)});
+			events.push_back({i*240+60, QByteArray(off, 3)});
+		}
+		return int(readMidi(createMidi(events)).getTrack(SongChart::PRO, SongChart::EXPERT).chords.size());
+	};
+	CHECK_EQUAL(count({96, 97, 98, 99, 100}), 5);
+	CHECK_EQUAL(count({96, 97, 107, 98, 107, 107, 99, 107, 100, 107}), 5);
+}
+
 TEST(patterns, "techniques of a song: hands")
 {
 	const int BAR = 1920;

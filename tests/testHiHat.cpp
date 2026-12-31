@@ -322,6 +322,63 @@ TEST(hihat, "a hit in the same millisecond does not hide the position of the ped
 	CHECK_EQUAL(player.takeNotes().back(), OPEN);
 }
 
+TEST(hihat, "the last position of a millisecond is the one of the pedal")
+{
+	const Slot::Ptr pSlot = createHiHatSlot();
+	getPedal(pSlot).isBlueDetectionByPosition->set(true);
+	Player player(pSlot);
+	player.movePedal(1000, 127);
+	player.queue(0xB9, 4, 40);
+	player.queue(0xB9, 4, 90);
+	player.movePedal(1200, 0);
+	player.hitHiHat(1300);
+	CHECK_EQUAL(player.takeNotes().back(), CLOSED);
+}
+
+/// @return Notes of a hit when the pedal is open, then when it is closed
+static std::vector<int> closeDuringStop(const Slot::Ptr& pSlot, int step, bool bStopped)
+{
+	const int INTERVAL = 4;
+	const int DURATION = 1000;
+	Player player(pSlot);
+	int time = 1000;
+	player.movePedal(time, 0);
+	for (int position=step; position<127+step; position+=step) {player.movePedal(time+=INTERVAL, std::min(127, position));}
+	player.wait(time += 300);
+	player.hitHiHat(time);
+	player.wait(time += 100);
+
+	int age = DURATION;
+	for (int position=127-step; position>-step; position-=step)
+	{
+		const int value = 127-std::max(0, position);
+		time += INTERVAL;
+		age -= INTERVAL;
+		if (bStopped) {player.queue(0xB9, 4, value, age);} else {player.send(time, 0xB9, 4, value);}
+	}
+	time += age;
+	if (bStopped) {player.wakeUp(time);} else {player.wait(time);}
+	player.wait(time += 500);
+	player.hitHiHat(time);
+	return player.takeNotes();
+}
+
+TEST(hihat, "a pedal which closes while the window is busy is closed")
+{
+	for (int step : {4, 8, 16, 32, 64})
+	{
+		const Slot::Ptr pPosition = createHiHatSlot();
+		getPedal(pPosition).isBlueDetectionByPosition->set(true);
+		for (const Slot::Ptr& pSlot : {pPosition, createSpeedSlot()})
+		{
+			for (bool bStopped : {false, true})
+			{
+				CHECK_EQUAL(closeDuringStop(pSlot, step, bStopped), (std::vector<int>{OPEN, CLOSED}));
+			}
+		}
+	}
+}
+
 /// @param positions Of the pedal when it closes, one every 8 ms after a pause
 static int playClosing(const Slot::Ptr& pSlot, const std::vector<int>& opening, const std::vector<int>& positions, int hitAfter)
 {

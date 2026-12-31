@@ -95,7 +95,7 @@ void SlotListView::contextMenuEvent(QContextMenuEvent* pEvent)
 	_pActionPaste->setEnabled(pMimeData && pMimeData->hasFormat(model()->mimeTypes().front()));
 	_pActionMoveUp->setEnabled(row>0);
 	_pActionMoveDown->setEnabled(bSelected && row<model()->rowCount()-1);
-	_pActionRemove->setEnabled(bSelected);
+	_pActionRemove->setEnabled(bSelected && model()->rowCount()>1); // There is always a slot
 
 	menu.exec(pEvent->globalPos());
 
@@ -143,7 +143,7 @@ void SlotListView::onRemoveSlot()
 {
 	SlotItemModel* pSlotItemModel = static_cast<SlotItemModel*>(model());
 	const QModelIndexList& selected = selectedIndexes();
-	if (!selected.isEmpty())
+	if (!selected.isEmpty() && pSlotItemModel->rowCount()>1) // There is always a slot
 	{
 		pSlotItemModel->removeRow(selected.front().row(), selected.front().parent());
 	}

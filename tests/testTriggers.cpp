@@ -117,6 +117,32 @@ TEST(triggers, "mask time")
 	CHECK_EQUAL(play(createCrashKit(), {{1000, LEFT_BOW, 60}, {1019, LEFT_BOW, 127}, {1020, LEFT_BOW, 100}}), Velocities{60, 100});
 }
 
+TEST(triggers, "the hits played while the window is busy are not masked")
+{
+	Player player(createSlot(), 0, createCrashKit(60, 200, 40));
+	std::vector<int> times;
+	QObject::connect(&player.engine, &MidiEngine::signalMidiIn, [&times](const MidiMessage& message) {times.push_back(message.getTimestamp());});
+	for (int i=0; i<8; ++i)
+	{
+		player.queue(0x99, LEFT_BOW, 100, 900-100*i);
+	}
+	player.wakeUp(2000);
+	CHECK_EQUAL(player.takeVelocities(), Velocities(8, 100));
+	CHECK_EQUAL(times.size(), size_t(8));
+	for (int i=0; i<8; ++i)
+	{
+		CHECK(std::abs(times[i]-(1100+100*i))<=5); // The time of the computer goes on during the test
+	}
+
+	// Never before what is already played, nor after now
+	player.queue(0x99, LEFT_BOW, 100, 5000);
+	player.queue(0x99, LEFT_BOW, 100, -50);
+	player.wakeUp(2500);
+	CHECK_EQUAL(times.size(), size_t(10));
+	CHECK(times[8]>=times[7]);
+	CHECK_EQUAL(times[9], 2500);
+}
+
 TEST(triggers, "minimum velocity")
 {
 	DrumKitMidiMap kit = createCrashKit(60, 200, 40);

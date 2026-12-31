@@ -230,7 +230,8 @@ public:
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
 	/// @param bSkipped The exercise which is shown is about it: see setSkipped()
-	void setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& missingSounds);
+	/// @param limits Other sentences about the exercise which is shown
+	void setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& limits);
 
 	/// Exercises of the pack that the drum kit can't play, see ExerciseList::isOutOfReach(). Before setResults()
 	void setSkipped(const std::set<int>& ids);

@@ -27,6 +27,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <set>
 #include <functional>
 
 namespace
@@ -368,9 +369,41 @@ std::vector<double> ScoreMatcher::getWindows(const std::vector<Expected>& expect
 	return windows;
 }
 
+bool ScoreMatcher::keepOneCrash(std::vector<Expected>& rNotes)
+{
+	std::map<qint64, std::vector<size_t>> crashes; // By time, in microseconds
+	std::set<qint64> hiHats;
+	const auto getKey = [](const Expected& note) {return qRound64(1000*note.time);};
+	for (size_t i=0; i<rNotes.size(); ++i)
+	{
+		if (Pad::isCrash(rNotes[i].padType)) {crashes[getKey(rNotes[i])].push_back(i);}
+		if (getInstrument(rNotes[i].padType)==Pad::HIHAT) {hiHats.insert(getKey(rNotes[i]));}
+	}
+
+	// The right one stays, or the one which has a sound of the drum kit
+	const auto getRank = [&rNotes](size_t i) {return 2*int(rNotes[i].sound!=DrumSound::NORMAL)+int(rNotes[i].padType==Pad::RIGHT_CRASH || rNotes[i].padType==Pad::RIGHT_CHAMELEON_CRASH);};
+	bool bChanged = false;
+	for (const auto& together : crashes)
+	{
+		const std::vector<size_t>& indexes = together.second;
+		const size_t kept = *std::max_element(indexes.begin(), indexes.end(), [&getRank](size_t a, size_t b) {return getRank(a)<getRank(b);});
+		for (const size_t index : indexes)
+		{
+			if (index!=kept)
+			{
+				rNotes[index].padType = hiHats.insert(together.first).second ? int(Pad::HIHAT) : int(Pad::UNKNOWN); // The hi-hat can be hit only once
+				rNotes[index].hiHat = Score::HIHAT_ANY;
+				rNotes[index].sound = DrumSound::NORMAL;
+				bChanged = true;
+			}
+		}
+	}
+	return bChanged;
+}
+
 ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, const std::vector<Hit>& allHits, double now, const Options& options)
 {
-	// What the drum kit can't do is not checked: without a pedal its notes are like the ones of an unknown instrument, without its controller the hi-hat has no state
+	// What the drum kit can't do is not checked: without a pedal its notes are like the ones of an unknown instrument, without its controller the hi-hat has no state, two crashes together need the hi-hat if there is only one
 	Report report;
 	int writtenSounds = 0;
 	for (const Expected& note : score) {writtenSounds |= note.padType>=0 && note.sound!=DrumSound::NORMAL ? 1<<note.sound : 0;}
@@ -379,7 +412,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 		if ((writtenSounds & options.missingSounds & 1<<sound)!=0) {report.missingSounds.push_back(DrumSound::Type(sound));}
 	}
 	std::vector<Expected> changed;
-	if (options.bNoPedal || options.bNoControl || !report.missingSounds.empty())
+	if (options.bNoPedal || options.bNoControl || options.bOneCrash || !report.missingSounds.empty())
 	{
 		changed = score;
 		for (Expected& rNote : changed)
@@ -388,6 +421,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 			rNote.hiHat = options.bNoControl ? Score::HIHAT_ANY : rNote.hiHat;
 			rNote.sound = (options.missingSounds & 1<<rNote.sound)!=0 ? DrumSound::NORMAL : rNote.sound;
 		}
+		report.bOneCrash = options.bOneCrash && keepOneCrash(changed);
 	}
 	const std::vector<Expected>& expected = changed.empty() ? score : changed;
 

@@ -852,7 +852,7 @@ void Exercises::updateKit()
 	_bRecordBetter = false; // As in onForceCheck()
 	const bool bNoPedal = _player.isNoHiHatPedal();
 	const bool bNoControl = _player.isNoHiHatControl();
-	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl(), DrumSound::getMissing(kit.getTriggers()));
+	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl(), DrumSound::getMissing(kit.getTriggers()), DrumSound::isOneCrash(kit.getTriggers()));
 	_bRecordBetter = true;
 	if (bNoPedal!=_player.isNoHiHatPedal() || bNoControl!=_player.isNoHiHatControl())
 	{
@@ -4097,16 +4097,22 @@ void Exercises::updateNeighbors()
 void Exercises::updateKitLimits()
 {
 	const ExerciseList::Node* pNode = getNode();
-	QStringList missingSounds;
+	QStringList limits;
 	const std::vector<Score::Note>& notes = _player.getScore().getNotes();
 	for (int sound=DrumSound::RIMSHOT; sound<DrumSound::WRITTEN_COUNT; ++sound)
 	{
 		if ((_player.getMissingSounds() & 1<<sound)!=0 && std::any_of(notes.begin(), notes.end(), [sound](const Score::Note& note) {return note.sound==sound;}))
 		{
-			missingSounds << DrumSound::getMissingText(DrumSound::Type(sound));
+			limits << DrumSound::getMissingText(DrumSound::Type(sound));
 		}
 	}
-	_pWidget->setKitLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode), missingSounds);
+	std::map<double, int> crashes; // By moment, without the grace notes
+	for (const Score::Note& note : notes) {crashes[note.moment] += Pad::isCrash(note.padType) && !note.bGrace ? 1 : 0;}
+	if (_player.isOneCrash() && std::any_of(crashes.begin(), crashes.end(), [](const std::pair<const double, int>& c) {return c.second>1;}))
+	{
+		limits << DrumSound::getOneCrashText();
+	}
+	_pWidget->setKitLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode), limits);
 }
 
 /// @return Place in the folder, without the other folders
@@ -4994,7 +5000,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	const ScoreMatcher::Report& report = take.compare(hits);
 	QJsonObject object{{"exercise", take.score.title}, {"tempo", take.tempo}, {"notes", report.all.count}, {"right", report.all.right}, {"percent", qRound(report.getPercent())},
 		{"extra_hits", int(report.extraHits.size())}, {"on_a_rest", int(report.restHits.size())}, {"force_checked", take.force.bChecked},
-		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}, {"hihat_pedal_notes_counted", !take.bNoPedal}, {"hihat_state_checked", !take.bNoControl}};
+		{"ghost_limit", take.force.ghostLimit}, {"accent_percent", take.force.accentPercent}, {"precise_timing", take.bPrecise}, {"hihat_pedal_notes_counted", !take.bNoPedal}, {"hihat_state_checked", !take.bNoControl}, {"two_crashes_together_on_hihat_and_crash", report.bOneCrash}};
 	if (report.saturatedCount>0)
 	{
 		object["accents_not_checked"] = report.saturatedCount; // See the help of get_result

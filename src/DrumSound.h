@@ -51,6 +51,15 @@ struct DrumSound
 	 */
 	static int getMissing(const Trigger::List& triggers);
 
+	/**
+	 * With only one crash, two crashes written together are played as in Rock Band: on the yellow cymbal, which is the hi-hat, and on the green one.
+	 * @return true if there is a hi-hat, and only one trigger which is a crash, a splash or a China
+	 */
+	static bool isOneCrash(const Trigger::List& triggers);
+
+	/// Sentence for the user, see isOneCrash()
+	static QString getOneCrashText();
+
 	/// @param padType For the normal sound: Head, Bow or Crash
 	static QString getName(Type type, int padType);
 

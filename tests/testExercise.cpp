@@ -553,6 +553,65 @@ TEST(exercise, "what the drum kit can't do with its hi-hat pedal is not checked"
 	CHECK(report.extraHits.empty() && report.restHits.empty()); // A pedal which is hit anyway is not an error
 }
 
+TEST(exercise, "with only one crash, two crashes written together are a hi-hat and a crash, as in Rock Band")
+{
+	const double LATE = 3*3600*1000; // The engine can run for hours
+	const std::vector<ScoreMatcher::Expected> expected = {note(LATE, Pad::RIGHT_CRASH), note(LATE, Pad::LEFT_CRASH), note(LATE+1000, Pad::LEFT_CRASH), note(LATE+1000, Pad::SNARE), note(LATE+2000, Pad::RIGHT_CRASH), note(LATE+2000, Pad::HIHAT, Score::HIHAT_CLOSED),
+		note(LATE+3000, Pad::LEFT_CRASH), note(LATE+3000, Pad::RIGHT_CRASH)};
+	const auto at = [LATE](int time, int padType, Score::HiHat hiHat=Score::HIHAT_ANY) {return hit(int(LATE)+time, padType, hiHat);};
+	const std::vector<ScoreMatcher::Hit> hits = {at(0, Pad::RIGHT_CRASH), at(5, Pad::HIHAT, Score::HIHAT_OPEN), at(1000, Pad::RIGHT_CRASH), at(1000, Pad::SNARE), at(2000, Pad::RIGHT_CRASH), at(2000, Pad::HIHAT, Score::HIHAT_CLOSED), at(3000, Pad::RIGHT_CRASH)};
+	const ScoreMatcher::Report usual = ScoreMatcher::compare(expected, hits, LATE+10000);
+	CHECK(usual.all.count==8 && usual.all.right==6 && !usual.bOneCrash);
+
+	ScoreMatcher::Options options;
+	options.bOneCrash = true;
+	ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, LATE+10000, options);
+	CHECK_EQUAL(getStatuses(report), {ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::RIGHT});
+	CHECK(report.all.count==8 && report.all.right==7 && report.bOneCrash && report.extraHits.empty());
+	CHECK_EQUAL(report.notes[1].hit, 1); // The hi-hat, open or closed
+	CHECK_EQUAL(report.pads.at(Pad::HIHAT).count, 3);
+	CHECK(!ScoreMatcher::compare({expected[2], expected[3], expected[4], expected[5]}, hits, LATE+10000, options).bOneCrash); // Never two crashes together
+
+	// From the drum kit: a left crash written alone is the right crash, never the hi-hat
+	for (int pad : {int(Pad::RIGHT_CRASH), int(Pad::HIHAT)})
+	{
+		Player player(createSlot());
+		std::vector<ScoreMatcher::Hit> played;
+		QObject::connect(&player.engine, &MidiEngine::signalMidiOut, [&played](const MidiMessage& message)
+		{
+			ScoreMatcher::Hit hit;
+			if (ScoreMatcher::read(message, hit)) {played.push_back(hit);}
+		});
+		player.hit(1000, pad);
+		CHECK_EQUAL(getStatuses(ScoreMatcher::compare({note(1000, Pad::LEFT_CRASH)}, played, 10000, options)), {pad==Pad::HIHAT ? ScoreMatcher::WRONG_PAD : ScoreMatcher::RIGHT});
+	}
+
+	// The hi-hat is already written: it is hit only once
+	report = ScoreMatcher::compare({expected[0], expected[1], note(LATE, Pad::HIHAT)}, hits, LATE+10000, options);
+	CHECK_EQUAL(getStatuses(report), {ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::RIGHT});
+	CHECK_EQUAL(report.all.count, 2);
+
+	// The triggers: a cymbal with two zones is one crash, the splash is another one
+	const auto trigger = [](Pad::Type pad, Trigger::Element element, const std::vector<int>& midiNotes)
+	{
+		Trigger result;
+		result.padType = pad;
+		result.element = element;
+		for (int midiNote : midiNotes) {result.inputNotes.insert(DrumNote(midiNote));}
+		return result;
+	};
+	const Trigger snare = trigger(Pad::SNARE, Trigger::SNARE, {38});
+	const Trigger crash = trigger(Pad::RIGHT_CRASH, Trigger::CRASH, {49, 55});
+	const Trigger hiHat = trigger(Pad::HIHAT, Trigger::HIHAT, {42});
+	CHECK(DrumSound::isOneCrash({snare, hiHat, crash}));
+	CHECK(!DrumSound::isOneCrash({snare, hiHat}));
+	CHECK(!DrumSound::isOneCrash({snare, crash})); // Nothing for the other one
+	CHECK(!DrumSound::isOneCrash({snare, hiHat, crash, trigger(Pad::RIDE, Trigger::SPLASH, {57})}));
+	CHECK(DrumSound::isOneCrash({hiHat, crash, trigger(Pad::LEFT_CRASH, Trigger::CRASH, {})})); // Without a note it is never hit
+	CHECK(DrumSound::isOneCrash({hiHat, crash, trigger(Pad::LEFT_CRASH, Trigger::CRASH, {49})}));
+	CHECK(DrumSound::isOneCrash({hiHat, trigger(Pad::RIDE, Trigger::CHINA, {52})}));
+}
+
 TEST(exercise, "hits on the rests")
 {
 	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::SNARE), note(2000, Pad::SNARE), note(2000, Pad::HIHAT), note(3000, Pad::SNARE), note(4000, Pad::UNKNOWN)};
@@ -1362,6 +1421,47 @@ TEST(report, "the bars with the errors, and the advice")
 	CHECK_EQUAL(first.bars[0].count, 1);
 	CHECK_EQUAL(first.bars[1].count, 4);
 	CHECK(ExerciseReport::findMeasures(pickup, 1, 2)==std::make_pair(1, 2));
+}
+
+TEST(report, "the sound stops for a moment during an exercise")
+{
+	for (int shift : {0, 40, 300, 2000})
+	{
+		FakeAudioOutput::Installer installer;
+		Metronome metronome;
+		MidiEngine engine;
+		DrumKitMidiMap kit = createKit();
+		engine.onDrumKitLoaded(&kit, "");
+		engine.onSlotChanged(createSlot());
+		engine.start("in", "out", 0, 1);
+		ExercisePlayer player(&metronome, &engine);
+		player.setScore(createBeat(8));
+		player.start(120, 1);
+		const auto wait = []()
+		{
+			QEventLoop loop;
+			QTimer::singleShot(80, &loop, &QEventLoop::quit);
+			loop.exec();
+		};
+
+		// The count and the first bar, then all the clicks are later
+		const long long start = PortMidiLibrary::now()-4500000000LL;
+		FakeAudioOutput* pOutput = FakeAudioOutput::pInstance.load();
+		pOutput->play(48000*4, start);
+		wait();
+		const size_t count = player.getTake().expected.size();
+		CHECK_EQUAL(count, player.getScore().getNotes().size());
+		pOutput->play(48000*3, start+4000000000LL+shift*1000000LL);
+		wait();
+		CHECK_EQUAL(player.getTake().expected.size(), count);
+		std::map<double, double> times; // By moment
+		for (size_t i=0; i<count; ++i) {times[player.getScore().getNotes()[i].moment] = player.getTake().expected[i].time;}
+		CHECK(std::abs(times.at(3)-times.at(2)-2000)<2); // A bar is 2 s
+		CHECK(std::abs(times.at(2)-times.at(0)-4000-shift)<2);
+		CHECK(std::abs(times.at(7)-times.at(2)-10000)<2);
+		player.stop();
+		engine.stop();
+	}
 }
 
 TEST(report, "some measures are played in a loop")
