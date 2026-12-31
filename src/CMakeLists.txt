@@ -121,6 +121,7 @@ set(EPRODRUMS_HEADERS
     HiHatPedalCurve.h
     HistoryDlg.h
     HistoryImport.h
+    DrumSound.h
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
@@ -320,6 +321,7 @@ set(EPRODRUMS_SOURCES
     HiHatPedalCurve.cpp
     HistoryDlg.cpp
     HistoryImport.cpp
+    DrumSound.cpp
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp

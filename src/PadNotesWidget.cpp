@@ -23,8 +23,6 @@
 #include "AddMidiNote.h"
 #include "Icons.h"
 
-#include <boost/lexical_cast.hpp>
-
 PadNotesWidget::PadNotesWidget(QWidget* pParent): QWidget(pParent)
 {
 	setupUi(this);
@@ -58,7 +56,9 @@ void PadNotesWidget::updateList()
 	for (size_t i=0; i<notes.size(); ++i)
 	{
 		const int note = notes.at(i).midiNote;
-		QListWidgetItem* pItem = new QListWidgetItem(QString::number(note), listWidgetNotes);
+		const QString& zone = DrumNote::getZoneName(notes.at(i).hitZone).toLower();
+		QListWidgetItem* pItem = new QListWidgetItem(zone.isEmpty()?QString::number(note):QString("%1 %2").arg(note).arg(zone), listWidgetNotes);
+		pItem->setData(Qt::UserRole, note);
 		const std::map<int, QString>::const_iterator it = _conflicts.find(note);
 		if (it!=_conflicts.end())
 		{
@@ -94,7 +94,7 @@ void PadNotesWidget::on_pushButtonRemove_clicked(bool)
 
 		if (pCurrent)
 		{
-			int note = boost::lexical_cast<int>(pCurrent->text().toStdString());
+			int note = pCurrent->data(Qt::UserRole).toInt();
 			_padDescription.inputNotes.eraseMidiNote(note);
 
 			emit editFinished(this);

@@ -216,6 +216,21 @@ TEST(advisor, "double hits are found, and their setting removes only them")
 	CHECK(unsafe.suggestions.front().evidence.endsWith("look at the retrigger cancel and the mask time of this pad on the drum module."));
 	CHECK(unsafe.references.size()==1 && unsafe.references[0].rightBefore==8 && unsafe.references[0].rightAfter==8);
 
+	// The same on a second snare, which is a tom for the games
+	Trigger::List twoSnares = close.kit.getTriggers();
+	for (Trigger& rTrigger : twoSnares)
+	{
+		if (rTrigger.padType==Pad::TOM3) {rTrigger.element = Trigger::SNARE;}
+	}
+	close.kit.setTriggers(twoSnares);
+	for (MidiSession::List* pMessages : {&close.messages, &close.exercises[0].take.messages})
+	{
+		for (MidiSession::Message& rMessage : *pMessages) {rMessage.data1 = inputNote(Pad::TOM3);}
+	}
+	const SessionAdvisor::Result second = close.analyze();
+	CHECK(second.references.size()==1 && second.references[0].rightBefore==8);
+	CHECK(second.suggestions.size()==1 && second.suggestions.front().count==8 && second.suggestions.front().times.front()==6018 && second.getChanges().empty());
+
 	// Too rare for a setting, but counted
 	AdvisorBench rare;
 	for (int i=0; i<8; ++i)

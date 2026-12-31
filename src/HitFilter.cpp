@@ -50,6 +50,17 @@ Pad::Type HitFilter::getPadType(int note) const
 	return it==_triggerOfNote.end()?Pad::UNKNOWN:_triggers[it->second].padType;
 }
 
+std::pair<const Trigger*, DrumSound::Type> HitFilter::getSound(int note) const
+{
+	const std::map<int, int>::const_iterator it = _triggerOfNote.find(note);
+	if (it==_triggerOfNote.end())
+	{
+		return std::pair<const Trigger*, DrumSound::Type>(NULL, DrumSound::NORMAL);
+	}
+	const Trigger& trigger = _triggers[it->second];
+	return std::make_pair(&trigger, DrumSound::get(trigger.element, trigger.inputNotes.findMidiNote(note)->hitZone));
+}
+
 void HitFilter::reset()
 {
 	_states.assign(_triggers.size(), State());

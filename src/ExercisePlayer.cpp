@@ -126,6 +126,7 @@ ScoreMatcher::Report ExerciseTake::compare(const std::vector<ScoreMatcher::Hit>&
 	options.bPrecise = bPrecise;
 	options.bNoPedal = bNoPedal;
 	options.bNoControl = bNoControl;
+	options.missingSounds = missingSounds;
 	options.begin = begin;
 	options.end = end;
 	return ScoreMatcher::compare(expected, hits, end+10*ScoreMatcher::WINDOW, options);
@@ -168,7 +169,9 @@ QString ExerciseTake::fromJson(const QJsonObject& object)
 		expected.push_back(ScoreMatcher::Expected{note["time"].toDouble(), std::clamp(note["pad"].toInt(), int(Pad::UNKNOWN), Pad::TYPE_COUNT-1),
 				Score::HiHat(std::clamp(note["hihat"].toInt(), int(Score::HIHAT_ANY), int(Score::HIHAT_OPEN))), note["grace"].toBool(),
 				Score::FORCE_ANY, note["roll_end"].toDouble()});
-		expected.back().force = score.getNotes()[(expected.size()-1)%score.getNotes().size()].force; // Also for an older file
+		const Score::Note& scoreNote = score.getNotes()[(expected.size()-1)%score.getNotes().size()]; // Also for an older file
+		expected.back().force = scoreNote.force;
+		expected.back().sound = scoreNote.sound;
 	}
 	messages.clear();
 	int time = 0;
@@ -201,6 +204,7 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_bReportDirty(false),
 	_bPrecise(false),
 	_bNoPedal(false),
+	_missingSounds(0),
 	_bNoControl(false),
 	_bMusic(false),
 	_musicVolume(1),
@@ -265,6 +269,7 @@ void ExercisePlayer::setTake(const ExerciseTake& take, const std::vector<ScoreMa
 	_take.bPrecise = _bPrecise;
 	_take.bNoPedal = _bNoPedal;
 	_take.bNoControl = _bNoControl;
+	_take.missingSounds = _missingSounds;
 	_report = _take.compare(_hits);
 	if (!bSameScore)
 	{
@@ -531,6 +536,7 @@ void ExercisePlayer::finish()
 		_take.bPrecise = _bPrecise;
 		_take.bNoPedal = _bNoPedal;
 		_take.bNoControl = _bNoControl;
+		_take.missingSounds = _missingSounds;
 		_report = _take.compare(_hits);
 	}
 	else
@@ -557,7 +563,7 @@ void ExercisePlayer::addPass()
 			time -= ScoreMatcher::GRACE_TIME;
 		}
 		_take.expected.push_back(ScoreMatcher::Expected{time, bPlayed ? notes[i].padType : int(Pad::UNKNOWN), notes[i].hiHat, notes[i].bGrace, notes[i].force,
-				notes[i].roll>0 && bPlayed ? getTime(_startedPasses, std::min(notes[i].moment+notes[i].roll, end)) : 0});
+				notes[i].roll>0 && bPlayed ? getTime(_startedPasses, std::min(notes[i].moment+notes[i].roll, end)) : 0, notes[i].sound});
 	}
 	++_startedPasses;
 }
@@ -612,6 +618,7 @@ void ExercisePlayer::updateReport()
 		options.bPrecise = _bPrecise;
 		options.bNoPedal = _bNoPedal;
 		options.bNoControl = _bNoControl;
+		options.missingSounds = _missingSounds;
 		options.begin = _measures.empty() ? options.begin : getMeasureTime(1);
 		options.end = _measures.empty() || _passCount==0 ? options.end : getMeasureTime(1+_passCount*getPassLength());
 		_report = ScoreMatcher::compare(_take.expected, _hits, getNow(), options);
@@ -658,18 +665,20 @@ void ExercisePlayer::setPreciseTime(bool state)
 	}
 }
 
-void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl)
+void ExercisePlayer::setKit(bool bNoPedal, bool bNoControl, int missingSounds)
 {
-	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl)
+	if (bNoPedal==_bNoPedal && bNoControl==_bNoControl && missingSounds==_missingSounds)
 	{
 		return;
 	}
 	_bNoPedal = bNoPedal;
 	_bNoControl = bNoControl;
+	_missingSounds = missingSounds;
 	if (_state==FINISHED)
 	{
 		_take.bNoPedal = _bNoPedal;
 		_take.bNoControl = _bNoControl;
+		_take.missingSounds = _missingSounds;
 		_report = _take.compare(_hits);
 		emit signalStateChanged();
 		emit signalReportChanged();

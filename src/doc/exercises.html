@@ -140,7 +140,7 @@
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Color</th><th>Meaning</th></tr>
 <tr><td>Green</td><td>The right pad, at most 70 ms before or after the note, and the right state of the hi-hat. It is the window of the default profile of YARG</td></tr>
-<tr><td>Red</td><td>The hi-hat was closed instead of open, or open instead of closed; or another pad was hit; or your hit was removed by the settings</td></tr>
+<tr><td>Red</td><td>The hi-hat was closed instead of open, or open instead of closed; or another pad was hit; or your hit was removed by the settings; or the right pad was hit <a href="#sounds">at the wrong place</a>, for example the bow of the ride instead of its bell</td></tr>
 <tr><td>Orange</td><td>No hit</td></tr>
 <tr><td>Purple</td><td>The right pad at the right time, but too loud for a ghost note, or not loud enough for an accent. See <a href="#force">below</a></td></tr>
 <tr><td>Red cross</td><td>You have hit a pad where nothing is written, for example on a rest. The cross is at the place and at the height of your hit</td></tr>
@@ -156,6 +156,22 @@
 <li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
 <li>If you change a setting, a slot or the buffer, the <b>same hits are used again</b> and the colors change at once. Nothing to play again.</li>
 </ul>
+<h3><a name="sounds"></a>Rimshot, cross-stick, bell, splash and China</h3>
+<p>The games do not know these sounds, but a score can write them, and the result checks them. eProDrums knows them from the <a href="triggers.html">page Triggers</a> of the settings: the <b>Element</b> of each trigger, and the zone of each note.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Sound</th><th>In your triggers</th><th>In the score</th><th>Sign</th></tr>
+<tr><td>Rimshot</td><td>Element Snare, zone Rimshot</td><td><code>\rimshot sn</code></td><td>A bar through the head</td></tr>
+<tr><td>Cross-stick</td><td>Element Snare, zone Cross-stick</td><td><code>ss</code></td><td>The head in a circle</td></tr>
+<tr><td>Bell of the ride</td><td>Element Ride, zone Bell</td><td><code>rb</code></td><td>A diamond</td></tr>
+<tr><td>Splash</td><td>Element Splash</td><td><code>cyms</code></td><td>A cross, on the second line above the staff</td></tr>
+<tr><td>China</td><td>Element China</td><td><code>cymch</code></td><td>A cross, just above the crash, or above the splash if the score also has a left crash</td></tr>
+</table>
+<ul>
+<li>The signs are the ones of Norman Weinberg, like the rest of the score. The result tells what you have hit, for example <b>Bell: 2 on the bow</b>.</li>
+<li>A sound that your triggers do not have is not checked: a China is then counted as a crash, a cross-stick as a snare. A line under the options of the <b>Exercises</b> tab tells it.</li>
+<li>A note without a sign accepts all the sounds of its pad, unless the same score also writes this sound: with bells in the score, a ride without a sign must be played on the bow. A rimshot is always right for a snare.</li>
+</ul>
+<p align="center"><img src="images/screen-exercises-sounds.png" alt="Score with rimshots, cross-sticks, bells, a splash and a China: the notes played at the wrong place are red" /></p>
 <h3><a name="force"></a>Accents, ghost notes and rests</h3>
 <ul>
 <li>A <b>ghost note</b> must be soft: its velocity must be under 64. This limit can be changed.</li>
@@ -255,7 +271,7 @@
 <li>The time signature and the tempo can change in the score: the metronome follows them. The tempo that you choose is the one of the beginning, the other ones change in the same proportion.</li>
 <li>If there are several scores in the file, only the longest one is used.</li>
 <li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the pack of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
-<li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
+<li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. A rimshot has a bar and a cross-stick is in a circle. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
 <li>eProDrums adds a <b>legend</b> above the score, with the pads that are used. If your file already has one, nothing is added.</li>
 <li>Right-click on an exercise, then <b>Print...</b>, to print its score. To get it as a PDF file or as a LilyPond file, see <a href="#export-scores">Get a score as a file</a>.</li>
 </ul>
@@ -268,9 +284,10 @@
 <tr><td>Toms 1, 2 and 3</td><td><code>tomh</code>, <code>tomml</code>, <code>tomfl</code></td><td>Left crash, right crash</td><td><code>cymca</code>, <code>cymc</code></td></tr>
 <tr><td>Ride</td><td><code>cymr</code></td><td>Flam on the snare</td><td><code>\acciaccatura sn8 sn4</code></td></tr>
 <tr><td>Ghost note on the snare</td><td><code>\ghost sn</code></td><td>Ghost note on another pad</td><td><code>\ghost tomh</code></td></tr>
+<tr><td>Rimshot, cross-stick</td><td><code>\rimshot sn</code>, <code>ss</code></td><td>Bell of the ride, splash, China</td><td><code>rb</code>, <code>cyms</code>, <code>cymch</code></td></tr>
 </table>
 <p>A <b>double stroke</b> is written with <code>sn16:32</code>, <code>sn8:16</code> or <code>sn4:8</code>: one slash on the stem, two hits. In a chord, the slash is only drawn: its notes are played once.</p>
-<p>A <b>ghost note</b> is a very soft hit. It is a small slash on the snare, and a note in parentheses on the other pads. The result checks that it is <a href="#force">soft</a>, and not removed by your settings. An <b>accent</b> is written with <code>sn-&gt;</code>. <code>\ghost</code> is a command of eProDrums: LilyPond alone does not know it. If your file has its own one, it is kept.</p>
+<p>A <b>ghost note</b> is a very soft hit. It is a small slash on the snare, and a note in parentheses on the other pads. The result checks that it is <a href="#force">soft</a>, and not removed by your settings. An <b>accent</b> is written with <code>sn-&gt;</code>. <code>\ghost</code> and <code>\rimshot</code> are commands of eProDrums: LilyPond alone does not know them. A score that you save as a file contains them. If your file has its own one, it is kept.</p>
 
 <h2><a name="save"></a>Keep a result</h2>
 <p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Add Scores...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>

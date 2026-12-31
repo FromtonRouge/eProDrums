@@ -1140,7 +1140,7 @@ QString ScoreView::getToolTip(const QPoint& position) const
 		}
 		if (results.size()!=notes.size() || results[i].status==ScoreMatcher::PENDING)
 		{
-			return Pad::DICT_NAMES[notes[i].padType];
+			return notes[i].sound==DrumSound::NORMAL ? Pad::DICT_NAMES[notes[i].padType] : DrumSound::getName(notes[i].sound, notes[i].padType);
 		}
 
 		const ScoreMatcher::Result& result = results[i];
@@ -1161,6 +1161,9 @@ QString ScoreView::getToolTip(const QPoint& position) const
 		case ScoreMatcher::WRONG_HIHAT:
 			text = tr("%1 instead of %2").arg(result.hit>=0 && result.hit<int(hits.size()) ? ScoreMatcher::getHiHatName(hits[result.hit].hiHat) : tr("Wrong state"),
 					ScoreMatcher::getHiHatName(notes[i].hiHat));
+			break;
+		case ScoreMatcher::WRONG_SOUND:
+			text = tr("%1: hit %2").arg(DrumSound::getName(notes[i].sound, notes[i].padType), DrumSound::getPlaceText(hits[result.hit].sound, notes[i].padType));
 			break;
 		case ScoreMatcher::TOO_LOUD:
 			text = tr("%1: too loud for a ghost note (velocity %2, less than %3 is expected)").arg(Pad::DICT_NAMES[notes[i].padType]).arg(velocity).arg(_pPlayer->getForceCheck().ghostLimit);

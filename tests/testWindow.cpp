@@ -7633,6 +7633,25 @@ TEST(mcp, "a session is read and tried with other settings")
 	const QJsonObject kit = bench.use("get_kit");
 	CHECK_EQUAL(kit["triggers"].toArray().size(), triggers.size()+1);
 	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["notes"][0]["note"].toInt(), 56);
+	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["element"].toString().toStdString(), "Ride");
+	CHECK(bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"element", "Triangle"}}})}, {"reason", "Test"}}).contains("Triangle"));
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Right Crash"}, {"element", "China"}, {"notes", QJsonArray({QJsonObject{{"note", 56}, {"zone", "cross-stick"}}})}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	const QJsonValue changedTrigger = bench.use("get_kit")["triggers"][int(triggers.size())];
+	CHECK_EQUAL((changedTrigger["element"].toString()+", "+changedTrigger["pad"].toString()+", "+changedTrigger["notes"][0]["zone"].toString()).toStdString(), "China, Right Crash, cross-stick");
+
+	// The name and the pad can change the element, not the one which is chosen, and the user sees it
+	const auto getElement = [&bench, &triggers]() {return bench.use("get_kit")["triggers"][int(triggers.size())]["element"].toString().toStdString();};
+	const QLabel* pProposal = bench.pWindow->findChild<QLabel*>("labelProposal");
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"element", "Crash"}, {"new_name", "Old China"}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(getElement(), "Crash");
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Old China"}, {"new_name", "Cowbell"}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}}})}, {"reason", "Test"}});
+	CHECK(pProposal->text().contains("Cowbell: element"));
+	bench.answer(true);
+	CHECK_EQUAL(getElement(), "Ride");
 	TriggerConfig saved;
 	CHECK(saved.load(kit["triggers_file"].toString()).isEmpty());
 	CHECK_EQUAL(int(saved.triggers.size()), int(triggers.size())+1);
@@ -9354,7 +9373,7 @@ TEST(reportpads, "the list of the report is used with four pads")
 {
 	typedef ReportActions::Commands Commands;
 	FakeAudioOutput::Installer installer;
-	WindowBench bench;
+	ToolBench bench;
 	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
 	ExercisePlayer& rPlayer = rExercises.getPlayer();
 	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
@@ -9440,6 +9459,17 @@ TEST(reportpads, "the list of the report is used with four pads")
 	CHECK(pView->isReportVisible() && rPlayer.getState()==ExercisePlayer::READY);
 	CHECK(getText("buttonReportAgain").startsWith("Play at ") && pReport->findChild<QPushButton*>("buttonReportWork")->isHidden());
 	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::AGAIN));
+	waitReady();
+	// A pad stays the same command if its element is another one: here a second snare
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		if (trigger["pad"]=="Tom 3")
+		{
+			bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", trigger["trigger"]}, {"element", "Snare"}}})}, {"reason", "Test"}});
+			bench.answer(true);
+			CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+		}
+	}
 	waitReady();
 	hitLater(Pad::TOM1); // The last one
 	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::PREVIOUS));
@@ -10193,11 +10223,57 @@ TEST(reportsettings, "the precise timing of YARG is an option which is kept, and
 	CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxPreciseTime")->isChecked());
 }
 
+TEST(reportsettings, "the sounds which are not in the triggers are told, the other ones are checked")
+{
+	ToolBench bench;
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
+	const auto change = [&bench](const char* szZone, const char* szElement)
+	{
+		bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Test"}, {"pad", "Snare"}, {"element", szElement}, {"notes", QJsonArray({QJsonObject{{"note", 99}, {"zone", szZone}}})}}})}, {"reason", "Test"}});
+		bench.answer(true);
+		CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	};
+	change("none", "Snare");
+
+	ExerciseTake take;
+	CHECK_EQUAL(take.score.load("<svg/>", "music\nwritten 0.0 1 0.0 0 snare rimshot\nwritten 0.25 2 0.0 0 sidestick\nwritten 0.5 3 0.0 0 bassdrum\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.25\nnote 3 0.5\n").toStdString(), "");
+	rPlayer.setScore(take.score);
+	const QString both = pLabel->text();
+	CHECK(!pLabel->isHidden() && both.contains("No rimshot in your triggers") && both.contains("No cross-stick in your triggers") && !both.contains("China"));
+	change("rimshot", "Snare");
+	CHECK(!pLabel->text().contains("rimshot") && pLabel->text().contains("No cross-stick in your triggers"));
+
+	take.tempo = 60;
+	take.begin = 1000;
+	take.end = 5000;
+	take.missingSounds = rPlayer.getMissingSounds();
+	std::map<QString, int> inputNotes; // The first ones: the head of the snare
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		inputNotes.emplace(trigger["pad"].toString(), trigger["notes"][0]["note"].toInt());
+	}
+	for (const Score::Note& note : take.score.getNotes())
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+note.moment*4000, note.padType, note.hiHat, note.bGrace, note.force, 0, note.sound});
+		take.messages.push_back(MidiSession::Message{int(take.expected.back().time), 0x99, inputNotes[Pad::DICT_NAMES[note.padType]], 100, QString()});
+	}
+	Settings settings; // Same drum kit
+	settings.reloadDrumKitMidiMap();
+	const Slot::Ptr pSlot = bench.pWindow->findChild<SlotListView*>("listViewSlots")->model()->index(0, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
+	const QJsonObject result = bench.use("get_result");
+	const std::string text = QJsonDocument(result).toJson(QJsonDocument::Compact).toStdString();
+	CHECK_EQUAL(rPlayer.getReport().all.right, 2);
+	CHECK(text.find("wrong sound")!=std::string::npos); // Rimshot on the head
+	CHECK( text.find("\"expected_sound\":\"rimshot\"")!=std::string::npos && text.find("sounds_not_in_the_triggers\":[\"cross-stick\"]")!=std::string::npos);
+}
+
 TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not checked")
 {
 	ToolBench bench;
 	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
-	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
 	CHECK(pLabel && pLabel->isHidden() && !rPlayer.isNoHiHatPedal() && !rPlayer.isNoHiHatControl());
 	const QJsonObject kit = bench.use("get_kit");
 	CHECK_EQUAL(kit["hihat_control_cc"].toInt(), 4);
@@ -10312,7 +10388,7 @@ TEST(reportsettings, "an exercise about the hi-hat pedal is skipped by a drum ki
 	ToolBench bench;
 	Exercises& rExercises = bench.rExercises;
 	const ExerciseList& list = rExercises.getList();
-	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
 	const int closedOpen = findId(list, "Hi-hat: closed and open");
 	const int foot = findId(list, "Hi-hat: foot");
 	const int halfOpen = findId(list, "Hi-hat: closed, half-open, open");

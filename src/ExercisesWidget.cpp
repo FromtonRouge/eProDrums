@@ -320,13 +320,13 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pPrecise->addStretch(1);
 	pPrecise->addWidget(_pButtonFind);
 	pChecked->addLayout(pPrecise);
-	_pLabelHiHatLimits = new QLabel(this);
-	_pLabelHiHatLimits->setObjectName("labelHiHatLimits");
-	_pLabelHiHatLimits->setWordWrap(true);
-	_pLabelHiHatLimits->setToolTip(tr("What your drum kit can't do is not checked. It comes from the settings, page Triggers:\n"
-			"the controller of the hi-hat pedal, and the trigger of the pedal with its note"));
-	_pLabelHiHatLimits->hide();
-	pChecked->addWidget(_pLabelHiHatLimits);
+	_pLabelKitLimits = new QLabel(this);
+	_pLabelKitLimits->setObjectName("labelKitLimits");
+	_pLabelKitLimits->setWordWrap(true);
+	_pLabelKitLimits->setToolTip(tr("What your drum kit can't do is not checked. It comes from the settings, page Triggers:\n"
+			"the controller of the hi-hat pedal, the trigger of the pedal with its note, the elements and the zones of the notes"));
+	_pLabelKitLimits->hide();
+	pChecked->addWidget(_pLabelKitLimits);
 	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
 	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
 	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, choose what to do next in the report with your pads.\n"
@@ -1053,13 +1053,14 @@ ExercisesWidget::MusicState ExercisesWidget::getMusicState() const
 	return MusicState{!_pMusic->isHidden(), _bSongDrums, _pCheckBoxMusic->isEnabled(), _pSliderMusic->isEnabled(), _pCheckBoxMusic->toolTip()};
 }
 
-void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped)
+void ExercisesWidget::setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& missingSounds)
 {
-	const QString text = bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
+	QString text = bNoPedal && bNoControl ? tr("Your drum kit has no hi-hat pedal: open or closed, a hit on the hi-hat is right, and the notes of the pedal are not counted.")
 		: bNoControl ? tr("Your hi-hat pedal has no controller: open or closed, a hit on the hi-hat is right.")
 		: bNoPedal ? tr("No trigger of your drum kit is the hi-hat pedal: its notes are not counted.") : QString();
-	_pLabelHiHatLimits->setText(bSkipped ? text+" "+tr("This exercise is about it: Next Exercise skips it.") : text);
-	_pLabelHiHatLimits->setVisible(bNoPedal || bNoControl);
+	text += bSkipped ? " "+tr("This exercise is about it: Next Exercise skips it.") : QString();
+	_pLabelKitLimits->setText((QStringList(missingSounds) << text).join("\n").trimmed());
+	_pLabelKitLimits->setVisible(!_pLabelKitLimits->text().isEmpty());
 }
 
 void ExercisesWidget::setSkipped(const std::set<int>& ids)
@@ -1268,6 +1269,7 @@ void ExercisesWidget::updateReport()
 			}
 		};
 		addError(report.counts[ScoreMatcher::WRONG_HIHAT], tr("open/closed: %1"));
+		for (const ScoreMatcher::SoundError& error : report.soundErrors) {errors << error.getText();}
 		addError(report.counts[ScoreMatcher::WRONG_PAD], tr("other pad: %1"));
 		addError(report.counts[ScoreMatcher::REMOVED], tr("removed by the settings: %1"));
 		addError(report.counts[ScoreMatcher::MISSING], tr("no hit: %1"));

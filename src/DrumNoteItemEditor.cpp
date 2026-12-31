@@ -54,6 +54,11 @@ DrumNoteItemEditor::DrumNoteItemEditor(Pad::Type type, QWidget* pParent):QWidget
 		{
 			_pComboBox->addItem(tr("Head"), static_cast<int>(DrumNote::HEAD));
 			_pComboBox->addItem(tr("Rim"), static_cast<int>(DrumNote::RIM));
+			if (_type==Pad::SNARE)
+			{
+				_pComboBox->addItem(tr("Rimshot"), static_cast<int>(DrumNote::RIMSHOT));
+				_pComboBox->addItem(tr("Cross-stick"), static_cast<int>(DrumNote::CROSS_STICK));
+			}
 			break;
 		}
 

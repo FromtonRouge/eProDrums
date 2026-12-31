@@ -33,12 +33,21 @@
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QSpinBox>
 
+#include <algorithm>
+
 TriggerTableView::TriggerTableView(QWidget* pParent): QTableView(pParent)
 {
 	setSelectionBehavior(QAbstractItemView::SelectRows);
 	setSelectionMode(QAbstractItemView::SingleSelection);
 	verticalHeader()->hide();
 	verticalHeader()->setDefaultSectionSize(28);
+	connect(horizontalHeader(), &QHeaderView::sectionResized, this, [this](int column)
+	{
+		if (column!=TriggerItemModel::COLUMN_NOTES)
+		{
+			updateNotesWidth();
+		}
+	});
 
 	_pActionLearn = new QAction(Icons::get(Icons::TRIGGER), tr("Learn Double Hits..."), this);
 	connect(_pActionLearn, &QAction::triggered, this, &TriggerTableView::learnRequested);
@@ -84,7 +93,7 @@ void TriggerTableView::openEditors()
 {
 	for (int row=0; row<model()->rowCount(); ++row)
 	{
-		for (int column=TriggerItemModel::COLUMN_PAD; column<=TriggerItemModel::COLUMN_RETRIG_LEVEL; ++column)
+		for (int column=TriggerItemModel::COLUMN_ELEMENT; column<=TriggerItemModel::COLUMN_RETRIG_LEVEL; ++column)
 		{
 			const QModelIndex& index = model()->index(row, column);
 			if (isPersistentEditorOpen(index))
@@ -99,6 +108,22 @@ void TriggerTableView::openEditors()
 				pSpinBox->findChild<QLineEdit*>()->deselect();
 			}
 		}
+	}
+}
+
+void TriggerTableView::resizeEvent(QResizeEvent* pEvent)
+{
+	QTableView::resizeEvent(pEvent);
+	updateNotesWidth();
+}
+
+void TriggerTableView::updateNotesWidth()
+{
+	const int MINIMUM_WIDTH = 290;
+	if (model())
+	{
+		const int others = horizontalHeader()->length()-columnWidth(TriggerItemModel::COLUMN_NOTES);
+		setColumnWidth(TriggerItemModel::COLUMN_NOTES, std::max(MINIMUM_WIDTH, viewport()->width()-others));
 	}
 }
 

@@ -817,7 +817,7 @@ std::vector<Statistics::PadStats> Statistics::getPads(const QDate& since, const 
 	}
 	// The timing only comes from the hits on the right pad
 	Statement statement(_pDatabase, "SELECT pad, COUNT(*), SUM(status='right'), AVG(d), AVG(d*d) FROM"
-			" (SELECT n.pad, n.status, CASE WHEN n.status IN ('right', 'wrong hi-hat state', 'too loud', 'not loud enough') THEN n.difference END AS d"
+			" (SELECT n.pad, n.status, CASE WHEN n.status IN ('right', 'wrong hi-hat state', 'wrong sound', 'too loud', 'not loud enough') THEN n.difference END AS d"
 			" FROM notes n JOIN attempts a ON a.id=n.attempt JOIN exercises e ON e.id=a.exercise WHERE n.status<>'on a rest' AND a.date>=? AND (?='' OR e.key=?))"
 			" GROUP BY pad ORDER BY CAST(SUM(status='right') AS REAL)/COUNT(*), pad");
 	statement << toUtc(since) << exercise << exercise;
@@ -869,7 +869,7 @@ std::vector<Statistics::PadStats> Statistics::getPads(const std::vector<qint64>&
 		return pads;
 	}
 	const QByteArray sql = "SELECT pad, COUNT(*), SUM(status='right'), AVG(d), AVG(d*d) FROM"
-			" (SELECT pad, status, CASE WHEN status IN ('right', 'wrong hi-hat state', 'too loud', 'not loud enough') THEN difference END AS d"
+			" (SELECT pad, status, CASE WHEN status IN ('right', 'wrong hi-hat state', 'wrong sound', 'too loud', 'not loud enough') THEN difference END AS d"
 			" FROM notes WHERE status NOT IN ('on a rest', 'pending') AND attempt IN ("+getIdList(attempts)+"))"
 			" GROUP BY pad ORDER BY CAST(SUM(status='right') AS REAL)/COUNT(*), pad";
 	Statement statement(_pDatabase, sql.constData());

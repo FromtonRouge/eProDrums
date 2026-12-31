@@ -21,25 +21,6 @@
 
 #include "HitHistoryItemModel.h"
 
-static QString getZoneName(DrumNote::HitZone zone)
-{
-	switch (zone)
-	{
-	case DrumNote::HEAD:
-		return QObject::tr("Head");
-	case DrumNote::RIM:
-		return QObject::tr("Rim");
-	case DrumNote::BOW:
-		return QObject::tr("Bow");
-	case DrumNote::EDGE:
-		return QObject::tr("Edge");
-	case DrumNote::BELL:
-		return QObject::tr("Bell");
-	default:
-		return QString();
-	}
-}
-
 HitHistoryItemModel::HitHistoryItemModel(QObject* pParent): QAbstractTableModel(pParent)
 {
 }
@@ -110,7 +91,7 @@ QVariant HitHistoryItemModel::data(const QModelIndex& index, int role) const
 			case COLUMN_TRIGGER:
 				return bKnown?row.triggerName:tr("Unknown");
 			case COLUMN_NOTE:
-				return row.zone==DrumNote::NONE?QString::number(row.hit.note):QString("%1 %2").arg(row.hit.note).arg(getZoneName(row.zone));
+				return row.zone==DrumNote::NONE?QString::number(row.hit.note):QString("%1 %2").arg(row.hit.note).arg(DrumNote::getZoneName(row.zone));
 			case COLUMN_VELOCITY:
 				return row.hit.velocity;
 			case COLUMN_INTERVAL:

@@ -469,6 +469,54 @@ TEST(exercise, "precise timing: the window of each note is the one of the Precis
 	CHECK_EQUAL(ScoreMatcher::compare(fast, late, 10000).all.right, 8);
 }
 
+TEST(exercise, "rimshot, cross-stick, bell, splash and China: the right place of the pad")
+{
+	const auto sound = [](ScoreMatcher::Expected expected, DrumSound::Type type) {expected.sound = type; return expected;};
+	const auto play = [](ScoreMatcher::Hit played, DrumSound::Type type) {played.sound = type; return played;};
+	const int RIGHT = ScoreMatcher::RIGHT, WRONG = ScoreMatcher::WRONG_SOUND;
+
+	// The score reads them
+	Score score;
+	CHECK_EQUAL(score.load("<svg/>", "music\nwritten 0.0 1 0.0 0 snare rimshot\nwritten 0.25 2 0.0 0 sidestick\nwritten 0.5 3 0.0 0 ridebell\nwritten 0.75 4 0.0 0 splashcymbal\nwritten 0.75 5 0.0 0 chinesecymbal\n"
+		"written 0.75 6 0.0 0 snare ghost\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.25\nnote 3 0.5\nnote 4 0.75\nnote 5 0.75\nnote 6 0.75\n").toStdString(), "");
+	std::vector<int> sounds;
+	for (const Score::Note& scoreNote : score.getNotes()) {sounds.push_back(scoreNote.sound);}
+	CHECK_EQUAL(sounds, {DrumSound::RIMSHOT, DrumSound::CROSS_STICK, DrumSound::BELL, DrumSound::SPLASH, DrumSound::CHINA, DrumSound::NORMAL});
+
+	// Everything is written: each hit must be at its place
+	const std::vector<ScoreMatcher::Expected> expected = {sound(note(1000, Pad::RIDE), DrumSound::BELL), note(1500, Pad::RIDE), sound(note(2000, Pad::SNARE), DrumSound::RIMSHOT), note(2500, Pad::SNARE),
+		sound(note(3000, Pad::SNARE), DrumSound::CROSS_STICK), sound(note(3500, Pad::RIGHT_CRASH), DrumSound::CHINA), note(4000, Pad::RIGHT_CRASH)};
+	const std::vector<ScoreMatcher::Hit> hits = {hit(1000, Pad::RIDE), play(hit(1500, Pad::RIDE), DrumSound::BELL), hit(2000, Pad::SNARE), play(hit(2500, Pad::SNARE), DrumSound::RIMSHOT),
+		play(hit(3000, Pad::SNARE), DrumSound::RIM), hit(3510, Pad::RIGHT_CRASH), play(hit(4000, Pad::RIGHT_CRASH), DrumSound::CHINA)};
+	ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, 10000);
+	CHECK_EQUAL(getStatuses(report), {WRONG, WRONG, WRONG, RIGHT, WRONG, WRONG, WRONG});
+	QStringList errors;
+	for (const ScoreMatcher::SoundError& error : report.soundErrors) {errors << error.getText();}
+	CHECK_EQUAL(errors.join(", ").toStdString(), "Bell: 1 on the bow, Ride: 1 on the bell, Rimshot: 1 on the head, Cross-stick: 1 on the rim, China: 1 on the crash, Crash: 1 on the China");
+	CHECK_EQUAL(report.all.average, 10./7); // They are on time, or not
+	CHECK(report.extraHits.empty() && report.missingSounds.empty());
+
+	// The triggers do not have them: as before
+	ScoreMatcher::Options options;
+	options.missingSounds = DrumSound::getMissing(Trigger::List());
+	report = ScoreMatcher::compare(expected, {hit(1000, Pad::RIDE), hit(1500, Pad::RIDE), hit(2000, Pad::SNARE), hit(2500, Pad::SNARE), hit(3000, Pad::SNARE), hit(3500, Pad::RIGHT_CRASH), hit(4000, Pad::RIGHT_CRASH)}, 10000, options);
+	CHECK_EQUAL(report.all.right, 7);
+	CHECK_EQUAL(int(report.missingSounds.size()), 4); // Not the splash: it is not in the score
+	CHECK_EQUAL(DrumSound::getMissingText(DrumSound::CHINA).toStdString(), "No China in your triggers: it is counted as a crash.");
+
+	// The score of a song never writes them: all the sounds of the pad are right
+	const std::vector<ScoreMatcher::Expected> song = {note(1000, Pad::SNARE), note(1500, Pad::RIDE), note(2000, Pad::RIGHT_CRASH)};
+	report = ScoreMatcher::compare(song, {play(hit(1000, Pad::SNARE), DrumSound::CROSS_STICK), play(hit(1500, Pad::RIDE), DrumSound::BELL), play(hit(2000, Pad::RIGHT_CRASH), DrumSound::SPLASH)}, 10000);
+	CHECK_EQUAL(report.all.right, 3);
+
+	// Two cymbals together, in any order, and a vibration nearer than the real hit
+	const std::vector<ScoreMatcher::Expected> together = {note(1000, Pad::RIGHT_CRASH), sound(note(1000, Pad::RIGHT_CRASH), DrumSound::CHINA), sound(note(2000, Pad::RIDE), DrumSound::BELL)};
+	report = ScoreMatcher::compare(together, {play(hit(995, Pad::RIGHT_CRASH), DrumSound::CHINA), hit(1004, Pad::RIGHT_CRASH), hit(2001, Pad::RIDE), play(hit(2010, Pad::RIDE), DrumSound::BELL)}, 10000);
+	CHECK_EQUAL(report.all.right, 3);
+	CHECK_EQUAL(report.notes[1].hit, 0);
+	CHECK_EQUAL(report.extraHits, {2});
+}
+
 TEST(exercise, "what the drum kit can't do with its hi-hat pedal is not checked")
 {
 	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::HIHAT, Score::HIHAT_CLOSED), note(1000, Pad::HIHAT_PEDAL), note(1500, Pad::HIHAT, Score::HIHAT_OPEN),
@@ -1275,6 +1323,17 @@ TEST(report, "the bars with the errors, and the advice")
 	std::set<int> snares;
 	for (int i=1; i<32; i+=2) {snares.insert(i);}
 	CHECK(createReport(take, snares, createGoal(90, 120), 30).advice[0].startsWith("Snare: none of the 16 notes"));
+
+	// It works, but the user hits another place
+	ExerciseTake crossSticks = take;
+	std::vector<ScoreMatcher::Hit> heads;
+	for (ScoreMatcher::Expected& rNote : crossSticks.expected)
+	{
+		rNote.sound = rNote.padType==Pad::SNARE ? DrumSound::CROSS_STICK : DrumSound::NORMAL;
+		heads.push_back(hit(int(rNote.time), rNote.padType));
+	}
+	const QString& place = ExerciseReport(crossSticks, heads, crossSticks.compare(heads), createGoal(90, 120)).advice[0];
+	CHECK(place.startsWith("Snare: often the right pad") && place.contains("Cross-stick: 16 on the head"));
 
 	// The bars of the drawing, played several times
 	const Score repeated = createBeat(3, "repeat 1.0 start 2\nrepeat 2.0 end 1\n");

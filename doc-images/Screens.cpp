@@ -138,7 +138,7 @@ namespace
 	// Notes of the simulated drum kit
 	enum Note
 	{
-		KICK = 36, SNARE = 38, SNARE_RIM = 40, PEDAL = 44,
+		KICK = 36, SNARE = 38, SNARE_RIM = 40, SNARE_SIDE = 37, PEDAL = 44,
 		HIHAT_BOW = 42, HIHAT_EDGE = 22, HIHAT_OPEN_BOW = 46, HIHAT_OPEN_EDGE = 26,
 		TOM_1 = 48, TOM_2 = 45, FLOOR_TOM = 43,
 		SPLASH = 55, LEFT_CRASH = 49, RIGHT_CRASH = 57, CHINA = 52, RIDE = 51, RIDE_BELL = 53
@@ -444,7 +444,7 @@ namespace
 			DrumKitMidiMap kit;
 			Trigger::List triggers = kit.getTriggers();
 			const std::vector<std::pair<Pad::Type, std::vector<DrumNote>>> notes = {
-				{Pad::SNARE, {DrumNote(SNARE, DrumNote::HEAD), DrumNote(SNARE_RIM, DrumNote::RIM)}},
+				{Pad::SNARE, {DrumNote(SNARE, DrumNote::HEAD), DrumNote(SNARE_RIM, DrumNote::RIMSHOT), DrumNote(SNARE_SIDE, DrumNote::CROSS_STICK)}},
 				{Pad::HIHAT, {DrumNote(HIHAT_BOW, DrumNote::BOW), DrumNote(HIHAT_OPEN_BOW, DrumNote::BOW), DrumNote(HIHAT_EDGE, DrumNote::EDGE), DrumNote(HIHAT_OPEN_EDGE, DrumNote::EDGE)}},
 				{Pad::HIHAT_PEDAL, {DrumNote(PEDAL)}},
 				{Pad::TOM1, {DrumNote(TOM_1, DrumNote::HEAD)}},
@@ -969,7 +969,7 @@ namespace
 
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1076, 790);
+			dialog.resize(1320, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			TriggerTableView* pTriggers = dialog.findChild<TriggerTableView*>();
@@ -1032,7 +1032,7 @@ namespace
 		bench.saveTriggers();
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1076, 790);
+			dialog.resize(1320, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			const auto grab = [&]() {return dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage();};
@@ -1499,8 +1499,17 @@ namespace
 		bench.selectPadSettings(0);
 	}
 
-	int getNote(int padType)
+	int getNote(int padType, DrumSound::Type sound=DrumSound::NORMAL)
 	{
+		switch (sound)
+		{
+		case DrumSound::RIMSHOT: return SNARE_RIM;
+		case DrumSound::CROSS_STICK: return SNARE_SIDE;
+		case DrumSound::BELL: return RIDE_BELL;
+		case DrumSound::SPLASH: return SPLASH;
+		case DrumSound::CHINA: return CHINA;
+		default: break;
+		}
 		switch (padType)
 		{
 		case Pad::SNARE: return SNARE;
@@ -1536,10 +1545,11 @@ namespace
 			int index = 0;
 			int accentCount = 0;
 			int ghostCount = 0;
+			int soundCount = 0;
 			for (const Score::Note& note : score.getNotes())
 			{
 				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
-				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, 0});
+				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, 0, note.sound});
 				random = random*1103515245+12345;
 				const int hitTime = int(time)+int((random>>16)%25)-8;
 				if (note.hiHat!=Score::HIHAT_ANY)
@@ -1556,7 +1566,7 @@ namespace
 					// Sometimes with the wrong force
 					const int spread = int((random>>18)%30);
 					const int velocity = note.force==Score::FORCE_ACCENT ? (++accentCount%5==3 ? 85 : 120) : note.force==Score::FORCE_GHOST ? (++ghostCount%9==5 ? 82 : 30+spread/2) : note.force==Score::FORCE_ANY && accentCount+ghostCount>0 ? 80+spread/4 : 80+spread;
-					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType), velocity, QString()});
+					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType, note.sound!=DrumSound::NORMAL && ++soundCount%5==3 ? DrumSound::NORMAL : note.sound), velocity, QString()});
 				}
 			}
 		}
@@ -1566,7 +1576,7 @@ namespace
 
 	/// Opens an exercise, and plays it with a few errors
 	/// @param szExercise One of eProDrums, or a file .ly of this directory
-	void playExercise(MainWindow& window, Writer& writer, const char* szExercise, double tempo, int missed)
+	void playExercise(MainWindow& window, Writer& writer, const char* szExercise, double tempo, int missed, int minRight=100)
 	{
 		Exercises& rExercises = *window.findChild<Exercises*>();
 		rExercises.getPlayer().setScore(Score());
@@ -1594,7 +1604,21 @@ namespace
 		settings.reloadDrumKitMidiMap();
 		rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
 		wait(200);
-		writer.check(rPlayer.getReport().all.right>100, "hits of the exercise");
+		writer.check(rPlayer.getReport().all.right>minRight, "hits of the exercise");
+	}
+
+	/// The signs of the sounds that the games do not know, with some of them played at the wrong place
+	void createSoundsImage(MainWindow& window, Writer& writer)
+	{
+		playExercise(window, writer, "sounds.ly", 90, 0, 10);
+		window.findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = window.findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1280, 760);
+		wait(300);
+		writer.save("screen-exercises-sounds.png", pFullScreen->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		wait(100);
 	}
 
 	/// Two rich scores: the lesson with its report, and all the rhythms on the snare in full screen
@@ -1630,6 +1654,7 @@ namespace
 		wait(100);
 		writer.save("readme-exercises-full-screen.png", pFullScreen->grab().toImage());
 		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		createSoundsImage(window, writer);
 		rExercises.getPlayer().setScore(Score());
 		window.findChild<QPushButton*>("buttonLanes")->click();
 		window.findChild<QDockWidget*>("dockWidgetPadSettings")->show();
@@ -2080,7 +2105,7 @@ namespace
 		{
 			wait(50); // LilyPond draws the other ones
 		}
-		writer.check(pdfError.isEmpty() && files.size()==5 && pdfCount==5, "PDF of the scores");
+		writer.check(pdfError.isEmpty() && files.size()==6 && pdfCount==6, "PDF of the scores");
 		for (const Exercises::ExportedScore& file : files)
 		{
 			writer.check(QFileInfo(file.path).size()>10000, "PDF document");
@@ -2091,7 +2116,7 @@ namespace
 		const std::vector<Exercises::ExportedScore> texts = rExercises.getExportedScores({ExerciseList::SCORES}, lyDir, Exercises::LILYPOND_FORMAT);
 		int lyCount = -1;
 		rExercises.exportScores(texts, Exercises::LILYPOND_FORMAT, [&lyCount](const QString&, int count) {lyCount = count;});
-		writer.check(texts.size()==5 && lyCount==5, "LilyPond texts of the scores");
+		writer.check(texts.size()==6 && lyCount==6, "LilyPond texts of the scores");
 		for (const Exercises::ExportedScore& file : texts)
 		{
 			const QFileInfo info(file.path);

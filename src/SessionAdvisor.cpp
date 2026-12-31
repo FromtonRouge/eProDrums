@@ -87,7 +87,7 @@ namespace
 
 	Key getKey(const Hit& hit) {return Key(hit.time, hit.note, hit.velocity);}
 	Key getPadKey(const Hit& hit) {return Key(hit.time, hit.padType, hit.velocity);}
-	Key getPadKey(const ScoreMatcher::Hit& hit) {return Key(hit.time, hit.padType, hit.velocity);}
+	Key getPadKey(const ScoreMatcher::Hit& hit) {return Key(hit.time, hit.inputPadType, hit.velocity);}
 	bool isKept(const Hit& hit) {return hit.ignoreReason==MidiMessage::NOT_IGNORED;}
 
 	/// Settings tried with the hits of the session
@@ -153,6 +153,7 @@ namespace
 		options.bPrecise = take.bPrecise;
 		options.bNoPedal = take.bNoPedal;
 		options.bNoControl = take.bNoControl;
+		options.missingSounds = take.missingSounds;
 		options.begin = take.begin+shift;
 		options.end = take.end+shift;
 		return ScoreMatcher::compare(expected, hits, take.end+shift+10*ScoreMatcher::WINDOW, options);

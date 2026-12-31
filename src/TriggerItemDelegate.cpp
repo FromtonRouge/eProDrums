@@ -42,6 +42,16 @@ QWidget* TriggerItemDelegate::createEditor(QWidget* pParent, const QStyleOptionV
 	TriggerItemDelegate* pThis = const_cast<TriggerItemDelegate*>(this);
 	switch (index.column())
 	{
+	case TriggerItemModel::COLUMN_ELEMENT:
+		{
+			QComboBox* pComboBox = new QComboBox(pParent);
+			for (int element=0; element<Trigger::ELEMENT_COUNT; ++element)
+			{
+				pComboBox->addItem(Trigger::getElementName(Trigger::Element(element)), element);
+			}
+			connect(pComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), pThis, [pThis, pComboBox]() {emit pThis->commitData(pComboBox);});
+			return pComboBox;
+		}
 	case TriggerItemModel::COLUMN_PAD:
 		{
 			QComboBox* pComboBox = new QComboBox(pParent);
@@ -117,6 +127,13 @@ void TriggerItemDelegate::setEditorData(QWidget* pEditor, const QModelIndex& ind
 	const TriggerItemModel* pModel = static_cast<const TriggerItemModel*>(index.model());
 	switch (index.column())
 	{
+	case TriggerItemModel::COLUMN_ELEMENT:
+		{
+			QComboBox* pComboBox = static_cast<QComboBox*>(pEditor);
+			const QSignalBlocker blocker(pComboBox);
+			pComboBox->setCurrentIndex(pComboBox->findData(index.data(Qt::EditRole)));
+			break;
+		}
 	case TriggerItemModel::COLUMN_PAD:
 		{
 			QComboBox* pComboBox = static_cast<QComboBox*>(pEditor);
@@ -135,7 +152,7 @@ void TriggerItemDelegate::setEditorData(QWidget* pEditor, const QModelIndex& ind
 	case TriggerItemModel::COLUMN_NOTES:
 		{
 			const Trigger& trigger = pModel->getTriggers()[index.row()];
-			static_cast<PadNotesWidget*>(pEditor)->setNotes(trigger.name, trigger.padType, trigger.inputNotes, pModel->getConflicts(index.row()));
+			static_cast<PadNotesWidget*>(pEditor)->setNotes(trigger.name, trigger.getZonePadType(), trigger.inputNotes, pModel->getConflicts(index.row()));
 			break;
 		}
 	case TriggerItemModel::COLUMN_MINIMUM_VELOCITY:
@@ -164,6 +181,7 @@ void TriggerItemDelegate::setModelData(QWidget* pEditor, QAbstractItemModel* pMo
 {
 	switch (index.column())
 	{
+	case TriggerItemModel::COLUMN_ELEMENT:
 	case TriggerItemModel::COLUMN_PAD:
 		{
 			pModel->setData(index, static_cast<QComboBox*>(pEditor)->currentData());

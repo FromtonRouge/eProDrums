@@ -704,6 +704,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		_player.setSongDrumsVolume(toGain(percent));
 	});
 	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateMusic);
+	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateKitLimits);
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
 	connect(_pWidget, &ExercisesWidget::signalCommandPads, this, [this]() {CommandPadsDlg(*this, _pWidget).exec();});
 	connect(_pWidget, &ExercisesWidget::signalDrumCommands, this, [this](bool state)
@@ -824,7 +825,7 @@ void Exercises::updateKit()
 	_bRecordBetter = false; // As in onForceCheck()
 	const bool bNoPedal = _player.isNoHiHatPedal();
 	const bool bNoControl = _player.isNoHiHatControl();
-	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl());
+	_player.setKit(kit.getDescription().isWithoutHiHatPedal(), !kit.hasHiHatControl(), DrumSound::getMissing(kit.getTriggers()));
 	_bRecordBetter = true;
 	if (bNoPedal!=_player.isNoHiHatPedal() || bNoControl!=_player.isNoHiHatControl())
 	{
@@ -3685,8 +3686,23 @@ void Exercises::updateNeighbors()
 	_pWidget->setNeighbors(pPrevious ? pPrevious->name : QString(), pNext ? pNext->name : QString());
 
 	_pView->setNumber(getNumber(_list.find(_current)));
+	updateKitLimits();
+}
+
+/// What the drum kit can't play in this exercise
+void Exercises::updateKitLimits()
+{
 	const ExerciseList::Node* pNode = getNode();
-	_pWidget->setHiHatLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode));
+	QStringList missingSounds;
+	const std::vector<Score::Note>& notes = _player.getScore().getNotes();
+	for (int sound=DrumSound::RIMSHOT; sound<DrumSound::WRITTEN_COUNT; ++sound)
+	{
+		if ((_player.getMissingSounds() & 1<<sound)!=0 && std::any_of(notes.begin(), notes.end(), [sound](const Score::Note& note) {return note.sound==sound;}))
+		{
+			missingSounds << DrumSound::getMissingText(DrumSound::Type(sound));
+		}
+	}
+	_pWidget->setKitLimits(_player.isNoHiHatPedal(), _player.isNoHiHatControl(), pNode && isOutOfReach(*pNode), missingSounds);
 }
 
 /// @return Place in the folder, without the other folders
@@ -4044,6 +4060,7 @@ void Exercises::onDrumHit(const MidiMessage& message)
 	{
 		return;
 	}
+	hit.padType = ScoreMatcher::getInstrument(hit.inputPadType); // The commands are pads of the drum kit, see getDrumCommands()
 	const int delay = int(_lastHit.elapsed());
 	if (delay<MIN_OTHER_DELAY && hit.velocity*VIBRATION_RATIO<=_lastVelocity)
 	{
@@ -4525,6 +4542,10 @@ QJsonObject Exercises::getScoreSummary() const
 		{
 			name += " "+ScoreMatcher::getHiHatName(note.hiHat).toLower();
 		}
+		if (note.sound!=DrumSound::NORMAL)
+		{
+			name += " "+DrumSound::getKey(note.sound, note.padType);
+		}
 		++counts[name];
 	}
 	QJsonObject notes;
@@ -4552,6 +4573,13 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 	for (int status=ScoreMatcher::WRONG_HIHAT; status<ScoreMatcher::STATUS_COUNT; ++status)
 	{
 		object[ScoreMatcher::getStatusKey(ScoreMatcher::Status(status)).replace(' ', '_')] = report.counts[status];
+	}
+
+	if (!report.missingSounds.empty())
+	{
+		QJsonArray missing;
+		for (const DrumSound::Type sound : report.missingSounds) {missing.append(DrumSound::getKey(sound, Pad::UNKNOWN));}
+		object["sounds_not_in_the_triggers"] = missing;
 	}
 
 	if (hits.empty())
@@ -4600,6 +4628,11 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 		if (expected.hiHat!=Score::HIHAT_ANY)
 		{
 			error["expected_state"] = ScoreMatcher::getHiHatName(expected.hiHat).toLower();
+		}
+		if (pHit && (expected.sound!=DrumSound::NORMAL || result.status==ScoreMatcher::WRONG_SOUND) && pHit->padType==ScoreMatcher::getInstrument(expected.padType))
+		{
+			error["expected_sound"] = DrumSound::getKey(expected.sound, expected.padType);
+			error["played_sound"] = DrumSound::getKey(pHit->sound, pHit->padType);
 		}
 		if (pHit)
 		{
@@ -4695,6 +4728,7 @@ void Exercises::addTools()
 	_server.addTool("show_exercise", "Draws a drum score in eProDrums, and adds it to My Scores (my_scores in list_exercises; the exercise pack does not change): something to work on. See show_score only to show some notes. The user plays it with a metronome, after one measure of count which is added: do not write it. "
 		"Give only the notes in the LilyPond drummode language, for example \"hhc8 hhc hhc hho | << { hhc4 hhc } \\\\ { bd4 sn } >>\". "
 		"Drums: bd (right foot), bda (left foot, only with a double pedal), sn, hhc (closed), hhho (half-open), hho (open), hhp (pedal), tomh, tomml, tomfl (toms 1, 2 and 3), cymc (crash, or right crash), cymca (left crash, only if the two crashes are used), cymr (ride). "
+		"Other sounds, checked if the triggers of the user have them (see get_kit): \\rimshot sn, ss (cross-stick), rb (bell of the ride), cyms (splash), cymch (China). "
 		"Flam: \\acciaccatura sn8 sn4. Double stroke, one slash on the stem: sn16:32 (or sn8:16, sn4:8), two hits are expected; with more slashes it is a free roll, one hit. Ghost note, on any drum: \\ghost sn (the velocity of the hit must be under exercises.ghost_limit, 64 by default). Accent: sn-> (louder than the notes without accent around it on the same drum, at least by exercises.accent_percent, 20 % by default). The user can disable these two checks: exercises.check_force. A hit where nothing is written is an error. Repeat: \\repeat volta 2 { ... } draws repeat bars, with \\alternative for the endings; \\repeat unfold 4 { ... } writes everything. The time signature and the tempo can change (\\time 7/4, \\tempo 4 = 90). One page, no Scheme code (#), no \\include. "
 		"The answer contains the notes that were understood: check them. An exercise of 20 to 60 seconds is enough.",
 		createSchema(QJsonObject

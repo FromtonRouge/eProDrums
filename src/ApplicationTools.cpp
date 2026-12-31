@@ -128,6 +128,8 @@ namespace
 		"With hihat.half_open.enabled (made for Rock Band), a pedal which stays between the secured position and hihat.half_open.maximum gives half-open notes, sent as closed ones. "
 		"In the results of an exercise, \"missing\" means that the drum kit sent nothing, and \"removed by eProDrums\" that a setting removed the hit. "
 		"\"too loud\" is a ghost note with a velocity of ghost_limit or more, \"not loud enough\" an accent without accent_percent more than the notes around, \"on_a_rest\" the hits where nothing is written. "
+		"\"wrong sound\" is the right pad at the wrong place: the bow of the ride instead of its bell, a crash instead of the China... It comes from the elements and the zones of the triggers, see get_kit. "
+		"A sound of \"sounds_not_in_the_triggers\" is counted as a normal snare, ride or crash. "
 		"\"accents_not_checked\": the notes around already have the maximum velocity, the user must lower the gain of this pad in the drum module. "
 		"A note which is not right can come from the settings or from the user: do not change a setting for one isolated error, or if the pedal really was in the wrong position.";
 
@@ -290,7 +292,7 @@ namespace
 		return it!=types.end();
 	}
 
-	const std::vector<std::pair<const char*, int>> ZONES = {{"none", DrumNote::NONE}, {"head", DrumNote::HEAD}, {"rim", DrumNote::RIM}, {"bow", DrumNote::BOW}, {"edge", DrumNote::EDGE}, {"bell", DrumNote::BELL}};
+	const std::vector<std::pair<const char*, int>> ZONES = {{"none", DrumNote::NONE}, {"head", DrumNote::HEAD}, {"rim", DrumNote::RIM}, {"bow", DrumNote::BOW}, {"edge", DrumNote::EDGE}, {"bell", DrumNote::BELL}, {"rimshot", DrumNote::RIMSHOT}, {"cross-stick", DrumNote::CROSS_STICK}};
 	const std::vector<std::pair<const char*, double>> TEMPO_NOTES = {{"1/8", 0.5}, {"1/8 dotted", 0.75}, {"1/4", 1}, {"1/4 dotted", 1.5}, {"1/2", 2}, {"1/2 dotted", 3}};
 	const QStringList HANDS({"Right Handed", "Left Handed", "Custom"});	// Same order as in DrumKitMidiMap
 	const QStringList MUTING_MODES({"never", "regularly", "randomly"});	// See MeasureMuting::Mode
@@ -1680,7 +1682,7 @@ void ApplicationTools::addDrumKitTools()
 			reply(QJsonObject{{"started", false}}, QString());
 		});
 
-	add("get_kit", "Physical drum kit: hand of the drummer, midi controller of the hi-hat pedal, triggers (what each cymbal and drum sends, and the correction of its double hits), "
+	add("get_kit", "Physical drum kit: hand of the drummer, midi controller of the hi-hat pedal, triggers (what each cymbal and drum is and sends, and the correction of its double hits), "
 		"pads (note sent to the game and color), and their files.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply) {reply(getKit(), QString());});
 
@@ -1689,12 +1691,15 @@ void ApplicationTools::addDrumKitTools()
 	{
 		zones << zone.first;
 	}
+	QStringList elements;
+	for (int element=0; element<Trigger::ELEMENT_COUNT; ++element) {elements << Trigger::getElementName(Trigger::Element(element));}
 	const QJsonObject trigger = Exercises::createSchema(QJsonObject
 	{
 		{"trigger", text("Name of the trigger to change")},
 		{"new_name", text("Only to rename it")},
-		{"pad", text("Pad played by the trigger, or \"Next slot\" or \"Previous slot\"")},
-		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger"}, {"items", Exercises::createSchema(QJsonObject
+		{"element", choice(elements, "What is really in front of the user, for the scores and the exercises: a China or a splash is not a crash. The games only receive the pad")},
+		{"pad", text("Pad played by the trigger: what the game receives, or \"Next slot\" or \"Previous slot\"")},
+		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger, each one with its zone: the exercises check the rimshot and the cross-stick of the snare, and the bell of the ride"}, {"items", Exercises::createSchema(QJsonObject
 			{{"note", integer("0 to 127")}, {"zone", choice(zones)}}, {"note"})}}},
 		{"minimum_velocity", integer("0 to 127. The hits under this velocity are false hits, for all the slots: vibrations, foot moving on the pedal. 0: disabled")},
 		{"mask_time_ms", integer("0 to 200. A hit nearer than this time from the previous one is a false hit, 0: disabled")},
@@ -1747,7 +1752,7 @@ QJsonObject ApplicationTools::getKit() const
 			const auto it = std::find_if(ZONES.begin(), ZONES.end(), [&note](const std::pair<const char*, int>& zone) {return zone.second==note.hitZone;});
 			notes.append(QJsonObject{{"note", note.midiNote}, {"zone", it==ZONES.end() ? "none" : it->first}});
 		}
-		triggers.append(QJsonObject{{"trigger", trigger.name}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"minimum_velocity", trigger.minimumVelocity}, {"mask_time_ms", trigger.maskTime},
+		triggers.append(QJsonObject{{"trigger", trigger.name}, {"element", Trigger::getElementName(trigger.element)}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"minimum_velocity", trigger.minimumVelocity}, {"mask_time_ms", trigger.maskTime},
 				{"retrig_window_ms", trigger.retrigWindow}, {"retrig_level", trigger.retrigLevel}});
 	}
 	for (const Pad::MidiDescription& pad : kit.getDescription().pads)
@@ -1852,6 +1857,17 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			bNew = true;
 		}
 		Trigger& rTrigger = *it;
+		const Trigger::Element previousElement = rTrigger.element;
+		const QString newName = object["new_name"].toString().trimmed();
+		if (!newName.isEmpty() && newName!=name)
+		{
+			if (find(newName)!=triggers.end())
+			{
+				return QString("There is already a trigger \"%1\".").arg(newName);
+			}
+			addLine(tr("Trigger"), name, newName);
+			rTrigger.setName(newName); // Before the element, which can follow the name
+		}
 		if (object.contains("pad"))
 		{
 			int type = 0;
@@ -1862,8 +1878,22 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			if (type!=rTrigger.padType)
 			{
 				addLine(name+": "+tr("pad"), getPadName(rTrigger.padType), getPadName(type));
-				rTrigger.padType = Pad::Type(type);
+				rTrigger.setPadType(Pad::Type(type));
 			}
+		}
+		if (object.contains("element"))
+		{
+			int element = 0;
+			while (element<Trigger::ELEMENT_COUNT && Trigger::getElementName(Trigger::Element(element)).compare(object["element"].toString().trimmed(), Qt::CaseInsensitive)!=0) {++element;}
+			if (element==Trigger::ELEMENT_COUNT)
+			{
+				return QString("The element \"%1\" does not exist.").arg(object["element"].toString());
+			}
+			rTrigger.element = Trigger::Element(element);
+		}
+		if (rTrigger.element!=previousElement) // It can also follow the pad or the name
+		{
+			addLine(name+": "+tr("element"), Trigger::getElementName(previousElement), Trigger::getElementName(rTrigger.element));
 		}
 		if (object.contains("notes"))
 		{
@@ -1885,8 +1915,7 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			if (getNotes(rTrigger)!=before)
 			{
 				addLine(name+": "+tr("notes"), before, getNotes(rTrigger));
-				const QString finalName = object["new_name"].toString().trimmed();
-				newNotes << (finalName.isEmpty() ? name : finalName);
+				newNotes << rTrigger.name;
 			}
 		}
 		struct Number {const char* key; QString label; int maximum; int* pValue;};
@@ -1899,21 +1928,11 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 				addLine(name+": "+number.label, QString::number(before), QString::number(*number.pValue));
 			}
 		}
-		const QString newName = object["new_name"].toString().trimmed();
-		if (!newName.isEmpty() && newName!=name)
-		{
-			if (find(newName)!=triggers.end())
-			{
-				return QString("There is already a trigger \"%1\".").arg(newName);
-			}
-			addLine(tr("Trigger"), name, newName);
-			rTrigger.name = newName;
-		}
 		if (bNew)
 		{
 			rLines = previousLines;
-			rLines << tr("New trigger <b>%1</b>: pad %2, notes %3, minimum velocity %4, mask time %5 ms, retrig window %6 ms, retrig level %7 %").arg(rTrigger.name.toHtmlEscaped(), getPadName(rTrigger.padType).toHtmlEscaped(),
-					getNotes(rTrigger)).arg(rTrigger.minimumVelocity).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
+			rLines << tr("New trigger <b>%1</b>: element %2, pad %3, notes %4, minimum velocity %5, mask time %6 ms, retrig window %7 ms, retrig level %8 %").arg(rTrigger.name.toHtmlEscaped(),
+					Trigger::getElementName(rTrigger.element), getPadName(rTrigger.padType).toHtmlEscaped(), getNotes(rTrigger)).arg(rTrigger.minimumVelocity).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
 		}
 	}
 

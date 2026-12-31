@@ -20,6 +20,8 @@
 // ============================================================ 
 #pragma once
 
+#include "DrumSound.h"
+
 #include <QtCore/QByteArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
@@ -62,6 +64,7 @@ public:
 		bool	bSecond;	///< Second hit of a note with a slash on its stem
 		Force	force;
 		double	roll;		///< Length of a roll: the user chooses the number of hits. 0 for the other notes
+		DrumSound::Type sound = DrumSound::NORMAL; ///< Written in the score: rimshot, bell, China...
 	};
 
 	/// Part of the drawing played without a jump

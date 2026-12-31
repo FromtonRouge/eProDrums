@@ -53,10 +53,12 @@ QVariant TriggerItemModel::headerData(int section, Qt::Orientation orientation, 
 	{
 	case COLUMN_NAME:
 		return bName?tr("Trigger"):tr("Physical element of your drum kit: a cymbal, a drum, a pedal...");
+	case COLUMN_ELEMENT:
+		return bName?tr("Element"):tr("What is really in front of you, for the scores and the exercises: a China or a splash is not a crash.<br>The games only receive the pad");
 	case COLUMN_PAD:
-		return bName?tr("Pad"):tr("Pad played by this trigger. Several triggers can play the same pad.<br>A trigger can also select the next or the previous slot");
+		return bName?tr("Pad"):tr("Pad played by this trigger: what the game receives. Several triggers can play the same pad.<br>A trigger can also select the next or the previous slot");
 	case COLUMN_NOTES:
-		return bName?tr("Input notes"):tr("Midi notes sent by this trigger, usually one per hit zone (bow, edge, bell...)");
+		return bName?tr("Input notes"):tr("Midi notes sent by this trigger, usually one per hit zone (head, rimshot, bow, bell...).<br>The zone is beside each note: click on the button to change it");
 	case COLUMN_MINIMUM_VELOCITY:
 		return bName?tr("Min velocity"):tr("The hits under this velocity are ignored: vibrations of the other drums, foot moving on the pedal...<br>For all the slots.<br>0 = disabled");
 	case COLUMN_MASK_TIME:
@@ -104,6 +106,8 @@ QVariant TriggerItemModel::data(const QModelIndex& index, int role) const
 			{
 			case COLUMN_NAME:
 				return trigger.name;
+			case COLUMN_ELEMENT:
+				return static_cast<int>(trigger.element);
 			case COLUMN_PAD:
 				return static_cast<int>(trigger.padType);
 			case COLUMN_MINIMUM_VELOCITY:
@@ -171,12 +175,17 @@ bool TriggerItemModel::setData(const QModelIndex& index, const QVariant& value, 
 			{
 				return false;
 			}
-			rTrigger.name = name;
+			rTrigger.setName(name);
 			break;
 		}
 	case COLUMN_PAD:
 		{
-			rTrigger.padType = static_cast<Pad::Type>(value.toInt());
+			rTrigger.setPadType(static_cast<Pad::Type>(value.toInt()));
+			break;
+		}
+	case COLUMN_ELEMENT:
+		{
+			rTrigger.element = static_cast<Trigger::Element>(value.toInt());
 			break;
 		}
 	case COLUMN_MINIMUM_VELOCITY:

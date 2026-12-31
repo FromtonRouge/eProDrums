@@ -126,6 +126,15 @@ namespace
 		return PADS.value(drum, Pad::UNKNOWN);
 	}
 
+	DrumSound::Type getSound(const QString& drum, const QStringList& articulations)
+	{
+		static const QHash<QString, DrumSound::Type> SOUNDS =
+		{
+			{"sidestick", DrumSound::CROSS_STICK}, {"ridebell", DrumSound::BELL}, {"splashcymbal", DrumSound::SPLASH}, {"chinesecymbal", DrumSound::CHINA}
+		};
+		return articulations.contains("rimshot") ? DrumSound::RIMSHOT : SOUNDS.value(drum, DrumSound::NORMAL);
+	}
+
 	Score::HiHat getHiHat(const QString& drum, const QStringList& articulations)
 	{
 		if (drum=="closedhihat" || articulations.contains("stopped"))
@@ -402,7 +411,7 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 				const int padType = getPadType(written.drum);
 				_notes.push_back(Note{_length+written.moment-segment.begin, written.moment, written.index, padType,
 						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace, written.articulations.contains("second-hit"),
-						getForce(written.articulations), getRoll(written.articulations)});
+						getForce(written.articulations), getRoll(written.articulations), getSound(written.drum, written.articulations)});
 			}
 		}
 		_length += segment.end-segment.begin;

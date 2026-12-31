@@ -921,6 +921,9 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
 				midiMessage.inputPadType = midiMessage.padType;
+				const std::pair<const Trigger*, DrumSound::Type>& sound = _hitFilter.getSound(midiMessage.getOriginalNote());
+				midiMessage.element = sound.first?int(sound.first->element):-1;
+				midiMessage.sound = sound.second;
 				bAccepted = true;
 				break;
 			}

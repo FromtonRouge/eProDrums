@@ -58,6 +58,7 @@ signals:
 
 protected:
 	virtual void contextMenuEvent(QContextMenuEvent* pEvent);
+	virtual void resizeEvent(QResizeEvent* pEvent);
 
 private slots:
 	void onAdd();
@@ -71,6 +72,9 @@ private:
 	QAction* createAction(Icons::Type icon, const QString& text, const char* szSlot, const QKeySequence& shortcut);
 	TriggerItemModel* getTriggerModel() const;
 	void moveSelected(int offset);
+
+	/// The notes and their zones have the width which is left, never too small to read them
+	void updateNotesWidth();
 
 private:
 	QAction*	_pActionLearn;

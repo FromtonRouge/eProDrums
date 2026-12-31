@@ -559,6 +559,7 @@ private:
 	void resetDialog(const std::vector<int>& ids);
 	void updateUndo();
 	void updateNeighbors();
+	void updateKitLimits();
 	void showModified();
 	void clearUndo();
 	int getNeighbor(int step) const;

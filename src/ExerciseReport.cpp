@@ -27,9 +27,21 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numeric>
 
 namespace
 {
+	/// @return Like "Bell: 8 on the bow"
+	QString getSoundErrors(const ScoreMatcher::Report& report, int instrument)
+	{
+		QStringList texts;
+		for (const ScoreMatcher::SoundError& error : report.soundErrors)
+		{
+			if (error.instrument==instrument) {texts << error.getText();}
+		}
+		return texts.join(", ");
+	}
+
 	const int MIN_ERRORS(3);			// To say that some bars are worse than the others
 	const double MIN_SHARE(0.4);		// Of the errors, in these bars
 	const double MIN_RATIO(1.5);		// More errors than an average bar
@@ -194,6 +206,7 @@ ExerciseReport::ExerciseReport(const ExerciseTake& take, const std::vector<Score
 	};
 	addError(report.counts[ScoreMatcher::MISSING], tr("No hit: %1"));
 	addError(report.counts[ScoreMatcher::WRONG_HIHAT], tr("Open/closed: %1"));
+	for (const ScoreMatcher::SoundError& error : report.soundErrors) {errors << error.getText();}
 	addError(report.counts[ScoreMatcher::WRONG_PAD], tr("Other pad: %1"));
 	addError(report.counts[ScoreMatcher::REMOVED], tr("Removed by the settings: %1"));
 	addError(report.counts[ScoreMatcher::TOO_LOUD], tr("Too loud: %1"));
@@ -329,7 +342,12 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	// Another drum kit, or another pad: the other advice would be useless
 	for (const std::pair<int, ScoreMatcher::Stats>& pad : pads)
 	{
-		if (pad.second.right==0 && pad.second.forceErrors==0 && pad.second.count>=MIN_TIMED_NOTES && played.right>0)
+		const int soundCount = std::accumulate(report.soundErrors.begin(), report.soundErrors.end(), 0, [&pad](int count, const ScoreMatcher::SoundError& error) {return count+(error.instrument==pad.first ? error.count : 0);});
+		if (soundCount>=MIN_ERRORS && 2*soundCount>=pad.second.count)
+		{
+			advice << tr("%1: often the right pad, but not at the right place (%2). If you did hit the right place, look at the element and at the zones of its notes in the settings, page Triggers.").arg(Pad::DICT_NAMES[pad.first], getSoundErrors(report, pad.first));
+		}
+		else if (pad.second.right==0 && pad.second.forceErrors==0 && soundCount==0 && pad.second.count>=MIN_TIMED_NOTES && played.right>0)
 		{
 			advice << tr("%1: none of the %2 notes is right. Look at this pad in the graph when you hit it.").arg(Pad::DICT_NAMES[pad.first]).arg(pad.second.count);
 		}
@@ -411,6 +429,13 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	if (advice.isEmpty())
 	{
 		advice << (grade==DONE ? tr("Your hits are on time and regular. Go on like this!") : errorCount==0 ? tr("All the notes are right.") : tr("The errors are everywhere in the score: play it again without stopping."));
+	}
+	for (const DrumSound::Type sound : report.missingSounds)
+	{
+		if (advice.size()<MAX_ADVICE)
+		{
+			advice << DrumSound::getMissingText(sound);
+		}
 	}
 	if (advice.size()<MAX_ADVICE && report.saturatedCount>=MIN_ERRORS)
 	{

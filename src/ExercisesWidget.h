@@ -230,7 +230,7 @@ public:
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
 	/// @param bSkipped The exercise which is shown is about it: see setSkipped()
-	void setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped);
+	void setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& missingSounds);
 
 	/// Exercises of the pack that the drum kit can't play, see ExerciseList::isOutOfReach(). Before setResults()
 	void setSkipped(const std::set<int>& ids);
@@ -349,7 +349,7 @@ private:
 	QSlider*		_pSliderSongDrums;
 	bool			_bMusicFound;
 	bool			_bSongDrums;
-	QLabel*			_pLabelHiHatLimits;
+	QLabel*			_pLabelKitLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;
 	QPushButton*	_pButtonLearnForce;

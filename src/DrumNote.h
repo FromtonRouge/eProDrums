@@ -28,6 +28,9 @@
 #include <boost/multi_index/hashed_index.hpp>
 #include <boost/multi_index/member.hpp>
 
+#include <QtCore/QObject>
+#include <QtCore/QString>
+
 /**
  * A midi note with a hit zone information.
  */
@@ -40,8 +43,27 @@ struct DrumNote
 		RIM,
 		BOW,
 		EDGE,
-		BELL
+		BELL,
+		RIMSHOT,		// The numbers are in the files: the new zones are at the end
+		CROSS_STICK,
+		ZONE_COUNT
 	};
+
+	/// @return Empty for NONE
+	static QString getZoneName(HitZone zone)
+	{
+		switch (zone)
+		{
+		case HEAD:			return QObject::tr("Head");
+		case RIM:			return QObject::tr("Rim");
+		case BOW:			return QObject::tr("Bow");
+		case EDGE:			return QObject::tr("Edge");
+		case BELL:			return QObject::tr("Bell");
+		case RIMSHOT:		return QObject::tr("Rimshot");
+		case CROSS_STICK:	return QObject::tr("Cross-stick");
+		default:			return QString();
+		}
+	}
 
 	explicit DrumNote(int midiNote=0, HitZone zone = NONE):midiNote(midiNote), hitZone(zone) {}
 

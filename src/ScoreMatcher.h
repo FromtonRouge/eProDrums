@@ -73,6 +73,7 @@ public:
 		bool			bGrace;
 		Score::Force	force;
 		double			rollEnd;	///< Until this time, the other hits on this pad belong to the roll. 0 for the other notes
+		DrumSound::Type	sound = DrumSound::NORMAL;
 	};
 
 	struct Hit
@@ -83,6 +84,8 @@ public:
 		int				velocity;
 		Score::HiHat	hiHat;		///< State of the hi-hat in the engine, HIHAT_ANY for the other pads
 		int				ignoreReason;	///< See MidiMessage::IgnoreReason
+		DrumSound::Type	sound = DrumSound::NORMAL;
+		int				inputPadType = Pad::UNKNOWN;	///< Pad of the trigger. The element of the trigger can give another padType
 	};
 
 	enum Status
@@ -95,12 +98,13 @@ public:
 		MISSING,
 		TOO_LOUD,		///< Right, but it is a ghost note
 		TOO_SOFT,		///< Right, but it is an accent
+		WRONG_SOUND,	///< The right pad at the right time, but not at the right place: the bow of the ride instead of its bell...
 		STATUS_COUNT
 	};
 
 	struct Options
 	{
-		Options(): begin(-1e12), end(1e12), bPrecise(false), bNoPedal(false), bNoControl(false) {}
+		Options(): begin(-1e12), end(1e12), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0) {}
 
 		ForceCheck	force;
 		double		begin;	///< Of the exercise, in ms: the user can play what they want before and after
@@ -108,6 +112,7 @@ public:
 		bool		bPrecise;	///< The window of each note is the one of the profile "Precision" of YARG, see getWindows()
 		bool		bNoPedal;	///< No trigger of the drum kit is the hi-hat pedal: its notes are not counted
 		bool		bNoControl;	///< The controller of the hi-hat pedal was never received: the state of the hi-hat is not known, so it is not checked
+		int			missingSounds;	///< The ones that the triggers do not have, see DrumSound::getMissing(): these notes are normal ones
 	};
 
 	struct Result
@@ -128,6 +133,17 @@ public:
 		double	deviation;
 	};
 
+	/// The same mistake, several times
+	struct SoundError
+	{
+		int				instrument;
+		DrumSound::Type	expected;
+		DrumSound::Type	played;
+		int				count;
+
+		QString getText() const; ///< Like "Bell: 2 on the bow"
+	};
+
 	struct Report
 	{
 		Report(): saturatedCount(0) {for (int& rCount : counts) {rCount = 0;}}
@@ -139,6 +155,8 @@ public:
 		int						counts[STATUS_COUNT];
 		Stats					all;
 		std::map<int, Stats>	pads;
+		std::vector<SoundError>	soundErrors;	///< One for each kind of mistake
+		std::vector<DrumSound::Type> missingSounds;	///< Written in the score, but not in the triggers
 
 		int getPlayedCount() const {return all.count;} ///< Without the pending notes
 
@@ -169,6 +187,12 @@ public:
 	static QString getHiHatName(Score::HiHat state);
 
 private:
+	/**
+	 * A note without a sign accepts all the sounds of its pad: the scores of the songs never write them. If the score also writes this sound, the user must choose.
+	 * A rimshot is always a snare.
+	 * @param writtenSounds One bit for each sound of the score
+	 */
+	static bool isRightSound(DrumSound::Type expected, DrumSound::Type played, int writtenSounds);
 	static bool isRightHiHat(Score::HiHat expected, Score::HiHat played);
 	static void checkForce(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const ForceCheck& check, Report& rReport);
 	static void findRestHits(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const Options& options, Report& rReport);
