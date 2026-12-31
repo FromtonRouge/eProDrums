@@ -61,7 +61,9 @@ namespace YargExport
 	 * Can be long: a song which is not known is searched in the folders of YARG. Nothing is changed in the files of YARG.
 	 * @param findSong Folder or package of a song if it is already known, otherwise empty
 	 * @param rSongs One for each play
+	 * @param isExported The scores and the names of the other players are not in the file, even for the same song
 	 * @return Files for Export::write()
 	 */
-	Export::Files create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs);
+	Export::Files create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs,
+		const std::function<bool(const SongResult&)>& isExported=std::function<bool(const SongResult&)>());
 }

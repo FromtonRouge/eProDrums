@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "WeekWidget.h"
+#include "RankingWidget.h"
 #include "ChartView.h"
 #include "ExerciseStatsWidget.h"
 #include "Icons.h"
@@ -117,9 +118,40 @@ namespace
 	}
 }
 
-WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
+WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+
+	// The user or all the players
+	_pModes = new QWidget(this);
+	QHBoxLayout* pLayoutModes = new QHBoxLayout(_pModes);
+	pLayoutModes->setContentsMargins(0, 0, 0, 0);
+	pLayoutModes->setSpacing(4);
+	QButtonGroup* pModes = new QButtonGroup(this);
+	QPushButton* pButtonOwn = new QPushButton(tr("My Progress"), _pModes);
+	pButtonOwn->setObjectName("buttonMyProgress");
+	_pButtonRanking = new QPushButton(tr("Ranking"), _pModes);
+	_pButtonRanking->setObjectName("buttonRanking");
+	_pButtonRanking->setToolTip(tr("Between the players of this drum kit"));
+	for (QPushButton* pButton : {pButtonOwn, _pButtonRanking})
+	{
+		pButton->setCheckable(true);
+		pModes->addButton(pButton);
+		pLayoutModes->addWidget(pButton);
+	}
+	pButtonOwn->setChecked(true);
+	pLayoutModes->addStretch(1);
+	_pModes->hide();
+	pLayout->addWidget(_pModes);
+	connect(pModes, &QButtonGroup::buttonToggled, this, [this](QAbstractButton* pButton, bool bChecked)
+	{
+		if (pButton==_pButtonRanking)
+		{
+			_pBody->setVisible(!bChecked);
+			_pRanking->setVisible(bChecked);
+			request(_report.period, _report.ago);
+		}
+	});
 
 	// The period
 	_pPeriods = new QButtonGroup(this);
@@ -168,7 +200,14 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	_pComboKit->setObjectName("comboBoxWeekKit");
 	_pComboKit->setToolTip(tr("Only what was played with this drum kit. The songs played while eProDrums was closed have no drum kit"));
 	connect(_pComboKit, &QComboBox::activated, this, [this]() {request(_report.period, _report.ago);});
-	pLayout->addWidget(_pComboKit);
+	_pBody = new QWidget(this);
+	QVBoxLayout* pBody = new QVBoxLayout(_pBody);
+	pBody->setContentsMargins(0, 0, 0, 0);
+	pLayout->addWidget(_pBody);
+	_pRanking = new RankingWidget(players, this);
+	_pRanking->hide();
+	pLayout->addWidget(_pRanking);
+	pBody->addWidget(_pComboKit);
 
 	_pCards = new QWidget(this);
 	QGridLayout* pLayoutCards = new QGridLayout(_pCards);
@@ -200,22 +239,22 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 		_details.push_back(pDetail);
 		pLayoutCards->addWidget(pFrame, i/2, i%2);
 	}
-	pLayout->addWidget(_pCards);
+	pBody->addWidget(_pCards);
 
 	_pLabelMessage = new QLabel(this);
 	_pLabelMessage->setObjectName("labelWeekMessage");
 	_pLabelMessage->setWordWrap(true);
-	pLayout->addWidget(_pLabelMessage);
+	pBody->addWidget(_pLabelMessage);
 
 	// What the user wants to reach
 	_pLabelObjectives = createTitle(tr("Your objectives"), "labelWeekObjectives", this);
-	pLayout->addWidget(_pLabelObjectives);
+	pBody->addWidget(_pLabelObjectives);
 	_pObjectives = new PadBarsView(this);
 	_pObjectives->setObjectName("barsWeekObjectives");
-	pLayout->addWidget(_pObjectives);
+	pBody->addWidget(_pObjectives);
 	_pLabelObjectivesHelp = createText("labelWeekObjectivesHelp", this);
 	_pLabelObjectivesHelp->setText(tr("None yet. To set one: right-click on a song in the tab Songs, or on a folder in the list of the exercises."));
-	pLayout->addWidget(_pLabelObjectivesHelp);
+	pBody->addWidget(_pLabelObjectivesHelp);
 	connect(_pObjectives, &PadBarsView::signalMenuRequested, this, [this](int row, const QPoint& position)
 	{
 		QMenu menu;
@@ -226,7 +265,7 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	// The charts
 	_pChartTime = new ChartView(this);
 	_pChartTime->setObjectName("chartWeekTime");
-	pLayout->addWidget(_pChartTime);
+	pBody->addWidget(_pChartTime);
 	_pResults = new QWidget(this);
 	QHBoxLayout* pLayoutResults = new QHBoxLayout(_pResults);
 	pLayoutResults->setContentsMargins(0, 0, 0, 0);
@@ -238,33 +277,33 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	pLayoutResults->addWidget(_pChartResult, 1);
 	pLayoutResults->addWidget(_pChartDifficulty, 1);
 	_pResults->setToolTip(tr("Read them together: the same result with harder songs is a progress"));
-	pLayout->addWidget(_pResults);
+	pBody->addWidget(_pResults);
 	_pChartPatterns = new ChartView(this);
 	_pChartPatterns->setObjectName("chartWeekPatterns");
-	pLayout->addWidget(_pChartPatterns);
+	pBody->addWidget(_pChartPatterns);
 
 	// How fast each technique is played
 	_pLabelSpeeds = createTitle(tr("Fastest tempo of each technique"), "labelWeekSpeeds", this);
-	pLayout->addWidget(_pLabelSpeeds);
+	pBody->addWidget(_pLabelSpeeds);
 	_pLabelSpeedsHelp = createText("labelWeekSpeedsHelp", this);
-	pLayout->addWidget(_pLabelSpeedsHelp);
+	pBody->addWidget(_pLabelSpeedsHelp);
 	_pSpeeds = new PadBarsView(this);
 	_pSpeeds->setObjectName("barsWeekSpeeds");
-	pLayout->addWidget(_pSpeeds);
+	pBody->addWidget(_pSpeeds);
 	_pChartSpeeds = new ChartView(this);
 	_pChartSpeeds->setObjectName("chartWeekSpeeds");
-	pLayout->addWidget(_pChartSpeeds);
+	pBody->addWidget(_pChartSpeeds);
 	_pLabelSpeedSongs = createText("labelWeekSpeedSongs", this);
 	_pLabelSpeedSongs->setTextFormat(Qt::RichText);
 	connectSongs(_pLabelSpeedSongs);
-	pLayout->addWidget(_pLabelSpeedSongs);
+	pBody->addWidget(_pLabelSpeedSongs);
 
 	_pLabelLists = new QLabel(this);
 	_pLabelLists->setObjectName("labelWeekLists");
 	_pLabelLists->setWordWrap(true);
 	_pLabelLists->setTextFormat(Qt::RichText);
 	connectSongs(_pLabelLists);
-	pLayout->addWidget(_pLabelLists);
+	pBody->addWidget(_pLabelLists);
 	pLayout->addStretch(1);
 	setReport(WeekReport(), QStringList(), false);
 	setObjectives(std::vector<Objective::State>());
@@ -402,6 +441,18 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 	_pChartSpeeds->setChart(bChart ? chart : ChartView::Chart());
 	_pChartSpeeds->setVisible(bChart);
 }
+
+void WeekWidget::setRankingVisible(bool bVisible)
+{
+	_pModes->setVisible(bVisible);
+	if (!bVisible)
+	{
+		findChild<QPushButton*>("buttonMyProgress")->setChecked(true);
+	}
+}
+
+void WeekWidget::showRanking(bool state) {(state ? _pButtonRanking : findChild<QPushButton*>("buttonMyProgress"))->setChecked(true);}
+bool WeekWidget::isRankingShown() const {return _pButtonRanking->isChecked();}
 
 void WeekWidget::request(int period, int ago)
 {

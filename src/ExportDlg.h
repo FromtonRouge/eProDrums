@@ -25,7 +25,12 @@
 
 #include <QtWidgets/QDialog>
 
+#include <functional>
+#include <vector>
+
+class Players;
 class QCheckBox;
+class QPushButton;
 class QTreeWidget;
 
 /**
@@ -39,14 +44,27 @@ public:
 	/// @param settings What is always exported, for the user
 	ExportDlg(const Export::List& items, const QString& settings, QWidget* pParent=nullptr);
 
-	/// @return All the items, with the choice of the user
+	/// With several players: whose results are in the file. The current one is checked
+	/// @param getPlayed What a player has played
+	void setPlayers(const Players& players, const std::function<QString(qint64)>& getPlayed);
+
+	/// @return Empty if there is only one player
+	std::vector<qint64> getPlayers() const;
+
+	/// @return All the items, with the choice of the user. The results of the players who are not checked are not selected
 	Export::List getItems() const;
 
 	/// @return true to export also the songs played in YARG in these sessions, see YargExport
 	bool isYargSongs() const;
 
 private:
+	void updateItems();
+	bool isPlayer(const Export::Item& item) const;
+
+private:
 	Export::List	_items;
 	QTreeWidget*	_pTree;
 	QCheckBox*		_pCheckBoxYarg;
+	QPushButton*	_pButtonExport;
+	std::vector<std::pair<qint64, QCheckBox*>>	_players;
 };

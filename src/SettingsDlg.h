@@ -61,6 +61,7 @@ public:
 		SETTING_CURVE,
 		SETTING_SLOTS,
 		SETTING_YARG,
+		SETTING_PLAYERS,
 		SETTING_ASSISTANT
 	};
 
@@ -86,6 +87,9 @@ public:
 	void showHit(const HitHistory::Hit& hit);
 
 	void showPage(SettingIndex page);
+
+	/// The page needs the songs and the exercises: it is empty without it
+	void setPlayersPage(QWidget* pPage);
 
 	/// @param address Empty if the server is stopped
 	/// @param bDirect The assistant can change the settings without asking
@@ -172,6 +176,7 @@ private:
 	bool saveTriggers(const QString& filePath);
 	QByteArray getDrumKitXml() const;
 	void saveDrumKit(const QString& filePath);
+	void onKitDefined(DrumKitMidiMap* pDrumKit, const boost::filesystem::path& pathConfig);
 	void onDrumKitLoaded(DrumKitMidiMap* pDrumKit, const boost::filesystem::path& pathConfig = boost::filesystem::path());
 
 private:

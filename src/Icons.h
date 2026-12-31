@@ -110,6 +110,8 @@ namespace Icons
 		SHUFFLE,
 		NOT_IN_4_4,
 		HARD_TO_READ,
+		PLAYERS,
+		TROPHY,
 
 		TYPE_COUNT
 	};

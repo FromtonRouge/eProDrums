@@ -23,6 +23,8 @@
 #include "Exercises.h"
 #include "ObjectiveDlg.h"
 #include "SongAnalysis.h"
+#include "Players.h"
+#include "RankingWidget.h"
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "WeekWidget.h"
@@ -43,7 +45,7 @@ void MainWindow::createWeekTab()
 	_weekPeriod = WeekReport::WEEK;
 	_weeksAgo = 0;
 	_bWeekDirty = true;
-	_pWeekWidget = new WeekWidget(this);
+	_pWeekWidget = new WeekWidget(_pExercises->getPlayers(), this);
 	delete dockWidgetWeek->widget();
 	QScrollArea* pScroll = new QScrollArea(dockWidgetWeek);
 	pScroll->setFrameShape(QFrame::NoFrame);
@@ -101,6 +103,7 @@ void MainWindow::createWeekTab()
 	};
 	connect(&_pSongs->getHistory(), &SongHistory::signalChanged, this, onChanged);
 	connect(_pExercises, &Exercises::signalAttemptRecorded, this, onChanged);
+	connect(&_pExercises->getPlayers(), &Players::signalChanged, this, onChanged);
 	connect(_pExercises, &Exercises::signalObjectivesChanged, this, [this, onChanged]()
 	{
 		onChanged();
@@ -184,7 +187,8 @@ std::vector<Objective::State> MainWindow::getObjectiveStates()
 		{
 			state.detail = tr("%1, the songs of YARG are not read yet").arg(item.getTarget());
 		}
-		if (state.bReached && !item.reached.isValid())
+		// When the player changes, the songs can still be the ones of the player before
+		if (state.bReached && !item.reached.isValid() && history.getPlayer()==_pExercises->getPlayers().getCurrent())
 		{
 			state.item.reached = state.day.isValid() ? state.day : today;
 			_pExercises->setObjectiveReached(item.id, state.item.reached);
@@ -265,8 +269,16 @@ QStringList MainWindow::getWeekKits() const
 void MainWindow::updateWeek()
 {
 	_bWeekDirty = false;
+	const QStringList kits = getWeekKits();
+	_weekKit = kits.contains(_weekKit) ? _weekKit : QString(); // Another player does not always have the same drum kits
 	const WeekReport report = createWeekReport(_weekPeriod, _weeksAgo, _weekKit);
-	_pWeekWidget->setReport(report, getWeekKits(), _pSongs->getHistory().isRead());
+	_pWeekWidget->setReport(report, kits, _pSongs->getHistory().isRead());
 	_pWeekWidget->setSpeeds(createSpeedReport(report));
 	_pWeekWidget->setObjectives(getObjectiveStates());
+	const Players& players = _pExercises->getPlayers();
+	_pWeekWidget->setRankingVisible(players.isSeveral() && players.isRanking());
+	if (_pWeekWidget->isRankingShown())
+	{
+		_pWeekWidget->getRankingWidget()->setRanking(createRanking(_weekPeriod, _weeksAgo));
+	}
 }

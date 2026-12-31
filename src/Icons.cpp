@@ -155,6 +155,8 @@ namespace
 		case Icons::SHUFFLE: return {"", NONE, "M6.2 19v-8.5 M20.2 19v-8.5 M6.2 11h14 M10.8 1.8h4.6l-2.6 2.5c3.4-.2 3.6 4 .4 4-1.3 0-2.2-.5-2.6-1.3 M12 15.4l2.4 2 -2.4 2", PURPLE,
 			"M1.8 19.4a2.5 2 0 1 0 5.0 0 2.5 2 0 1 0 -5.0 0z M15.8 19.4a2.5 2 0 1 0 5.0 0 2.5 2 0 1 0 -5.0 0z", PURPLE};
 		case Icons::NOT_IN_4_4: return {"M12 12.6a2.4 2.1 0 1 0 0 4.2 2.4 2.1 0 1 0 0-4.2z M12 16.8a3 2.5 0 1 0 0 5 3 2.5 0 1 0 0-5z", PURPLE, "M7.6 2.2h8.8l-5 8.4", PURPLE, "", NONE};
+		case Icons::PLAYERS: return {"M8.5 4a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z M2.5 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2z", BLUE, "", NONE, "M16.5 5.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z M15.3 13h2.2a4 4 0 0 1 4 4v2h-5.2v-1.5a6 6 0 0 0-2.2-4.3z", ORANGE};
+		case Icons::TROPHY: return {"M7 3.5h10v6a5 5 0 0 1-10 0z", ORANGE, "M7 5.5h-3.5v1.5a3.5 3.5 0 0 0 3.8 3.4 M17 5.5h3.5v1.5a3.5 3.5 0 0 1-3.8 3.4 M12 14.5v4 M8 20h8", ORANGE, "", NONE};
 		case Icons::HARD_TO_READ: return {"M1.8 12c2.6-4.6 6.2-6.9 10.2-6.9s7.6 2.3 10.2 6.9c-2.6 4.6-6.2 6.9-10.2 6.9s-7.6-2.3-10.2-6.9z", PURPLE, "", NONE, "M8.7 12a3.3 3.3 0 1 0 6.6 0 3.3 3.3 0 1 0 -6.6 0z", PURPLE};
 		default: return {"", NONE, "", NONE, "", NONE};
 		}

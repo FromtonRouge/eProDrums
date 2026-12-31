@@ -24,6 +24,8 @@
 #include "PatternView.h"
 #include "SongPreview.h"
 #include "SongTags.h"
+#include "Players.h"
+#include "Ranking.h"
 #include "SongWidget.h"
 
 #include <QtCore/QEvent>
@@ -548,7 +550,44 @@ SongTab::SongTab(Songs* pSongs, SongWidget* pSongWidget, QWidget* pParent):QWidg
 	_pSongWidget->layout()->setContentsMargins(0, 0, 0, 0);
 	_pTags = new SongTagsView(this);
 	_pTags->setObjectName("songTags");
+	_pBanner = new CardFrame(COLOR_GOOD, this);
+	_pBanner->setObjectName("bannerPlayer");
+	QHBoxLayout* pLayoutBanner = new QHBoxLayout(_pBanner);
+	pLayoutBanner->setContentsMargins(8, 5, 8, 5);
+	_pLabelBannerPicture = new QLabel(_pBanner);
+	pLayoutBanner->addWidget(_pLabelBannerPicture);
+	_pLabelBanner = new QLabel(_pBanner);
+	_pLabelBanner->setObjectName("labelSongPlayer");
+	_pLabelBanner->setTextFormat(Qt::RichText);
+	_pLabelBanner->setWordWrap(true);
+	pLayoutBanner->addWidget(_pLabelBanner, 1);
+	_pButtonBanner = new QPushButton(_pBanner);
+	_pButtonBanner->setObjectName("buttonSongPlayer");
+	pLayoutBanner->addWidget(_pButtonBanner);
+	connect(_pButtonBanner, &QPushButton::clicked, this, [this]()
+	{
+		const qint64 owner = _pSongs->getPlayers().getOwner(_pSongWidget->getReport().result);
+		if (owner==Players::GUEST)
+		{
+			emit _pSongs->signalPlayersRequested();
+			return;
+		}
+		const QString& error = _pSongs->getPlayers().select(owner);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Players"), error);
+		}
+	});
+	pLayout->addWidget(_pBanner);
+	_pRanking = new CardFrame(COLOR_GOOD, this);
+	_pRanking->setObjectName("rankingSong");
+	_pLayoutRanking = new QGridLayout(_pRanking);
+	_pLayoutRanking->setContentsMargins(8, 6, 8, 6);
+	_pLayoutRanking->setHorizontalSpacing(8);
+	_pLayoutRanking->setVerticalSpacing(3);
+	_pLayoutRanking->setColumnStretch(2, 1);
 	pLayout->addWidget(_pSongWidget, 1);
+	pLayout->addWidget(_pRanking);
 	pLayout->addWidget(_pPreview, 1);
 	pLayout->addWidget(_pPatterns, 1);
 	pLayout->addWidget(_pTags);
@@ -562,6 +601,7 @@ SongTab::SongTab(Songs* pSongs, SongWidget* pSongWidget, QWidget* pParent):QWidg
 		}
 	});
 	connect(_pSongWidget, &SongWidget::signalReport, this, &SongTab::updateContains);
+	connect(&_pSongs->getPlayers(), &Players::signalChanged, this, &SongTab::updatePlayers);
 	connect(_pButtonSong, &QPushButton::clicked, this, [this]() {showPage(PAGE_SONG);});
 	connect(_pButtonAll, &QPushButton::clicked, this, [this]() {showPage(PAGE_ALL);});
 	connect(_pButtonSelected, &QPushButton::clicked, this, [this]() {showPage(PAGE_SELECTED);});
@@ -596,6 +636,72 @@ void SongTab::updateContains()
 	}
 	_pTags->setTechniques(pSong ? pSong->techniques : SongTechniques(), shown);
 	_pTags->setVisible(getPage()==PAGE_SONG && !shown.empty());
+	updatePlayers();
+}
+
+/// Who has played this song, and the best result of each player. Nothing with only one player
+void SongTab::updatePlayers()
+{
+	const Players& players = _pSongs->getPlayers();
+	const SongResult& result = _pSongWidget->getReport().result;
+	const bool bReport = getPage()==PAGE_SONG && _pPreview->getSong().isEmpty() && result.isValid() && !players.hasAllProfiles();
+	const qint64 owner = bReport ? players.getOwner(result) : players.getCurrent();
+	const bool bBanner = bReport && owner!=players.getCurrent();
+	if (bBanner)
+	{
+		const QString name = players.getName(owner);
+		_pLabelBannerPicture->setPixmap(players.getPixmap(owner, 28, devicePixelRatioF()));
+		const QString profile = result.profileName.isEmpty() ? tr("a profile without a name") : result.profileName;
+		const QString title = owner==Players::GUEST ? tr("Not counted: played with %1").arg(profile) : tr("Played by %1").arg(name);
+		const QString detail = owner==Players::GUEST ? tr("This profile of YARG has no player")
+			: players.isGuest() ? tr("Counted for %1, the guest is still the player").arg(name) : tr("Counted for %1, %2 is still the player").arg(name, players.getCurrentName());
+		_pLabelBanner->setText("<b>"+title.toHtmlEscaped()+"</b><br>"+detail.toHtmlEscaped());
+		_pButtonBanner->setText(owner==Players::GUEST ? tr("Players...") : tr("Switch to %1").arg(QString(name).replace("&", "&&")));
+	}
+	_pBanner->setVisible(bBanner);
+
+	while (QLayoutItem* pItem = _pLayoutRanking->takeAt(0))
+	{
+		delete pItem->widget();
+		delete pItem;
+	}
+	const Ranking::Comparison& comparison = bReport && players.isSeveral() && players.isRanking() ? Ranking::compareSong(_pSongs->getRankingInputs(), SongHistory::getSongId(result), result) : Ranking::Comparison();
+	const bool bRanking = comparison.results.size()>1;
+	if (bRanking)
+	{
+		QLabel* pTitle = new QLabel(tr("Ranking of this song, %1").arg(comparison.mode), _pRanking);
+		pTitle->setObjectName("labelSongRanking");
+		QFont font = pTitle->font();
+		font.setBold(true);
+		pTitle->setFont(font);
+		_pLayoutRanking->addWidget(pTitle, 0, 0, 1, 5);
+		int rank = 1;
+		for (size_t i=0; i<comparison.results.size(); ++i)
+		{
+			const Ranking::Result& line = comparison.results[i];
+			rank = i>0 && line.value==comparison.results[i-1].value ? rank : int(i)+1;
+			const int row = int(i)+1;
+			const auto add = [this, row](int column, const QString& text, bool bBold)
+			{
+				QLabel* pLabel = new QLabel(text, _pRanking);
+				pLabel->setTextFormat(Qt::PlainText);
+				QFont font = pLabel->font();
+				font.setBold(bBold);
+				pLabel->setFont(font);
+				_pLayoutRanking->addWidget(pLabel, row, column, column>2 ? Qt::AlignRight|Qt::AlignVCenter : Qt::AlignLeft|Qt::AlignVCenter);
+			};
+			add(0, QString::number(rank), true);
+			QLabel* pPicture = new QLabel(_pRanking);
+			pPicture->setPixmap(players.getPixmap(line.player, 22, devicePixelRatioF()));
+			_pLayoutRanking->addWidget(pPicture, row, 1);
+			add(2, players.getName(line.player), line.player==owner);
+			SongResult percent;
+			percent.percent = line.value;
+			add(3, percent.getPercentText(), true);
+			add(4, line.date==QDate::currentDate() ? tr("today") : QLocale().toString(line.date, line.date.year()==QDate::currentDate().year() ? "d MMM" : "d MMM yyyy"), false);
+		}
+	}
+	_pRanking->setVisible(bRanking);
 }
 
 void SongTab::showReport()

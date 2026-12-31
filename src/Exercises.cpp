@@ -19,6 +19,8 @@
 // 
 // ============================================================ 
 #include "Exercises.h"
+#include "PlayerChoice.h"
+#include "Players.h"
 #include "CommandPadsDlg.h"
 #include "ForceLearnDlg.h"
 #include "ExerciseReportView.h"
@@ -41,6 +43,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSaveFile>
+#include <QtCore/QScopedValueRollback>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QStringDecoder>
@@ -53,9 +56,11 @@
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
@@ -102,6 +107,7 @@ namespace
 	const int NEXT_WAIT(600);			// ms, before the commands of an exercise chosen from the drum kit: the user does not play
 	const int MAX_WAIT(5000);			// ms, even if the user goes on playing
 	const int MIN_COMMAND_DELAY(100);	// ms, between two commands on the same pad
+	const int CHOICE_WAIT(700);			// ms, before a pad answers to "Who plays?"
 	const int MIN_OTHER_DELAY(300);		// ms, after another pad: somebody who plays does not give commands
 	const int VIBRATION_RATIO(3);		// A hit so much softer than another one is a vibration or a rebound, if it is close. The other soft hits are commands
 	const int MAX_VELOCITY(127);
@@ -341,6 +347,8 @@ public:
 	{
 	}
 
+	ListCommand* copy() const {return new ListCommand(_pExercises, text(), _before, _after, _descriptionSession);}
+
 	virtual int id() const {return _descriptionSession>0 ? 1 : -1;}
 	virtual bool mergeWith(const QUndoCommand* pCommand)
 	{
@@ -439,6 +447,11 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_bPlaying(false),
 	_pEngine(pEngine),
 	_pMetronome(pMetronome),
+	_pPlayers(nullptr),
+	_takesPlayer(Statistics::FIRST_PLAYER),
+	_recordedId(0),
+	_bKeepDisplay(false),
+	_pPlayerChoice(nullptr),
 	_bReportClosed(false),
 	_bRecordBetter(true),
 	_bTabVisible(false),
@@ -456,6 +469,12 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 {
 	_player.setPatternFunction(_environment.getPattern);
 	openStatistics();
+	_pPlayers = new Players(_environment.pSettings, _statistics, this);
+	_takesPlayer = _pPlayers->getCurrent();
+	_pPlayers->setRefusalFunction([this]() {return _player.isPlaying() ? tr("An exercise is being played.") : QString();});
+	connect(_pPlayers, &Players::signalPlayer, this, &Exercises::onPlayerChanged);
+	connect(_pPlayers, &Players::signalChanged, this, &Exercises::updatePlayer);
+	connect(_pPlayers, &Players::signalRemoved, this, &Exercises::moveResults);
 	for (Lilypond* pLilypond : {&_lilypond, &_folderLilypond, &_requestLilypond})
 	{
 		pLilypond->setProgram(_environment.pSettings->value(KEY_PROGRAM).toString());
@@ -639,6 +658,14 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(pReport, &ExerciseReportView::signalNext, this, [this]() {goTo(getNext());});
 	connect(pReport, &ExerciseReportView::signalPrevious, this, [this]() {goTo(getPrevious());});
 	connect(pReport, &ExerciseReportView::signalClosed, this, [this]() {closeReport(true);});
+	QMenu* pMenuPlayer = new QMenu(pReport);
+	pMenuPlayer->setObjectName("menuReportPlayer");
+	pReport->getPlayerButton()->setMenu(pMenuPlayer);
+	connect(pMenuPlayer, &QMenu::aboutToShow, this, [this, pMenuPlayer]()
+	{
+		pMenuPlayer->clear();
+		PlayerChoice::fillMenu(pMenuPlayer, *_pPlayers, _pPlayers->getCurrent(), [this](qint64 player) {showError(tr("Players"), setPlayedBy(player));});
+	});
 	const QStringList& names = _environment.pSettings->value(KEY_COMMAND_PADS).toStringList();
 	for (int i=0; i<COMMAND_COUNT; ++i)
 	{
@@ -928,6 +955,10 @@ void Exercises::push(const QString& text, const ListState& before, int descripti
 
 void Exercises::applyListState(const ListState& state)
 {
+	if (_bUndoBlocked)
+	{
+		return;
+	}
 	const bool bScores = !(state.scores==_list.getScoresShape());
 	_list.setShape(state.shape, state.scores, _removed);
 	_list.description = state.description;
@@ -986,6 +1017,43 @@ void Exercises::clearUndo()
 	for (const auto& node : _removed) {keepResults(*node.second);}
 	_removed.clear();
 	updateUndo();
+}
+
+/// Another player: "Mark as Done" and "Reset the Result" are forgotten, the changes of the list can still be undone
+void Exercises::clearMarkUndo()
+{
+	std::vector<std::pair<ListCommand*, bool>> commands; // With true if it is done, false if it was undone
+	for (int i=0; i<_undoStack.count(); ++i)
+	{
+		if (const ListCommand* pCommand = dynamic_cast<const ListCommand*>(_undoStack.command(i)))
+		{
+			commands.emplace_back(pCommand->copy(), i<_undoStack.index());
+		}
+	}
+	const QScopedValueRollback<bool> blocked(_bUndoBlocked, true);
+	_undoStack.clear();
+	int index = 0;
+	for (const auto& command : commands)
+	{
+		_undoStack.push(command.first);
+		index = command.second ? _undoStack.index() : index;
+	}
+	_undoStack.setIndex(index);
+	updateUndo();
+}
+
+/// All the exercises which can have a last result, also the removed ones: they can come back with Undo
+std::vector<ExerciseList::Node*> Exercises::getResultNodes() const
+{
+	std::vector<ExerciseList::Node*> nodes = _list.getExercises();
+	for (const auto& node : _removed)
+	{
+		if (!node.second->bFolder)
+		{
+			nodes.push_back(node.second.get());
+		}
+	}
+	return nodes;
 }
 
 ExerciseList::Node* Exercises::findNode(int id) const
@@ -1143,19 +1211,19 @@ void Exercises::addRecentList(const QString& path)
 /// Export Everything needs all the results, even if the exercise is not in the list anymore
 void Exercises::keepResults(const ExerciseList::Node& node)
 {
-	keepResult(node.oldTake);
-	keepResult(node.take);
+	keepResult(node.oldTake, _takesPlayer, node.oldAttemptId);
+	keepResult(node.take, _takesPlayer, node.attemptId);
 	for (const ExerciseList::Node::Ptr& pChild : node.children)
 	{
 		keepResults(*pChild);
 	}
 }
 
-void Exercises::keepResult(const ExerciseTake& take)
+void Exercises::keepResult(const ExerciseTake& take, qint64 player, qint64 attemptId)
 {
 	if (!take.isEmpty())
 	{
-		_oldResults.push_back(take);
+		_oldResults.push_back(OldResult{player, take, attemptId});
 	}
 	if (_oldResults.size()>MAX_OLD_RESULTS)
 	{
@@ -1221,6 +1289,8 @@ QString Exercises::select(int id, const Callback& callback)
 /// Its score, with its last result
 void Exercises::display(const ExerciseList::Node& node)
 {
+	closePlayerChoice();
+	_recordedId = node.take.isEmpty() ? 0 : node.attemptId;
 	if (node.take.isEmpty())
 	{
 		_player.setScore(node.score);
@@ -1844,7 +1914,7 @@ QString Exercises::applyMarks(const Statistics::Marks& marks, const std::vector<
 		}
 		if (bReset)
 		{
-			keepResult(pNode->oldTake);
+			keepResult(pNode->oldTake, _takesPlayer, pNode->oldAttemptId);
 			pNode->oldTake = pNode->take;
 			pNode->oldAttemptId = pNode->attemptId;
 			pNode->take = ExerciseTake();
@@ -2074,8 +2144,9 @@ void Exercises::openListDialog()
 	}
 }
 
-void Exercises::refresh()
+void Exercises::refresh(bool bRecordBetter)
 {
+	const QScopedValueRollback<bool> record(_bRecordBetter, _bRecordBetter && bRecordBetter);
 	const Slot::Ptr pSlot = _environment.getSlot();
 	if (_player.getState()==ExercisePlayer::FINISHED && pSlot)
 	{
@@ -2954,27 +3025,31 @@ QString Exercises::save(const QString& path)
 	return QString();
 }
 
-std::vector<std::pair<QString, QByteArray>> Exercises::getResults() const
+std::vector<::Export::Result> Exercises::getResults() const
 {
-	std::vector<std::pair<QString, QByteArray>> results;
-	const auto add = [&results](const ExerciseTake& take)
+	std::vector<::Export::Result> results;
+	const auto add = [&results](const ExerciseTake& take, qint64 player)
 	{
 		if (!take.isEmpty())
 		{
-			results.push_back(std::make_pair(take.score.title, toData(take)));
+			results.push_back(::Export::Result{take.score.title, toData(take), player});
 		}
 	};
-	const auto addNode = [&add](const ExerciseList::Node& node)
+	const auto addNode = [this, &add](const ExerciseList::Node& node)
 	{
-		add(node.oldTake);
-		add(node.take);
+		add(node.oldTake, _takesPlayer);
+		add(node.take, _takesPlayer);
 	};
-	for (const ExerciseTake& take : _oldResults) {add(take);}
+	for (const OldResult& result : _oldResults) {add(result.take, result.player);}
 	for (const auto& node : _removed) {addNode(*node.second);}
 	for (const ExerciseList::Node* pNode : _list.getExercises()) {addNode(*pNode);}
 	if (_pTemporary)
 	{
 		addNode(*_pTemporary);
+	}
+	for (const auto& takes : _otherTakes)
+	{
+		for (const auto& item : takes.second) {add(item.take, takes.first);}
 	}
 	return results;
 }
@@ -3014,6 +3089,22 @@ void Exercises::play(int tempo, int repeatCount)
 /// @param lastMeasure -1 for the whole exercise
 void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeasure)
 {
+	if (isPlayerQuestionNeeded())
+	{
+		const qint64 previous = _pPlayers->getCurrent();
+		const bool bLadder = _bLadder;
+		askPlayer([this, tempo, repeatCount, firstMeasure, lastMeasure, previous, bLadder]()
+		{
+			// The option and the tempo of the one who was chosen
+			_bLadderRunning = _bLadder && repeatCount>0;
+			const bool bOwnTempo = _pPlayers->getCurrent()!=previous && (bLadder || _bLadder); // See showLadderTempo()
+			start(bOwnTempo ? _pWidget->getTempo() : tempo, repeatCount, firstMeasure, lastMeasure);
+		});
+		return;
+	}
+	closePlayerChoice();
+	_lastPlayed = getNow();
+	_recordedId = 0;
 	_timerLadder.stop();
 	_pWidget->setChaining(false);
 	_ladderText.clear();
@@ -3029,6 +3120,313 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 }
 
 int Exercises::ladderPause = 1500;
+
+std::function<QDateTime()> Exercises::getNow = []() {return QDateTime::currentDateTime();};
+
+bool Exercises::isPlayerQuestionNeeded() const
+{
+	return _pPlayers->isSeveral() && _pPlayers->isAsk() && !ExportVisit::isActive() && (!_lastPlayed.isValid() || _lastPlayed.secsTo(getNow())>=60*_pPlayers->getAskPause());
+}
+
+void Exercises::skipPlayerQuestion()
+{
+	closePlayerChoice();
+	_lastPlayed = getNow();
+}
+
+/// The pads of the drum kit in the order of the players: they always have the same one
+void Exercises::askPlayer(const std::function<void()>& start)
+{
+	closePlayerChoice();
+	const std::vector<Pad::MidiDescription>& kitPads = _environment.getKit().getDescription().pads;
+	std::vector<PlayerChoice::Command> commands;
+	for (const int type : getCommandPads())
+	{
+		const bool bFound = std::any_of(kitPads.begin(), kitPads.end(), [type](const Pad::MidiDescription& pad) {return ScoreMatcher::getInstrument(pad.type)==type && pad.inputNotes.size()>0;});
+		if (type!=Pad::BASS_DRUM && bFound && _player.isEngineRunning())
+		{
+			commands.push_back(PlayerChoice::Command{type, getCommandPadName(type), QColor(Pad::getDefaultColor(Pad::Type(type)))});
+		}
+	}
+	_pPlayerChoice = new PlayerChoice(*_pPlayers, commands, _pView);
+	connect(_pPlayerChoice, &PlayerChoice::signalChosen, this, [this, start](qint64 player)
+	{
+		const std::function<void()> function = start; // The object of this function is deleted by the next line
+		closePlayerChoice();
+		const QString& error = _pPlayers->select(player);
+		if (!error.isEmpty())
+		{
+			showError(tr("Players"), error);
+			return;
+		}
+		_lastPlayed = getNow();
+		function();
+	});
+	_choiceTime.start();
+	_lastHit.start();
+	_pPlayerChoice->show();
+	_pPlayerChoice->raise();
+	_pPlayerChoice->setFocus();
+	updateReport(false);
+	emit signalShown();
+}
+
+void Exercises::closePlayerChoice()
+{
+	if (_pPlayerChoice)
+	{
+		PlayerChoice* pChoice = _pPlayerChoice;
+		_pPlayerChoice = nullptr;
+		pChoice->hide();
+		pChoice->deleteLater();
+	}
+}
+
+/// The last results stay with the one who has played them
+void Exercises::swapTakes()
+{
+	const qint64 player = _pPlayers->getCurrent();
+	if (player==_takesPlayer)
+	{
+		return;
+	}
+	std::vector<OtherTake> news = _otherTakes[player];
+	std::vector<OtherTake>& rOld = _otherTakes[_takesPlayer];
+	rOld.clear();
+	for (ExerciseList::Node* pNode : getResultNodes())
+	{
+		keepResult(pNode->oldTake, _takesPlayer, pNode->oldAttemptId);
+		pNode->oldTake = ExerciseTake();
+		pNode->oldAttemptId = 0;
+		if (!pNode->take.isEmpty())
+		{
+			rOld.push_back(OtherTake{pNode->getKey(), pNode->id, pNode->take, pNode->attemptId});
+		}
+		pNode->take = ExerciseTake();
+		pNode->attemptId = 0;
+	}
+
+	// To the exercise which was played. If it is not there anymore: to another one with the same score
+	const std::vector<ExerciseList::Node*> nodes = getResultNodes();
+	for (const bool bSame : {true, false})
+	{
+		for (auto it=news.begin(); it!=news.end();)
+		{
+			const auto itNode = std::find_if(nodes.begin(), nodes.end(), [&it, bSame](const ExerciseList::Node* pNode) {return (!bSame || pNode->id==it->exercise) && pNode->take.isEmpty() && pNode->getKey()==it->key;});
+			if (itNode!=nodes.end())
+			{
+				(*itNode)->take = it->take;
+				(*itNode)->attemptId = it->attemptId;
+			}
+			it = itNode==nodes.end() ? std::next(it) : news.erase(it);
+		}
+	}
+	for (const OtherTake& take : news) {keepResult(take.take, player, take.attemptId);} // Still exported
+	if (_takesPlayer==Players::GUEST)
+	{
+		_otherTakes.erase(_takesPlayer);
+	}
+	_otherTakes.erase(player);
+	_takesPlayer = player;
+}
+
+/// The last results of a removed player are exported with the one who has received everything
+void Exercises::moveResults(qint64 removed, qint64 giveTo)
+{
+	const auto it = _otherTakes.find(removed);
+	if (it!=_otherTakes.end())
+	{
+		const std::vector<OtherTake> takes = it->second;
+		_otherTakes.erase(it);
+		for (const OtherTake& take : takes) {keepResult(take.take, removed, take.attemptId);}
+	}
+	for (OldResult& rResult : _oldResults) {rResult.player = rResult.player==removed ? giveTo : rResult.player;}
+	if (giveTo==Players::GUEST)
+	{
+		_oldResults.erase(std::remove_if(_oldResults.begin(), _oldResults.end(), [](const OldResult& result) {return result.player==Players::GUEST;}), _oldResults.end());
+	}
+}
+
+/// The attempts which were given to another player, see Players::giveAttempts()
+void Exercises::forgetGivenTakes()
+{
+	const auto isGiven = [this](qint64 id, qint64 player)
+	{
+		const Statistics::Attempt* pAttempt = id>0 ? _statistics.find(id) : nullptr;
+		return id>0 && (!pAttempt || pAttempt->player!=player);
+	};
+
+	// Still exported, with their new player: see below
+	for (ExerciseList::Node* pNode : getResultNodes())
+	{
+		if (isGiven(pNode->attemptId, _takesPlayer))
+		{
+			keepResult(pNode->take, _takesPlayer, pNode->attemptId);
+			pNode->take = ExerciseTake();
+			pNode->attemptId = 0;
+		}
+		if (isGiven(pNode->oldAttemptId, _takesPlayer))
+		{
+			keepResult(pNode->oldTake, _takesPlayer, pNode->oldAttemptId);
+			pNode->oldTake = ExerciseTake();
+			pNode->oldAttemptId = 0;
+		}
+	}
+	for (auto& rTakes : _otherTakes)
+	{
+		for (auto it=rTakes.second.begin(); it!=rTakes.second.end();)
+		{
+			const bool bGiven = isGiven(it->attemptId, rTakes.first);
+			if (bGiven)
+			{
+				keepResult(it->take, rTakes.first, it->attemptId);
+			}
+			it = bGiven ? rTakes.second.erase(it) : std::next(it);
+		}
+	}
+	for (auto it=_oldResults.begin(); it!=_oldResults.end();)
+	{
+		const Statistics::Attempt* pAttempt = it->attemptId>0 ? _statistics.find(it->attemptId) : nullptr;
+		it->player = pAttempt ? pAttempt->player : it->player;
+		it = it->attemptId>0 && !pAttempt ? _oldResults.erase(it) : std::next(it); // Deleted
+	}
+}
+
+void Exercises::onPlayerChanged()
+{
+	closePlayerChoice();
+	stopLadder();
+	_lastPlayed = getNow();
+	clearMarkUndo();
+	const qint64 previous = _takesPlayer;
+	swapTakes();
+	forgetGivenTakes();
+	ExerciseList::Node* pNode = getNode();
+	if (pNode && !_bKeepDisplay)
+	{
+		if (isTemporary())
+		{
+			keepResult(pNode->take, previous, pNode->attemptId);
+			pNode->take = ExerciseTake();
+			pNode->attemptId = 0;
+		}
+		if (_player.getState()!=ExercisePlayer::EMPTY)
+		{
+			_bReportClosed = false;
+			_bReady = false;
+			setDrumCommands(false);
+			const int tempo = _pWidget->getTempo();
+			_bRecordBetter = false; // The slot and the options are still the ones of the other player
+			display(*pNode);
+			_bRecordBetter = true;
+			_pWidget->setTempo(tempo);
+		}
+	}
+	updateResults();
+	updateReport();
+	showLadderTempo();
+	emit signalAttemptRecorded();
+}
+
+QString Exercises::setPlayedBy(qint64 player)
+{
+	if (player==_pPlayers->getCurrent())
+	{
+		return QString();
+	}
+	ExerciseList::Node* pNode = getNode();
+	if (_player.getState()!=ExercisePlayer::FINISHED || !pNode)
+	{
+		return _player.isPlaying() ? tr("An exercise is being played.") : tr("No result is displayed.");
+	}
+	if (player==Players::GUEST ? !_pPlayers->isSeveral() : !_pPlayers->find(player)) // Before anything is deleted
+	{
+		return tr("This player does not exist.");
+	}
+	const bool bGuest = _pPlayers->isGuest();
+	if (_recordedId<=0 && !bGuest)
+	{
+		return tr("This result is too old to be given here. Use Give Attempts to Another Player, in the settings, page Players.");
+	}
+	const ExerciseReport report = getReport();
+	if (_recordedId>0)
+	{
+		const QString& error = _statistics.giveAttempts({_recordedId}, player);
+		if (!error.isEmpty())
+		{
+			return error;
+		}
+	}
+	const qint64 id = player==Players::GUEST ? 0 : _recordedId;
+	const ExerciseTake take = pNode->take;
+	if (!report.bPractice)
+	{
+		pNode->take = ExerciseTake();
+		pNode->attemptId = 0;
+	}
+	_bKeepDisplay = true;
+	const QString& error = _pPlayers->select(player);
+	_bKeepDisplay = false;
+	pNode = getNode();
+	if (!report.bPractice)
+	{
+		keepResult(pNode->take, player, pNode->attemptId); // Their own last one
+		pNode->take = take;
+		pNode->attemptId = id;
+	}
+	_recordedId = id;
+	if (bGuest && id<=0 && player!=Players::GUEST && report.bHits && report.played.count>0 && !isTemporary())
+	{
+		recordAttempt(getReport(), 0); // The guest had played it. With the options of this player, as its notes
+	}
+	updateResults();
+	updateReport(false);
+	emit signalAttemptRecorded();
+	return error;
+}
+
+/// Who has played, in the report
+void Exercises::updatePlayer()
+{
+	QToolButton* pButton = _pView->getReportView()->getPlayerButton();
+	const bool bVisible = _pPlayers->isSeveral() && _player.getState()==ExercisePlayer::FINISHED && !isTemporary() && (_recordedId>0 || _pPlayers->isGuest()); // See setPlayedBy()
+	if (bVisible)
+	{
+		const qint64 player = _pPlayers->getCurrent();
+		pButton->setIcon(PlayerChoice::getIcon(*_pPlayers, player, pButton->iconSize().width()));
+		pButton->setText(player==Players::GUEST ? tr("Guest, not counted") : tr("Played by %1").arg(_pPlayers->getName(player).replace("&", "&&")));
+	}
+	pButton->setVisible(bVisible);
+	if (_pPlayerChoice)
+	{
+		if (_pPlayers->isSeveral())
+		{
+			_pPlayerChoice->update();
+		}
+		else
+		{
+			closePlayerChoice();
+		}
+	}
+}
+
+QJsonObject Exercises::getPlayerSettings() const
+{
+	const ScoreMatcher::ForceCheck& check = _pWidget->getForceCheck();
+	return QJsonObject{{"check_force", check.bChecked}, {"ghost_limit", check.ghostLimit}, {"accent_percent", check.accentPercent}, {"precise", _pWidget->isPreciseTime()}, {"tempo_ladder", _bLadder}};
+}
+
+void Exercises::applyPlayerSettings(const QJsonObject& settings)
+{
+	ScoreMatcher::ForceCheck check = _pWidget->getForceCheck();
+	check.bChecked = settings["check_force"].toBool(check.bChecked);
+	check.ghostLimit = settings["ghost_limit"].toInt(check.ghostLimit);
+	check.accentPercent = settings["accent_percent"].toInt(check.accentPercent);
+	_pWidget->setForceCheck(check);
+	onForceCheck();
+	_pWidget->setPreciseTime(settings["precise"].toBool(_pWidget->isPreciseTime()));
+	setTempoLadder(settings["tempo_ladder"].toBool(_bLadder));
+}
 
 void Exercises::stop()
 {
@@ -3264,16 +3662,17 @@ QString Exercises::restoreStatistics(const QString& backupPath)
 	return error;
 }
 
-QString Exercises::importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite)
+QString Exercises::importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite, const Statistics::PlayerMap& players)
 {
 	if (bWrite && _player.isPlaying())
 	{
 		return tr("An exercise is being played.");
 	}
-	const QString& error = _statistics.import(path, rImport, bWrite);
+	const QString& error = _statistics.import(path, rImport, bWrite, players);
 	if (bWrite && error.isEmpty())
 	{
 		onStatisticsReplaced();
+		_pPlayers->addProfiles(rImport.players, players);
 	}
 	return error;
 }
@@ -3281,14 +3680,19 @@ QString Exercises::importStatistics(const QString& path, Statistics::Import& rIm
 void Exercises::onStatisticsReplaced()
 {
 	// The attempts do not have the same numbers anymore: a result which is played again is a new attempt
-	for (const ExerciseList::Node* pExercise : _list.getExercises())
+	for (ExerciseList::Node* pNode : getResultNodes())
 	{
-		if (ExerciseList::Node* pNode = _list.find(pExercise->id))
-		{
-			pNode->attemptId = 0;
-			pNode->oldAttemptId = 0;
-		}
+		pNode->attemptId = 0;
+		pNode->oldAttemptId = 0;
 	}
+	for (auto& rTakes : _otherTakes)
+	{
+		for (auto& rTake : rTakes.second) {rTake.attemptId = 0;}
+	}
+	for (OldResult& rResult : _oldResults) {rResult.attemptId = 0;}
+	_recordedId = 0;
+	_pPlayers->reload(_takesPlayer); // The current player may not be in this file, see onPlayerChanged()
+	updatePlayer();
 	computeSpeeds();
 	updateResults();
 	emit signalAttemptRecorded();
@@ -3827,6 +4231,7 @@ void Exercises::recordAttempt(const ExerciseReport& report, qint64 id)
 	{
 		pNode->attemptId = attempt.id;
 	}
+	_recordedId = attempt.id;
 	updateResults();
 	emit signalAttemptRecorded();
 }
@@ -3866,6 +4271,7 @@ void Exercises::updateReport(bool bScroll)
 			for (const Statistics::Attempt* pAttempt : it->second) {attempts.push_back(*pAttempt);}
 		}
 		pReport->showReport(getReport(), attempts, describeNeighbor(getPrevious()), describeNeighbor(getNext()));
+		updatePlayer();
 	}
 	else if (bReady)
 	{
@@ -4005,7 +4411,7 @@ void Exercises::setDrumCommands(bool state, int wait)
 
 bool Exercises::isDrumCommandsUsable() const
 {
-	return _bCommands && !_bCommandsSuspended && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
+	return _bCommands && !_bCommandsSuspended && !_pPlayerChoice && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
 }
 
 ReportActions::Commands Exercises::getDrumCommands() const
@@ -4055,6 +4461,28 @@ void Exercises::updateCommands()
 void Exercises::onDrumHit(const MidiMessage& message)
 {
 	ScoreMatcher::Hit hit;
+	if (_pPlayerChoice)
+	{
+		// The hit which has opened the question, and somebody who plays, are not an answer
+		if (!_bCommandsSuspended && _environment.isActive() && ScoreMatcher::read(message, hit) && hit.padType!=Pad::HIHAT_PEDAL && hit.ignoreReason==MidiMessage::NOT_IGNORED
+				&& std::abs(_pEngine->getTime()-hit.time)<=MAX_HIT_DELAY)
+		{
+			const bool bAnswer = _choiceTime.elapsed()>=CHOICE_WAIT && _lastHit.elapsed()>=MIN_OTHER_DELAY;
+			_lastHit.start();
+			const int pad = ScoreMatcher::getInstrument(hit.inputPadType);
+			if (bAnswer)
+			{
+				QMetaObject::invokeMethod(this, [this, pad]()
+				{
+					if (_pPlayerChoice)
+					{
+						_pPlayerChoice->onPad(pad);
+					}
+				}, Qt::QueuedConnection);
+			}
+		}
+		return;
+	}
 	if (!isDrumCommandsUsable() || !ScoreMatcher::read(message, hit) || hit.padType==Pad::HIHAT_PEDAL || hit.ignoreReason!=MidiMessage::NOT_IGNORED
 			|| std::abs(_pEngine->getTime()-hit.time)>MAX_HIT_DELAY)
 	{
@@ -4156,7 +4584,7 @@ void Exercises::onStateChanged()
 	{
 		const ExerciseReport report = getReport();
 		const Statistics::Attempt* pPrevious = bFinished || report.bPractice ? nullptr : _statistics.find(pNode->attemptId);
-		if (!report.bPractice)
+		if (!report.bPractice && !_bKeepDisplay) // Otherwise the exercise already has the result of the one who receives this one
 		{
 			pNode->take = _player.getTake();
 			pNode->attemptId = bFinished ? 0 : pNode->attemptId;
@@ -4168,13 +4596,14 @@ void Exercises::onStateChanged()
 		if (bFinished)
 		{
 			_bReportClosed = false;
-			if (report.bHits && report.played.count>0 && !isTemporary())
+			_lastPlayed = getNow();
+			if (report.bHits && report.played.count>0 && !isTemporary() && !_pPlayers->isGuest())
 			{
 				recordAttempt(report, 0);
 			}
 			continueLadder(report);
 		}
-		else if (pPrevious && _bRecordBetter && qint64(report.played.right)*pPrevious->played.count>qint64(pPrevious->played.right)*report.played.count)
+		else if (pPrevious && _bRecordBetter && !_bKeepDisplay && qint64(report.played.right)*pPrevious->played.count>qint64(pPrevious->played.right)*report.played.count)
 		{
 			recordAttempt(report, pPrevious->id); // Other settings are better for the same hits
 		}

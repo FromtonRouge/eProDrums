@@ -114,7 +114,8 @@ std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& ses
 	return plays;
 }
 
-Export::Files YargExport::create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs)
+Export::Files YargExport::create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs,
+	const std::function<bool(const SongResult&)>& isExported)
 {
 	Export::Files files;
 	rSongs.clear();
@@ -131,7 +132,7 @@ Export::Files YargExport::create(const std::vector<SongResult>& plays, const std
 	std::set<QString> editionNames;
 	for (const QString& edition : editions)
 	{
-		const QByteArray& scores = SongResult::exportScores(edition, plays);
+		const QByteArray& scores = SongResult::exportScores(edition, plays, isExported);
 		if (scores.isEmpty())
 		{
 			continue;

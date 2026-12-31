@@ -22,6 +22,7 @@
 #include "Songs.h"
 #include "DrumSamples.h"
 #include "Exercises.h"
+#include "HistoryImport.h"
 #include "PatternsWidget.h"
 #include "SongInfo.h"
 #include "SongWidget.h"
@@ -72,7 +73,14 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 			_patternsDate = QDate();
 		}
 		emit signalChanged();
+		if (_history.isRead())
+		{
+			resolveProfiles();
+		}
 	});
+	updatePlayer();
+	connect(&getPlayers(), &Players::signalPlayer, this, &Songs::updatePlayer);
+	connect(&getPlayers(), &Players::signalChanged, this, &Songs::updatePlayer);
 	connect(&_history, &SongHistory::signalProgress, this, &Songs::signalProgress);
 	connect(_pExercises, &Exercises::signalPlayInYarg, this, [this](const std::vector<int>& ids) {showExerciseWindow(ids, false);});
 	connect(_pListener, &YargListener::signalResult, this, [this](const SongResult& result)
@@ -82,8 +90,10 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 		const SongHistory::Setlist* pSetlist = _history.findSetlist(_history.onResult(result));
 		if (pSetlist)
 		{
-			const int next = pSetlist->getNext();
-			emit signalSetlist(next<0 ? tr("Setlist \"%1\" finished").arg(pSetlist->name) : tr("Next song of the setlist: %1").arg(pSetlist->items[size_t(next)].title));
+			SongHistory::Setlist setlist = *pSetlist; // Of the one who has played the song, who can be another one than the current player
+			setlist.setPlayer(_history.getPlayer(), getPlayers().getOwner(result));
+			const int next = setlist.getNext();
+			emit signalSetlist(next<0 ? tr("Setlist \"%1\" finished").arg(setlist.name) : tr("Next song of the setlist: %1").arg(setlist.items[size_t(next)].title));
 		}
 		if (_bUsed)
 		{
@@ -98,6 +108,61 @@ Songs::~Songs()
 {
 	delete _pWidget;
 	delete _pTab;
+}
+
+Players& Songs::getPlayers() const {return _pExercises->getPlayers();}
+
+/// The plays, the setlists and the practices of the current player
+void Songs::updatePlayer()
+{
+	const Players* pPlayers = &getPlayers();
+	_history.setPlayer(pPlayers->getCurrent(), [pPlayers](const SongResult& result) {return pPlayers->getOwner(result);});
+}
+
+std::vector<Ranking::Input> Songs::getRankingInputs() const
+{
+	const Statistics& statistics = _pExercises->getStatistics();
+	std::vector<Ranking::Input> inputs;
+	for (const Players::Player& player : getPlayers().getPlayers())
+	{
+		inputs.push_back(Ranking::Input{player.id, &_history.getPlays(player.id), &statistics.getAttempts(player.id), &statistics.getObjectives(player.id)});
+	}
+	return inputs;
+}
+
+std::vector<Players::Profile> Songs::toProfiles(const std::vector<SongHistory::Profile>& profiles)
+{
+	std::vector<Players::Profile> result;
+	for (const SongHistory::Profile& profile : profiles) {result.push_back(Players::Profile{profile.id, profile.name});}
+	return result;
+}
+
+void Songs::resolveProfiles()
+{
+	const QString& importDirectory = _pListener->getImportDirectory();
+	const auto isPlayedHere = [&importDirectory](const SongHistory::Play& play) {return !HistoryImport::isImported(play.result.editionDirectory, importDirectory);};
+	getPlayers().resolveProfiles(toProfiles(_history.getProfiles()), toProfiles(_history.getProfiles(isPlayedHere)));
+}
+
+QString Songs::removePlayer(qint64 player, qint64 giveTo)
+{
+	const Players::Player* pPlayer = getPlayers().find(player);
+	const std::vector<Players::Player>& players = getPlayers().getPlayers();
+	const bool bDeleted = giveTo==Players::GUEST && pPlayer && pPlayer->bOthers; // Whose songs are deleted is not known
+	const bool bNobody = players.size()==2 && std::none_of(players.begin(), players.end(), [](const Players::Player& other) {return other.bOthers;}); // The last player must not receive the songs of nobody
+	if ((bDeleted || bNobody) && !_history.isRead())
+	{
+		use();
+		return tr("The songs of YARG are still being read. Try again in a moment.");
+	}
+	const std::vector<Players::Profile>& profiles = toProfiles(_history.getProfiles());
+	resolveProfiles(); // The profiles of a removed player must be known
+	const QString& error = getPlayers().remove(player, giveTo, profiles);
+	if (error.isEmpty())
+	{
+		_history.removePlayer(player, giveTo);
+	}
+	return error;
 }
 
 void Songs::use()
@@ -539,15 +604,11 @@ QString Songs::getEdition() const
 {
 	// Not a folder of the songs played on another computer: YARG does not read it
 	const QString& importDirectory = _pListener->getImportDirectory();
-	const auto isImported = [&importDirectory](const QString& edition)
+	const auto isImported = [&importDirectory](const QString& edition) {return HistoryImport::isImported(edition, importDirectory);};
+	const SongHistory::Play* pLast = _history.findLastPlay([&isImported](const SongHistory::Play& play) {return !isImported(play.result.editionDirectory);});
+	if (pLast)
 	{
-		return !importDirectory.isEmpty() && QDir::cleanPath(edition).startsWith(QDir::cleanPath(importDirectory)+"/", Qt::CaseInsensitive);
-	};
-	const std::vector<SongHistory::Play>& plays = _history.getData().plays;
-	const auto itLast = std::find_if(plays.rbegin(), plays.rend(), [&](const SongHistory::Play& play) {return !isImported(play.result.editionDirectory);});
-	if (itLast!=plays.rend())
-	{
-		return itLast->result.editionDirectory;
+		return pLast->result.editionDirectory;
 	}
 	QStringList editions;
 	for (const QString& directory : _pListener->getSavedDirectories())

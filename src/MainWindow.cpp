@@ -59,6 +59,9 @@
 #include "TriggerConfig.h"
 #include "Exercises.h"
 #include "ExportDlg.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "PlayersPage.h"
 #include "ExportVisit.h"
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
@@ -247,6 +250,9 @@ MainWindow::MainWindow():
 	toolBar->addWidget(pSpacer);
 
 	// Always visible, even if the dock is behind another one
+	_pButtonPlayer = new QToolButton(this);
+	_pActionPlayer = toolBar->addWidget(_pButtonPlayer);
+	_pActionPlayer->setVisible(false); // See createPlayers()
 	_pButtonMetronome = new QToolButton(this);
 	_pButtonMetronome->setObjectName("buttonMetronome");
 	_pButtonMetronome->setIcon(Icons::get(Icons::METRONOME));
@@ -757,6 +763,7 @@ MainWindow::MainWindow():
 	restoreLayout();
 	updateMetronomeClock();
 
+	createPlayers();
 	_pTools = new ApplicationTools(this);
 	_pExercises->startSavedServer(); // Not before: an assistant must find all the tools
 
@@ -824,6 +831,8 @@ MainWindow::~MainWindow()
 	// File > Quit does not close the window
 	saveRecording();
 	showFullScreenScore(false);
+
+	_pExercises->getPlayers().saveSettings();
 
 	// Before the metronome and the engine
 	delete _pTools;
@@ -1119,8 +1128,19 @@ QString MainWindow::findExportItems(Export::List& rItems)
 	return QString();
 }
 
-QString MainWindow::writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs)
+/// @param chosen Empty: the current player
+std::vector<qint64> MainWindow::getExportPlayers(const std::vector<qint64>& chosen) const
 {
+	const Players& players = _pExercises->getPlayers();
+	return chosen.empty() ? std::vector<qint64>{players.isGuest() ? players.getLast() : players.getCurrent()} : chosen;
+}
+
+QString MainWindow::writeExport(const QString& filePath, const Export::List& allItems, std::vector<YargExport::Song>* pSongs, const std::vector<qint64>& chosen)
+{
+	const Players& allPlayers = _pExercises->getPlayers();
+	const std::vector<qint64> players = getExportPlayers(chosen);
+	Export::List items = allItems;
+	Export::keepPlayers(items, players);
 	const auto getName = [](const fs::path& path, const QString& defaultName, const QString& suffix)
 	{
 		const QString& name = QFileInfo(QString::fromStdString(path.generic_string())).completeBaseName();
@@ -1153,7 +1173,7 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 		return e.what();
 	}
 	files.push_back(std::make_pair(QString("settings.json"), QJsonDocument(_pTools->getReport()).toJson()));
-	const QByteArray& statistics = _pExercises->getStatistics().getContent();
+	const QByteArray& statistics = _pExercises->getStatistics().getContent(allPlayers.getExported(players));
 	if (!statistics.isEmpty())
 	{
 		files.push_back(std::make_pair(QString("statistics.db"), statistics));
@@ -1174,7 +1194,12 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 			}
 		}
 		QApplication::setOverrideCursor(Qt::WaitCursor);
-		const std::vector<SongResult>& plays = YargExport::findPlays(sessions, _pYargListener->getSavedDirectories());
+		const auto isExported = [&](const SongResult& play)
+		{
+			return allPlayers.hasAllProfiles() || std::find(players.begin(), players.end(), allPlayers.getOwner(play))!=players.end();
+		};
+		std::vector<SongResult> plays = YargExport::findPlays(sessions, _pYargListener->getSavedDirectories());
+		plays.erase(std::remove_if(plays.begin(), plays.end(), [&isExported](const SongResult& play) {return !isExported(play);}), plays.end());
 		const Export::Files& songs = YargExport::create(plays, [this](const SongResult& play)
 		{
 			// Known since the song was played, or by the list of the songs
@@ -1187,7 +1212,7 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 			}
 			const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(SongHistory::getSongId(play));
 			return pSong ? pSong->path : QString();
-		}, *pSongs);
+		}, *pSongs, !allPlayers.hasAllProfiles() ? std::function<bool(const SongResult&)>(isExported) : std::function<bool(const SongResult&)>());
 		QApplication::restoreOverrideCursor();
 		files.insert(files.end(), songs.begin(), songs.end());
 	}
@@ -1279,6 +1304,8 @@ void MainWindow::on_actionExport_triggered()
 	}
 
 	ExportDlg dialog(items, tr("the configuration with all the slots, the drum kit, its triggers and the other settings"), this);
+	const auto getPlayed = [this](qint64 id) {return PlayerDialogs::getPlayedText(int(_pSongs->getHistory().getPlays(id).size()), int(_pExercises->getStatistics().getAttempts(id).size()));};
+	dialog.setPlayers(_pExercises->getPlayers(), getPlayed);
 	if (dialog.exec()!=QDialog::Accepted)
 	{
 		return;
@@ -1293,7 +1320,7 @@ void MainWindow::on_actionExport_triggered()
 		return;
 	}
 	std::vector<YargExport::Song> songs;
-	const QString& error = writeExport(filePath, dialog.getItems(), dialog.isYargSongs() ? &songs : nullptr);
+	const QString& error = writeExport(filePath, dialog.getItems(), dialog.isYargSongs() ? &songs : nullptr, dialog.getPlayers());
 	if (!error.isEmpty())
 	{
 		QMessageBox::critical(this, tr("Export Everything"), error);
@@ -1385,6 +1412,7 @@ void MainWindow::onSlotRequested(int offset)
 
 void MainWindow::scheduleReplay()
 {
+	_bOnlySession = false;
 	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
 	{
 		_pTimerReplay->start();
@@ -1396,7 +1424,11 @@ void MainWindow::scheduleReplay()
  */
 void MainWindow::onReplayTimeout()
 {
-	_pExercises->refresh();
+	if (!_bOnlySession)
+	{
+		_pExercises->refresh();
+	}
+	_bOnlySession = false;
 	if (_szSessionName.isEmpty())
 	{
 		return;
@@ -1971,6 +2003,7 @@ void MainWindow::learnHiHat()
 void MainWindow::openSettings(const MidiMessage* pHit, int page)
 {
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
+	settings.setPlayersPage(new PlayersPage(*_pSongs, &settings));
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
 	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
 	settings.setMetronome(_pMetronome);

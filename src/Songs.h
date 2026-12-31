@@ -24,6 +24,8 @@
 #include "PatternTraining.h"
 #include "SongAnalysis.h"
 #include "SongCovers.h"
+#include "Players.h"
+#include "Ranking.h"
 #include "SongHistory.h"
 #include "SongReport.h"
 #include "YargExercise.h"
@@ -73,6 +75,9 @@ signals:
 	/// The score of a whole song which was never played is needed, see createReport()
 	void signalScore(const QString& songId);
 
+	/// The user wants to see the page Players of the settings
+	void signalPlayersRequested();
+
 	/// An exercise for YARG is written or removed
 	void signalExercisesChanged();
 
@@ -94,6 +99,17 @@ public:
 	const SongHistory& getHistory() const {return _history;}
 	Exercises& getExercises() const {return *_pExercises;}
 	SongCovers& getCovers() {return _covers;}
+	Players& getPlayers() const;
+
+	/// What each player has played, for the ranking
+	std::vector<Ranking::Input> getRankingInputs() const;
+	static std::vector<Players::Profile> toProfiles(const std::vector<SongHistory::Profile>& profiles);
+
+	/// See Players::resolveProfiles()
+	void resolveProfiles();
+
+	/// With their setlists and their practices. @param giveTo Players::GUEST: everything is deleted. @return Error message, empty if it is done
+	QString removePlayer(qint64 player, qint64 giveTo);
 
 	/// The history is needed: it is read if it is not known yet
 	void use();
@@ -297,6 +313,8 @@ public:
 	QString getEdition() const;
 
 private:
+	void updatePlayer();
+
 	/// @param id The setlist which can already have this name
 	QString getSetlistName(const QString& name, const QString& id=QString()) const;
 

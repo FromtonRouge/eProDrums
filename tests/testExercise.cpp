@@ -1332,7 +1332,7 @@ TEST(report, "the bars with the errors, and the advice")
 		rNote.sound = rNote.padType==Pad::SNARE ? DrumSound::CROSS_STICK : DrumSound::NORMAL;
 		heads.push_back(hit(int(rNote.time), rNote.padType));
 	}
-	const QString& place = ExerciseReport(crossSticks, heads, crossSticks.compare(heads), createGoal(90, 120)).advice[0];
+	const QString place = ExerciseReport(crossSticks, heads, crossSticks.compare(heads), createGoal(90, 120)).advice[0];
 	CHECK(place.startsWith("Snare: often the right pad") && place.contains("Cross-stick: 16 on the head"));
 
 	// The bars of the drawing, played several times
@@ -1416,7 +1416,7 @@ TEST(report, "the statistics are kept in a database")
 	{
 		Statistics statistics;
 		CHECK_EQUAL(statistics.open(path).toStdString(), "");
-		CHECK(statistics.getAttempts().empty() && statistics.getContent().isEmpty());
+		CHECK(statistics.getAttempts().empty() && statistics.getContent(statistics.getPlayers()).isEmpty());
 		Statistics::Attempt second = createAttempt("b", now, 9);
 		CHECK_EQUAL(statistics.write(second, notes).toStdString(), "");
 		Statistics::Attempt old = createAttempt("a", now.addDays(-3), 5, 2);
@@ -1455,7 +1455,7 @@ TEST(report, "the statistics are kept in a database")
 	CHECK(statistics.getPads(now.date().addDays(-10), "c").empty());
 
 	// The copy of Export Everything is a complete file
-	const QByteArray content = statistics.getContent();
+	const QByteArray content = statistics.getContent(statistics.getPlayers());
 	CHECK(content.startsWith("SQLite format 3"));
 	QFile copy(dir.filePath("copy.db"));
 	CHECK(copy.open(QIODevice::WriteOnly));
@@ -1675,19 +1675,20 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK(statistics.open(path).contains("newer"));
 	CHECK(!statistics.isOpen() && !statistics.write(attempt, {}).isEmpty());
 	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).size(), 2);
-	CHECK(executeSql(path, "PRAGMA user_version=3"));
+	CHECK(executeSql(path, "PRAGMA user_version=4"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 
 	// Written by the first version, which had no marks, then by the second one, which had no speeds: a copy is made before the file is changed
 	statistics.close();
+	const char* const VERSION_3 = "DROP TABLE players; DROP TABLE player_marks; ALTER TABLE attempts DROP COLUMN player; CREATE TABLE marks (exercise TEXT PRIMARY KEY, done INTEGER NOT NULL, last_ignored INTEGER NOT NULL);";
 	const char* const VERSION_2 = "DROP TABLE speeds; DROP TABLE objectives; ALTER TABLE attempts DROP COLUMN ignored; ALTER TABLE attempts DROP COLUMN speeds;";
-	CHECK(executeSql(path, VERSION_2) && executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
+	CHECK(executeSql(path, VERSION_3) && executeSql(path, VERSION_2) && executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK_EQUAL(int(statistics.getBackups().size()), 1);
 	CHECK_EQUAL(int(statistics.getAttemptsWithoutSpeeds().size()), 1);
 	statistics.close();
-	CHECK(executeSql(path, VERSION_2) && executeSql(path, "PRAGMA user_version=2"));
+	CHECK(executeSql(path, VERSION_3) && executeSql(path, VERSION_2) && executeSql(path, "PRAGMA user_version=2"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK(statistics.getObjectives().empty() && statistics.getAttempts().size()==1 && !statistics.getAttempts()[0].bIgnored);
 	CHECK(!statistics.getMark("a").bDone);

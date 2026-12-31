@@ -99,10 +99,13 @@ private:
 	void addPlayTools();
 	void addViewTools();
 	void addGuideTools();	///< In ApplicationGuideTools.cpp
+	void addPlayerTools();	///< In ApplicationPlayerTools.cpp
 	void addEvents();
 	void addPrompts();
 
 	QJsonObject getState() const;
+	QJsonObject getPlayers() const;
+	void editPlayers(const QJsonObject& arguments, const Reply& reply);
 	/// @return The guide which is displayed and its step, empty without it
 	QJsonObject getGuideState() const;
 	QString getRefusal(const QString& name, bool bReadOnly) const;

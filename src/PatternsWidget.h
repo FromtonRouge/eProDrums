@@ -26,6 +26,7 @@
 #include <QtWidgets/QWidget>
 
 class QComboBox;
+class QGridLayout;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -107,10 +108,17 @@ public:
 
 private:
 	void updateContains();
+	void updatePlayers();
 
 private:
 	Songs*			_pSongs;
 	SongWidget*		_pSongWidget;
+	QWidget*		_pBanner;		///< The song was played by somebody else than the current player
+	QLabel*			_pLabelBannerPicture;
+	QLabel*			_pLabelBanner;
+	QPushButton*	_pButtonBanner;
+	QWidget*		_pRanking;		///< Best result of each player for this song
+	QGridLayout*	_pLayoutRanking;
 	SongPreview*	_pPreview;		///< Its song is empty if the report is displayed
 	PatternsWidget*	_pPatterns;
 	SongTagsView*	_pTags;			///< Fills, rolls... of the song which is displayed

@@ -77,6 +77,13 @@ Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packag
 
 ![Fastest tempo of each technique, their curves over a year, and songs a little faster to try](src/doc/images/screen-progress-speeds.png)
 
+### In a family
+
+- **Several players** on the same drum kit: each one has their results, objectives and picture. Hit a pad to say who plays.
+- **A ranking** where everybody plays against their own results, so a beginner can win.
+
+![Ranking of a week: podium, points of each player, and their best results](src/doc/images/screen-ranking.png)
+
 ### Your assistant can help
 
 Claude, ChatGPT, Gemini... can use all the features of eProDrums, with the MCP protocol.

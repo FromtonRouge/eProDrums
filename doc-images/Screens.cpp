@@ -69,6 +69,11 @@
 #include "HistoryDlg.h"
 #include "ObjectiveDlg.h"
 #include "Songs.h"
+#include "PictureDlg.h"
+#include "PlayerChoice.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "RankingWidget.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
 #include "DrumSamples.h"
@@ -2867,6 +2872,231 @@ namespace
 		const QImage image = window.grab().toImage();
 		writer.save("screen-session.png", image.copy(image.width()-460, image.height()-30, 460, 30));
 	}
+
+	/// A photo for the window which crops a picture: a drum kit, not a person
+	QImage createPhoto()
+	{
+		QImage image(900, 600, QImage::Format_RGB32);
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		QLinearGradient background(0, 0, 0, 600);
+		background.setColorAt(0, QColor(58, 72, 110));
+		background.setColorAt(1, QColor(24, 27, 42));
+		painter.fillRect(image.rect(), background);
+		painter.setPen(QPen(QColor(150, 156, 170), 7));
+		painter.drawLine(230, 560, 250, 170);
+		painter.drawLine(690, 560, 660, 150);
+		painter.setPen(QPen(QColor(150, 110, 30), 3));
+		painter.setBrush(QColor(236, 190, 74));
+		painter.drawEllipse(QPointF(250, 165), 135, 24);
+		painter.drawEllipse(QPointF(660, 145), 150, 26);
+		const auto drawDrum = [&painter](const QPointF& center, double width, double height)
+		{
+			painter.setPen(QPen(QColor(90, 20, 26), 4));
+			painter.setBrush(QColor(196, 48, 54));
+			painter.drawRoundedRect(QRectF(center.x()-width/2, center.y(), width, height), 12, 12);
+			painter.setBrush(QColor(240, 238, 230));
+			painter.drawEllipse(center, width/2, width/7);
+		};
+		drawDrum(QPointF(370, 235), 150, 90);
+		drawDrum(QPointF(545, 235), 160, 95);
+		painter.setPen(QPen(QColor(90, 20, 26), 14));
+		painter.setBrush(QColor(240, 238, 230));
+		painter.drawEllipse(QPointF(455, 440), 125, 125);
+		drawDrum(QPointF(230, 380), 170, 70);
+		drawDrum(QPointF(690, 390), 180, 130);
+		return image;
+	}
+
+	/// Several players on the same drum kit, with invented names
+	void createPlayersImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		Songs& rSongs = *window.findChild<Songs*>();
+		Players& rPlayers = rExercises.getPlayers();
+		const QTemporaryDir dir;
+		const QDate today = QDate::currentDate();
+
+		// The songs of four profiles of YARG
+		const SongHistory::Data songs = createHistory();
+		FakeHistory history;
+		history.today = today;
+		history.data.songs = songs.songs;
+		const QStringList titles = {"Salt and Gravel", "Paper Engines", "Winter Radio", "Falling Upstairs"};
+		const auto addSong = [&](const char* szProfile, int title, int daysAgo, double percent, int instrument=21)
+		{
+			SongHistory::Play& rPlay = history.addPlay(titles[title], daysAgo, percent);
+			const SongHistory::Song& song = songs.songs.at(titles[title]);
+			rPlay.result.artist = song.artist;
+			rPlay.result.song = song.title+" - "+song.artist;
+			rPlay.songId = rPlay.result.song;
+			rPlay.result.instrument = instrument;
+			rPlay.result.profile = rPlay.result.profileName = szProfile;
+		};
+		for (int day=40; day>0; day -= 3)
+		{
+			addSong("Alex", day%4, day, 90-day/4.);
+			addSong("Alex Elite", day%2, day, 84-day/5., 23);
+		}
+		for (int day=33; day>0; day -= 4)
+		{
+			addSong("Sam", day%4, day, 94-day/3.);
+		}
+		addSong("Charlie", 1, 9, 71);
+		addSong("Charlie", 0, 2, 78);
+		addSong("Friends", 2, 12, 55);
+		addSong("Sam", 0, 0, 95.4);
+		rPlayers.rename(1, "Alex");
+		rSongs.use();
+		for (int i=0; i<100 && rSongs.getHistory().isReading(); ++i)
+		{
+			wait(20);
+		}
+		rSongs.getHistory().setData(history.data);
+		wait(100);
+
+		ProfilesDlg* pProfiles = window.findChild<ProfilesDlg*>();
+		writer.check(pProfiles, "question about the profiles");
+		if (pProfiles)
+		{
+			pProfiles->findChild<QComboBox*>("comboBoxProfile1")->setCurrentIndex(0); // Alex too
+			QComboBox* pLast = pProfiles->findChild<QComboBox*>("comboBoxProfile4");
+			pLast->setCurrentIndex(pLast->count()-1);
+			wait(50);
+			writer.save("screen-players-profiles.png", pProfiles->grab().toImage());
+			pProfiles->findChild<QPushButton*>("buttonProfilesOk")->click();
+		}
+		const auto setPicture = [&rPlayers](const char* szName, const char* szKey) {rPlayers.setPicture(rPlayers.find(szName)->id, Players::Picture{szKey, QString(), QRectF()});};
+		writer.check(rPlayers.getPlayers().size()==3, "players");
+		setPicture("Alex", "fox");
+		setPicture("Sam", "robot");
+		setPicture("Charlie", "cat");
+
+		// Some exercises
+		const auto play = [&](const char* szName, const char* szExercise, int daysAgo, int hour, int right, double tempo)
+		{
+			rPlayers.select(rPlayers.find(szName)->id);
+			Statistics::Attempt attempt;
+			attempt.exercise = attempt.name = szExercise;
+			attempt.date = QDateTime(today.addDays(-daysAgo), QTime(hour, 5*int(tempo)%60));
+			attempt.duration = 120;
+			attempt.goal = ExerciseGoal::read(QString(), 80);
+			attempt.played.count = 100;
+			attempt.played.right = right;
+			attempt.played.tempo = tempo;
+			attempt.played.passCount = 1;
+			writer.check(const_cast<Statistics&>(rExercises.getStatistics()).write(attempt, {}).isEmpty(), "attempt");
+		};
+		for (int day : {1, 3, 6})
+		{
+			play("Alex", "Sixteenth notes on the snare", day, 18, 97, 118-4*day);
+			play("Alex", "Paradiddles", day, 18, 96, 100);
+		}
+		play("Alex", "First rock beat", 2, 17, 93, 80);
+		play("Alex", "First rock beat", 2, 17, 95, 92);
+		play("Sam", "Sixteenth notes on the snare", 4, 20, 94, 100);
+		play("Sam", "Paradiddles", 2, 20, 97, 112);
+		play("Charlie", "First rock beat", 2, 16, 92, 84);
+		rPlayers.select(1);
+		wait(100);
+
+		// The button of the toolbar with its menu
+		QToolButton* pButton = window.findChild<QToolButton*>("buttonPlayer");
+		window.resize(1360, 760);
+		wait(100);
+		const QPoint corner = pButton->mapTo(&window, QPoint(0, pButton->height()));
+		const QImage menu = grabMenu(&window, [&]() {emit pButton->menu()->aboutToShow(); pButton->menu()->exec(pButton->mapToGlobal(QPoint(0, pButton->height())));}, "Sam", QString());
+		writer.save("screen-players-menu.png", menu.copy(QRect(corner.x()-130, corner.y()-pButton->height()-4, 470, 230) & menu.rect()));
+
+		// The page of the settings and its windows
+		{
+			QTimer::singleShot(400, &window, [&]()
+			{
+				SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+				writer.check(pDialog, "settings");
+				if (pDialog)
+				{
+					pDialog->resize(910, 520);
+					wait(100);
+					writer.save("screen-settings-players.png", pDialog->grab().toImage());
+					pDialog->reject();
+				}
+			});
+			window.findChild<QToolButton*>("buttonPlayer")->menu()->findChild<QAction*>("actionPlayers")->trigger();
+		}
+		{
+			PictureDlg dialog(rPlayers, 1, &window);
+			dialog.show();
+			wait(100);
+			writer.save("screen-player-picture.png", dialog.grab().toImage());
+		}
+		{
+			const QString photo = dir.filePath("photo.png");
+			createPhoto().save(photo);
+			PictureCropDlg dialog(rPlayers, "Alex", Players::Picture(), &window);
+			writer.check(dialog.open(photo).isEmpty(), "photo");
+			dialog.show();
+			wait(100);
+			writer.save("screen-player-crop.png", dialog.grab().toImage());
+		}
+		rPlayers.removeUnusedPictures();
+		{
+			GiveAttemptsDlg dialog(rPlayers, 1, rExercises.getStatistics(), &window);
+			dialog.resize(640, 330);
+			dialog.findChild<QTreeWidget*>("treeSessions")->topLevelItem(1)->setCheckState(0, Qt::Checked);
+			dialog.show();
+			wait(100);
+			writer.save("screen-players-give.png", dialog.grab().toImage());
+		}
+
+		// The ranking
+		QDockWidget* pDockWeek = window.findChild<QDockWidget*>("dockWidgetWeek");
+		pDockWeek->raise();
+		WeekWidget* pWeek = window.findChild<WeekWidget*>();
+		pWeek->showRanking(true);
+		wait(300);
+		int rankingBottom = 0;
+		for (const QLabel* pLabel : pWeek->getRankingWidget()->findChildren<QLabel*>())
+		{
+			rankingBottom = std::max(rankingBottom, pLabel->isVisible() ? pLabel->mapTo(pWeek, QPoint(0, pLabel->height())).y() : 0);
+		}
+		writer.save("screen-ranking.png", pWeek->grab(QRect(0, 0, pWeek->width(), rankingBottom+16)).toImage());
+		pWeek->showRanking(false);
+
+		// A song played by somebody else
+		SongWidget* pSong = window.findChild<SongWidget*>();
+		window.findChild<QDockWidget*>("dockWidgetSong")->raise();
+		window.findChild<SongTab*>()->findChild<QPushButton*>("buttonThisSong")->click();
+		SongReport report;
+		report.result = history.data.plays.back().result;
+		report.result.score = 182400;
+		report.result.stars = 5;
+		report.info.cover = createCover();
+		pSong->setReport(report, -1);
+		wait(300);
+		writer.save("screen-song-players.png", window.findChild<SongTab*>()->grab().toImage());
+
+		// Before an exercise, and its report
+		bench.selectSlot(1);
+		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		rPlayers.select(Players::GUEST);
+		playExercise(window, writer, "1-hihat-closed-open", 80, 23, 80);
+		writer.check(rExercises.setPlayedBy(1).isEmpty(), "Played by"); // The attempt is written now
+		wait(200);
+		ExerciseReportView* pReport = window.findChild<ScoreView*>()->getReportView();
+		writer.save("screen-players-report.png", pReport->grab(QRect(0, 0, pReport->width(), 60)).toImage());
+		const auto getNow = Exercises::getNow;
+		Exercises::getNow = []() {return QDateTime::currentDateTime().addDays(1);};
+		rExercises.play(80, 1);
+		wait(200);
+		writer.check(rExercises.isPlayerAsked(), "Who plays?");
+		if (rExercises.getPlayerChoice())
+		{
+			writer.save("screen-who-plays.png", rExercises.getPlayerChoice()->grab().toImage());
+		}
+		Exercises::getNow = getNow;
+	}
 }
 
 bool Screens::create(const QString& directory)
@@ -2885,5 +3115,6 @@ bool Screens::create(const QString& directory)
 	createSessionImage(bench, writer);
 	createSongImage(bench, writer);
 	createSongsImages(bench, writer);
+	createPlayersImages(bench, writer);
 	return writer.isOk();
 }

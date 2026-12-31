@@ -20,6 +20,7 @@
 // ============================================================ 
 #pragma once
 
+#include "Players.h"
 #include "Statistics.h"
 
 #include <QtCore/QCoreApplication>
@@ -46,6 +47,9 @@ public:
 		Statistics::Import	exercises;
 		int					songCount = 0;			///< Songs played in YARG which are not known here
 		int					knownSongCount = 0;
+		std::vector<Players::Profile>	profiles;	///< Of YARG, in all the songs of the export
+		std::vector<Players::Profile>	localProfiles;	///< In the songs which are already here
+		std::vector<Players::Profile>	playedProfiles;	///< Only in the ones which were played on this computer, without the previous imports
 		QString				songDirectory;			///< Where their scores, their replays and their notes are kept. Empty if nothing was copied
 
 		/// Nothing to add
@@ -67,4 +71,7 @@ public:
 	 * @return Error message, empty if it is done
 	 */
 	static QString run(const QString& archive, const ImportStatistics& importStatistics, const QStringList& savedDirectories, const QString& importDirectory, Result& rResult, bool bWrite);
+
+	/// @param edition Folder of the scores of a song, see SongResult::editionDirectory. @return true if it was played on another computer
+	static bool isImported(const QString& edition, const QString& importDirectory);
 };

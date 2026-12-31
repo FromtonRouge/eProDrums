@@ -26,6 +26,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 
+#include <functional>
 #include <vector>
 
 /**
@@ -61,9 +62,10 @@ struct SongResult
 	/**
 	 * Copy of the score database of an edition of YARG with only the songs of these plays, and all their attempts. Nothing is changed in the files of YARG.
 	 * @param plays Results read in this edition, the other ones are ignored
+	 * @param isExported Which scores of these songs are kept, all of them without it
 	 * @return Content of the file, empty if the scores can not be read
 	 */
-	static QByteArray exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays);
+	static QByteArray exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays, const std::function<bool(const SongResult&)>& isExported=std::function<bool(const SongResult&)>());
 
 	/// @param index 0 for the last song played with the drums, 1 for the one before... @return Not valid if there is none
 	static SongResult readPlay(const QStringList& directories, int index);
@@ -110,6 +112,8 @@ struct SongResult
 	QByteArray				checksum;			///< Of its notes, see SongChart::computeChecksum(). Empty in the first versions of YARG
 	QString					editionDirectory;	///< Folder of this edition of YARG
 	QString					replayPath;			///< Empty if there is no replay
+	QString					profile;			///< Unique id of the profile of YARG, empty in its first versions
+	QString					profileName;		///< Empty if it is not known
 	std::vector<Attempt>	attempts;			///< The last ones, this one is at the end
 	double					previousBest;		///< In percent, -1 for the first attempt
 };

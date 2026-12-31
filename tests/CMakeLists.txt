@@ -86,6 +86,7 @@ eprodrums_add_program(eProDrumsTests
     testMetronome.cpp
     testMusic.cpp
     testMidiClock.cpp
+    testPlayers.cpp
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
@@ -97,9 +98,10 @@ eprodrums_add_program(eProDrumsTests
 )
 target_link_libraries(eProDrumsTests PRIVATE Vorbis::vorbisenc) # The tests of the music write their own sound files
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity music objectives patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
+foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity music objectives patterns players playerschange playersimport playersresults playerswindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()
 set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90 PROCESSORS 2) # Several attempts of an exercise, played in real time: a busy computer makes a note late
+set_tests_properties(playerschange playersimport playersresults playerswindow PROPERTIES TIMEOUT 60) # Several windows, one after the other
 set_tests_properties(yargexercise PROPERTIES TIMEOUT 90) # The sounds of several exercises are written

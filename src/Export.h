@@ -34,6 +34,9 @@
  */
 namespace Export
 {
+	/// The player is not known, for example in a session
+	const qint64 ANYBODY = -1;
+
 	/// Session or result of an exercise: the user chooses the ones to export
 	struct Item
 	{
@@ -42,11 +45,20 @@ namespace Export
 		QDateTime	date;
 		QByteArray	data;
 		bool		bSelected;
+		qint64		player = ANYBODY;	///< Who has played this result of an exercise
 	};
 	typedef std::vector<Item> List;
 
 	/// Name in the archive and content
 	typedef std::vector<std::pair<QString, QByteArray>> Files;
+
+	/// Result of an exercise which is not saved
+	struct Result
+	{
+		QString		title;
+		QByteArray	data;
+		qint64		player = ANYBODY;
+	};
 
 	/// Items selected by default: the ones of the last hours
 	const int RECENT_HOURS = 12;
@@ -56,10 +68,12 @@ namespace Export
 
 	/**
 	 * A file found twice, for example an automatic recording which was also saved by the user, is only once in the list.
-	 * @param results Results of the exercises which are not saved: title and content
 	 * @return From the newest to the oldest, the last session is always selected
 	 */
-	List find(const QStringList& sessionDirs, const QString& exerciseDir, const Files& results, const QDateTime& now);
+	List find(const QStringList& sessionDirs, const QString& exerciseDir, const std::vector<Result>& results, const QDateTime& now);
+
+	/// The results of the other players are removed from the list
+	void keepPlayers(List& rItems, const std::vector<qint64>& players);
 
 	/**
 	 * @param files Always written

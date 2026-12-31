@@ -33,7 +33,10 @@ class PadBarsView;
 class QButtonGroup;
 class QComboBox;
 class QLabel;
+class Players;
+class QPushButton;
 class QToolButton;
+class RankingWidget;
 
 /**
  * Tab Progress: what was done in a week, a month, a year or since the beginning, with its charts. See WeekReport.
@@ -55,7 +58,13 @@ signals:
 	void signalSongClicked(const QString& songId);
 
 public:
-	explicit WeekWidget(QWidget* pParent=nullptr);
+	explicit WeekWidget(const Players& players, QWidget* pParent=nullptr);
+
+	/// The choice between the progress of the user and the ranking of the players. Not displayed with only one player
+	void setRankingVisible(bool bVisible);
+	void showRanking(bool state);
+	bool isRankingShown() const;
+	RankingWidget* getRankingWidget() const {return _pRanking;}
 
 	/**
 	 * @param kits Drum kits of the songs and of the exercises: the choice is hidden if there is only one
@@ -84,6 +93,10 @@ private:
 
 private:
 	WeekReport				_report;
+	QWidget*				_pModes;
+	QPushButton*			_pButtonRanking;
+	QWidget*				_pBody;				///< Everything under the period
+	RankingWidget*			_pRanking;
 	QButtonGroup*			_pPeriods;
 	QToolButton*			_pButtonPrevious;
 	QToolButton*			_pButtonNext;

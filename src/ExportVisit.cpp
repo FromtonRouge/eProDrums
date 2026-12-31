@@ -166,6 +166,8 @@ QString ExportVisit::open(const QString& archive, const QString& directory)
 	visit.setValue("StatisticsFile", copy+"/statistics.db");
 	visit.setValue("PadHistoryFile", copy+"/pad-history.json");
 	visit.setValue("YargDir", yarg);
+	visit.remove("Player"); // The first one of the export
+	visit.remove("PlayersGuest");
 	visit.remove("ExerciseList"); // The pack of the user is not in the export: the one of eProDrums
 	visit.setValue("ExerciseList/Copy", own+"/last.exerciselist");
 	visit.setValue("SongHistoryFile", own+"/songs.db");

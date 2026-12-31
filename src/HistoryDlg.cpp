@@ -198,20 +198,21 @@ void HistoryDlg::import()
 	}
 	QApplication::setOverrideCursor(Qt::WaitCursor);
 	HistoryImport::Result found;
-	QString error = _actions.import(archive, found, false);
+	QString error = _actions.import(archive, found, false, Statistics::PlayerMap());
 	QApplication::restoreOverrideCursor();
 	if (!error.isEmpty() || found.isEmpty())
 	{
 		setMessage(error.isEmpty() ? tr("%1: nothing to add.").arg(found.name)+"\n"+found.getLines().join("\n") : error, !error.isEmpty());
 		return;
 	}
-	if (!_actions.confirm(tr("Add an Export"), tr("%1 has:").arg(found.name)+"\n\n"+found.getLines().join("\n")+"\n\n"+tr("Your statistics are copied first. Add it to your history?"), tr("Add")))
+	Statistics::PlayerMap players;
+	if (_actions.hasPlayers(found) ? !_actions.choosePlayers(found, players) : !_actions.confirm(tr("Add an Export"), tr("%1 has:").arg(found.name)+"\n\n"+found.getLines().join("\n")+"\n\n"+tr("Your statistics are copied first. Add it to your history?"), tr("Add")))
 	{
 		return;
 	}
 	QApplication::setOverrideCursor(Qt::WaitCursor);
 	HistoryImport::Result done;
-	error = _actions.import(archive, done, true);
+	error = _actions.import(archive, done, true, players);
 	QApplication::restoreOverrideCursor();
 	updateBackups();
 	setMessage(error.isEmpty() ? tr("%1 is added to your history.").arg(done.name)+"\n"+done.getLines().join("\n") : error, !error.isEmpty());

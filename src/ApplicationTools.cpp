@@ -30,6 +30,8 @@
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
 #include "ParamItemModel.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
 #include "Settings.h"
@@ -121,6 +123,7 @@ namespace
 		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise. 2. Tell the user what to play, then play and wait as above. "
 		"3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
+		"If get_state has player, several persons use this drum kit: the results are the ones of this player, see get_players. "
 		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
@@ -463,6 +466,7 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addSessionTools();
 	addSongTools();
 	addPlayTools();
+	addPlayerTools();
 	addViewTools();
 	addEvents();
 	addGuideTools();
@@ -590,6 +594,11 @@ QJsonObject ApplicationTools::getState() const
 	}
 	state["undo"] = w._pUndoStack->undoText();
 	state["redo"] = w._pUndoStack->redoText();
+	const Players& players = _pExercises->getPlayers();
+	if (players.isSeveral())
+	{
+		state["player"] = players.isGuest() ? QString("guest, not counted") : players.getCurrentName();
+	}
 	state["changes_need_agreement"] = !_pExercises->isDirect();
 	if (const QWidget* pDialog = QApplication::activeModalWidget())
 	{
@@ -2293,6 +2302,7 @@ void ApplicationTools::addSessionTools()
 		{
 			{"path", text("Complete path of a new file .zip")},
 			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}},
+			{"players", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "When several players use this drum kit: names of the ones whose results are in the file, the current one by default. The sessions have everything that was played"}}},
 			{"yarg_songs", boolean("false: without the songs of YARG. The replays have the names of the players. True by default")}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
 
@@ -3053,6 +3063,15 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 	Export::List items;
 	QString error = checkNewFile(path, "zip");
 	error = error.isEmpty() ? _pWindow->findExportItems(items) : error;
+	std::vector<qint64> players;
+	for (const QJsonValue& name : arguments["players"].toArray())
+	{
+		const Players::Player* pPlayer = _pExercises->getPlayers().find(name.toString());
+		error = error.isEmpty() && !pPlayer ? QString("The player \"%1\" does not exist, see get_players.").arg(name.toString()) : error;
+		players.push_back(pPlayer ? pPlayer->id : qint64(Players::GUEST));
+	}
+	players = _pWindow->getExportPlayers(players);
+	Export::keepPlayers(items, players);
 	if (error.isEmpty() && arguments.contains("files"))
 	{
 		QStringList names;
@@ -3070,7 +3089,7 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 		}
 	}
 	std::vector<YargExport::Song> songs;
-	error = error.isEmpty() ? _pWindow->writeExport(path, items, arguments["yarg_songs"].toBool(true) ? &songs : nullptr) : error;
+	error = error.isEmpty() ? _pWindow->writeExport(path, items, arguments["yarg_songs"].toBool(true) ? &songs : nullptr, players) : error;
 	if (!error.isEmpty())
 	{
 		reply(QJsonObject(), error);
@@ -3115,9 +3134,11 @@ QJsonObject ApplicationTools::getReport() const
 	{
 		settings[parameter.key] = parameter.get();
 	}
+	QJsonObject state = getState();
+	state.remove("player"); // The results of another one can be in the export
 	const QDateTime& built = QFileInfo(QCoreApplication::applicationFilePath()).lastModified();
 	return QJsonObject{{"date", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"eprodrums_built", built.toString(Qt::ISODate)}, {"system", QSysInfo::prettyProductName()},
-			{"state", removeFolders(getState())}, {"settings", removeFolders(settings)}, {"drum_kit", removeFolders(getKit())}};
+			{"state", removeFolders(state)}, {"settings", removeFolders(settings)}, {"drum_kit", removeFolders(getKit())}};
 }
 
 void ApplicationTools::addPlayTools()
@@ -3217,7 +3238,7 @@ void ApplicationTools::addPlayTools()
 		}, {"ids", "folder", "format"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportScores(arguments, reply);});
 
 	add("play_exercise", "Starts the current exercise, as the button Play the Exercise: one measure of count, then the user plays. Only when the user has said that they are ready. If some bars are marked on the score (marked_bars in get_state, see show_view), only these bars are played. "
-		"Without the drum kit, only the score moves with the metronome.",
+		"Without the drum kit, only the score moves with the metronome. When several players use this drum kit, the result is counted for the player of get_state: check who plays first, see edit_players.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"tempo", integer("Quarter notes per minute, the one of the exercise by default")},
@@ -3248,6 +3269,7 @@ void ApplicationTools::addPlayTools()
 			}
 			else
 			{
+				_pExercises->skipPlayerQuestion(); // The assistant knows who plays
 				if (bBars)
 				{
 					const Score& score = rPlayer.getScore();
@@ -3369,6 +3391,7 @@ void ApplicationTools::addPlayTools()
 		{
 			{"path", text("Complete path of the file .zip")},
 			{"preview", boolean("true: only tells what would be added")},
+			{"players", QJsonObject{{"type", "object"}, {"additionalProperties", QJsonObject{{"type", "string"}}}, {"description", "Only if the preview has players: who each player of the file is here. Their name in the file, then the name of a player of get_players, \"new\" for a new player, or \"nobody\": not added. The other ones are as proposed by the preview"}}},
 			{"reason", reason()}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply)
 		{
@@ -3380,9 +3403,58 @@ void ApplicationTools::addPlayTools()
 			}
 			HistoryImport::Result found;
 			const QString& error = _pWindow->importHistory(path, found, false);
+			// Who the players of the file are here
+			const Players& players = _pExercises->getPlayers();
+			Statistics::PlayerMap map;
+			QStringList who;
+			QJsonArray imported;
+			if (error.isEmpty() && ImportPlayersDlg::isNeeded(players, found.exercises))
+			{
+				map = players.propose(found.exercises.players);
+				QJsonObject choices = arguments["players"].toObject();
+				for (const Statistics::Player& row : found.exercises.players)
+				{
+					const QString name = Players::parse(row, int(imported.size())+1).name;
+					const QString choice = choices.take(name).toString();
+					if (choice=="new")
+					{
+						map[row.id] = players.createRow(row);
+					}
+					else if (choice=="nobody")
+					{
+						map.erase(row.id);
+					}
+					else if (!choice.isEmpty())
+					{
+						const Players::Player* pPlayer = players.find(choice);
+						if (!pPlayer)
+						{
+							reply(QJsonObject(), QString("The player \"%1\" does not exist, see get_players.").arg(choice));
+							return;
+						}
+						map[row.id] = Statistics::Player();
+						map[row.id].id = pPlayer->id;
+					}
+					const auto it = map.find(row.id);
+					const QString here = it==map.end() ? QString("nobody") : it->second.id>0 ? players.getName(it->second.id) : QString("new");
+					const auto itCount = found.exercises.counts.find(row.id);
+					imported.append(QJsonObject{{"name", name}, {"attempts", itCount==found.exercises.counts.end() ? 0 : itCount->second}, {"here", here}});
+					who << (it==map.end() ? tr("%1: not added").arg(name) : it->second.id>0 ? tr("%1 is %2").arg(name, here) : tr("%1 is a new player").arg(name)).toHtmlEscaped();
+				}
+				if (!choices.isEmpty() || map.empty())
+				{
+					reply(QJsonObject(), map.empty() ? QString("Nothing is added: all the players of the file are \"nobody\".") : QString("The player \"%1\" is not in the file, see preview.").arg(choices.keys().first()));
+					return;
+				}
+			}
 			if (!error.isEmpty() || found.isEmpty() || arguments["preview"].toBool())
 			{
-				reply(error.isEmpty() ? found.toJson() : QJsonObject(), error);
+				QJsonObject result = found.toJson();
+				if (!imported.isEmpty())
+				{
+					result["players"] = imported;
+				}
+				reply(error.isEmpty() ? result : QJsonObject(), error);
 				return;
 			}
 			if (ExportVisit::isActive())
@@ -3391,10 +3463,14 @@ void ApplicationTools::addPlayTools()
 				return;
 			}
 			const QString text = tr("Add to your history what was played on another computer, from <b>%1</b>:").arg(found.name.toHtmlEscaped());
-			reply(_pExercises->ask(tr("The assistant wants to add an export to your history"), getReason(arguments)+"<p>"+text+"</p>"+toRichText(found.getLines()), true, [this, path]()
+			reply(_pExercises->ask(tr("The assistant wants to add an export to your history"), getReason(arguments)+"<p>"+text+"</p>"+toRichText(found.getLines())+(who.isEmpty() ? QString() : toRichText(who)), true, [this, path, map, player=players.getCurrent()]()
 			{
+				if (map.empty() && _pExercises->getPlayers().getCurrent()!=player)
+				{
+					return tr("The players have changed meanwhile: add this export again."); // It would be added to this one
+				}
 				HistoryImport::Result done;
-				return _pWindow->importHistory(path, done, true);
+				return _pWindow->importHistory(path, done, true, map);
 			}), QString());
 		});
 
@@ -3658,7 +3734,12 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	{
 		const QString text = pNode->bFolder ? tr("Reset the results of the folder <b>%1</b>: its exercises are shown as not played").arg(pNode->name.toHtmlEscaped())
 				: tr("Reset the result of <b>%1</b>: it is shown as not played").arg(pNode->name.toHtmlEscaped());
-		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id]() {return _pExercises->resetResults({id});}), QString());
+		const qint64 player = _pExercises->getPlayers().getCurrent();
+		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id, player]()
+		{
+			const Players& players = _pExercises->getPlayers();
+			return players.getCurrent()==player ? _pExercises->resetResults({id}) : tr("This was proposed when another player was playing: the results of %1 are not changed.").arg(players.getCurrentName());
+		}), QString());
 		return;
 	}
 	else if (action=="undo")
@@ -3850,7 +3931,7 @@ void ApplicationTools::addViewTools()
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
+			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_players", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
 				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")},
 			{"exercises", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "yarg_exercise: ids of exercises or folders of list_exercises"}}}
@@ -4029,6 +4110,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"settings_graph", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_CURVE);}},
 		{"settings_slots", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_SLOTS);}},
 		{"settings_yarg", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_YARG);}},
+		{"settings_players", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_PLAYERS);}},
 		{"settings_assistant", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_ASSISTANT);}},
 		{"metronome_sounds", [pWindow]() {pWindow->_pMetronomeWidget->showSounds();}},
 		{"open_configuration", [pWindow]() {pWindow->on_actionOpen_triggered();}},

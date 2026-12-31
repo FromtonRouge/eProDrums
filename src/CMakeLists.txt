@@ -112,6 +112,13 @@ set(EPRODRUMS_HEADERS
     WeekWidget.h
     SlotParameter.h
     Statistics.h
+    Players.h
+    PlayerChoice.h
+    PictureDlg.h
+    PlayerDialogs.h
+    PlayersPage.h
+    Ranking.h
+    RankingWidget.h
     TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
@@ -313,6 +320,15 @@ set(EPRODRUMS_SOURCES
     WeekWidget.cpp
     SlotParameter.cpp
     Statistics.cpp
+    Players.cpp
+    PlayerChoice.cpp
+    PictureDlg.cpp
+    PlayerDialogs.cpp
+    PlayersPage.cpp
+    Ranking.cpp
+    RankingWidget.cpp
+    MainWindowPlayers.cpp
+    ApplicationPlayerTools.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp

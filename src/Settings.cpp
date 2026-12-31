@@ -30,7 +30,7 @@
 
 namespace fs = boost::filesystem;
 
-Settings::Settings()
+Settings::Settings():_hand(-1), _bHandChange(false)
 {
 	// Load the drum kit midi configuration
 	loadDrumKitMidiMap(getDrumKitConfigPath());
@@ -407,6 +407,33 @@ QString Settings::writeDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 	return QString();
 }
 
+void Settings::setDrumKitMidiMap(const DrumKitMidiMap& drumKitMidiMap)
+{
+	_drumKitMidiMap = drumKitMidiMap;
+	_hand = _hand<0 ? _hand : int(_drumKitMidiMap.getSelectedId());
+}
+
+void Settings::setHand(int hand)
+{
+	if (hand>=0 && hand<int(_drumKitMidiMap.getCount()))
+	{
+		_hand = hand;
+		_drumKitMidiMap.select(size_t(hand));
+	}
+}
+
+void Settings::changeHand(int hand)
+{
+	const size_t previous = _drumKitMidiMap.getSelectedId();
+	setHand(hand);
+	if (_drumKitMidiMap.getSelectedId()!=previous)
+	{
+		_bHandChange = true;
+		signalKitDefined(&_drumKitMidiMap, getDrumKitConfigPath());
+		_bHandChange = false;
+	}
+}
+
 void Settings::reloadDrumKitMidiMap()
 {
 	loadDrumKitMidiMap(getDrumKitConfigPath());
@@ -456,7 +483,12 @@ void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 			boost::archive::xml_iarchive ia(ifs);
 			try
 			{
+				const bool bSame = pathConfig==getDrumKitConfigPath();
 				ia >> BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
+				if (_hand>=0)
+				{
+					setHand(bSame ? _hand : int(_drumKitMidiMap.getSelectedId())); // Another drum kit: the hand of its file
+				}
 				setDrumKitConfigFile(pathConfig.generic_string());
 				onDrumKitLoaded(pathConfig);
 			}

@@ -9,6 +9,8 @@
     <file>doc/hardware-requirements.html</file>
     <file>doc/hi-hat.html</file>
     <file>doc/introduction.html</file>
+    <file>doc/players.html</file>
+    <file>doc/progress.html</file>
     <file>doc/quickstart.html</file>
     <file>doc/slots.html</file>
     <file>doc/software-installation.html</file>
@@ -183,5 +185,35 @@
     <file>lilypond/exercises/way-7-coda.ly</file>
     <file>lilypond/exercises/way-8-complete-song.ly</file>
     <file>lilypond/exercises/lists.json</file>
+    <file>players/alien.svg</file>
+    <file>players/amplifier.svg</file>
+    <file>players/astronaut.svg</file>
+    <file>players/cassette.svg</file>
+    <file>players/cat.svg</file>
+    <file>players/chick.svg</file>
+    <file>players/cymbal.svg</file>
+    <file>players/dinosaur.svg</file>
+    <file>players/drum.svg</file>
+    <file>players/fox.svg</file>
+    <file>players/frog.svg</file>
+    <file>players/ghost.svg</file>
+    <file>players/guitar.svg</file>
+    <file>players/headphones.svg</file>
+    <file>players/lion.svg</file>
+    <file>players/microphone.svg</file>
+    <file>players/monkey.svg</file>
+    <file>players/ninja.svg</file>
+    <file>players/notes.svg</file>
+    <file>players/octopus.svg</file>
+    <file>players/owl.svg</file>
+    <file>players/panda.svg</file>
+    <file>players/penguin.svg</file>
+    <file>players/piano.svg</file>
+    <file>players/rabbit.svg</file>
+    <file>players/robot.svg</file>
+    <file>players/shark.svg</file>
+    <file>players/skull.svg</file>
+    <file>players/unicorn.svg</file>
+    <file>players/vinyl.svg</file>
   </qresource>
 </RCC>

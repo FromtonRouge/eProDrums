@@ -74,6 +74,12 @@ public:
 		}
 	}
 
+	/// The last game was played with this profile. Only with the checksums, as in the last versions
+	void setProfile(const QString& id, const QString& name)
+	{
+		execute(QString("CREATE TABLE IF NOT EXISTS Players (Id varchar primary key, Name varchar); INSERT OR REPLACE INTO Players VALUES ('%1', '%2'); UPDATE PlayerScores SET PlayerId='%1' WHERE GameRecordId=%3").arg(id, name).arg(_count));
+	}
+
 	/// Beginning of a replay with two players, only the second one has the same score. @param optional Number of bytes which depend on the version of YARG
 	void addReplay(const QString& name, int score, int noteCount, int rightCount, int extraHits, int optional)
 	{

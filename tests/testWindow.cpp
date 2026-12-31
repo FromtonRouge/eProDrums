@@ -75,6 +75,12 @@
 #include "MidiDevicesWidget.h"
 #include "FakeHistory.h"
 #include "PatternsWidget.h"
+#include "PlayerChoice.h"
+#include "PictureDlg.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "PlayersPage.h"
+#include "RankingWidget.h"
 #include "Songs.h"
 #include "SongCards.h"
 #include "SongPreview.h"
@@ -171,6 +177,7 @@
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
+#include <QtWidgets/QTableWidget>
 
 #include <qwt_plot_marker.h>
 #include <qwt_scale_draw.h>
@@ -226,6 +233,10 @@ public:
 			QSettings().remove("ExerciseList/Modified");
 			QFile::remove(QSettings().value("StatisticsFile").toString());
 			QFile::remove(getScoresPath());
+			for (const char* szKey : {"Player", "PlayersAsk", "PlayersAskPause", "PlayersRanking", "PlayersQuestionAnswered", "PlayersGuest"})
+			{
+				QSettings().remove(szKey);
+			}
 		}
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -4783,7 +4794,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 63);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 66);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4796,7 +4807,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 
 		// Only what can lose something without an undo
 		const QString name = tool["name"].toString();
-		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), QStringList({"configuration", "change_kit", "edit_exercise_pack", "edit_setlist", "exercise_pack_file"}).contains(name));
+		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), QStringList({"configuration", "change_kit", "edit_exercise_pack", "edit_players", "edit_setlist", "exercise_pack_file"}).contains(name));
 		CHECK(!tool["annotations"]["destructiveHint"].toBool() || !tool["annotations"]["readOnlyHint"].toBool(true));
 	}
 
@@ -7874,7 +7885,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 63);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 66);
 	}
 }
 
@@ -8077,7 +8088,7 @@ TEST(mcpwindow, "the exercises, the windows, the images and the help")
 	CHECK(isScreenshotOf(bench.pWindow.get(), false));
 	bench.use("show_view", QJsonObject{{"center", "graph"}});
 
-	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 12);
+	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 14);
 	CHECK(bench.use("read_help", QJsonObject{{"page", "hi-hat"}})["text"].toString().size()>1000);
 	CHECK(bench.use("read_help", QJsonObject{{"search", "sound delay"}})["results"].toArray().size()>0);
 	bench.refuse("read_help", QJsonObject{{"page", "../../secret"}});
@@ -12659,7 +12670,8 @@ TEST(exercisestats, "the attempts of an export are added to the statistics, and 
 	actions.getBackups = [&bench]() {return bench.rExercises.getStatistics().getBackups();};
 	actions.backup = [&bench](QString* pPath) {return bench.rExercises.backupStatistics(pPath);};
 	actions.restore = [&bench](const QString& copy) {return bench.rExercises.restoreStatistics(copy);};
-	actions.import = [&bench](const QString& archive, HistoryImport::Result& rResult, bool bWrite) {return bench.pWindow->importHistory(archive, rResult, bWrite);};
+	actions.import = [&bench](const QString& archive, HistoryImport::Result& rResult, bool bWrite, const Statistics::PlayerMap& players) {return bench.pWindow->importHistory(archive, rResult, bWrite, players);};
+	actions.hasPlayers = [](const HistoryImport::Result&) {return false;};
 	actions.openFolder = []() {};
 	actions.chooseExport = [&chosen]() {return chosen;};
 	actions.confirm = [&](const QString&, const QString&, const QString&) {++questions; return bAnswer;};
@@ -13818,4 +13830,1441 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 	CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxMusic")->isChecked());
 	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->value(), 40);
 	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->value(), 55);
+}
+
+namespace
+{
+	/// The songs of two profiles of YARG
+	SongHistory::Data createFamilyHistory()
+	{
+		FakeHistory history;
+		history.today = QDate::currentDate();
+		history.addSong("A", "Rock", 3, 120);
+		history.addSong("B", "Rock", 3, 120);
+		const auto add = [&history](const char* szProfile, const char* szName, const QString& song, int daysAgo, double percent)
+		{
+			SongHistory::Play& rPlay = history.addPlay(song, daysAgo, percent);
+			rPlay.result.profile = szProfile;
+			rPlay.result.profileName = szName;
+		};
+		add("1", "Alex", "A", 3, 80);
+		add("1", "Alex", "B", 2, 70);
+		add("2", "Sam", "A", 1, 92);
+		add("1", "Alex", "A", 0, 88);
+		return history.data;
+	}
+
+	int getSongCount(Songs& rSongs) {return int(rSongs.getHistory().getData().plays.size());}
+
+	/// A song in the scores of YARG for each profile. @return Content of the file of the scores
+	/// @param name The same one for all the profiles. Empty: "Name " and the profile
+	QByteArray writeScores(const QString& directory, int day, const QStringList& profiles, const QString& name=QString())
+	{
+		{
+			Scores scores(directory, true);
+			for (const QString& profile : profiles)
+			{
+				scores.add(QDateTime(QDate(2026, 5, day), QTime(20, 0)), "Song "+profile, {"21, 4, 1000, 5, 90, 10, 0, 0, 0.9"});
+				scores.setProfile(profile, name.isEmpty() ? "Name "+profile : name);
+			}
+		}
+		QFile file(directory+"/scores/scores.db");
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	}
+
+	/// File of Export Everything of another computer. @param statistics Empty if no exercise was played there
+	QString writeExport(const QString& path, const QByteArray& scores, const QByteArray& statistics=QByteArray())
+	{
+		ZipWriter zip;
+		const QDateTime now = QDateTime::currentDateTime();
+		zip.add("Other.epd", "configuration", now);
+		zip.add("Yarg/release/scores/scores.db", scores, now);
+		if (!statistics.isEmpty())
+		{
+			zip.add("statistics.db", statistics, now);
+		}
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(zip.finish())>0);
+		return path;
+	}
+
+	/// Two players of another computer, each one with a profile
+	/// @param bSongs false: Tom has never played YARG
+	QByteArray createFamilyStatistics(const QTemporaryDir& dir, const QString& name, bool bSongs=true)
+	{
+		Statistics statistics;
+		CHECK_EQUAL(statistics.open(dir.filePath(name+"/statistics.db")).toStdString(), "");
+		QSettings settings(dir.filePath(name+".ini"), QSettings::IniFormat);
+		Players players(&settings, statistics);
+		qint64 tom = 0;
+		CHECK(players.rename(1, "Alex").isEmpty() && players.add("Tom", &tom).isEmpty());
+		CHECK(players.setAllProfiles({{1, {{"a", "Name a"}}}, {tom, bSongs ? std::vector<Players::Profile>{{"t", "Name t"}} : std::vector<Players::Profile>()}}).isEmpty());
+		return statistics.getContent(players.getExported({1, tom}));
+	}
+
+	void waitSongs(WindowBench& bench)
+	{
+		SongHistory& rHistory = bench.pWindow->findChild<Songs*>()->getHistory();
+		QElapsedTimer timer;
+		timer.start();
+		while (timer.elapsed()<5000 && (!rHistory.isRead() || rHistory.isReading())) {bench.wait(10);}
+	}
+}
+
+TEST(playerswindow, "several profiles of YARG: who are they? Then each one has their songs")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	QToolButton* pButton = bench.pWindow->findChild<QToolButton*>("buttonPlayer");
+	CHECK(pButton && !pButton->isVisible() && !bench.use("get_state").contains("player"));
+	bench.use("get_players"); // YARG is read: nothing
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	CHECK_EQUAL(getSongCount(rSongs), 4); // The only player has everything
+
+	// Later: asked again the next time only
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog && pDialog->isVisible() && !pDialog->isModal());
+	CHECK_EQUAL(pDialog->findChild<QComboBox*>("comboBoxProfile0")->currentText().toStdString(), "Alex"); // The one who has played the most
+	CHECK_EQUAL(pDialog->findChild<QComboBox*>("comboBoxProfile1")->currentText().toStdString(), "Sam");
+	pDialog->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(!bench.pWindow->findChild<ProfilesDlg*>() && rPlayers.isQuestionAnswered());
+	CHECK(rPlayers.isSeveral() && rPlayers.getCurrentName()=="Alex" && pButton->isVisible() && pButton->text()=="Alex");
+	CHECK_EQUAL(getSongCount(rSongs), 3);
+	CHECK_EQUAL(bench.use("get_state")["player"].toString().toStdString(), "Alex");
+
+	// The menu of the button
+	const qint64 sam = rPlayers.find("sam")->id;
+	QMenu* pMenu = pButton->menu();
+	emit pMenu->aboutToShow();
+	CHECK(pMenu->findChild<QAction*>("actionPlayer1")->isChecked() && pMenu->findChild<QAction*>("actionPlayers"));
+	pMenu->findChild<QAction*>(QString("actionPlayer%1").arg(sam))->trigger();
+	CHECK(rPlayers.getCurrent()==sam && getSongCount(rSongs)==1 && pButton->text()=="Sam");
+	emit pMenu->aboutToShow();
+	pMenu->findChild<QAction*>("actionPlayer0")->trigger();
+	CHECK(rPlayers.isGuest() && getSongCount(rSongs)==0 && pButton->text()=="Guest");
+
+	// Tools
+	QJsonObject players = bench.use("get_players");
+	CHECK(players["current"]=="guest" && players["players"].toArray().size()==2 && players["players"][0]["songs_played"]==3 && players["yarg_profiles"][1]["player"]=="Sam");
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "select"}, {"player", "Tom"}}).contains("get_players"));
+	bench.use("edit_players", QJsonObject{{"action", "select"}, {"player", "alex"}});
+	CHECK_EQUAL(rPlayers.getCurrentName().toStdString(), "Alex");
+	players = bench.use("edit_players", QJsonObject{{"action", "add"}, {"player", "Tom"}, {"picture", "robot"}});
+	CHECK(players["players"].toArray().size()==3 && players["players"][2]["picture"]=="robot");
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "add"}, {"player", "TOM"}}).contains("already"));
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"picture", "nothing"}}).contains("pictures"));
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"profiles", QJsonArray{"Nobody"}}}).contains("Nobody"));
+	players = bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"name", "Tim"}, {"profiles", QJsonArray{"Sam"}}});
+	CHECK(players["players"][2]["name"]=="Tim" && players["players"][2]["songs_played"]==1 && players["players"][1]["songs_played"]==0);
+	bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Sam"}, {"profiles", QJsonArray{"Sam"}}});
+
+	// The user must accept the removal
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "remove"}, {"player", "Tim"}}).contains("give_to"));
+	bench.use("edit_players", QJsonObject{{"action", "remove"}, {"player", "Tim"}, {"give_to", "Alex"}});
+	CHECK(rPlayers.find("Tim"));
+	bench.answer(true);
+	CHECK(!rPlayers.find("Tim") && rPlayers.getPlayers().size()==2 && getSongCount(rSongs)==3);
+
+	// The ranking
+	const QJsonObject ranking = bench.use("get_ranking");
+	CHECK(ranking["players"][0]["player"]=="Alex" && ranking["players"][0]["points"]==4 && ranking["players"][0]["records_beaten"]==1 && ranking["players"][1]["points"]==1);
+	CHECK(ranking["songs_of_several_players"][0]["best_results"][0]["player"]=="Sam" && ranking["songs_of_several_players"].toArray().size()==1);
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	CHECK_EQUAL(getSongCount(rSongs), 3);
+	WeekWidget* pWeek = bench.pWindow->findChild<WeekWidget*>();
+	QPushButton* pRanking = pWeek->findChild<QPushButton*>("buttonRanking");
+	CHECK(pRanking->isVisibleTo(pWeek) && pWeek->getRankingWidget()->isHidden());
+	pRanking->click();
+	bench.wait(50);
+	CHECK(pWeek->isRankingShown() && pWeek->getRankingWidget()->isVisible() && !pWeek->findChild<QLabel*>("labelWeekSongs")->isVisible());
+	CHECK(pWeek->getRankingWidget()->findChild<QWidget*>("viewPodium") && pWeek->findChild<QPushButton*>("buttonPeriodMonth")->isVisible());
+	bench.use("edit_players", QJsonObject{{"action", "options"}, {"ranking", false}});
+	bench.wait(50);
+	CHECK(!pWeek->isRankingShown() && !pRanking->isVisibleTo(pWeek) && pWeek->findChild<QLabel*>("labelWeekSongs")->isVisible());
+	CHECK(!bench.refuse("get_ranking").isEmpty());
+}
+
+TEST(playerswindow, "the exercises are counted for the player, and the slot and the hand of each one come back")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayers.select(sam).isEmpty()); // Not during an exercise
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).empty());
+
+	// Another slot, the left hand and an option of the exercises for Sam
+	bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(0, 0), QItemSelectionModel::ClearAndSelect);
+	const auto getState = [&bench](const char* szKey) {return bench.use("get_state")[szKey].toString();};
+	const auto getHand = [&bench]() {return bench.use("get_kit")["hand"].toString();};
+	const QString slot = getState("slot");
+	const QString hand = getHand();
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(bench.use("get_exercise_statistics")["attempts"].toInt()==0 && getState("slot")==slot && getHand()==hand); // The settings of the player before
+	bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(1, 0), QItemSelectionModel::ClearAndSelect);
+	CHECK(rPlayers.select(1).isEmpty());
+	CHECK(getState("slot")==slot && bench.use("get_exercise_statistics")["attempts"].toInt()==1);
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(getState("slot")!=slot);
+
+	// The guest: a report, but nothing is written
+	CHECK(rPlayers.select(Players::GUEST).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).empty() && bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED);
+
+	// It was Sam: the result is counted for them, and they are the player now
+	CHECK(bench.pWindow->findChild<QWidget*>("buttonReportPlayer") && !bench.pWindow->findChild<QWidget*>("buttonReportPlayer")->isHidden());
+	CHECK_EQUAL(bench.rExercises.setPlayedBy(sam).toStdString(), "");
+	CHECK(rPlayers.getCurrent()==sam && statistics.getAttempts(sam).size()==1);
+	bench.use("edit_players", QJsonObject{{"action", "played_by"}, {"player", "Alex"}});
+	CHECK(rPlayers.getCurrent()==1 && statistics.getAttempts(sam).empty() && statistics.getAttempts(1).size()==2);
+
+	// Sessions given to another player
+	const QJsonArray sessions = bench.use("get_players", QJsonObject{{"sessions_of", "Alex"}})["sessions"].toArray();
+	CHECK(sessions.size()==1 && sessions[0]["attempts"]==2);
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Alex"}, {"sessions", QJsonArray{sessions[0]["session"]}}}).contains("another"));
+	bench.use("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Sam"}, {"sessions", QJsonArray{sessions[0]["session"]}}});
+	bench.answer(true);
+	CHECK(statistics.getAttempts(1).empty() && statistics.getAttempts(sam).size()==2);
+	CHECK_EQUAL(bench.use("get_exercise_statistics")["attempts"].toInt(), 0);
+}
+
+TEST(playersresults, "a result stays the one of its player with the settings of another one")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	QWidget* pButton = bench.pWindow->findChild<QWidget*>("buttonReportPlayer");
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	ScoreMatcher::ForceCheck check = pWidget->getForceCheck();
+
+	// Sam: every note must be a ghost note or an accent, nothing is right. Then Alex, without this option
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK_EQUAL(int(statistics.getAttempts(sam).size()), 1);
+	Statistics::Attempt attempt = statistics.getAttempts(sam).front();
+	const int right = attempt.played.right;
+	CHECK(rPlayers.select(1).isEmpty());
+	attempt.played.right = 1; // As if the options of Sam were harder
+	CHECK(const_cast<Statistics&>(statistics).write(attempt, {}).isEmpty() && right>1);
+	const auto getRight = [&]()
+	{
+		const std::vector<Statistics::Attempt>& attempts = statistics.getAttempts(sam);
+		return attempts.size()==1 ? attempts.front().played.right : -1;
+	};
+	CHECK_EQUAL(getRight(), 1);
+	CHECK(rPlayers.select(sam).isEmpty() && bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED);
+	CHECK_EQUAL(getRight(), 1); // Nothing was played
+	CHECK(pWidget->getForceCheck()==check && !pButton->isHidden());
+
+	// The results of an export are the ones of its players
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	CHECK(countResults(sam)==1 && countResults(1)==0);
+	const QTemporaryDir dir;
+	const auto getResultCount = [&](const QString& player)
+	{
+		const QString path = dir.filePath(player+".zip");
+		int count = 0;
+		for (const QJsonValue& file : bench.use("export_everything", QJsonObject{{"path", path}, {"yarg_songs", false}, {"players", QJsonArray{player}}})["files"].toArray())
+		{
+			count += file["file"].toString().startsWith("Exercises/");
+		}
+		return count;
+	};
+	CHECK_EQUAL(getResultCount("Sam"), 1);
+	CHECK_EQUAL(getResultCount("Alex"), 0);
+
+	// A result whose attempt is not known anymore can't be given: it would be played twice
+	const QString copy = dir.filePath("copy.db");
+	CHECK_EQUAL(bench.rExercises.backupStatistics(nullptr).toStdString(), "");
+	const std::vector<Statistics::Backup> backups = statistics.getBackups();
+	CHECK(!backups.empty() && bench.rExercises.restoreStatistics(backups.front().path).isEmpty());
+	CHECK(pButton->isHidden() && !bench.rExercises.setPlayedBy(1).isEmpty());
+	CHECK(statistics.getAttempts(1).empty() && statistics.getAttempts(sam).size()==1);
+}
+
+TEST(playersresults, "the hand of a player is not the one of the file, and the guest leaves no settings")
+{
+	qint64 sam = 0;
+	QString slot, rightHand;
+	{
+		ToolBench bench;
+		Players& rPlayers = bench.rExercises.getPlayers();
+		const auto getHand = [&bench]() {return bench.use("get_kit")["hand"].toString();};
+		const auto closeSettings = [&bench](bool bAccepted, const std::function<void()>& function=std::function<void()>())
+		{
+			bool bOpened = false;
+			QTimer timer; // Several times: the window can take some time to open
+			QObject::connect(&timer, &QTimer::timeout, [&]()
+			{
+				if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+				{
+					timer.stop();
+					bOpened = true;
+					if (function) {function();}
+					bAccepted ? pDialog->accept() : pDialog->reject();
+				}
+			});
+			timer.start(20);
+			bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+			CHECK(bOpened);
+		};
+		CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+		rPlayers.setAsk(false);
+		rightHand = getHand();
+		slot = bench.use("get_state")["slot"].toString();
+
+		// Sam is left-handed, but the file of the drum kit is written by Alex
+		CHECK(rPlayers.select(sam).isEmpty());
+		const QString leftHand = rightHand=="Left Handed" ? "Right Handed" : "Left Handed";
+		bench.use("change_kit", QJsonObject{{"hand", leftHand}, {"reason", "Sam is left-handed"}});
+		bench.answer(true);
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		CHECK(rPlayers.select(1).isEmpty() && getHand()==rightHand);
+		closeSettings(true); // The file has the hand of Alex
+		CHECK(rPlayers.select(sam).isEmpty() && getHand()==leftHand);
+		closeSettings(true);
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		CHECK(rPlayers.select(1).isEmpty() && getHand()==rightHand);
+		closeSettings(false);
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// Another player while the settings are open, then Cancel
+		closeSettings(false, [&]() {CHECK(rPlayers.select(sam).isEmpty());});
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		closeSettings(false, [&]() {CHECK(rPlayers.select(1).isEmpty());});
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// What is changed in this window stays
+		closeSettings(false, [&]()
+		{
+			SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+			QAbstractItemModel* pTriggers = pDialog->findChild<QTableView*>("tableViewTriggers")->model();
+			QSpinBox* pControl = pDialog->findChild<QSpinBox*>("spinBoxCC");
+			pDialog->findChild<QCheckBox*>("checkBoxCC")->setChecked(true);
+			pControl->setValue(77);
+			CHECK(pTriggers->setData(pTriggers->index(0, 0), "Changed"));
+			const bool bRight = pDialog->findChild<QRadioButton*>("radioButtonRightHanded")->isChecked();
+			CHECK(rPlayers.select(sam).isEmpty());
+			CHECK(pDialog->findChild<QRadioButton*>("radioButtonRightHanded")->isChecked()!=bRight);
+			CHECK_EQUAL(pControl->value(), 77);
+			CHECK_EQUAL(pTriggers->index(0, 0).data().toString().toStdString(), "Changed");
+			CHECK(rPlayers.select(1).isEmpty());
+		});
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// The guest has another slot when eProDrums is closed
+		CHECK_EQUAL(bench.use("get_state")["slot"].toString().toStdString(), slot.toStdString());
+		CHECK(rPlayers.select(Players::GUEST).isEmpty());
+		bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(1, 0), QItemSelectionModel::ClearAndSelect);
+		CHECK(bench.use("get_state")["slot"].toString()!=slot);
+
+		// The next window reads the same files
+		rPlayers.saveSettings();
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		CHECK_EQUAL(rExercises.getPlayers().getCurrentName().toStdString(), "Alex");
+		QListView* pSlots = bench.pWindow->findChild<QListView*>("listViewSlots");
+		CHECK_EQUAL(pSlots->selectionModel()->selectedIndexes().front().data().toString().toStdString(), slot.toStdString());
+	}
+}
+
+TEST(playersimport, "the export of another computer: my songs stay mine")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString songs = writeExport(dir.filePath("songs.zip"), writeScores(dir.filePath("third"), 4, {"x", "y"}));
+	QString imported;
+	for (const bool bNew : {true, false})
+	{
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 1);
+
+		// Alex is me. Tom is a new player, or nobody
+		HistoryImport::Result result;
+		CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+		CHECK(result.exercises.players.size()==2 && result.localProfiles.size()==1);
+		Statistics::PlayerMap map;
+		map[1].id = 1;
+		if (bNew)
+		{
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+		}
+		CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+		waitSongs(bench);
+		CHECK_EQUAL(rPlayers.isSeveral(), bNew);
+		CHECK_EQUAL(getSongCount(rSongs), 2); // The one of this computer and the one of Alex
+		CHECK(rPlayers.find(1)->hasProfile("me") && rPlayers.find(1)->hasProfile("a") && !rPlayers.find(1)->hasProfile("t"));
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>()); // The user has just answered
+
+		// Only songs: the user says who has played each profile
+		CHECK(bench.pWindow->importHistory(songs, result, false).isEmpty());
+		CHECK(result.exercises.players.size()==2 && ImportPlayersDlg::isNeeded(rPlayers, result.exercises));
+		const QJsonObject found = bench.use("import_history", QJsonObject{{"path", songs}, {"preview", true}});
+		CHECK_EQUAL(found["players"].toArray().size(), 2);
+		for (const QJsonValue& player : found["players"].toArray()) {CHECK(player["name"].toString().startsWith("Name ") && player["here"]=="new");}
+		bench.use("import_history", QJsonObject{{"path", songs}, {"players", QJsonObject{{"Name x", rPlayers.getName(1)}, {"Name y", "new"}}}});
+		bench.answer(true);
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 3);
+		CHECK(rPlayers.find(1)->hasProfile("x") && rPlayers.find("Name y") && rPlayers.find("Name y")->hasProfile("y"));
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "somebody who is nobody in an import never changes whose songs are counted")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	const QString songs = writeExport(dir.filePath("songs.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString noSong = writeExport(dir.filePath("none.zip"), writeScores(dir.filePath("third"), 4, {"a"}), createFamilyStatistics(dir, "exercises", false));
+	QString imported;
+	for (const bool bSeveral : {true, false})
+	{
+		CHECK(QDir().mkpath(yarg));
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		qint64 tom = 0;
+		if (bSeveral)
+		{
+			CHECK(rPlayers.rename(1, "Me").isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+		}
+		bench.use("get_players");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 0);
+
+		// The first player here is nobody there: with several ones, Tom has their song and Alex is ignored. Alone, Tom is ignored but has no song
+		HistoryImport::Result result;
+		const QString path = bSeveral ? songs : noSong;
+		CHECK_EQUAL(bench.pWindow->importHistory(path, result, false).toStdString(), "");
+		CHECK_EQUAL(int(result.exercises.players.size()), 2);
+		Statistics::PlayerMap map;
+		map[result.exercises.players[bSeveral ? 1 : 0].id].id = bSeveral ? tom : qint64(1);
+		CHECK_EQUAL(bench.pWindow->importHistory(path, result, true, map).toStdString(), "");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), bSeveral ? 0 : 1);
+		SongResult next;
+		next.profile = "a";
+		CHECK_EQUAL(rPlayers.getOwner(next), bSeveral ? qint64(Players::GUEST) : qint64(1));
+		next.profile = "new"; // My first song, or another profile of the only player
+		CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+		if (bSeveral)
+		{
+			CHECK(rPlayers.find(tom)->hasProfile("t") && rSongs.getHistory().getPlays(tom).size()==1);
+		}
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "an export which is added again, or which can't be copied: each one has their songs")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString drums = writeExport(dir.filePath("drums.zip"), writeScores(dir.filePath("third"), 4, {"x", "y"}, "Drums"));
+	enum {NEW, NOBODY, FAILURE};
+	QString imported;
+	for (const int mode : {NEW, NOBODY, FAILURE})
+	{
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		HistoryImport::Result result;
+		if (mode!=FAILURE)
+		{
+			CHECK(bench.pWindow->importHistory(both, result, true).isEmpty()); // Everything is mine
+			waitSongs(bench);
+			CHECK_EQUAL(getSongCount(rSongs), 3);
+		}
+		CHECK(bench.pWindow->importHistory(both, result, false).isEmpty());
+		Statistics::PlayerMap map;
+		map[1].id = 1;
+		if (mode!=NOBODY)
+		{
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+		}
+		if (mode==FAILURE)
+		{
+			QFile file(imported); // A file in place of the folder
+			CHECK(file.open(QIODevice::WriteOnly));
+			file.close();
+			CHECK(!bench.pWindow->importHistory(both, result, true, map).isEmpty());
+			CHECK(QFile::remove(imported));
+		}
+		else
+		{
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+		}
+		waitSongs(bench);
+		CHECK_EQUAL(rPlayers.isSeveral(), mode!=NOBODY);
+		CHECK_EQUAL(getSongCount(rSongs), mode==FAILURE ? 1 : 2);
+		CHECK(rPlayers.find(1)->hasProfile("me") && !rPlayers.find(1)->hasProfile("t"));
+		if (mode!=NOBODY)
+		{
+			CHECK(rPlayers.find("Tom") && rPlayers.find("Tom")->hasProfile("t"));
+		}
+
+		// Two profiles with the same name are two players
+		const QJsonArray found = bench.use("import_history", QJsonObject{{"path", drums}, {"preview", true}})["players"].toArray();
+		CHECK_EQUAL(found.size(), 2);
+		CHECK(found[0]["name"]=="Drums" && found[1]["name"]=="Drums 2");
+		bench.use("import_history", QJsonObject{{"path", drums}, {"players", QJsonObject{{"Drums", "new"}, {"Drums 2", "new"}}}});
+		bench.answer(true);
+		waitSongs(bench);
+		for (const char* szName : {"Drums", "Drums 2"})
+		{
+			CHECK(rPlayers.find(szName) && rSongs.getHistory().getPlays(rPlayers.find(szName)->id).size()==1);
+		}
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersresults, "an assistant does not lose a profile with the same name as another one")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	data.plays[1].result.profile = "3"; // Alex, in another edition of YARG
+	rSongs.getHistory().setData(data);
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	const auto setProfiles = [&bench](const char* szPlayer, const QJsonArray& profiles) {return bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", szPlayer}, {"profiles", profiles}});};
+	setProfiles("Alex", {"Alex", "Alex", "Sam"});
+	CHECK(rPlayers.find(1)->profiles.size()==3 && getSongCount(rSongs)==4);
+	const QJsonObject players = setProfiles("Sam", {"3"});
+	CHECK(rPlayers.find(sam)->profiles.size()==1 && rPlayers.find(sam)->hasProfile("3") && getSongCount(rSongs)==3);
+	const QJsonArray known = players["yarg_profiles"].toArray();
+	CHECK(std::any_of(known.begin(), known.end(), [](const QJsonValue& profile) {return profile["id"]=="3" && profile["player"]=="Sam";}));
+	setProfiles("Alex", {"Alex"}); // The other one is of Sam
+	CHECK(rPlayers.find(1)->profiles.size()==1 && rPlayers.find(1)->hasProfile("1") && rPlayers.find(sam)->hasProfile("3"));
+}
+
+TEST(playersresults, "a removed player: their songs are not mine, their last results are exported with the one who receives them")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	YargListener::defaultDirectory = yarg;
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(1)==1 && countResults(sam)==0);
+
+	// The songs of YARG are not read: whose ones are deleted?
+	CHECK(!rSongs.getHistory().isRead());
+	CHECK(rSongs.removePlayer(1, Players::GUEST).contains("still being read") && rPlayers.isSeveral());
+	waitSongs(bench);
+	CHECK_EQUAL(getSongCount(rSongs), 1);
+
+	// The current player, then another one
+	qint64 tom = 0;
+	CHECK(rPlayers.add("Tom", &tom).isEmpty() && rPlayers.select(tom).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(1)==1 && countResults(tom)==1);
+	CHECK(rSongs.removePlayer(tom, sam).isEmpty() && rPlayers.getCurrent()==sam);
+	CHECK(countResults(tom)==0 && countResults(sam)==1);
+	CHECK(rSongs.removePlayer(1, Players::GUEST).isEmpty());
+	CHECK(!rPlayers.isSeveral() && getSongCount(rSongs)==0 && countResults(1)==0 && countResults(sam)==1);
+}
+
+TEST(playersresults, "the last results of the exercises follow the attempts which are given")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	qint64 sam = 0;
+	qint64 tom = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+	rPlayers.setAsk(false);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	const auto play = [&]()
+	{
+		bench.rExercises.play(300, 1);
+		playExercise(bench);
+	};
+	const auto give = [&](qint64 from, qint64 to) {return rPlayers.giveAttempts({statistics.getAttempts(from).back().id}, to);};
+	selectExercise(bench, 4);
+
+	// Of the current player, then of another one
+	play();
+	CHECK(countResults(1)==1 && give(1, sam).isEmpty());
+	CHECK(countResults(1)==0 && countResults(sam)==1);
+	play();
+	CHECK(rPlayers.select(tom).isEmpty() && countResults(1)==1);
+	CHECK(give(1, sam).isEmpty() && countResults(1)==0 && countResults(sam)==2 && countResults(tom)==0);
+	CHECK(give(sam, 1).isEmpty() && countResults(1)==1 && countResults(sam)==1);
+
+	// "Played by": the last one of the receiver stays too
+	play();
+	CHECK(rPlayers.select(1).isEmpty() && countResults(tom)==1);
+	play();
+	CHECK(countResults(1)==2 && bench.rExercises.setPlayedBy(tom).isEmpty());
+	CHECK(countResults(tom)==2 && countResults(1)==1 && countResults(sam)==1);
+	CHECK(statistics.getAttempts(tom).size()==2 && statistics.getAttempts(1).size()==1);
+
+	// Not counted anymore
+	CHECK(give(tom, Players::GUEST).isEmpty() && countResults(tom)==1 && countResults(Players::GUEST)==0);
+}
+
+TEST(playersresults, "a proposal of an assistant which is accepted later never changes another player")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.filePath("yarg"); // Without the scores of the other computer
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	qint64 sam = 0;
+	qint64 tom = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int exercise = bench.rExercises.getCurrent();
+	const auto play = [&]()
+	{
+		bench.rExercises.play(300, 1);
+		playExercise(bench);
+	};
+	play();
+	CHECK(rPlayers.select(sam).isEmpty());
+	play();
+	const auto isPlayed = [&]() {return bench.rExercises.getProgress(*bench.rExercises.getList().find(exercise)).pBest!=nullptr;};
+
+	// The result of Sam, but Alex plays when the user accepts
+	const auto acceptTooLate = [&bench](const QString& text)
+	{
+		Test::isDialogExpected() = true;
+		onNextWindow([text](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog) && qobject_cast<QMessageBox*>(pDialog)->text().contains(text));});
+		bench.answer(true);
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(bench.getLastChange().left(22).toStdString(), "accepted, but not done");
+	};
+	const QJsonObject reset{{"action", "reset_result"}, {"id", exercise}};
+	bench.use("edit_exercise_pack", reset);
+	CHECK(rPlayers.select(1).isEmpty());
+	acceptTooLate("another player");
+	CHECK(isPlayed());
+	CHECK(rPlayers.select(sam).isEmpty() && isPlayed());
+	bench.use("edit_exercise_pack", reset);
+	bench.answer(true);
+	CHECK(!isPlayed());
+
+	// The attempts of Alex, given to Tom meanwhile
+	const QJsonArray sessions = bench.use("get_players", QJsonObject{{"sessions_of", "Alex"}})["sessions"].toArray();
+	bench.use("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Sam"}, {"sessions", QJsonArray{sessions[0]["session"]}}});
+	CHECK(rPlayers.giveAttempts({statistics.getAttempts(1).front().id}, tom).isEmpty());
+	acceptTooLate("do not belong");
+	CHECK(statistics.getAttempts(tom).size()==1 && statistics.getAttempts(sam).size()==1);
+
+	// The displayed result was the one of the guest, but it is given to Tom meanwhile
+	play();
+	bench.use("edit_players", QJsonObject{{"action", "played_by"}, {"player", "guest"}});
+	CHECK(bench.rExercises.setPlayedBy(tom).isEmpty() && statistics.getAttempts(tom).size()==2);
+	acceptTooLate("not displayed anymore");
+	CHECK(statistics.getAttempts(tom).size()==2 && rPlayers.getCurrent()==tom);
+	CHECK(rPlayers.giveAttempts({statistics.getAttempts(tom).back().id}, Players::GUEST).isEmpty() && rPlayers.select(sam).isEmpty());
+
+	// An export for a player who is removed meanwhile
+	QDir(bench.pWindow->findChild<Songs*>()->getHistory().getImportDirectory()).removeRecursively(); // Of the other tests
+	const QJsonObject proposal = bench.use("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Alex", "Alex"}, {"Tom", "Tom"}}}});
+	CHECK_EQUAL(proposal["state"].toString().toStdString(), "waiting for the user");
+	CHECK_EQUAL(rPlayers.remove(tom, sam).toStdString(), "");
+	acceptTooLate("The players have changed");
+	CHECK_EQUAL(int(rPlayers.getPlayers().size()), 2);
+}
+
+TEST(playerschange, "the changes of the list are undone after a change of player, with the results of each one")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	const ExerciseList& list = bench.rExercises.getList();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int id = bench.rExercises.getCurrent();
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	const size_t count = list.getExercises().size();
+	bench.use("edit_exercise_pack", QJsonObject{{"action", "reset_result"}, {"id", id}});
+	bench.answer(true);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(bench.rExercises.rename(id, "Other name").isEmpty() && bench.rExercises.remove({id}).isEmpty() && list.getExercises().size()==count-1);
+
+	// Sam plays, and the removed exercise comes back without the result of Alex
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK_EQUAL(bench.rExercises.undo().toStdString(), "");
+	CHECK(list.getExercises().size()==count && list.find(id) && list.find(id)->name=="Other name" && list.find(id)->take.isEmpty());
+	CHECK(bench.rExercises.undo().isEmpty() && list.find(id)->name!="Other name");
+	CHECK(!bench.rExercises.undo().isEmpty()); // The reset of the other player is forgotten
+	CHECK(rPlayers.select(1).isEmpty() && !list.find(id)->take.isEmpty());
+	CHECK(bench.rExercises.redo().isEmpty() && list.find(id)->name=="Other name" && bench.rExercises.redo().isEmpty() && !list.find(id));
+	CHECK(rPlayers.select(sam).isEmpty() && rPlayers.select(1).isEmpty() && bench.rExercises.undo().isEmpty() && !list.find(id)->take.isEmpty());
+	CHECK(statistics.getAttempts(1).size()==2 && statistics.getAttempts(sam).empty());
+}
+
+TEST(playerschange, "a player who comes back with another slot: their result does not change")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	Statistics& rStatistics = const_cast<Statistics&>(bench.rExercises.getStatistics());
+	const auto setSlot = [&bench](int row) {bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);};
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	setSlot(1);
+	CHECK(rPlayers.select(sam).isEmpty());
+	setSlot(0);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	bench.wait(200);
+	Statistics::Attempt attempt = rStatistics.getAttempts(sam).front();
+	CHECK(attempt.played.right>1);
+	attempt.played.right = 1; // As if the options of Sam were harder
+	CHECK(rStatistics.write(attempt, {}).isEmpty() && rPlayers.select(1).isEmpty());
+	bench.wait(200);
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.wait(300); // The replay after a change of slot is done later
+	CHECK(rStatistics.getAttempts(sam).size()==1 && rStatistics.getAttempts(sam).front().played.right==1);
+
+	// The slots which are changed by the user still improve it
+	setSlot(1);
+	setSlot(0);
+	bench.wait(300);
+	CHECK(rStatistics.getAttempts(sam).front().played.right>1 && rStatistics.getAttempts(1).empty());
+}
+
+TEST(playerschange, "a copy of the statistics without the current player")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	const auto setSlot = [&bench](int row) {bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);};
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	selectExercise(bench, 5);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	QString copy;
+	CHECK_EQUAL(bench.rExercises.backupStatistics(&copy).toStdString(), "");
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int id = bench.rExercises.getCurrent();
+	setSlot(1);
+	const QString slot = bench.use("get_state")["slot"].toString();
+	CHECK(rPlayers.select(sam).isEmpty());
+	setSlot(0);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(sam).size()==1 && bench.use("get_state")["slot"].toString()!=slot);
+
+	CHECK_EQUAL(bench.rExercises.restoreStatistics(copy).toStdString(), "");
+	CHECK(rPlayers.getCurrent()==1 && !rPlayers.isSeveral());
+	CHECK_EQUAL(bench.use("get_state")["slot"].toString().toStdString(), slot.toStdString());
+	CHECK(bench.rExercises.getPlayer().getState()!=ExercisePlayer::FINISHED);
+	setSlot(0);
+	bench.wait(200);
+	CHECK(statistics.getAttempts(1).size()==1 && bench.rExercises.getList().find(id)->take.isEmpty());
+}
+
+TEST(playerschange, "a result which is given with Played by: the previous one of the receiver stays, and the user decides for the guest")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	ScoreMatcher::ForceCheck check = pWidget->getForceCheck();
+	check.bChecked = !check.bChecked;
+	pWidget->setForceCheck(check);
+	emit pWidget->signalForceCheck();
+	CHECK(rPlayers.select(1).isEmpty());
+	check.bChecked = !check.bChecked; // Another choice than Sam
+	pWidget->setForceCheck(check);
+	emit pWidget->signalForceCheck();
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(sam)==1 && countResults(1)==1);
+	CHECK_EQUAL(bench.rExercises.setPlayedBy(sam).toStdString(), "");
+	CHECK(countResults(sam)==2 && countResults(1)==0 && statistics.getAttempts(sam).size()==2);
+
+	// The guest: the attempt is deleted, only if the user accepts
+	const QJsonObject guest{{"action", "played_by"}, {"player", "guest"}};
+	bench.use("edit_players", guest);
+	CHECK(statistics.getAttempts(sam).size()==2 && !rPlayers.isGuest());
+	bench.answer(false);
+	CHECK(statistics.getAttempts(sam).size()==2 && !rPlayers.isGuest());
+	bench.use("edit_players", guest);
+	bench.answer(true);
+	CHECK(statistics.getAttempts(sam).size()==1 && rPlayers.isGuest());
+}
+
+TEST(playersimport, "an export which is accepted after a change of player is refused")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	const QString path = dir.filePath("mine.zip");
+	{
+		Statistics statistics;
+		CHECK_EQUAL(statistics.open(dir.filePath("mine/statistics.db")).toStdString(), "");
+		Statistics::Attempt attempt;
+		attempt.exercise = attempt.name = "a";
+		attempt.date = QDateTime::currentDateTime().addDays(-1);
+		attempt.duration = 60;
+		attempt.played.count = attempt.played.right = 10;
+		attempt.played.tempo = 100;
+		attempt.played.passCount = 1;
+		CHECK(statistics.write(attempt, {}).isEmpty());
+		ZipWriter zip;
+		zip.add("Other.epd", "configuration", attempt.date);
+		zip.add("statistics.db", statistics.getContent(statistics.getPlayers()), attempt.date);
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(zip.finish())>0);
+	}
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	CHECK_EQUAL(bench.use("import_history", QJsonObject{{"path", path}})["state"].toString().toStdString(), "waiting for the user");
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty() && rPlayers.select(sam).isEmpty());
+	Test::isDialogExpected() = true;
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog) && qobject_cast<QMessageBox*>(pDialog)->text().contains("players have changed"));});
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(statistics.getAttempts(sam).empty() && statistics.getAttempts(1).empty());
+
+	// Alone, it is accepted
+	CHECK(bench.pWindow->findChild<Songs*>()->removePlayer(sam, 1).isEmpty());
+	bench.use("import_history", QJsonObject{{"path", path}});
+	bench.answer(true);
+	CHECK_EQUAL(int(statistics.getAttempts(1).size()), 1);
+}
+
+TEST(playersimport, "a new computer: my first song is mine after the import of the family")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	CHECK(QDir().mkpath(yarg));
+	YargListener::defaultDirectory = yarg;
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const QString imported = rSongs.getHistory().getImportDirectory();
+	QDir(imported).removeRecursively();
+	bench.use("get_players");
+	waitSongs(bench);
+	HistoryImport::Result result;
+	CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+	Statistics::PlayerMap map;
+	map[1].id = 1;
+	map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+	CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+	waitSongs(bench);
+	bench.wait(50);
+	CHECK(rPlayers.isSeveral() && getSongCount(rSongs)==1 && rPlayers.find(1)->hasProfile("a"));
+	SongResult next;
+	next.profile = "new";
+	CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+	next.profile = "t";
+	CHECK(rPlayers.getOwner(next)!=1);
+
+	// The song is played: its profile is known, and the ones after it are not
+	std::vector<Players::Profile> known = Songs::toProfiles(rSongs.getHistory().getProfiles());
+	known.push_back({"new", "Alex here"});
+	rPlayers.resolveProfiles(known, {{"new", "Alex here"}});
+	CHECK(rPlayers.find(1)->hasProfile("new") && !rPlayers.find(1)->bOthers);
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "a new computer: my own history first, then somebody else, then my first song")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	CHECK(QDir().mkpath(yarg));
+	YargListener::defaultDirectory = yarg;
+	const QString own = writeExport(dir.filePath("own.zip"), writeScores(dir.filePath("other"), 3, {"old"}));
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("family"), 4, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	for (const bool bImport : {false, true}) // The other player is added in the settings, or by a second import
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		const QString imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		HistoryImport::Result result;
+		CHECK_EQUAL(bench.pWindow->importHistory(own, result, true).toStdString(), "");
+		waitSongs(bench);
+		CHECK(rPlayers.hasAllProfiles() && getSongCount(rSongs)==1);
+		if (bImport)
+		{
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+			CHECK(result.localProfiles.size()==1 && result.playedProfiles.empty());
+			Statistics::PlayerMap map;
+			map[1].id = 1;
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+			waitSongs(bench);
+		}
+		else
+		{
+			CHECK(rPlayers.add("Sam").isEmpty());
+		}
+		bench.wait(50);
+		CHECK(rPlayers.isSeveral() && rPlayers.find(1)->hasProfile("old"));
+
+		// Played here
+		writeScores(yarg+(bImport ? "/second" : "/first"), 5, {"new"});
+		rSongs.onDirectoryChanged();
+		waitSongs(bench);
+		bench.wait(50);
+		SongResult next;
+		next.profile = "new";
+		CHECK(rPlayers.getOwner(next)==1 && rPlayers.find(1)->hasProfile("new"));
+		next.profile = "somebody";
+		CHECK_EQUAL(rPlayers.getOwner(next), qint64(Players::GUEST));
+		QDir(imported).removeRecursively();
+		QDir(yarg+"/first").removeRecursively();
+	}
+}
+
+TEST(playerschange, "the same score twice: the result comes back to the exercise which was played")
+{
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("Twice.exercise");
+	QFile file(path);
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write(createResult(0));
+	file.close();
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const ExerciseList& list = bench.rExercises.getList();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	bench.rExercises.open({path, path});
+	const int second = bench.rExercises.getCurrent();
+	std::vector<int> ids;
+	for (const ExerciseList::Node* pNode : list.getExercises())
+	{
+		if (pNode->getKey()==list.find(second)->getKey()) {ids.push_back(pNode->id);}
+	}
+	CHECK(ids.size()==2 && ids[1]==second);
+	bench.use("edit_exercise_pack", QJsonObject{{"action", "reset_result"}, {"id", second}});
+	bench.answer(true);
+	CHECK(list.find(ids[0])->take.isEmpty() && list.find(second)->take.isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	const qint64 attempt = list.find(second)->attemptId;
+	const size_t count = bench.rExercises.getResults().size();
+	CHECK(attempt>0 && bench.rExercises.getRecordedId()==attempt && list.find(ids[0])->take.isEmpty());
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(list.find(ids[0])->take.isEmpty() && list.find(second)->take.isEmpty() && bench.rExercises.getResults().size()==count);
+	CHECK(rPlayers.select(1).isEmpty());
+	CHECK(list.find(ids[0])->take.isEmpty() && !list.find(second)->take.isEmpty() && list.find(second)->attemptId==attempt);
+	CHECK(bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED && bench.rExercises.getRecordedId()==attempt && bench.rExercises.getResults().size()==count);
+}
+
+TEST(playerschange, "a profile which is nobody in the first question, although one person is left")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	QComboBox* pFriend = pDialog->findChild<QComboBox*>("comboBoxProfile1");
+	pFriend->setCurrentIndex(pFriend->count()-1);
+	pDialog->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(rPlayers.isQuestionAnswered() && !rPlayers.isSeveral() && getSongCount(rSongs)==3);
+	SongResult next;
+	next.profile = "next";
+	CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+}
+
+TEST(playerschange, "Esc answers the question of the player, not the shortcut of the full screen")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	CHECK(rPlayers.add("Sam").isEmpty());
+	QWidget window;
+	window.resize(800, 600);
+	bool bLeft = false;
+	QObject::connect(new QShortcut(QKeySequence(Qt::Key_Escape), &window), &QShortcut::activated, [&bLeft]() {bLeft = true;});
+	PlayerChoice* pChoice = new PlayerChoice(rPlayers, {}, &window);
+	qint64 chosen = -1;
+	QObject::connect(pChoice, &PlayerChoice::signalChosen, [&chosen](qint64 player) {chosen = player;});
+	QKeyEvent override(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+	override.ignore();
+	QApplication::sendEvent(pChoice, &override);
+	CHECK(override.isAccepted()); // Then Qt sends it as a key
+	QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &press);
+	CHECK(chosen==rPlayers.getCurrent() && !bLeft);
+	QKeyEvent other(QEvent::ShortcutOverride, Qt::Key_F11, Qt::NoModifier);
+	other.ignore();
+	QApplication::sendEvent(pChoice, &other);
+	CHECK(!other.isAccepted());
+}
+
+TEST(playersresults, "several profiles are checked in the menu, and the first question closes")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	QPointer<ProfilesDlg> pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	PlayersPage page(rSongs);
+	page.show();
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty()); // In the settings: the question is behind
+	bench.wait(50);
+	CHECK(!pDialog);
+
+	QPointer<QPushButton> pProfiles = page.findChild<QPushButton*>("buttonProfiles1");
+	QPointer<QMenu> pMenu = pProfiles->menu();
+	pMenu->popup(QPoint(10, 10));
+	CHECK(pMenu->isVisible() && pMenu->actions().size()==2);
+	pMenu->actions()[0]->trigger();
+	bench.wait(50);
+	CHECK(pMenu && pMenu->isVisible());
+	pMenu->actions()[1]->trigger();
+	bench.wait(50);
+	CHECK(pMenu && pMenu->isVisible() && rPlayers.find(sam)->profiles.size()==2);
+	pMenu->hide();
+	bench.wait(50);
+	CHECK(!pMenu && page.findChild<QPushButton*>("buttonProfiles1")->text().contains("Alex") && page.findChild<QPushButton*>("buttonProfiles0")->text()=="None");
+}
+
+TEST(playersresults, "the setlist of the one who has played, and the objectives of each player")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	SongHistory& rHistory = rSongs.getHistory();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	for (SongHistory::Play& rPlay : data.plays)
+	{
+		rPlay.songId = SongHistory::getSongId(rPlay.result);
+		rPlay.result.editionDirectory = "D:/YARG/release";
+	}
+	rHistory.setData(data);
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	CHECK(rPlayers.setAllProfiles({{1, {{"1", "Alex"}}}, {sam, {{"2", "Sam"}}}}).isEmpty());
+	CHECK(rSongs.getEdition()=="D:/YARG/release" && rPlayers.select(Players::GUEST).isEmpty() && rSongs.getEdition()=="D:/YARG/release"); // Also for somebody without any song
+
+	// Sam has started the setlist, Alex is in the button
+	const SongResult& played = data.plays[2].result;
+	SongHistory::Setlist setlist;
+	setlist.id = "s";
+	setlist.name = "Evening";
+	for (const auto& song : {std::make_pair(QString("first"), QString("First")), std::make_pair(data.plays[2].songId, QString("Played")), std::make_pair(QString("third"), QString("Third"))})
+	{
+		SongHistory::Setlist::Item item;
+		item.songId = song.first;
+		item.title = song.second;
+		setlist.items.push_back(item);
+	}
+	CHECK(rPlayers.select(sam).isEmpty());
+	setlist.bStarted = true;
+	setlist.items[0].percent = 90;
+	rHistory.setSetlist(setlist);
+	CHECK(rPlayers.select(1).isEmpty());
+	QString text;
+	QObject::connect(&rSongs, &Songs::signalSetlist, [&text](const QString& message) {text = message;});
+	emit bench.pWindow->findChild<YargListener*>()->signalResult(played);
+	CHECK(text.contains("Third"));
+
+	// 85 % is reached by Sam (92 %), not by Alex in this history, when the tab Progress is visible
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	data.plays.pop_back(); // Alex: 80 %
+	rHistory.setData(data);
+	Objective::Item objective;
+	objective.kind = Objective::SONG;
+	objective.songId = data.plays[2].songId;
+	objective.name = "A";
+	objective.percent = 85;
+	CHECK_EQUAL(bench.rExercises.addObjective(objective).toStdString(), "");
+	CHECK(rPlayers.select(sam).isEmpty() && rPlayers.select(1).isEmpty());
+	bench.wait(50);
+	CHECK(bench.rExercises.getObjectives().size()==1 && !bench.rExercises.getObjectives()[0].reached.isValid());
+}
+
+TEST(playerswindow, "who plays is asked before an exercise, after a pause")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked()); // One player: never asked
+	rPlayer.stop();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked()); // Just after the other exercise
+	rPlayer.stop();
+
+	const QDateTime later = QDateTime::currentDateTime().addSecs(21*60);
+	const auto getNow = Exercises::getNow;
+	Exercises::getNow = [later]() {return later;};
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayer.isPlaying() && bench.rExercises.isPlayerAsked());
+	PlayerChoice* pChoice = bench.rExercises.getPlayerChoice();
+	CHECK(pChoice && pChoice->isVisible());
+	pChoice->choose(1);
+	bench.wait(20);
+	CHECK(rPlayers.getCurrent()==sam && rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked());
+	CHECK_EQUAL(rPlayer.getTake().tempo, 300.);
+	rPlayer.stop();
+
+	// The tempo rises for the one who has this option, not for the one who played before
+	bench.rExercises.setTempoLadder(true);
+	CHECK(rPlayers.select(1).isEmpty());
+	bench.rExercises.setTempoLadder(false);
+	int hours = 0;
+	for (const qint64 player : {sam, qint64(1)})
+	{
+		Exercises::getNow = [later, &hours]() {return later.addSecs(600*hours);};
+		bench.rExercises.skipPlayerQuestion();
+		hours += 3;
+		bench.rExercises.play(300, 1);
+		CHECK(bench.rExercises.isPlayerAsked());
+		bench.rExercises.getPlayerChoice()->choose(player==sam ? 1 : 0);
+		bench.wait(20);
+		CHECK(rPlayer.isPlaying() && rPlayers.getCurrent()==player);
+		CHECK_EQUAL(bench.rExercises.isLadderRunning(), player==sam);
+		const int tempo = bench.pWindow->findChild<ExercisesWidget*>()->getTempo();
+		CHECK(tempo<300); // Their own one, not the one of the player before
+		CHECK_EQUAL(rPlayer.getTake().tempo, double(tempo));
+		bench.rExercises.stop();
+	}
+
+	// An assistant knows who plays, and the user can refuse the question
+	Exercises::getNow = [later]() {return later.addSecs(3600);};
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}})["playing"].toBool());
+	rPlayer.stop();
+	Exercises::getNow = [later]() {return later.addSecs(7200);};
+	rPlayers.setAsk(false);
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying());
+	rPlayer.stop();
+	Exercises::getNow = getNow;
+}
+
+TEST(playerswindow, "the page of the settings, the export of some players and their import")
+{
+	const QTemporaryDir dir;
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	PlayersPage page(*bench.pWindow->findChild<Songs*>());
+	page.show();
+	QTableWidget* pTable = page.findChild<QTableWidget*>("tablePlayers");
+	CHECK(pTable->rowCount()==1 && !page.findChild<QPushButton*>("buttonPlayerRemove")->isEnabled() && !page.findChild<QCheckBox*>("checkBoxRanking")->isEnabled());
+	page.findChild<QPushButton*>("buttonPlayerAdd")->click();
+	bench.wait(30);
+	CHECK(pTable->rowCount()==2 && page.findChild<QPushButton*>("buttonPlayerRemove")->isEnabled() && page.findChild<QPushButton*>("buttonPlayerGive")->isEnabled());
+	QLineEdit* pName = page.findChild<QLineEdit*>("lineEditPlayer1");
+	pName->setText("Sam");
+	pName->setModified(true);
+	emit pName->editingFinished();
+	bench.wait(30);
+	CHECK(rPlayers.find("Sam") && rPlayers.rename(1, "Alex").isEmpty());
+	const qint64 sam = rPlayers.find("Sam")->id;
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).size()==1);
+
+	// Sam only, by default the current player, then both
+	const QString one = dir.filePath("one.zip");
+	const QString both = dir.filePath("both.zip");
+	bench.use("export_everything", QJsonObject{{"path", one}, {"yarg_songs", false}});
+	bench.use("export_everything", QJsonObject{{"path", both}, {"yarg_songs", false}, {"players", QJsonArray{"Alex", "Sam"}}});
+	CHECK(bench.refuse("export_everything", QJsonObject{{"path", dir.filePath("no.zip")}, {"players", QJsonArray{"Tom"}}}).contains("Tom"));
+
+	// Sam is removed with their results, then comes back with the file
+	CHECK(bench.pWindow->findChild<Songs*>()->removePlayer(sam, Players::GUEST).isEmpty());
+	CHECK(!rPlayers.isSeveral() && statistics.getAttempts(1).size()==1 && rPlayers.getCurrent()==1);
+	QJsonObject found = bench.use("import_history", QJsonObject{{"path", both}, {"preview", true}});
+	CHECK(found["new_attempts"]==1 && found["players"].toArray().size()==2);
+	CHECK(found["players"][0]["here"]=="Alex" && found["players"][1]["here"]=="new");
+	CHECK(bench.refuse("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Tom", "new"}}}}).contains("Tom"));
+	CHECK(bench.refuse("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Sam", "nobody"}, {"Alex", "nobody"}}}}).contains("nobody"));
+	bench.use("import_history", QJsonObject{{"path", both}});
+	bench.answer(true);
+	CHECK(rPlayers.isSeveral() && rPlayers.find("Sam") && statistics.getAttempts(rPlayers.find("Sam")->id).size()==1 && statistics.getAttempts(1).size()==1);
+
+	// The window of the import
+	HistoryImport::Result result;
+	CHECK(bench.pWindow->importHistory(one, result, false).isEmpty());
+	CHECK(result.exercises.players.size()==1 && ImportPlayersDlg::isNeeded(rPlayers, result.exercises));
+	ImportPlayersDlg dialog(rPlayers, result.exercises, result.getLines());
+	QComboBox* pCombo = dialog.findChild<QComboBox*>("comboBoxImported0");
+	QPushButton* pAdd = dialog.findChild<QPushButton*>("buttonAddImported");
+	CHECK_EQUAL(pCombo->currentText().toStdString(), "Sam");
+	CHECK(dialog.getPlayers().size()==1 && dialog.getPlayers().begin()->second.id==rPlayers.find("Sam")->id);
+	pCombo->setCurrentIndex(pCombo->count()-1); // Nobody
+	CHECK(dialog.getPlayers().empty() && !pAdd->isEnabled());
+}
+
+TEST(playerswindow, "alone with several profiles, or not now")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		bench.use("get_players");
+		rSongs.getHistory().setData(createFamilyHistory());
+		bench.wait(50);
+		ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+		CHECK(pDialog);
+		pDialog->findChild<QPushButton*>("buttonLater")->click();
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>() && !rPlayers.isQuestionAnswered() && !rPlayers.isSeveral());
+		rSongs.getHistory().setData(createFamilyHistory());
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>()); // Not twice in the same day of work
+	}
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	pDialog->findChild<QPushButton*>("buttonAlone")->click();
+	bench.wait(50);
+	CHECK(rPlayers.isQuestionAnswered() && !rPlayers.isSeveral() && getSongCount(rSongs)==4);
+	CHECK(!bench.pWindow->findChild<QToolButton*>("buttonPlayer")->isVisible());
+
+	// Also the profile of somebody who was removed, with this button or with OK
+	for (const char* pButton : {"buttonAlone", "buttonProfilesOk"})
+	{
+		qint64 sam = 0;
+		CHECK(rPlayers.add("Sam", &sam).isEmpty() && rPlayers.setProfiles(sam, {{"2", "Sam"}}).isEmpty());
+		CHECK(rSongs.removePlayer(sam, Players::GUEST).isEmpty() && getSongCount(rSongs)==3);
+		ProfilesDlg dialog(rPlayers, rSongs.getHistory().getProfiles());
+		dialog.findChild<QComboBox*>("comboBoxProfile1")->setCurrentIndex(0);
+		dialog.findChild<QPushButton*>(pButton)->click();
+		CHECK(rPlayers.hasAllProfiles() && getSongCount(rSongs)==4);
+	}
+}
+
+TEST(playerswindow, "a song of somebody else: the tab Song tells it, with the ranking of the song")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	SongTab* pTab = bench.pWindow->findChild<SongTab*>();
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetSong")->raise();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	for (SongHistory::Play& rPlay : data.plays)
+	{
+		rPlay.songId = SongHistory::getSongId(rPlay.result); // As when YARG is read
+	}
+	rSongs.getHistory().setData(data);
+	bench.wait(50);
+	QWidget* pBanner = pTab->findChild<QWidget*>("bannerPlayer");
+	QWidget* pRanking = pTab->findChild<QWidget*>("rankingSong");
+	SongReport report;
+	report.result = data.plays[2].result;
+	bench.pWindow->findChild<SongWidget*>()->setReport(report, -1);
+	bench.wait(50);
+	CHECK(pBanner->isHidden() && pRanking->isHidden()); // One player
+
+	bench.pWindow->findChild<ProfilesDlg*>()->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(!pBanner->isHidden() && pTab->findChild<QLabel*>("labelSongPlayer")->text().contains("Sam"));
+	CHECK(!pRanking->isHidden());
+	pTab->findChild<QPushButton*>("buttonSongPlayer")->click();
+	bench.wait(50);
+	CHECK(rPlayers.getCurrentName()=="Sam" && pBanner->isHidden() && !pRanking->isHidden());
+	rPlayers.setRanking(false);
+	bench.wait(50);
+	CHECK(pRanking->isHidden());
+}
+
+TEST(playerswindow, "windows of the players: remove, give attempts, export, pictures")
+{
+	const QTemporaryDir dir;
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+
+	RemovePlayerDlg removal(rPlayers, sam, 3, 4);
+	CHECK_EQUAL(removal.getGiveTo(), qint64(1));
+	removal.findChild<QRadioButton*>("radioButtonDelete")->setChecked(true);
+	CHECK_EQUAL(removal.getGiveTo(), qint64(Players::GUEST));
+
+	GiveAttemptsDlg give(rPlayers, 1, bench.rExercises.getStatistics());
+	QTreeWidget* pTree = give.findChild<QTreeWidget*>("treeSessions");
+	QPushButton* pGive = give.findChild<QPushButton*>("buttonGiveAttempts");
+	CHECK(pTree->topLevelItemCount()==1 && !pGive->isEnabled() && give.getAttempts().empty());
+	pTree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+	CHECK(pGive->isEnabled() && give.getAttempts().size()==1 && give.getPlayer()==sam);
+
+	ExportDlg alone({}, QString());
+	CHECK(!alone.findChild<QCheckBox*>("checkBoxExportPlayer0"));
+	ExportDlg exportation({}, QString());
+	exportation.setPlayers(rPlayers, [](qint64) {return QString();});
+	QCheckBox* pAlex = exportation.findChild<QCheckBox*>("checkBoxExportPlayer0");
+	QCheckBox* pSam = exportation.findChild<QCheckBox*>("checkBoxExportPlayer1");
+	CHECK(pAlex->isChecked() && !pSam->isChecked() && exportation.getPlayers()==std::vector<qint64>{1});
+	pAlex->setChecked(false);
+	CHECK(exportation.getPlayers().empty());
+	pSam->setChecked(true);
+	CHECK(exportation.getPlayers()==std::vector<qint64>{sam});
+
+	// The window opens on the picture of the player
+	PictureDlg picture(rPlayers, sam);
+	CHECK(picture.getPicture()==rPlayers.find(sam)->picture);
+	{
+		// An assistant chooses a drawing: the photo is kept for later
+		QImage photo(100, 100, QImage::Format_RGB32);
+		photo.fill(Qt::red);
+		CHECK(photo.save(dir.filePath("photo.png")));
+		bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Alex"}, {"picture", dir.filePath("photo.png")}});
+		const Players::Picture own = rPlayers.find(1)->picture;
+		CHECK(own.key==Players::Picture::OWN && !rPlayers.readPicture(own.file).isNull());
+		bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Alex"}, {"picture", "fox"}});
+		CHECK(rPlayers.find(1)->picture.key=="fox" && rPlayers.find(1)->picture.file==own.file && !rPlayers.readPicture(own.file).isNull());
+	}
+	picture.findChild<QAbstractButton*>("picture_robot")->click();
+	CHECK_EQUAL(picture.getPicture().key.toStdString(), "robot");
+
+	// An image which is not one, then a wide one: the biggest square in its middle, then a smaller one
+	QFile text(dir.filePath("text.png"));
+	CHECK(text.open(QIODevice::WriteOnly) && text.write("not an image")>0);
+	text.close();
+	QImage wide(400, 200, QImage::Format_RGB32);
+	wide.fill(Qt::blue);
+	CHECK(wide.save(dir.filePath("wide.png")));
+	PictureCropDlg crop(rPlayers, "Sam", Players::Picture());
+	CHECK(!crop.open(text.fileName()).isEmpty());
+	CHECK_EQUAL(crop.open(dir.filePath("wide.png")).toStdString(), "");
+	const Players::Picture biggest = crop.getPicture();
+	CHECK(biggest.key==Players::Picture::OWN && !biggest.file.isEmpty());
+	CHECK(qAbs(biggest.crop.width()-0.5)<0.01 && qAbs(biggest.crop.height()-1)<0.01 && qAbs(biggest.crop.center().x()-0.5)<0.01);
+	crop.findChild<QSlider*>("sliderCrop")->setValue(50);
+	const QRectF smaller = crop.getPicture().crop;
+	CHECK(smaller.width()<0.45 && qAbs(smaller.width()*2-smaller.height())<0.01 && qAbs(smaller.center().x()-0.5)<0.01);
+	rPlayers.removeUnusedPictures(); // Only tried
+	CHECK(QDir(rPlayers.getDirectory()).entryList(QDir::Files).filter(biggest.file).isEmpty());
 }

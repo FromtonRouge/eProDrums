@@ -30,6 +30,7 @@
 #include "UserSettings.h"
 #include "SlotItemModel.h"
 #include "AnalysisWidget.h"
+#include "Ranking.h"
 #include "WeekReport.h"
 #include "HistoryImport.h"
 #include "Objective.h"
@@ -110,7 +111,7 @@ public:
 	 * @return Error message, empty if it is started
 	 */
 	QString openExport(const QString& filePath, int mcpPort=0);
-	QString importHistory(const QString& archive, HistoryImport::Result& rResult, bool bWrite);
+	QString importHistory(const QString& archive, HistoryImport::Result& rResult, bool bWrite, const Statistics::PlayerMap& players=Statistics::PlayerMap());
 
 signals:
 	void signalLog(const QString&);
@@ -182,7 +183,9 @@ private:
 
 	/// @param pSongs If it is given: the songs played in YARG in the exported sessions are written too, see YargExport
 	/// @return Error message, empty if the file is written. See Export
-	QString		writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs=nullptr);
+	/// @param players Whose results are exported, the current player if it is empty
+	QString		writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs=nullptr, const std::vector<qint64>& players=std::vector<qint64>());
+	std::vector<qint64>	getExportPlayers(const std::vector<qint64>& chosen) const;
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
@@ -207,6 +210,17 @@ private:
 	bool		isFullScreenScore() const;
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
+
+	// The players, see MainWindowPlayers.cpp
+	void		createPlayers();
+	void		updatePlayerButton();
+	void		selectPlayer(qint64 player);
+	void		askProfiles();		///< Several profiles of YARG have played: once
+	void		selectHand(int hand);
+	QJsonObject	getPlayerSettings() const;
+	void		applyPlayerSettings(const QJsonObject& settings);
+	/// @param period See WeekReport::Period
+	Ranking		createRanking(int period, int ago) const;
 
 	// Report of the week, see MainWindowWeek.cpp
 	void		createWeekTab();
@@ -286,6 +300,7 @@ private:
 	QLabel*					_pLabelOtherKit;
 	QToolButton*			_pButtonAssistant;	///< Visible if an assistant can connect
 	QTimer*					_pTimerReplay;
+	bool					_bOnlySession = false;	///< The next replay is not for the exercise: see applyPlayerSettings()
 	TimeBar*				_pTimeBar;
 	GlobalShortcuts*		_pGlobalShortcuts;
 	std::unique_ptr<SlotOverlay> _pSlotOverlay;
@@ -293,6 +308,9 @@ private:
 	QLabel*					_pLabelLatency;
 	QToolButton*			_pButtonMetronome;		///< Tempo and time signature, a click shows the dock
 	QToolButton*			_pButtonMetronomePlay;
+	QToolButton*			_pButtonPlayer;			///< Who plays, only visible with several players
+	QAction*				_pActionPlayer;
+	bool					_bProfilesAsked = false;
 	QUndoStack*				_pUndoStack;
 	ParamItemProxyModel*	_pProxyModel;
 
