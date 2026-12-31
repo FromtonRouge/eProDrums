@@ -140,6 +140,9 @@ public:
 		/// Comments for the source
 		QString write() const;
 
+		/// @return Id of the song of a source, empty without a song. Fast: the times are not read
+		static QString readId(const QString& source);
+
 		/// @return The source of a score without these comments: the same notes are the same exercise, with or without its song
 		static QString remove(const QString& source);
 

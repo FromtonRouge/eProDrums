@@ -199,6 +199,7 @@ private:
 	void		showSongs();			///< List of the songs played, in the center
 	bool		isSongsVisible() const;
 	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+	QString		showSongBars(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>());
 	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	void		updateYargDirectory();		///< The folder of the settings can have changed
 	void setGraphLanes(bool state);	///< The pads on separate lines, or all together

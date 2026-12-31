@@ -25,6 +25,7 @@
 #include "YargScores.h"
 #include "Bench.h"
 #include "BeatCurve.h"
+#include "DockIcons.h"
 #include "DoubleHitLearnDlg.h"
 #include "MinimumVelocityLearnDlg.h"
 #include "ForceLearnDlg.h"
@@ -46,6 +47,7 @@
 #include "FakeAudioOutput.h"
 #include "FakeLilypond.h"
 #include "GlobalShortcuts.h"
+#include "GroupFrame.h"
 #include "Guide.h"
 #include "GuideBubble.h"
 #include "GuideMarker.h"
@@ -156,6 +158,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QTextBrowser>
+#include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QToolTip>
 #include <QtWidgets/QTreeWidgetItemIterator>
@@ -2514,6 +2517,11 @@ TEST(graphwindow, "options of the songs in the graph")
 				displays.push_back(getDisplay());
 			}
 			// The hi-hat pedal can have no controller
+			// Two buttons to save and two to clear: each one is with what it changes
+			const QWidget* pTriggers = pDialog->findChild<QWidget*>("widgetTriggers");
+			const QWidget* pHits = pDialog->findChild<QWidget*>("widgetHits");
+			CHECK(pTriggers->findChild<QPushButton*>("pushButtonClearNotes") && pHits->findChild<QPushButton*>("pushButtonClearHits") && pHits->findChild<QPushButton*>("pushButtonSaveHits"));
+			CHECK(!pTriggers->findChild<QPushButton*>("pushButtonSaveTriggers") && !pHits->findChild<QPushButton*>("pushButtonSaveTriggers")); // The file is for the whole page
 			QCheckBox* pControl = pDialog->findChild<QCheckBox*>("checkBoxCC");
 			QSpinBox* pControlNumber = pDialog->findChild<QSpinBox*>("spinBoxCC");
 			CHECK(pControl->isChecked() && pControlNumber->isEnabled());
@@ -3480,6 +3488,10 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	const QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 
 	CHECK_EQUAL(pTabs->count(), 4);
+	for (int i=0; i<pTabs->count(); ++i)
+	{
+		CHECK(!pTabs->tabIcon(i).isNull());
+	}
 	bench.send(0xB9, 4, 0);
 	rPedal.isCancelHitWhileOpen->set(true);
 	rPedal.cancelOpenHitThreshold->set(80);
@@ -3711,6 +3723,54 @@ TEST(window, "global shortcuts")
 	CHECK(shortcuts.setShortcut(8, shortcut).isEmpty()); // Free again
 }
 
+TEST(window, "what is used together is in the same frame")
+{
+	WindowBench bench;
+	const auto getFrame = [](const QWidget* pParent, const char* szWidget)
+	{
+		const QWidget* pWidget = pParent->findChild<QWidget*>(szWidget);
+		CHECK(pWidget!=nullptr);
+		while (pWidget && !dynamic_cast<const GroupFrame*>(pWidget))
+		{
+			pWidget = pWidget->parentWidget();
+		}
+		return pWidget ? pWidget->objectName().toStdString() : std::string();
+	};
+
+	// Metronome: to play, what is played, how it sounds. The columns are the same in the three frames
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+	bench.wait(50);
+	const MetronomeWidget* pMetronome = bench.pWindow->findChild<MetronomeWidget*>();
+	for (const char* szName : {"pushButtonMetronome", "pushButtonTap", "spinBoxBpm", "comboBoxClock", "checkBoxStopWithDrums", "pushButtonSong"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomePlay"));
+	}
+	for (const char* szName : {"spinBoxBeatCount", "clickPattern", "lineEditPattern", "comboBoxMuting"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomeRhythm"));
+	}
+	for (const char* szName : {"checkBoxSound", "sliderVolume", "spinBoxDelay", "pushButtonLearnDelay", "pushButtonDelay"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomeSound"));
+	}
+	const auto getLeft = [pMetronome](const char* szName) {return pMetronome->findChild<QWidget*>(szName)->mapTo(pMetronome, QPoint()).x();};
+	CHECK_EQUAL(getLeft("spinBoxBpm"), getLeft("lineEditPattern"));
+	CHECK_EQUAL(getLeft("spinBoxBpm"), getLeft("spinBoxDelay"));
+	CHECK_EQUAL(getLeft("pushButtonTap"), getLeft("comboBoxDivision"));
+	CHECK_EQUAL(getLeft("pushButtonTap"), getLeft("pushButtonSounds"));
+
+	// Setlists: Delete is for the setlist, Remove the Song for one of its songs
+	const SongsWidget* pSongs = bench.pWindow->findChild<SongsWidget*>();
+	for (const char* szName : {"comboSetlist", "buttonDeleteSetlist", "buttonStartSetlist", "buttonSendSetlist", "labelSetlist"})
+	{
+		CHECK_EQUAL(getFrame(pSongs, szName), std::string("frameSetlist"));
+	}
+	for (const char* szName : {"editSetlistSearch", "treeSetlist", "buttonRemoveFromSetlist"})
+	{
+		CHECK_EQUAL(getFrame(pSongs, szName), std::string("frameSetlistSongs"));
+	}
+}
+
 TEST(window, "the tabs of the panels and the slots have an icon")
 {
 	WindowBench bench;
@@ -3726,8 +3786,9 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 		}
 		return count;
 	};
-	// The icons of a group of tabs are shown together, and only if no name is cut
-	const auto checkRoom = [&bench]()
+	// The icons of a group of tabs are shown together. If a name would be cut, only the selected tab keeps its name
+	bool bIconsOnly = false;
+	const auto checkRoom = [&bench, &bIconsOnly]()
 	{
 		for (const QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
 		{
@@ -3739,15 +3800,41 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 			if (pTabBar->isVisible() && pTabBar->count()>0)
 			{
 				CHECK(icons==0 || icons==pTabBar->count());
-				const int width = pTabBar->sizeHint().width()+(icons==0 ? pTabBar->count()*(pTabBar->iconSize().width()+4) : 0);
-				CHECK_EQUAL(width<=pTabBar->width(), icons>0);
+				int names = 0;
+				for (int i=0; i<pTabBar->count(); ++i)
+				{
+					names += pTabBar->fontMetrics().horizontalAdvance(pTabBar->tabText(i));
+					CHECK(!pTabBar->tabText(i).isEmpty() && pTabBar->tabToolTip(i)==pTabBar->tabText(i)); // The name is still there
+				}
+				if (DockIcons::hasIconsOnly(pTabBar))
+				{
+					bIconsOnly = true;
+					CHECK_EQUAL(icons, pTabBar->count());
+					for (int i=0; i<pTabBar->count(); ++i)
+					{
+						const int name = pTabBar->fontMetrics().horizontalAdvance(pTabBar->tabText(i));
+						CHECK(i==pTabBar->currentIndex() ? pTabBar->tabRect(i).width()>name : pTabBar->tabRect(i).width()<60);
+					}
+				}
+				else
+				{
+					CHECK(names<=pTabBar->width());
+					const int width = pTabBar->sizeHint().width()+(icons==0 ? pTabBar->count()*(pTabBar->iconSize().width()+4) : 0);
+					CHECK_EQUAL(width<=pTabBar->width(), icons>0);
+				}
 			}
 		}
 	};
 	bool bWith = false;
 	bool bWithout = false;
 	bench.pWindow->resize(3200, 900);
-	for (int width : {1600, 300, 1600})
+	std::vector<int> widths = {1600, 300};
+	for (int width=480; width<=960; width+=40) // Somewhere between, there is enough room for the names but not for the icons
+	{
+		widths.push_back(width);
+	}
+	widths.push_back(1600);
+	for (int width : widths)
 	{
 		bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {width}, Qt::Horizontal);
 		bench.wait(80);
@@ -3757,7 +3844,27 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 	}
 	CHECK(bWith);
 	CHECK(bWithout);
+	CHECK(bIconsOnly);
 	CHECK(countTabs(true)>=5);
+
+	// The name goes to the tab which is selected
+	bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {300}, Qt::Horizontal);
+	bench.wait(80);
+	for (QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		if (pTabBar->isVisible() && DockIcons::hasIconsOnly(pTabBar))
+		{
+			for (int i=0; i<pTabBar->count(); ++i)
+			{
+				pTabBar->setCurrentIndex(i);
+				bench.wait(30);
+				CHECK(DockIcons::hasIconsOnly(pTabBar));
+				checkRoom();
+			}
+		}
+	}
+	bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {1600}, Qt::Horizontal);
+	bench.wait(80);
 
 	// A panel moved to another group of tabs, or shown again
 	QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
@@ -4090,6 +4197,24 @@ TEST(exercisewindow, "a folder is added at the first level from the menu of anot
 	CHECK(click(pTree->topLevelItem(0), "New Folder"));
 	CHECK_EQUAL(pTree->topLevelItemCount(), 7);
 	CHECK_EQUAL(pTree->topLevelItem(0)->childCount(), count+1);
+
+	// The statistics of the exercise under the mouse: it is displayed. Not for a folder
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	QTreeWidgetItem* pLast = pTree->topLevelItem(0);
+	while (ExerciseTree::isFolder(pLast) && pLast->childCount()>0)
+	{
+		pLast->setExpanded(true);
+		pLast = pLast->child(0);
+	}
+	CHECK(!ExerciseTree::isFolder(pLast));
+	CHECK(!rExercises.isStatisticsVisible());
+	click(pTree->topLevelItem(0), "Statistics...");
+	CHECK(!rExercises.isStatisticsVisible());
+	pTree->setCurrentItem(pLast); // As a click with the right button
+	CHECK(click(pLast, "Statistics..."));
+	CHECK(rExercises.isStatisticsVisible());
+	CHECK(rExercises.getCurrentNode() && rExercises.getCurrentNode()->id==ExerciseTree::getId(pLast));
+	rExercises.showStatistics(false);
 }
 
 TEST(exercisewindow, "the exercises are in folders, and the list is kept")
@@ -6117,6 +6242,44 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(int(getButtons().size()), int(report["hardest_bars"].toArray().size()));
 	const size_t exerciseCount = bench.rExercises.getList().getExercises().size();
 	const auto getCount = [&]() {return int(bench.rExercises.getList().getExercises().size()-exerciseCount);};
+
+	// Only the score of these bars: nothing is added, until the user asks for it. Then it is in the folder of the song
+	const auto waitScore = [&]()
+	{
+		for (int i=0; i<200 && bench.rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			bench.wait(25);
+		}
+		return !bench.rExercises.getPlayer().getScore().isEmpty();
+	};
+	const QList<QPushButton*> barButtons = pWidget->findChildren<QPushButton*>("buttonSongBars");
+	CHECK(barButtons.size()>=getButtons().size());
+	for (QPushButton* pButton : barButtons)
+	{
+		if (pButton->isVisibleTo(pWidget))
+		{
+			pButton->click();
+			break;
+		}
+	}
+	CHECK(waitScore());
+	CHECK_EQUAL(getCount(), 0);
+	CHECK(bench.rExercises.isTemporary());
+	CHECK(bench.rExercises.getPlayer().getScore().source.contains("%% song-times:")); // With the music of the song
+	const int temporaryId = bench.rExercises.getCurrentNode()->id;
+	const QJsonObject onlyShown = bench.use("practice_song", QJsonObject{{"only_show", true}});
+	CHECK(!onlyShown.contains("exercises"));
+	CHECK_EQUAL(bench.rExercises.getCurrentNode()->id, temporaryId); // The same one
+	CHECK_EQUAL(getCount(), 0);
+	CHECK(bench.refuse("practice_song", QJsonObject{{"only_show", true}, {"full_score", true}}).contains("only_show"));
+	CHECK(bench.refuse("practice_song", QJsonObject{{"only_show", true}, {"first_bar", 5000}}).contains("bars"));
+	CHECK(bench.rExercises.addTemporary().isEmpty());
+	CHECK_EQUAL(getCount(), 1);
+	CHECK(!bench.rExercises.isTemporary());
+	CHECK_EQUAL(bench.rExercises.getCurrentNode()->pParent->pParent->name.toStdString(), std::string("Mine - Band"));
+	CHECK(bench.rExercises.undo().isEmpty());
+	CHECK_EQUAL(getCount(), 0);
+
 	getButtons()[0]->click();
 	const int practiceCount = getCount();
 	CHECK(practiceCount==2 || practiceCount==3);
@@ -9492,10 +9655,42 @@ TEST(window, "the tab Progress tells what was done in a week, a month, a year or
 	CHECK_EQUAL(getText("labelWeekDays"), std::string("3 of 7"));
 	CHECK_EQUAL(getText("labelWeekExercises"), std::string("0 min"));
 	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last seven days: "));
-	const QString lists = pWidget->findChild<QLabel*>("labelWeekLists")->text();
+	QLabel* pLists = pWidget->findChild<QLabel*>("labelWeekLists");
+	const QString lists = QTextDocumentFragment::fromHtml(pLists->text()).toPlainText();
 	CHECK(lists.contains("Records beaten") && lists.contains("B - Band: 100 %, 90 % before") && lists.contains("A - Band: 85 %, 80 % before"));
 	CHECK(lists.contains("New songs") && lists.contains("C - Band: 60 %") && lists.contains("First full combos"));
 	CHECK(lists.indexOf("B - Band: 100 %")<lists.indexOf("A - Band: 85 %"));
+
+	// The names of the songs are links, with what can be done with the song
+	CHECK(pLists->text().contains("<a href=\"song:B\">B - Band</a>: 100 %"));
+	{
+		QStringList actions;
+		const auto click = [&](const QString& link, const QString& action)
+		{
+			actions.clear();
+			QTimer::singleShot(50, [&actions, action]()
+			{
+				QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+				for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+				{
+					actions << pAction->objectName();
+					if (pAction->objectName()==action)
+					{
+						pAction->trigger();
+					}
+				}
+				if (pMenu)
+				{
+					pMenu->close();
+				}
+			});
+			emit pLists->linkActivated(link);
+		};
+		click("song:B", "actionShowInSongs");
+		CHECK(actions.contains("actionSongScore") && actions.contains("actionSongObjective") && actions.contains("actionShowInSongs"));
+		CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), std::string("B"));
+		CHECK(rSongs.getWidget()->isVisibleTo(bench.pWindow.get()));
+	}
 
 	// The charts: the seven days, after the seven days before
 	{
@@ -9662,8 +9857,9 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	const PadBarsView::Row kick = pSpeeds->getRows()[TechniqueSpeed::KICK];
 	CHECK(kick.value=="-" && kick.percent==0 && kick.target<0 && kick.detail=="No note yet.");
 	CHECK(pWidget->findChild<QLabel*>("labelWeekSpeedsHelp")->text().startsWith("The tempo at which its notes would be sixteenth notes, with 90 % of right notes or more."));
-	const QString songs = pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text();
-	CHECK(songs.contains("Songs a little faster, to try") && songs.contains("Snare: B - Band (140 bpm)") && !songs.contains("A - Band"));
+	CHECK(pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text().contains("<a href=\"song:B\">B - Band</a>"));
+	const QString songs = QTextDocumentFragment::fromHtml(pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text()).toPlainText();
+	CHECK(songs.contains("Songs a little faster, to try") && songs.contains("Snare") && songs.contains("B - Band (140 bpm)") && !songs.contains("A - Band"));
 	const QJsonObject speeds = bench.use("get_progress_report")["technique_speeds"].toObject();
 	const QJsonObject snareJson = speeds["techniques"].toArray().at(TechniqueSpeed::SNARE).toObject();
 	CHECK(snareJson["technique"]=="snare" && snareJson["right_up_to_bpm"]==120 && snareJson["too_fast_bpm"]==180);
@@ -12228,7 +12424,7 @@ TEST(exercisestats, "the statistics of an exercise are in the list, in a window 
 
 	// The window is not modal: the exercises are still chosen and played
 	CHECK(rExercises.getStatisticsWindow()==nullptr && !bench.use("show_view")["exercise_statistics"].toBool());
-	bench.pWindow->findChild<QPushButton*>("buttonExerciseStatistics")->click();
+	emit bench.pWindow->findChild<ExercisesWidget*>()->signalStatistics();
 	QWidget* pStatsWindow = rExercises.getStatisticsWindow();
 	CHECK(pStatsWindow && pStatsWindow->isVisible() && !pStatsWindow->isModal() && rExercises.isStatisticsVisible());
 	const auto getLabel = [&](const char* pName) {return pStatsWindow->findChild<QLabel*>(pName);};
@@ -12663,7 +12859,7 @@ TEST(guide, "what a step shows")
 	CHECK(pBubble->findChild<QPushButton*>("buttonGuideBack")->isHidden() && pBubble->findChild<QLabel*>("labelGuideIcon")->isHidden());
 	CHECK_EQUAL(pBubble->findChild<QPushButton*>("buttonGuideNext")->text().toStdString(), std::string("Next"));
 	const QRectF tab = pGuide->getPlace().getBounds();
-	CHECK(tab.width()>20 && tab.width()<120 && tab.height()<60);
+	CHECK(tab.width()>20 && tab.width()<160 && tab.height()<60);
 	CHECK(!pGuide->grab().isNull());
 
 	// A click on the target does its work, then the guide goes on: the panel of the next step is behind another one, and it is shown
@@ -13388,6 +13584,13 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 
 		// An exercise of the pack has no song
 		const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+		{
+			// Without an exercise, the arrow beside Play does not propose the whole pack
+			CHECK(!bench.rExercises.getCurrentNode());
+			QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+			emit pMenuPlay->aboutToShow();
+			CHECK(!pMenuPlay->findChild<QAction*>("actionPlayCurrentInYarg")->isEnabled());
+		}
 		bench.use("open_exercise", QJsonObject{{"name", names[1]}});
 		CHECK(pMusic->isHidden());
 		CHECK(!bench.use("get_state").contains("song_music"));
@@ -13416,7 +13619,10 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 		};
 
 		// Its sound files are not on this computer: the option tells it
+		QDir(dir.path()).rename("first/song.wav", "first/song.later");
 		const int firstId = add(first);
+		const ExerciseTree* pTreeScores = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+		CHECK(!pTreeScores->hasSound(firstId));
 		CHECK(pMusic->isVisibleTo(pMusic->window()));
 		CHECK(!pCheckBox->isEnabled() && pCheckBox->toolTip().contains("not found"));
 		CHECK(!pVolume->isEnabled() && pDrums->isHidden());
@@ -13427,14 +13633,75 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying());
 		bench.use("stop_exercise");
 
+		// The same controls are on the full screen
+		QCheckBox* pFullMusic = nullptr;
+		{
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+			const QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			CHECK(pFull);
+			pFullMusic = pFull ? pFull->findChild<QCheckBox*>("checkBoxMusicFullScreen") : nullptr;
+			CHECK(pFullMusic && !pFullMusic->isEnabled() && !pFull->findChild<QWidget*>("widgetMusicFullScreen")->isHidden());
+		}
+
 		// They are found when the songs are known
 		Songs* pSongs = bench.pWindow->findChild<Songs*>();
 		pSongs->rememberSongPath(first);
 		pSongs->rememberSongPath(second);
 		emit pSongs->signalChanged();
+		CHECK(!pTreeScores->hasSound(firstId) && !pCheckBox->isEnabled()); // The place of the song is known, but not all its files are there yet
+		CHECK(QDir(dir.path()).rename("first/song.later", "first/song.wav"));
+		emit pSongs->signalChanged();
 		CHECK(pCheckBox->isEnabled() && pCheckBox->isChecked());
 		CHECK_EQUAL(pCheckBox->text().toStdString(), std::string("Music of the song"));
+		CHECK(pTreeScores->hasSound(firstId));
+		CHECK(pTreeScores->findItem(firstId)->toolTip(0).contains("Played with the music of its song"));
+		CHECK_EQUAL(bench.pWindow->findChild<ExerciseTree*>("treeExercises")->hasSound(bench.rExercises.getList().getExercises().front()->id), false);
+		CHECK(QJsonDocument(bench.use("list_exercises")).toJson().contains("song_music"));
 		CHECK(pVolume->isEnabled() && pDrums->isEnabled() && pDrums->isVisibleTo(pMusic->window()));
+		{
+			QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			QSlider* pFullVolume = pFull->findChild<QSlider*>("sliderMusicVolumeFullScreen");
+			QSlider* pFullDrums = pFull->findChild<QSlider*>("sliderSongDrumsVolumeFullScreen");
+			CHECK(pFullMusic->isEnabled() && pFullMusic->isChecked() && pFullVolume->isEnabled() && !pFullDrums->isHidden());
+			CHECK_EQUAL(pFullVolume->value(), 70);
+			pFullVolume->setValue(55);
+			pFullDrums->setValue(20);
+			CHECK_EQUAL(bench.getValue("exercises.music_volume").toInt(), 55);
+			CHECK_EQUAL(bench.getValue("exercises.song_drums_volume").toInt(), 20);
+			bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->setValue(70);
+			bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->setValue(0);
+			CHECK(pFullVolume->value()==70 && pFullDrums->value()==0);
+			pFullMusic->setChecked(false);
+			CHECK(!pCheckBox->isChecked() && !pFullVolume->isEnabled());
+			pFullMusic->setChecked(true);
+			CHECK(pCheckBox->isChecked());
+
+			// On a small screen the buttons keep their size: the title is left out
+			QWidget* pBar = pFull->findChild<QWidget*>("barFullScreen");
+			const QLabel* pTitle = pFull->findChild<QLabel*>("labelTitleFullScreen");
+			pFull->showNormal();
+			pBar->show();
+			pFull->resize(4000, 700);
+			bench.wait(50);
+			CHECK(!pTitle->text().isEmpty());
+			const int enough = pBar->minimumSizeHint().width(); // It depends on the font
+			for (const int width : {enough, enough-20, enough})
+			{
+				pFull->resize(width, 700);
+				bench.wait(50);
+				CHECK_EQUAL(pBar->width(), width);
+				CHECK(pBar->minimumSizeHint().width()<=width);
+				CHECK_EQUAL(pTitle->text().isEmpty(), width<enough);
+			}
+			pFull->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		}
+
+		// The arrow beside Play: here or in YARG
+		{
+			QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+			emit pMenuPlay->aboutToShow();
+			CHECK(pMenuPlay->findChild<QAction*>("actionPlayHere")->isEnabled() && pMenuPlay->findChild<QAction*>("actionPlayCurrentInYarg")->isEnabled());
+		}
 		CHECK_EQUAL(pVolume->value(), 70);
 		CHECK_EQUAL(pDrums->value(), 0);
 		state = bench.use("get_state")["song_music"].toObject();

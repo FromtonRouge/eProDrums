@@ -117,7 +117,7 @@
 <ul>
 <li>The <b>cover</b> of the album, the <b>year</b> and the <b>charter</b> (who has written the notes for the game) come from the files of the song, if they are there.</li>
 <li>The <b>stars</b> are the ones of YARG. They are gold only for the gold stars.</li>
-<li><b>To work on</b>: the bars with the most errors, each one with a button <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
+<li><b>To work on</b>: the bars with the most errors, each one with the buttons <b>Show Score</b> and <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
 <li>The <b>curve</b> shows if you are late (at the top) or early (at the bottom) during the song. The dashed line is your <b>average</b> in the whole song, with its value at the top: if it is far from the middle, see the <a href="#beat-offset">offset of the beats</a>. Below, each red line is a missed note and each yellow line an extra hit: put the mouse on them to read the bar and the pad.</li>
 <li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed. You can <a href="#song-compare">compare</a> one of them with the song displayed.</li>
 <li>The <b>tables</b> give the result of each pad and of each part of the song.</li>
@@ -145,15 +145,16 @@
 
 <h3><a name="song-hard-spots"></a>Hard spots: the bars that you miss each time</h3>
 <p>The bars of <b>To work on</b> are the ones of one attempt: an error there can be bad luck. When you have played a song at least twice, the orange box <b>Hard spots</b>, under your last attempts, reads the replays of your other attempts and lists the bars which have an error in <b>most of them</b>:</p>
-<p align="center"><img src="images/screen-song-hard-spots.png" alt="Hard spots of a song: a strip with all the bars of the song, darker where more attempts have an error, then the bars with an error in each of the four attempts, each one with a button Practice" /></p>
+<p align="center"><img src="images/screen-song-hard-spots.png" alt="Hard spots of a song: a strip with all the bars of the song, darker where more attempts have an error, then the bars with an error in each of the four attempts, each one with the buttons Show Score and Practice" /></p>
 <ul>
 <li>The <b>strip</b> shows all the bars of the song in one line, from the first one at the left. A bar without any error is gray. The more of your attempts have an error in a bar, the stronger its blue. The names of the parts of the song are under it, and the hard spots have a line and their bar number above. Leave the mouse on a bar to read its number, its part and its count of attempts.</li>
 <li>A bar is listed when it has a missed note or an extra hit in about two attempts out of three, and in two attempts at least. The bars which follow each other in the same part of the song are together. There are five lines at most, the most frequent first.</li>
-<li><b>Practice</b> <a href="#song-practice">makes exercises</a> with these bars.</li>
+<li><b>Show Score</b> only shows these bars. <b>Practice</b> <a href="#song-practice">makes exercises</a> with them.</li>
 <li>When no bar is listed, your errors are not at the same places: no passage is harder than the others for you.</li>
 <li>Only the attempts with a replay and with the same notes are counted, as for the comparison.</li>
 </ul>
 <h3><a name="song-practice"></a>Practice the bars that you miss</h3>
+<p>Only want to read some bars? <b>Show Score</b> displays them at the tempo of the song, with its music. Nothing is added to your list, and the results are not recorded. To keep this score, click on <b>Add to My Scores</b> above it.</p>
 <p>Click on <b>Practice</b> beside some bars: eProDrums writes their score, with the notes of the song, and shows the first exercise. The exercises are in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>, a tab of your exercises; your pack does not change:</p>
 <ol>
 <li><b>Hands only</b>, slowly.</li>
@@ -286,7 +287,7 @@
 <p>The changes are heard at once if the metronome is playing.</p>
 
 <h3><a name="midi-clock"></a>Follow the tempo of another device</h3>
-<p>A sequencer, a drum module or a music software can send its tempo with the <b>midi clock</b>. Select its midi device in <b>Midi clock</b>, below Play: it gives the tempo to the metronome, starts it and stops it. The tempo and Tap cannot be used until you select <b>Off</b> again.</p>
+<p>A sequencer, a drum module or a music software can send its tempo with the <b>midi clock</b>. Select its midi device in <b>Midi clock</b>, below the tempo: it gives the tempo to the metronome, starts it and stops it. The tempo and Tap cannot be used until you select <b>Off</b> again.</p>
 <p align="center"><img src="images/screen-metronome-clock.png" alt="Metronome with a midi clock" /></p>
 <ul>
 <li>The device must send its midi clock: look for "MIDI clock" or "sync" in its settings. For a software on the same computer, send the clock to a loopMIDI port, and select this port in the metronome. Do not use the port of the game.</li>

@@ -78,6 +78,24 @@ namespace
 		return pLabel;
 	}
 
+	const char* const SONG_LINK = "song:";
+
+	/// The name of a song is a link. @param text Begins with this name
+	QString toLink(const QString& songId, const QString& name, const QString& text)
+	{
+		return songId.isEmpty() ? text.toHtmlEscaped() : QString("<a href=\"%1%2\">%3</a>%4").arg(SONG_LINK, songId.toHtmlEscaped(), name.toHtmlEscaped(), text.mid(name.size()).toHtmlEscaped());
+	}
+
+	QStringList toEscaped(const QStringList& lines)
+	{
+		QStringList escaped;
+		for (const QString& line : lines)
+		{
+			escaped << line.toHtmlEscaped();
+		}
+		return escaped;
+	}
+
 	/// A title and its lines, in rich text
 	QString getList(const QString& title, const QStringList& lines, const QColor& color=QColor())
 	{
@@ -88,7 +106,7 @@ namespace
 		QStringList shown;
 		for (const QString& line : lines.mid(0, MAX_LINES))
 		{
-			shown << line.toHtmlEscaped();
+			shown << line;
 		}
 		if (lines.size()>MAX_LINES)
 		{
@@ -238,19 +256,32 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	pLayout->addWidget(_pChartSpeeds);
 	_pLabelSpeedSongs = createText("labelWeekSpeedSongs", this);
 	_pLabelSpeedSongs->setTextFormat(Qt::RichText);
-	_pLabelSpeedSongs->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	connectSongs(_pLabelSpeedSongs);
 	pLayout->addWidget(_pLabelSpeedSongs);
 
 	_pLabelLists = new QLabel(this);
 	_pLabelLists->setObjectName("labelWeekLists");
 	_pLabelLists->setWordWrap(true);
 	_pLabelLists->setTextFormat(Qt::RichText);
-	_pLabelLists->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	connectSongs(_pLabelLists);
 	pLayout->addWidget(_pLabelLists);
 	pLayout->addStretch(1);
 	setReport(WeekReport(), QStringList(), false);
 	setObjectives(std::vector<Objective::State>());
 	setSpeeds(TechniqueSpeed::Report());
+}
+
+/// The names of the songs of a label are links
+void WeekWidget::connectSongs(QLabel* pLabel)
+{
+	pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+	connect(pLabel, &QLabel::linkActivated, this, [this](const QString& link)
+	{
+		if (link.startsWith(SONG_LINK))
+		{
+			emit signalSongClicked(link.mid(int(qstrlen(SONG_LINK))));
+		}
+	});
 }
 
 void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
@@ -294,7 +325,7 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 		highest = std::max({highest, level.comfort, level.limit});
 	}
 	std::vector<PadBarsView::Row> rows;
-	QStringList songs;
+	QString songs;
 	for (const TechniqueSpeed::Level& level : speeds.levels)
 	{
 		const QString name = TechniqueSpeed::getName(level.technique);
@@ -326,16 +357,16 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 		QStringList names;
 		for (const TechniqueSpeed::SongLine& song : level.songs)
 		{
-			names << (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed);
+			names << toLink(song.songId, song.name, (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed));
 		}
 		if (!names.isEmpty())
 		{
-			songs << tr("%1: %2").arg(name, names.join(", "));
+			songs += QString("<p>%1<br>&nbsp;&nbsp;&nbsp;%2</p>").arg(name.toHtmlEscaped(), names.join("<br>&nbsp;&nbsp;&nbsp;")); // One group of lines for each technique
 		}
 	}
 	_pSpeeds->setRows(bKnown ? rows : std::vector<PadBarsView::Row>());
 	_pSpeeds->setVisible(bKnown);
-	_pLabelSpeedSongs->setText(getList(tr("Songs a little faster, to try"), songs));
+	_pLabelSpeedSongs->setText(QString("<p><b>%1</b></p>").arg(tr("Songs a little faster, to try").toHtmlEscaped())+songs);
 	_pLabelSpeedSongs->setVisible(bKnown && !songs.isEmpty());
 
 	// Over the time: only the techniques known in two periods
@@ -529,7 +560,7 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::SongLine& line : lines)
 		{
-			texts << WeekReport::getRecordText(line);
+			texts << toLink(line.songId, line.name, WeekReport::getRecordText(line));
 		}
 		return texts;
 	};
@@ -538,17 +569,17 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::PatternLine& line : lines)
 		{
-			texts << WeekReport::getPatternText(line);
+			texts << WeekReport::getPatternText(line).toHtmlEscaped();
 		}
 		return texts;
 	};
 	QStringList fullCombos;
 	for (const WeekReport::SongLine& line : report.fullCombos)
 	{
-		fullCombos << line.name;
+		fullCombos << toLink(line.songId, line.name, line.name);
 	}
 	const QString lists = getList(tr("Records beaten"), getSongs(report.records), COLOR_BETTER)+getList(tr("First full combos"), fullCombos, COLOR_BETTER)+getList(tr("New songs"), getSongs(report.newSongs))
-		+getList(tr("Exercises: goal reached for the first time"), report.goals, COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
+		+getList(tr("Exercises: goal reached for the first time"), toEscaped(report.goals), COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
 		+getList(tr("Patterns which are worse"), getPatterns(report.worse), COLOR_WORSE);
 	_pLabelLists->setText(lists);
 	_pLabelLists->setVisible(!lists.isEmpty());

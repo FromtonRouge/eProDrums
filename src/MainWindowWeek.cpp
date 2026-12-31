@@ -24,9 +24,12 @@
 #include "ObjectiveDlg.h"
 #include "SongAnalysis.h"
 #include "Songs.h"
+#include "SongsWidget.h"
 #include "WeekWidget.h"
 
 #include <QtCore/QTimer>
+#include <QtGui/QCursor>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollArea>
 
@@ -54,6 +57,19 @@ void MainWindow::createWeekTab()
 		_weeksAgo = ago;
 		_weekKit = kit;
 		updateWeek();
+	});
+	connect(_pWeekWidget, &WeekWidget::signalSongClicked, this, [this](const QString& songId)
+	{
+		QMenu menu;
+		menu.setObjectName("menuWeekSong");
+		_pSongs->getWidget()->fillSongMenu(&menu, songId);
+		menu.addSeparator();
+		menu.addAction(tr("Show in Songs"), this, [this, songId]()
+		{
+			showSongs();
+			_pSongs->getWidget()->showInList(songId);
+		})->setObjectName("actionShowInSongs");
+		menu.exec(QCursor::pos());
 	});
 	connect(dockWidgetWeek, &QDockWidget::visibilityChanged, this, [this](bool bVisible)
 	{

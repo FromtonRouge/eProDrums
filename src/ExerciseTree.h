@@ -89,6 +89,10 @@ public:
 	void setSkipped(const std::set<int>& ids, const QString& reason);
 	bool isSkipped(int id) const {return _skipped.count(id)>0;}
 
+	/// Exercises which are played with the music of their song: another icon, and a line in the tooltip. Before setResults()
+	void setSounds(const std::set<int>& ids);
+	bool hasSound(int id) const {return _sounds.count(id)>0;}
+
 	enum StateFilter
 	{
 		ALL,
@@ -173,6 +177,7 @@ private:
 	std::map<int, Stats>	_stats;			///< See setStats()
 	std::set<int>			_skipped;		///< See setSkipped()
 	QString					_skipReason;
+	std::set<int>			_sounds;		///< See setSounds()
 	QStringList				_words;			///< Of the filter
 	StateFilter				_stateFilter;
 	std::set<int>			_listed;		///< Visible exercises

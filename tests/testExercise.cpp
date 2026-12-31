@@ -2022,6 +2022,8 @@ TEST(report, "the fastest speed with right notes is known for each technique")
 	addSong("Known", 160, true);
 	addSong("Too fast", 190, false);
 	addSong("Other", 0, false);
+	addSong("Known, other charter", 160, false);
+	data.songs["Known, other charter"].title = "Known"; // The same song is proposed once
 	report = TS::create(plays, today.addDays(-6), today, "Kit", {}, &data, &songs);
 	QStringList names;
 	for (const TS::SongLine& song : report.levels[TS::CYMBALS].songs)

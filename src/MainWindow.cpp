@@ -156,10 +156,10 @@ MainWindow::MainWindow():
 	{
 		// Same order as ParamItemProxyModel::PadSettingsType
 		const QSignalBlocker blocker(tabBarPadSettings);
-		tabBarPadSettings->addTab(tr("Hi-hat"));
-		tabBarPadSettings->addTab(tr("Crashes"));
-		tabBarPadSettings->addTab(tr("Foot splash"));
-		tabBarPadSettings->addTab(tr("Flams"));
+		tabBarPadSettings->addTab(Icons::get(Icons::HI_HAT), tr("Hi-hat"));
+		tabBarPadSettings->addTab(Icons::get(Icons::CRASHES), tr("Crashes"));
+		tabBarPadSettings->addTab(Icons::get(Icons::FOOT_SPLASH), tr("Foot splash"));
+		tabBarPadSettings->addTab(Icons::get(Icons::FLAMS), tr("Flams"));
 	}
 
 	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetTiming, Icons::TIMING},
@@ -489,6 +489,14 @@ MainWindow::MainWindow():
 			QMessageBox::warning(this, tr("Practice"), error);
 		}
 	});
+	connect(_pSongWidget, &SongWidget::signalBars, this, [this](int firstBar, int lastBar)
+	{
+		const QString& error = showSongBars(_pSongWidget->getReport(), firstBar, lastBar);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Show Score"), error);
+		}
+	});
 	connect(_pSongWidget, &SongWidget::signalScore, this, [this]()
 	{
 		const QString& error = showSongScore(_pSongWidget->getReport());
@@ -649,7 +657,7 @@ MainWindow::MainWindow():
 	createWeekTab();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
-	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateMusic); // The songs are read after the exercises: the sound files are found now
+	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateSongs); // The songs are read after the exercises: the sound files are found now
 	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
 	{
 		const QString& error = showSongScore(_pSongs->createReport(songId));
@@ -1709,6 +1717,19 @@ QString MainWindow::practiceSong(const SongReport& report, int firstBar, int las
 	dockWidgetExercises->raise();
 	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), exercises, callback, pIds);
+}
+
+/// Only to read these bars: nothing is added to the list, and the tab of the song stays in front
+QString MainWindow::showSongBars(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback)
+{
+	QString error;
+	const std::vector<SongPassage::Exercise>& scores = SongPassage::createScore(report, firstBar, lastBar, &error);
+	if (scores.empty())
+	{
+		return error;
+	}
+	_pSongs->rememberSongPath(report);
+	return _pExercises->showSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), scores[0], callback);
 }
 
 /// All the song, with its repeats

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace
 {
@@ -439,6 +440,9 @@ TechniqueSpeed::Report TechniqueSpeed::create(const Plays& plays, const QDate& f
 			{
 				return a.speed!=b.speed ? a.speed<b.speed : a.bPlayed!=b.bPlayed ? a.bPlayed : a.name.compare(b.name, Qt::CaseInsensitive)<0;
 			});
+			// The same song can be there twice, from two charters: the first one is enough
+			std::set<QString> names;
+			level.songs.erase(std::remove_if(level.songs.begin(), level.songs.end(), [&names](const SongLine& song) {return !names.insert(song.name.simplified().toCaseFolded()).second;}), level.songs.end());
 			if (level.songs.size()>size_t(MAX_SONGS))
 			{
 				level.songs.resize(size_t(MAX_SONGS));

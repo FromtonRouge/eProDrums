@@ -21,6 +21,7 @@
 
 #include "SongsWidget.h"
 #include "EProPlot.h"
+#include "GroupFrame.h"
 #include "Icons.h"
 #include "SongCards.h"
 #include "SongTags.h"
@@ -489,12 +490,13 @@ QWidget* SongsWidget::createSongsPage()
 		if (!getSelectedIds().isEmpty())
 		{
 			QMenu menu;
-			fillSetlistMenu(&menu, getSelectedIds());
 			if (getSelectedIds().size()==1)
 			{
-				const QString songId = getSelectedIds()[0];
-				menu.addSeparator();
-				menu.addAction(tr("Set as an Objective..."), this, [this, songId]() {emit _pSongs->signalObjectiveRequested(songId);})->setObjectName("actionSongObjective");
+				fillSongMenu(&menu, getSelectedIds()[0]);
+			}
+			else
+			{
+				fillSetlistMenu(&menu, getSelectedIds());
 			}
 			menu.exec(_pTree->viewport()->mapToGlobal(position));
 		}
@@ -641,6 +643,9 @@ QWidget* SongsWidget::createSetlistsPage()
 	QWidget* pPage = new QWidget(this);
 	QVBoxLayout* pLayout = new QVBoxLayout(pPage);
 	pLayout->setContentsMargins(0, 6, 0, 4);
+	// What acts on the setlist, then its songs
+	QVBoxLayout* pLayoutSetlist = GroupFrame::add(pLayout, "frameSetlist");
+	QVBoxLayout* pLayoutSongs = GroupFrame::add(pLayout, "frameSetlistSongs", QString(), 1);
 	QHBoxLayout* pLayoutTop = new QHBoxLayout();
 	const auto createButton = [&](const char* szName, const QString& text, const QString& toolTip, QBoxLayout* pLayoutButtons)
 	{
@@ -729,7 +734,31 @@ QWidget* SongsWidget::createSetlistsPage()
 			}
 		}
 	});
-	pLayout->addLayout(pLayoutTop);
+	pLayoutSetlist->addLayout(pLayoutTop);
+	QHBoxLayout* pLayoutPlay = new QHBoxLayout();
+	_pButtonStart = createButton("buttonStartSetlist", QString(), tr("eProDrums displays the next song, and ticks each song that you play in YARG. Choose the songs in YARG as usual"), pLayoutPlay);
+	connect(_pButtonStart, &QPushButton::clicked, this, [this]()
+	{
+		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+		if (pSetlist)
+		{
+			const QString id = pSetlist->id;
+			pSetlist->bStarted ? _pSongs->stopSetlist(id) : _pSongs->startSetlist(id);
+		}
+	});
+	_pButtonSend = createButton("buttonSendSetlist", tr("Send to YARG"), tr("The setlist becomes a playlist of YARG, at its next start. Your favorites and your other playlists do not change"), pLayoutPlay);
+	_pButtonSend->setIcon(Icons::get(Icons::GAME));
+	connect(_pButtonSend, &QPushButton::clicked, this, [this]()
+	{
+		QString text;
+		const QString& error = _pSongs->sendToYarg(getSetlist(), &text);
+		error.isEmpty() ? QMessageBox::information(this, tr("Send to YARG"), text) : QMessageBox::warning(this, tr("Send to YARG"), error);
+	});
+	pLayoutPlay->addStretch(1);
+	_pLabelSetlist = new QLabel(pPage);
+	_pLabelSetlist->setObjectName("labelSetlist");
+	pLayoutPlay->addWidget(_pLabelSetlist);
+	pLayoutSetlist->addLayout(pLayoutPlay);
 
 	_pEditSetlistSearch = new QLineEdit(pPage);
 	_pEditSetlistSearch->setObjectName("editSetlistSearch");
@@ -738,14 +767,14 @@ QWidget* SongsWidget::createSetlistsPage()
 	_pEditSetlistSearch->setClearButtonEnabled(true);
 	_pEditSetlistSearch->installEventFilter(this);
 	connect(_pEditSetlistSearch, &QLineEdit::textChanged, this, &SongsWidget::updateSearch);
-	pLayout->addWidget(_pEditSetlistSearch);
+	pLayoutSongs->addWidget(_pEditSetlistSearch);
 	_pSearchResults = new SongCards(_pSongs, MAX_RESULTS, pPage);
 	_pSearchResults->setObjectName("setlistSearchResults");
 	_pSearchResults->hide();
 	connect(_pSearchResults, &SongCards::signalAdd, this, [this](const QString& songId) {addToSetlist(songId);});
 	connect(_pSearchResults, &SongCards::signalTechnique, this, &SongsWidget::onTechniqueClicked);
 	connect(_pSearchResults, &SongCards::signalClicked, this, [this](const QString& songId) {_pSongs->setSelection(QStringList(songId));});
-	pLayout->addWidget(_pSearchResults);
+	pLayoutSongs->addWidget(_pSearchResults);
 
 	// Seen from the drum kit
 	_pNext = new QWidget(pPage);
@@ -778,7 +807,7 @@ QWidget* SongsWidget::createSetlistsPage()
 	pLayoutNext->addWidget(_pLabelNextInfo);
 	pLayoutNext->addWidget(_pLabelNext);
 	pLayoutNext->addStretch(1);
-	pLayout->addWidget(_pNext);
+	pLayoutSongs->addWidget(_pNext);
 
 	_pTreeSetlist = createTree("treeSetlist", {QString(), tr("Song"), tr("Contains"), tr("Length"), tr("Result")}, pPage);
 	_pTreeSetlist->setItemDelegate(new SongDelegate(_pSongs, SETLIST_SONG, -1, _pTreeSetlist));
@@ -789,8 +818,13 @@ QWidget* SongsWidget::createSetlistsPage()
 	_pTreeSetlist->setDefaultDropAction(Qt::MoveAction);
 	_pTreeSetlist->setToolTip(tr("Move the songs with the mouse to change their order"));
 	connect(_pTreeSetlist->model(), &QAbstractItemModel::rowsRemoved, this, [this]() {onItemsMoved();}, Qt::QueuedConnection);
-	pLayout->addWidget(_pTreeSetlist, 1);
-	QAction* pActionRemove = new QAction(tr("Remove"), _pTreeSetlist);
+	pLayoutSongs->addWidget(_pTreeSetlist, 1);
+	QHBoxLayout* pLayoutRemove = new QHBoxLayout();
+	_pButtonRemove = createButton("buttonRemoveFromSetlist", tr("Remove the Song"), tr("Remove the selected songs from the setlist"), pLayoutRemove);
+	connect(_pButtonRemove, &QPushButton::clicked, this, [this]() {removeItems();});
+	pLayoutRemove->addStretch(1);
+	pLayoutSongs->addLayout(pLayoutRemove);
+	QAction* pActionRemove = new QAction(tr("Remove the Song"), _pTreeSetlist);
 	pActionRemove->setShortcut(QKeySequence::Delete);
 	pActionRemove->setShortcutContext(Qt::WidgetShortcut);
 	connect(pActionRemove, &QAction::triggered, this, [this]() {removeItems();});
@@ -802,34 +836,7 @@ QWidget* SongsWidget::createSetlistsPage()
 	connect(_pSetlistSuggestions, &SongCards::signalAdd, this, [this](const QString& songId) {addToSetlist(songId);});
 	connect(_pSetlistSuggestions, &SongCards::signalTechnique, this, &SongsWidget::onTechniqueClicked);
 	connect(_pSetlistSuggestions, &SongCards::signalClicked, this, [this](const QString& songId) {_pSongs->setSelection(QStringList(songId));});
-	pLayout->addWidget(_pSetlistSuggestions);
-
-	QHBoxLayout* pLayoutBottom = new QHBoxLayout();
-	_pButtonStart = createButton("buttonStartSetlist", QString(), tr("eProDrums displays the next song, and ticks each song that you play in YARG. Choose the songs in YARG as usual"), pLayoutBottom);
-	connect(_pButtonStart, &QPushButton::clicked, this, [this]()
-	{
-		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
-		if (pSetlist)
-		{
-			const QString id = pSetlist->id;
-			pSetlist->bStarted ? _pSongs->stopSetlist(id) : _pSongs->startSetlist(id);
-		}
-	});
-	_pButtonSend = createButton("buttonSendSetlist", tr("Send to YARG"), tr("The setlist becomes a playlist of YARG, at its next start. Your favorites and your other playlists do not change"), pLayoutBottom);
-	_pButtonSend->setIcon(Icons::get(Icons::GAME));
-	connect(_pButtonSend, &QPushButton::clicked, this, [this]()
-	{
-		QString text;
-		const QString& error = _pSongs->sendToYarg(getSetlist(), &text);
-		error.isEmpty() ? QMessageBox::information(this, tr("Send to YARG"), text) : QMessageBox::warning(this, tr("Send to YARG"), error);
-	});
-	_pButtonRemove = createButton("buttonRemoveFromSetlist", tr("Remove"), tr("Remove the selected songs from the setlist"), pLayoutBottom);
-	connect(_pButtonRemove, &QPushButton::clicked, this, [this]() {removeItems();});
-	pLayoutBottom->addStretch(1);
-	_pLabelSetlist = new QLabel(pPage);
-	_pLabelSetlist->setObjectName("labelSetlist");
-	pLayoutBottom->addWidget(_pLabelSetlist);
-	pLayout->addLayout(pLayoutBottom);
+	pLayoutSongs->addWidget(_pSetlistSuggestions);
 	return pPage;
 }
 
@@ -1206,6 +1213,22 @@ void SongsWidget::showSong(const QString& songId)
 	}
 	_pTree->clearSelection();
 	_pSongs->setSelection(QStringList(songId));
+}
+
+void SongsWidget::showInList(const QString& songId)
+{
+	_pTabs->setCurrentIndex(0);
+	showSong(songId);
+}
+
+void SongsWidget::fillSongMenu(QMenu* pMenu, const QString& songId)
+{
+	QAction* pActionScore = pMenu->addAction(Icons::get(Icons::SONG), tr("Play on Its Full Score"), this, [this, songId]() {emit _pSongs->signalScore(songId);});
+	pActionScore->setObjectName("actionSongScore");
+	QMenu* pMenuSetlist = pMenu->addMenu(Icons::get(Icons::ADD), tr("Add to a Setlist"));
+	pMenuSetlist->setObjectName("menuSongSetlist");
+	fillSetlistMenu(pMenuSetlist, QStringList(songId));
+	pMenu->addAction(tr("Set as an Objective..."), this, [this, songId]() {emit _pSongs->signalObjectiveRequested(songId);})->setObjectName("actionSongObjective");
 }
 
 void SongsWidget::updateSearch()

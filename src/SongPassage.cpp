@@ -623,6 +623,17 @@ bool SongPassage::readSong(const SongReport& report, SongChart& rChart, SongChar
 
 std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport& report, int firstBar, int lastBar, QString* pError)
 {
+	return create(report, firstBar, lastBar, false, pError);
+}
+
+std::vector<SongPassage::Exercise> SongPassage::createScore(const SongReport& report, int firstBar, int lastBar, QString* pError)
+{
+	return create(report, firstBar, lastBar, true, pError);
+}
+
+/// @param bScore See createScore()
+std::vector<SongPassage::Exercise> SongPassage::create(const SongReport& report, int firstBar, int lastBar, bool bScore, QString* pError)
+{
 	std::vector<Exercise> exercises;
 	const auto fail = [&](const QString& error)
 	{
@@ -668,7 +679,10 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 	{
 		const QString section = bars.contains('(') ? bars.section('(', 1).section(')', 0, -2) : QString();
 		QStringList texts((section.isEmpty() ? song : QString("%1, %2").arg(song, section))+'.');
-		texts << instructions;
+		if (!instructions.isEmpty())
+		{
+			texts << instructions;
+		}
 		if (!score.isExact())
 		{
 			texts << tr("The rhythm of the song is irregular here: some notes are written on the nearest usual division of the beat.");
@@ -678,9 +692,20 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 			texts << tr("Written with the track of the Elite Drums of the song: the drums of a real kit.");
 		}
 		texts << tr("Orange: the notes that you missed in the song.") << tr("Goal: 90 % at %1 bpm.").arg(songTempo);
-		const QString title = QString("%1: %2").arg(SongReport::getBarsText(firstBar, lastBar, QString()), name.toLower());
+		const QString barsText = SongReport::getBarsText(firstBar, lastBar, QString());
+		if (bScore)
+		{
+			exercises.push_back({name, score.getText(barsText, texts.join(' '), tempo, part, getSongId(report), songTempo), tempo, 1});
+			return;
+		}
+		const QString title = QString("%1: %2").arg(barsText, name.toLower());
 		exercises.push_back({QString("%1. %2").arg(exercises.size()+1).arg(name), score.getText(title, texts.join(' '), tempo, part, getSongId(report), songTempo), tempo, REPEAT_COUNT});
 	};
+	if (bScore)
+	{
+		add(passage, bars, QString(), songTempo, PART_ALL);
+		return exercises;
+	}
 	if (passage.hasNotes(PART_HANDS) && passage.hasNotes(PART_FEET))
 	{
 		add(passage, tr("Hands only"), tr("Slowly at first: the feet come later. When it is easy, use Play Faster."), slowTempo, PART_HANDS);

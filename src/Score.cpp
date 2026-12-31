@@ -639,6 +639,14 @@ namespace
 	const QRegularExpression SONG_LINES("^%+[ \\t]*song(?:-tempo|-times)?:.*\\n?", QRegularExpression::MultilineOption);
 }
 
+QString Score::Song::readId(const QString& source)
+{
+	const QString key = "%% song:"; // As it is written, see write()
+	const qsizetype position = source.indexOf(key);
+	const qsizetype begin = position+key.size();
+	return position<0 || (position>0 && source[position-1]!='\n') ? QString() : source.mid(begin, std::max<qsizetype>(-1, source.indexOf('\n', begin)-begin)).trimmed();
+}
+
 QString Score::Song::remove(const QString& source)
 {
 	return source.contains("song") ? QString(source).remove(SONG_LINES) : source;

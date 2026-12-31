@@ -162,6 +162,12 @@ public:
 	 */
 	QString addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr);
 
+	/**
+	 * Only shows the score of some bars of a song, see isTemporary(): the list does not change, except if the user adds it. Then it goes in the same folder as with addSong().
+	 * If this score is already in the list, it is displayed.
+	 */
+	QString showSong(const QString& song, const QString& bars, const SongPassage::Exercise& exercise, const Callback& callback=Callback());
+
 	/// Same thing in the folder "My Patterns"
 	/// @param bSelect false if the first exercise must not be displayed
 	QString addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr, bool bSelect=true);
@@ -204,6 +210,12 @@ public:
 
 	/// What can be heard with the exercise which is shown: the sound files of its song are searched
 	void updateMusic();
+
+	/// The songs of the user are known, or have changed
+	void updateSongs();
+
+	/// @return true if this exercise comes from a song whose sound files are found
+	bool hasSound(const ExerciseList::Node& node) const;
 
 	/// Sound files of a song, empty if they are not found
 	SongAudio::Files findMusic(const QString& songId) const;
@@ -595,6 +607,7 @@ private:
 	void onDrawn(const Score& score, const QString& error);
 	void drawLater(const ExerciseList::Node& node);
 	void cancelScore();
+	void updateSounds();
 	void updateDrawn();
 	bool isTrusted(const ExerciseList::Node& node) const;
 
@@ -683,6 +696,8 @@ private:
 	ExerciseList		_list;
 	ExerciseList::Nodes	_removed;		///< They can come back with Undo
 	ExerciseList::Node::Ptr _pTemporary;
+	mutable std::map<QString, std::pair<QString, bool>>	_sounds;	///< By id of song: its place, and whether it has sound files
+	QStringList				_temporaryFolders;		///< Where it goes if the user adds it, in "My Scores". Empty: with the scores of the assistant
 	QUndoStack			_undoStack;
 	int					_descriptionSession;	///< From 1
 	int					_revision;		///< See ListState

@@ -138,6 +138,9 @@ signals:
 	/// Exercises are needed for some bars of getReport(), from 1
 	void signalPractice(int firstBar, int lastBar);
 
+	/// Only the score of some bars is needed, to read it
+	void signalBars(int firstBar, int lastBar);
+
 	/// The score of the whole song is needed
 	void signalScore();
 
@@ -185,6 +188,7 @@ protected:
 private:
 	void updateReport();
 	void updatePassages();
+	void addBarButtons(QGridLayout* pLayout, int row, int firstBar, int lastBar, const char* szName);
 	void updateAttempts();
 	void updateComparison();
 	void requestHardSpots();

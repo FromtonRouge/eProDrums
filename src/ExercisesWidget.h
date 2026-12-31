@@ -95,6 +95,8 @@ signals:
 	void signalAddProvided(const QString& title);
 	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
+	void signalPrintExercise(int id);
+	void signalExerciseStatistics(int id);
 	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
@@ -109,6 +111,7 @@ signals:
 	void signalMusic(bool);
 	void signalMusicVolume(int percent);
 	void signalSongDrumsVolume(int percent);
+	void signalMusicStateChanged();		///< See getMusicState()
 	void signalDrumCommands(bool);
 	void signalCommandPads();
 
@@ -149,6 +152,7 @@ public:
 
 	/// Exercises whose score is being drawn, or waits for it
 	void setDrawnExercises(const std::set<int>& ids);
+	void setSounds(const std::set<int>& ids);	///< See ExerciseTree::setSounds()
 
 	/// @return false if the search hides this exercise
 	bool isListed(int id) const;
@@ -211,6 +215,17 @@ public:
 	 */
 	void setMusicState(bool bSong, bool bFound, bool bDrums);
 
+	/// For the same controls on the full screen
+	struct MusicState
+	{
+		bool	bSong;			///< The exercise comes from a song: the controls are visible
+		bool	bDrums;			///< The drums have their own volume
+		bool	bCanChange;		///< The box can be checked
+		bool	bVolumes;		///< The volumes can be changed
+		QString	tip;			///< Of the box
+	};
+	MusicState getMusicState() const;
+
 	/// What the drum kit can't do is not checked: the user is told
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
@@ -255,13 +270,13 @@ public slots:
 	void togglePlay();
 
 private:
-	void createList();
+	void createList(QVBoxLayout* pLayout);
 	ExerciseTree* createTree(const char* pName);
 	ExerciseTree* getTree() const;		///< The one which is displayed
 	ExerciseTree* findTree(int id) const;
 	void updateTab();
 	void createDescription(QVBoxLayout* pParentLayout);
-	void createFilter();
+	void createFilter(QVBoxLayout* pParentLayout);
 	void updateFilter();
 	void editDescription(bool state);
 	void updateNeighbors();
@@ -318,7 +333,6 @@ private:
 	QProgressBar*	_pProgressDrawing;
 	QPushButton*	_pButtonDrawing;
 	QTimer			_timerDrawing;		///< Hides the result
-	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
 	QPushButton*	_pButtonSlower;
 	QPushButton*	_pButtonFaster;
@@ -341,6 +355,7 @@ private:
 	QPushButton*	_pButtonLearnForce;
 	QCheckBox*		_pCheckBoxCommands;
 	QPushButton*	_pButtonPlay;
+	QPushButton*	_pButtonPlayMenu;	///< Beside it: here or in YARG
 	QLabel*			_pLabelResult;
 	QTableWidget*	_pTable;
 	QPushButton*	_pButtonFind;

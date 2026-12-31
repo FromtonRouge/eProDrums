@@ -21,6 +21,7 @@
 #include "ExercisesWidget.h"
 #include "ExerciseReportView.h"
 #include "ExerciseStats.h"
+#include "GroupFrame.h"
 #include "Icons.h"
 #include "MarkdownView.h"
 #include "Pad.h"
@@ -35,6 +36,7 @@
 #include <QtGui/QAction>
 #include <QtGui/QFocusEvent>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QShortcut>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
@@ -67,6 +69,7 @@ namespace
 	const int MAX_DESCRIPTION_LINES(7);		///< The exercises stay visible in a small window
 	const int MAX_EDITED_LINES(12);
 	const int RESULT_DELAY(5000);	///< In ms
+	const int PLAY_MENU_WIDTH(26);
 	enum Column {COLUMN_PAD, COLUMN_RIGHT, COLUMN_AVERAGE, COLUMN_DEVIATION, COLUMN_COUNT};
 }
 
@@ -79,7 +82,14 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_bBusy(false)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	pLayout->setContentsMargins(4, 4, 4, 4); // The frames have their own margins
+	const int boxWidth = style()->pixelMetric(QStyle::PM_IndicatorWidth)+style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing); // To put a line below the text of a box
 
+	// To play: the button, the tempo and the music
+	QVBoxLayout* pPlayLayout = GroupFrame::add(pLayout, "framePlay");
+	QHBoxLayout* pButtons = new QHBoxLayout;
+	pPlayLayout->addLayout(pButtons);
+	pPlayLayout->addWidget(new GroupLine(this));
 	QGridLayout* pGrid = new QGridLayout;
 	_pSpinBoxTempo = new QSpinBox(this);
 	_pSpinBoxTempo->setObjectName("spinBoxTempo");
@@ -94,6 +104,8 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pButtonFaster = createTempoButton(_pSpinBoxTempo, TEMPO_STEP);
 	_pButtonFaster->setObjectName("buttonFasterExercise");
 	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pButtonSlower, _pSpinBoxTempo, _pButtonFaster}) {pTempo->addWidget(pWidget);}
+	pTempo->addStretch(1);
+	pGrid->addWidget(new QLabel(tr("Tempo"), this), 0, 0);
 	pGrid->addLayout(pTempo, 0, 1);
 	_pSpinBoxRepeat = new QSpinBox(this);
 	_pSpinBoxRepeat->setObjectName("spinBoxRepeat");
@@ -102,33 +114,95 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pSpinBoxRepeat->setPrefix(tr("x "));
 	_pSpinBoxRepeat->setValue(1);
 	_pSpinBoxRepeat->setToolTip(tr("How many times the whole score is played, without a pause"));
-	pGrid->addWidget(_pSpinBoxRepeat, 1, 1); // Not on the first line: the tab would be larger
-	pGrid->setColumnStretch(0, 1);
-	pLayout->addLayout(pGrid);
+	pTempo->addWidget(new QLabel(tr("Times"), this));
+	pTempo->addSpacing(4);
+	pTempo->addWidget(_pSpinBoxRepeat);
+	pGrid->setColumnStretch(1, 1);
+	pPlayLayout->addLayout(pGrid);
 
 	_pButtonPlay = new QPushButton(this);
 	_pButtonPlay->setObjectName("buttonPlayExercise");
 	_pButtonPlay->setToolTip(tr("Space when the score is visible"));
 	connect(_pButtonPlay, &QPushButton::clicked, this, &ExercisesWidget::togglePlay);
 	connect(_pSpinBoxTempo, &QSpinBox::valueChanged, this, &ExercisesWidget::signalTempoChanged);
-	pGrid->addWidget(_pButtonPlay, 0, 0);
-	QHBoxLayout* pNeighbors = new QHBoxLayout;
+	_pButtonPlayMenu = new QPushButton(this);
+	_pButtonPlayMenu->setObjectName("buttonPlayMenu");
+	_pButtonPlayMenu->setToolTip(tr("Play it here or in YARG"));
+	_pButtonPlayMenu->setAccessibleName(tr("Play it here or in YARG"));
+	QMenu* pMenuPlay = new QMenu(_pButtonPlayMenu);
+	pMenuPlay->setObjectName("menuPlay");
+	QAction* pActionPlay = pMenuPlay->addAction(Icons::get(Icons::PLAY), QString(), this, &ExercisesWidget::togglePlay);
+	pActionPlay->setObjectName("actionPlayHere");
+	QAction* pActionYarg = pMenuPlay->addAction(Icons::get(Icons::GAME), tr("Play in YARG..."), this, [this]() {emit signalPlayInYarg({_current});});
+	pActionYarg->setObjectName("actionPlayCurrentInYarg");
+	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pActionPlay, pActionYarg]()
+	{
+		pActionPlay->setText(getPlayText());
+		pActionPlay->setEnabled(_pButtonPlay->isEnabled());
+		pActionYarg->setEnabled(_current!=ExerciseList::ROOT && canPlayInYarg && canPlayInYarg({_current})); // Not a score which is only shown, and not the whole pack
+	});
+	_pButtonPlayMenu->setMenu(pMenuPlay);
+	_pButtonPlayMenu->setFixedWidth(PLAY_MENU_WIDTH);
+	QHBoxLayout* pPlay = new QHBoxLayout; // One button with two parts
+	pPlay->setSpacing(0);
+	pPlay->addWidget(_pButtonPlay, 1);
+	pPlay->addSpacing(-3); // The style leaves an empty border around each button
+	pPlay->addWidget(_pButtonPlayMenu);
+	pButtons->addLayout(pPlay, 1);
 	_pButtonPrevious = new QPushButton(Icons::get(Icons::PREVIOUS), tr("Previous"), this);
 	_pButtonPrevious->setObjectName("buttonPreviousExercise");
 	connect(_pButtonPrevious, &QPushButton::clicked, this, &ExercisesWidget::signalPrevious);
 	_pButtonNext = new QPushButton(Icons::get(Icons::NEXT), tr("Next"), this);
 	_pButtonNext->setObjectName("buttonNextExercise");
 	connect(_pButtonNext, &QPushButton::clicked, this, &ExercisesWidget::signalNext);
-	pNeighbors->addWidget(_pButtonPrevious, 1);
-	pNeighbors->addWidget(_pButtonNext, 1);
-	pGrid->addLayout(pNeighbors, 1, 0);
+	pButtons->addWidget(_pButtonPrevious);
+	pButtons->addWidget(_pButtonNext);
 	_pCheckBoxLadder = new QCheckBox(tr("Raise the tempo by itself"), this);
 	_pCheckBoxLadder->setObjectName("checkBoxTempoLadder");
 	_pCheckBoxLadder->setToolTip(tr("After each attempt, the exercise starts again by itself: %1 bpm faster when it is right, slower when it is not, until its goal.\n"
 			"The first time, it begins at %2 % of the tempo of the goal. Then it goes on from your last attempt.\n"
 			"To stop it: Stop, or play nothing during one attempt").arg(TEMPO_STEP).arg(ExerciseReport::LADDER_START_PERCENT));
 	connect(_pCheckBoxLadder, &QCheckBox::toggled, this, &ExercisesWidget::signalTempoLadder);
-	pGrid->addWidget(_pCheckBoxLadder, 2, 0, 1, 2);
+	pGrid->addWidget(_pCheckBoxLadder, 1, 1);
+
+	// The music of the song, and its drums
+	_pMusic = new QWidget(this);
+	_pMusic->setObjectName("widgetMusic");
+	QGridLayout* pMusic = new QGridLayout(_pMusic);
+	pMusic->setContentsMargins(0, 0, 0, 0);
+	_pCheckBoxMusic = new QCheckBox(tr("Music of the song"), _pMusic);
+	_pCheckBoxMusic->setObjectName("checkBoxMusic");
+	_pCheckBoxMusic->setIcon(Icons::get(Icons::SONG));
+	_pSliderMusic = new QSlider(Qt::Horizontal, _pMusic);
+	_pSliderMusic->setObjectName("sliderMusicVolume");
+	_pSliderMusic->setRange(0, 100);
+	_pSliderMusic->setToolTip(tr("Volume of the music"));
+	_pLabelSongDrums = new QLabel(tr("Drums of the song"), _pMusic);
+	_pLabelSongDrums->setObjectName("labelSongDrums");
+	_pSliderSongDrums = new QSlider(Qt::Horizontal, _pMusic);
+	_pSliderSongDrums->setObjectName("sliderSongDrumsVolume");
+	_pSliderSongDrums->setRange(0, 100);
+	const QString drumsTip = tr("Volume of the drums of the song.\nAt the left: the music without its drums. Higher: you hear what the drummer plays.");
+	_pLabelSongDrums->setToolTip(drumsTip);
+	_pSliderSongDrums->setToolTip(drumsTip);
+	_pLabelSongDrums->setContentsMargins(boxWidth, 0, 0, 0);
+	pMusic->addWidget(new GroupLine(_pMusic), 0, 0, 1, 2);
+	pMusic->addWidget(_pCheckBoxMusic, 1, 0);
+	pMusic->addWidget(_pSliderMusic, 1, 1);
+	pMusic->addWidget(_pLabelSongDrums, 2, 0);
+	pMusic->addWidget(_pSliderSongDrums, 2, 1);
+	pMusic->setColumnStretch(1, 1);
+	_bMusicFound = false;
+	_bSongDrums = false;
+	connect(_pCheckBoxMusic, &QCheckBox::toggled, this, [this](bool state)
+	{
+		updateMusic();
+		emit signalMusic(state);
+	});
+	connect(_pSliderMusic, &QSlider::valueChanged, this, &ExercisesWidget::signalMusicVolume);
+	connect(_pSliderSongDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalSongDrumsVolume);
+	_pMusic->hide();
+	pPlayLayout->addWidget(_pMusic);
 
 	_pLabelProgress = new QLabel(this);
 	_pLabelProgress->setObjectName("labelProgress");
@@ -164,8 +238,17 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	_pLabelResult = new QLabel(this);
 	_pLabelResult->setObjectName("labelResult");
 	_pLabelResult->setWordWrap(true);
-	pLayout->addWidget(_pLabelResult);
-	createList();
+	QHBoxLayout* pResult = new QHBoxLayout;
+	GroupFrame::add(pLayout, "frameResult")->addLayout(pResult);
+	pResult->addWidget(_pLabelResult, 1);
+	_pButtonSave = new QPushButton(Icons::get(Icons::SAVE), tr("Save Result..."), this);
+	_pButtonSave->setObjectName("buttonSaveResult");
+	_pButtonSave->setToolTip(tr("Save the score and your hits in one file, to open it later or on another computer"));
+	connect(_pButtonSave, &QPushButton::clicked, this, &ExercisesWidget::signalSave);
+	pResult->addWidget(_pButtonSave);
+
+	QVBoxLayout* pListLayout = GroupFrame::add(pLayout, "frameList", QString(), 2);
+	createList(pListLayout);
 
 	QHBoxLayout* pFiles = new QHBoxLayout;
 	QPushButton* pButtonOpen = new QPushButton(Icons::get(Icons::OPEN), tr("Add Scores..."), this);
@@ -173,76 +256,17 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pButtonOpen->setToolTip(tr("Add drum scores of LilyPond (.ly) or saved results (.exercise) to the list which is displayed, in the selected folder. The scores dropped on the window go to My Scores"));
 	connect(pButtonOpen, &QPushButton::clicked, this, &ExercisesWidget::signalOpen);
 	pFiles->addWidget(pButtonOpen);
-	_pButtonPrint = new QPushButton(Icons::get(Icons::TEMPLATE), tr("Print..."), this);
-	_pButtonPrint->setObjectName("buttonPrint");
-	_pButtonPrint->setToolTip(tr("Print the score, or save it as a PDF file"));
-	connect(_pButtonPrint, &QPushButton::clicked, this, &ExercisesWidget::signalPrint);
-	pFiles->addWidget(_pButtonPrint);
-	QPushButton* pButtonStatistics = new QPushButton(Icons::get(Icons::GRAPH), tr("Statistics"), this);
-	pButtonStatistics->setObjectName("buttonExerciseStatistics");
-	pButtonStatistics->setToolTip(tr("Time spent on the exercise which is displayed, its attempts, its progress, and the bars and the pads that you miss. The window follows the exercise that you choose"));
-	connect(pButtonStatistics, &QPushButton::clicked, this, &ExercisesWidget::signalStatistics);
-	pFiles->addWidget(pButtonStatistics);
 	pFiles->addStretch(1);
-	pLayout->addLayout(pFiles);
+	pListLayout->addLayout(pFiles);
 
-	QHBoxLayout* pResult = new QHBoxLayout;
-	_pButtonFind = new QPushButton(Icons::get(Icons::SETTINGS), tr("Find Hi-hat Settings"), this);
-	_pButtonFind->setObjectName("buttonFindSettings");
-	_pButtonFind->setToolTip(tr("Try other hi-hat settings with the hits of this result. Nothing is changed without your agreement"));
-	connect(_pButtonFind, &QPushButton::clicked, this, &ExercisesWidget::signalFindSettings);
-	pResult->addWidget(_pButtonFind);
-	_pButtonSave = new QPushButton(Icons::get(Icons::SAVE), tr("Save Result..."), this);
-	_pButtonSave->setObjectName("buttonSaveResult");
-	_pButtonSave->setToolTip(tr("Save the score and your hits in one file, to open it later or on another computer"));
-	connect(_pButtonSave, &QPushButton::clicked, this, &ExercisesWidget::signalSave);
-	pResult->addWidget(_pButtonSave);
-	pResult->addStretch(1);
-	pLayout->addLayout(pResult);
-
-	// The music of the song, and its drums
-	_pMusic = new QWidget(this);
-	_pMusic->setObjectName("widgetMusic");
-	QGridLayout* pMusic = new QGridLayout(_pMusic);
-	pMusic->setContentsMargins(0, 0, 0, 0);
-	_pCheckBoxMusic = new QCheckBox(tr("Music of the song"), _pMusic);
-	_pCheckBoxMusic->setObjectName("checkBoxMusic");
-	_pCheckBoxMusic->setIcon(Icons::get(Icons::SONG));
-	_pSliderMusic = new QSlider(Qt::Horizontal, _pMusic);
-	_pSliderMusic->setObjectName("sliderMusicVolume");
-	_pSliderMusic->setRange(0, 100);
-	_pSliderMusic->setToolTip(tr("Volume of the music"));
-	_pLabelSongDrums = new QLabel(tr("Drums of the song"), _pMusic);
-	_pLabelSongDrums->setObjectName("labelSongDrums");
-	_pSliderSongDrums = new QSlider(Qt::Horizontal, _pMusic);
-	_pSliderSongDrums->setObjectName("sliderSongDrumsVolume");
-	_pSliderSongDrums->setRange(0, 100);
-	const QString drumsTip = tr("Volume of the drums of the song.\nAt the left: the music without its drums. Higher: you hear what the drummer plays.");
-	_pLabelSongDrums->setToolTip(drumsTip);
-	_pSliderSongDrums->setToolTip(drumsTip);
-	pMusic->addWidget(_pCheckBoxMusic, 0, 0);
-	pMusic->addWidget(_pSliderMusic, 0, 1);
-	pMusic->addWidget(_pLabelSongDrums, 1, 0);
-	pMusic->addWidget(_pSliderSongDrums, 1, 1);
-	pMusic->setColumnStretch(1, 1);
-	_bMusicFound = false;
-	_bSongDrums = false;
-	connect(_pCheckBoxMusic, &QCheckBox::toggled, this, [this](bool state)
-	{
-		updateMusic();
-		emit signalMusic(state);
-	});
-	connect(_pSliderMusic, &QSlider::valueChanged, this, &ExercisesWidget::signalMusicVolume);
-	connect(_pSliderSongDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalSongDrumsVolume);
-	_pMusic->hide();
-	pLayout->addWidget(_pMusic);
-
+	// What is checked while the user plays
+	QVBoxLayout* pChecked = GroupFrame::add(pLayout, "frameChecked", tr("What is checked"));
 	_pCheckBoxColors = new QCheckBox(tr("Colors while playing"), this);
 	_pCheckBoxColors->setObjectName("checkBoxColors");
 	_pCheckBoxColors->setToolTip(tr("Color of each note just after the hit: green right, red wrong, orange no hit, purple wrong force.\nThe colors are always visible at the end of the exercise"));
 	connect(_pCheckBoxColors, &QCheckBox::toggled, this, &ExercisesWidget::signalLiveColors);
-	pLayout->addWidget(_pCheckBoxColors);
-	_pCheckBoxForce = new QCheckBox(tr("Check the accents and the ghost notes"), this);
+	pChecked->addWidget(_pCheckBoxColors);
+	_pCheckBoxForce = new QCheckBox(tr("Accents and ghost notes"), this);
 	_pCheckBoxForce->setObjectName("checkBoxForce");
 	_pCheckBoxForce->setToolTip(tr("An accent must be louder than the notes around it, and a ghost note must be soft: otherwise the note is purple.\nThe force of the other notes is never checked"));
 	_pCheckBoxForce->setChecked(true);
@@ -252,11 +276,11 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	connect(_pButtonLearnForce, &QPushButton::clicked, this, &ExercisesWidget::signalLearnForce);
 	QHBoxLayout* pCheck = new QHBoxLayout;
 	pCheck->addWidget(_pCheckBoxForce);
-	pCheck->addWidget(_pButtonLearnForce);
 	pCheck->addStretch(1);
-	pLayout->addLayout(pCheck);
+	pCheck->addWidget(_pButtonLearnForce);
+	pChecked->addLayout(pCheck);
 	QHBoxLayout* pForce = new QHBoxLayout;
-	pForce->setContentsMargins(style()->pixelMetric(QStyle::PM_IndicatorWidth)+style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing), 0, 0, 0); // Below the text of the box
+	pForce->setContentsMargins(boxWidth, 0, 0, 0);
 	const ScoreMatcher::ForceCheck defaultCheck;
 	_pSpinBoxAccents = new QSpinBox(this);
 	_pSpinBoxAccents->setObjectName("spinBoxAccents");
@@ -279,22 +303,30 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 		connect(value.second, &QSpinBox::valueChanged, this, &ExercisesWidget::updateForce);
 	}
 	pForce->addStretch(1);
-	pLayout->addLayout(pForce);
+	pChecked->addLayout(pForce);
 	connect(_pCheckBoxForce, &QCheckBox::toggled, this, &ExercisesWidget::updateForce);
-	_pCheckBoxPrecise = new QCheckBox(tr("Precise timing, as the Precision profile of YARG"), this);
+	_pCheckBoxPrecise = new QCheckBox(tr("Precise timing"), this);
 	_pCheckBoxPrecise->setObjectName("checkBoxPreciseTime");
 	_pCheckBoxPrecise->setToolTip(tr("Not checked: a hit is right at most %1 ms before or after its note, as in the default profile of YARG.\n"
-			"Checked: at most %2 ms when the notes are far from each other, down to %3 ms when they are near")
+			"Checked: as the Precision profile of YARG, at most %2 ms when the notes are far from each other, down to %3 ms when they are near")
 			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2));
 	connect(_pCheckBoxPrecise, &QCheckBox::toggled, this, &ExercisesWidget::signalPreciseTime);
-	pLayout->addWidget(_pCheckBoxPrecise);
+	_pButtonFind = new QPushButton(Icons::get(Icons::SETTINGS), tr("Find Hi-hat Settings"), this);
+	_pButtonFind->setObjectName("buttonFindSettings");
+	_pButtonFind->setToolTip(tr("Try other hi-hat settings with the hits of this result. Nothing is changed without your agreement"));
+	connect(_pButtonFind, &QPushButton::clicked, this, &ExercisesWidget::signalFindSettings);
+	QHBoxLayout* pPrecise = new QHBoxLayout;
+	pPrecise->addWidget(_pCheckBoxPrecise);
+	pPrecise->addStretch(1);
+	pPrecise->addWidget(_pButtonFind);
+	pChecked->addLayout(pPrecise);
 	_pLabelHiHatLimits = new QLabel(this);
 	_pLabelHiHatLimits->setObjectName("labelHiHatLimits");
 	_pLabelHiHatLimits->setWordWrap(true);
 	_pLabelHiHatLimits->setToolTip(tr("What your drum kit can't do is not checked. It comes from the settings, page Triggers:\n"
 			"the controller of the hi-hat pedal, and the trigger of the pedal with its note"));
 	_pLabelHiHatLimits->hide();
-	pLayout->addWidget(_pLabelHiHatLimits);
+	pChecked->addWidget(_pLabelHiHatLimits);
 	_pCheckBoxCommands = new QCheckBox(tr("Commands from the drum kit"), this);
 	_pCheckBoxCommands->setObjectName("checkBoxDrumCommands");
 	_pCheckBoxCommands->setToolTip(tr("At the end of an exercise, choose what to do next in the report with your pads.\n"
@@ -306,9 +338,9 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pButtonPads->setObjectName("buttonCommandPads");
 	pButtonPads->setToolTip(tr("Choose the pads which are used in the report"));
 	connect(pButtonPads, &QPushButton::clicked, this, &ExercisesWidget::signalCommandPads);
-	pCommands->addWidget(pButtonPads);
 	pCommands->addStretch(1);
-	pLayout->addLayout(pCommands);
+	pCommands->addWidget(pButtonPads);
+	GroupFrame::add(pLayout, "frameCommands")->addLayout(pCommands);
 
 	_pTable = new QTableWidget(0, COLUMN_COUNT, this);
 	_pTable->setObjectName("tableResult");
@@ -337,10 +369,8 @@ ExercisesWidget::~ExercisesWidget()
 /**
  * The pack with its name, its menu and its description, and "My Scores": one tab and one tree for each of them.
  */
-void ExercisesWidget::createList()
+void ExercisesWidget::createList(QVBoxLayout* pLayout)
 {
-	QVBoxLayout* pLayout = static_cast<QVBoxLayout*>(layout());
-
 	_pSourceChanged = new QWidget(this);
 	_pSourceChanged->setObjectName("widgetSourceChanged");
 	QHBoxLayout* pChanged = new QHBoxLayout(_pSourceChanged);
@@ -437,7 +467,7 @@ void ExercisesWidget::createList()
 	pPack->addLayout(pTitle);
 	createDescription(pPack);
 	pLayout->addWidget(_pPack);
-	createFilter();
+	createFilter(pLayout);
 
 	_pTree = createTree("treeExercises");
 	_pTreeScores = createTree("treeScores");
@@ -612,7 +642,7 @@ void ExercisesWidget::editDescription(bool state)
 	}
 }
 
-void ExercisesWidget::createFilter()
+void ExercisesWidget::createFilter(QVBoxLayout* pParentLayout)
 {
 	QHBoxLayout* pLayout = new QHBoxLayout;
 	_pEditSearch = new QLineEdit(this);
@@ -639,7 +669,7 @@ void ExercisesWidget::createFilter()
 		.arg(int(ExerciseStats::STUCK_ATTEMPTS)).arg(int(ExerciseStats::AGAIN_DAYS)));
 	connect(_pComboBoxState, &QComboBox::currentIndexChanged, this, &ExercisesWidget::updateFilter);
 	pLayout->addWidget(_pComboBoxState);
-	static_cast<QVBoxLayout*>(layout())->addLayout(pLayout);
+	pParentLayout->addLayout(pLayout);
 	_pLabelNoExercise = new QLabel(tr("No exercise found."), this);
 	_pLabelNoExercise->setObjectName("labelNoExercise");
 	_pLabelNoExercise->hide();
@@ -788,7 +818,10 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 		const bool bForYarg = canPlayInYarg && canPlayInYarg(ids);
 		addAction(Icons::get(Icons::GAME), selection.count>0 && !bForYarg ? tr("Play in YARG: This Song Is Already in YARG") : tr("Play in YARG..."), "actionPlayInYarg", bForYarg,
 			[this, ids]() {emit signalPlayInYarg(ids);});
+		const bool bOne = ids.size()==1 && !ExerciseTree::isFolder(pItem);
+		addAction(Icons::get(Icons::GRAPH), tr("Statistics..."), "actionExerciseStatistics", bOne, [this, ids]() {emit signalExerciseStatistics(ids[0]);});
 		menu.addSeparator();
+		addAction(Icons::get(Icons::TEMPLATE), tr("Print..."), "actionPrintExercise", bOne, [this, ids]() {emit signalPrintExercise(ids[0]);});
 		QMenu* pExport = menu.addMenu(Icons::get(Icons::SAVE_AS), selection.count>1 ? tr("Export the %1 Scores").arg(selection.count) : tr("Export the Score"));
 		pExport->setObjectName("menuExportScores");
 		pExport->setEnabled(selection.count>0);
@@ -848,6 +881,12 @@ void ExercisesWidget::setDrawnExercises(const std::set<int>& ids)
 {
 	_pTree->setDrawnExercises(ids);
 	_pTreeScores->setDrawnExercises(ids);
+}
+
+void ExercisesWidget::setSounds(const std::set<int>& ids)
+{
+	_pTree->setSounds(ids);
+	_pTreeScores->setSounds(ids);
 }
 
 bool ExercisesWidget::isListed(int id) const
@@ -1006,6 +1045,12 @@ void ExercisesWidget::updateMusic()
 	_pLabelSongDrums->setVisible(_bSongDrums);
 	_pSliderSongDrums->setVisible(_bSongDrums);
 	_pSliderSongDrums->setEnabled(bMusic);
+	emit signalMusicStateChanged();
+}
+
+ExercisesWidget::MusicState ExercisesWidget::getMusicState() const
+{
+	return MusicState{!_pMusic->isHidden(), _bSongDrums, _pCheckBoxMusic->isEnabled(), _pSliderMusic->isEnabled(), _pCheckBoxMusic->toolTip()};
 }
 
 void ExercisesWidget::setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped)
@@ -1185,7 +1230,7 @@ void ExercisesWidget::onStateChanged()
 {
 	const bool bPlaying = _pPlayer->isPlaying() || _bChaining; // Nothing else can be chosen between two attempts
 	updatePlay();
-	_pButtonPrint->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
+	_pButtonPlayMenu->setEnabled(!bPlaying);
 	for (QWidget* pWidget : std::initializer_list<QWidget*>{_pTree, _pTreeScores, _pButtonEdit, _pEditSearch, _pComboBoxState})
 	{
 		pWidget->setEnabled(!bPlaying); // The user can do something else while a score is drawn

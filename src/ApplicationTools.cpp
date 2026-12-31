@@ -188,6 +188,10 @@ namespace
 					object["best"] = QJsonObject{{"percent", progress.pBest->played.getPercent()}, {"tempo", progress.pBest->played.tempo}};
 					object["attempts"] = progress.attemptCount;
 				}
+				if (exercises.hasSound(*pNode))
+				{
+					object["song_music"] = true;
+				}
 				if (const ExerciseStats* pStats = exercises.findListStats(pNode->id))
 				{
 					object["minutes"] = round1(pStats->seconds/60.);
@@ -2394,6 +2398,7 @@ void ApplicationTools::addSessionTools()
 			{"first_bar", integer("From 1. The hardest bars of the song by default")},
 			{"last_bar", integer("Same bar as first_bar by default")},
 			{"full_score", boolean("The whole song, without first_bar and last_bar")},
+			{"only_show", boolean("Only shows the score of the bars at the tempo of the song, as the buttons Show Score: nothing is added to My Scores")},
 			{"song", text("Only with full_score: a song that was never played, name or id of list_songs")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {practiceSong(arguments, reply);});
 
@@ -2433,6 +2438,12 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		reply(QJsonObject(), "full_score is the whole song: remove first_bar and last_bar.");
 		return;
 	}
+	const bool bOnlyShow = arguments["only_show"].toBool();
+	if (bOnlyShow && bFull)
+	{
+		reply(QJsonObject(), "only_show is for some bars: remove full_score.");
+		return;
+	}
 	if (arguments.contains("song"))
 	{
 		if (!bFull)
@@ -2452,7 +2463,7 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 	const int first = arguments["first_bar"].toInt(0);
 	const int last = arguments["last_bar"].toInt(first);
 	const bool bHardest = !bFull && !arguments.contains("first_bar");
-	requestReport(arguments, [this, reply, first, last, bHardest, bFull](const SongReport& report)
+	requestReport(arguments, [this, reply, first, last, bHardest, bFull, bOnlyShow](const SongReport& report)
 	{
 		if (!report.isValid() || (bHardest && report.bDetailed && report.passages.empty()))
 		{
@@ -2461,6 +2472,15 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		}
 		const int firstBar = bHardest && !report.passages.empty() ? report.passages[0].firstBar : first;
 		const int lastBar = bHardest && !report.passages.empty() ? report.passages[0].lastBar : last;
+		if (bOnlyShow)
+		{
+			const QString& error = _pWindow->showSongBars(report, firstBar, lastBar, [this, reply](const QString& drawError) {reply(drawError.isEmpty() ? _pExercises->getScoreSummary() : QJsonObject(), drawError);});
+			if (!error.isEmpty())
+			{
+				reply(QJsonObject(), error);
+			}
+			return;
+		}
 		showSong(report, bFull, firstBar, lastBar, reply);
 	});
 }
@@ -3124,7 +3144,7 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, the minutes spent on it, stuck (not done, and the last whole attempts are not better than before) and to_play_again (done, and not played for 30 days): see get_exercise_statistics, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, the minutes spent on it, stuck (not done, and the last whole attempts are not better than before) and to_play_again (done, and not played for 30 days): see get_exercise_statistics, song_music (played with the music of its song), description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();

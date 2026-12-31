@@ -35,15 +35,38 @@ namespace
 {
 	const int GAP = 5;		// Between the icon and the text of a title
 	const int TAB_GAP = 4;	// The same in a tab, added by QTabBar
+	const char* ICONS_ONLY = "iconsOnly";	// Property of a tab bar
 
-	/// The title of a panel with its icon before the text
+	/// To ask a tab bar the size of its tabs, which is protected
+	class TabSizes : public QTabBar
+	{
+	public:
+		static QSize get(const QTabBar* pTabBar, int tab) {return (pTabBar->*&TabSizes::tabSizeHint)(tab);}
+	};
+
+	/// The title of a panel with its icon before the text, and its tab with the icon alone
 	class TitleStyle : public QProxyStyle
 	{
 	public:
 		TitleStyle(QStyle* pBase, const DockIcons* pIcons): QProxyStyle(pBase), _pIcons(pIcons) {}
 
+		QSize sizeFromContents(ContentsType type, const QStyleOption* pOption, const QSize& size, const QWidget* pWidget) const override
+		{
+			const QStyleOptionTab* pTab = type==CT_TabBarTab ? getIconTab(pOption, pWidget) : nullptr;
+			const int textWidth = pTab ? pWidget->fontMetrics().size(Qt::TextShowMnemonic, pTab->text).width()+TAB_GAP : 0;
+			return QProxyStyle::sizeFromContents(type, pOption, size-QSize(textWidth, 0), pWidget);
+		}
+
 		void drawControl(ControlElement element, const QStyleOption* pOption, QPainter* pPainter, const QWidget* pWidget) const override
 		{
+			const QStyleOptionTab* pTab = element==CE_TabBarTabLabel ? getIconTab(pOption, pWidget) : nullptr;
+			if (pTab)
+			{
+				const QRect rect = QStyle::alignedRect(pTab->direction, Qt::AlignCenter, pTab->iconSize, pTab->rect);
+				pTab->icon.paint(pPainter, rect, Qt::AlignCenter, pTab->state & State_Enabled ? QIcon::Normal : QIcon::Disabled);
+				return;
+			}
+
 			const QStyleOptionDockWidget* pDock = element==CE_DockWidgetTitle ? qstyleoption_cast<const QStyleOptionDockWidget*>(pOption) : nullptr;
 			const QIcon icon = pDock && !pDock->verticalTitleBar ? _pIcons->getIcon(pWidget) : QIcon();
 			if (icon.isNull())
@@ -64,6 +87,14 @@ namespace
 			const QRect textRect = visualRect(pDock->direction, rect, rect.adjusted(size+GAP, 0, 0, 0));
 			const QString text = pPainter->fontMetrics().elidedText(pDock->title, Qt::ElideRight, textRect.width());
 			drawItemText(pPainter, textRect, int(visualAlignment(pDock->direction, Qt::AlignLeft|Qt::AlignVCenter))|Qt::TextShowMnemonic, pDock->palette, bEnabled, text, QPalette::WindowText);
+		}
+
+	private:
+		/// @return The tab if only its icon is shown, null otherwise
+		static const QStyleOptionTab* getIconTab(const QStyleOption* pOption, const QWidget* pWidget)
+		{
+			const QStyleOptionTab* pTab = pWidget && DockIcons::hasIconsOnly(pWidget) ? qstyleoption_cast<const QStyleOptionTab*>(pOption) : nullptr;
+			return pTab && !pTab->icon.isNull() && !(pTab->state & State_Selected) ? pTab : nullptr;
 		}
 
 	private:
@@ -103,6 +134,10 @@ DockIcons::~DockIcons()
 			pDock->setStyle(nullptr);
 		}
 	}
+	for (QTabBar* pTabBar : _pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		pTabBar->setStyle(nullptr);
+	}
 	delete _pStyle;
 }
 
@@ -130,6 +165,11 @@ QIcon DockIcons::getIcon(const void* pDock) const
 	return it!=_icons.end() ? it->second : QIcon();
 }
 
+bool DockIcons::hasIconsOnly(const QWidget* pTabBar)
+{
+	return pTabBar->property(ICONS_ONLY).toBool();
+}
+
 void DockIcons::updateTabs()
 {
 	if (_bNewColors)
@@ -143,19 +183,31 @@ void DockIcons::updateTabs()
 		// Qt keeps the panel of a tab in its data
 		const auto getTabIcon = [this, pTabBar](int tab) {return getIcon(reinterpret_cast<const void*>(pTabBar->tabData(tab).value<quintptr>()));};
 
-		// The names come first: the icons are only shown if no name is cut
-		int width = pTabBar->sizeHint().width();
+		// Everything if there is enough room, then the names without the icons, then the icons with the name of the selected tab
+		if (pTabBar->style()!=_pStyle)
+		{
+			pTabBar->setStyle(_pStyle);
+		}
+		const bool bWasIconsOnly = hasIconsOnly(pTabBar);
+		pTabBar->setProperty(ICONS_ONLY, false); // To know the size of the names
+		int names = 0;
+		int icons = 0;
 		for (int i=0; i<pTabBar->count(); ++i)
 		{
-			width += pTabBar->tabIcon(i).isNull() && !getTabIcon(i).isNull() ? pTabBar->iconSize().width()+TAB_GAP : 0;
+			const int iconWidth = pTabBar->iconSize().width()+TAB_GAP;
+			names += pTabBar->isTabVisible(i) ? TabSizes::get(pTabBar, i).width()-(pTabBar->tabIcon(i).isNull() ? 0 : iconWidth) : 0;
+			icons += pTabBar->isTabVisible(i) && !getTabIcon(i).isNull() ? iconWidth : 0;
 		}
-		const bool bRoom = width<=pTabBar->width();
+		const bool bIconsOnly = names>pTabBar->width();
+		const bool bIcons = bIconsOnly || names+icons<=pTabBar->width();
+		pTabBar->setProperty(ICONS_ONLY, bIconsOnly);
 		for (int i=0; i<pTabBar->count(); ++i)
 		{
 			const QIcon icon = getTabIcon(i);
-			if (!icon.isNull() && pTabBar->tabIcon(i).isNull()==bRoom)
+			if (!icon.isNull() && (bIconsOnly!=bWasIconsOnly || pTabBar->tabIcon(i).isNull()==bIcons))
 			{
-				pTabBar->setTabIcon(i, bRoom ? icon : QIcon());
+				pTabBar->setTabIcon(i, QIcon()); // The size of a tab is only computed again when it gets or loses its icon
+				pTabBar->setTabIcon(i, bIcons ? icon : QIcon());
 			}
 		}
 		pTabBar->installEventFilter(this); // Once: Qt removes the previous one
@@ -178,6 +230,10 @@ void DockIcons::updateStyle(bool bNewColors)
 		{
 			pDock->setStyle(_pStyle);
 		}
+	}
+	for (QTabBar* pTabBar : _pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		pTabBar->setStyle(_pStyle);
 	}
 	delete pPrevious;
 }

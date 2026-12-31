@@ -80,6 +80,9 @@ public:
 	 */
 	static std::vector<Exercise> createExercises(const SongReport& report, int firstBar, int lastBar, QString* pError=nullptr);
 
+	/// Only to read these bars, at the tempo of the song. @return One score, or none with an error
+	static std::vector<Exercise> createScore(const SongReport& report, int firstBar, int lastBar, QString* pError=nullptr);
+
 	/// The song is read again, with the notes of this difficulty: the ones of the Elite Drums if the song has them. @return false if it is not possible
 	static bool readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError=nullptr);
 
@@ -136,6 +139,8 @@ public:
 	std::vector<WrittenBar> getWrittenBars() const;
 
 private:
+	static std::vector<Exercise> create(const SongReport& report, int firstBar, int lastBar, bool bScore, QString* pError);
+
 	struct Hit
 	{
 		double		position;		///< In units, from the beginning of the bar

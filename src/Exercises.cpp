@@ -118,6 +118,7 @@ namespace
 	const int ASSISTANT_FOLDER(-1);		// Folder of the scores of the assistant, in "My Scores"
 	const char* const ASSISTANT_NAME = QT_TRANSLATE_NOOP("Exercises", "Assistant");
 	const int NO_FOLDER(-2);			// The score is not added to the list
+	const int SONG_BARS(-4);			// Folders of a score which was only shown, see showSong()
 	const int MAX_UNDO(100);
 	const int MAX_ERRORS(150);			// Sent to the assistant
 	const int MAX_TEXT(2000);
@@ -562,6 +563,26 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 	connect(_pWidget, &ExercisesWidget::signalPrint, this, &Exercises::print);
 	connect(_pWidget, &ExercisesWidget::signalStatistics, this, [this]() {showStatistics(true);});
+	connect(_pWidget, &ExercisesWidget::signalExerciseStatistics, this, [this, TITLE](int id)
+	{
+		const QString& error = id==_current ? QString() : select(id); // The window follows the exercise which is displayed
+		error.isEmpty() ? showStatistics(true) : showError(TITLE, error);
+	});
+	connect(_pWidget, &ExercisesWidget::signalPrintExercise, this, [this, TITLE](int id)
+	{
+		if (id==_current && !_player.getScore().isEmpty())
+		{
+			print();
+			return;
+		}
+		showError(TITLE, select(id, [this](const QString& error) // When it is drawn. The view already shows the error
+		{
+			if (error.isEmpty())
+			{
+				QMetaObject::invokeMethod(this, &Exercises::print, Qt::QueuedConnection);
+			}
+		}));
+	});
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
 	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
 	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
@@ -755,6 +776,48 @@ void Exercises::updateMusic()
 	_pWidget->setMusicState(!song.isEmpty(), !files.isEmpty(), !files.drumPaths.isEmpty());
 }
 
+void Exercises::updateSongs()
+{
+	updateMusic();
+	updateSounds();
+}
+
+/// The exercises whose song can be heard have another icon in the list
+void Exercises::updateSounds()
+{
+	// The files which were not found are searched again, as in findMusic(): their drive can be connected now
+	for (auto it=_sounds.begin(); it!=_sounds.end();)
+	{
+		it = it->second.second ? std::next(it) : _sounds.erase(it);
+	}
+	std::set<int> ids;
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		if (hasSound(*pNode))
+		{
+			ids.insert(pNode->id);
+		}
+	}
+	_pWidget->setSounds(ids);
+}
+
+/// The files of a song are looked for once, as long as the song stays at the same place. See also updateSounds()
+bool Exercises::hasSound(const ExerciseList::Node& node) const
+{
+	const QString id = Score::Song::readId(node.score.source);
+	const QString path = id.isEmpty() || !_environment.findSongPath ? QString() : _environment.findSongPath(id);
+	if (path.isEmpty())
+	{
+		return false;
+	}
+	std::pair<QString, bool>& rSound = _sounds[id];
+	if (rSound.first!=path)
+	{
+		rSound = std::make_pair(path, !SongAudio::find(path).isEmpty());
+	}
+	return rSound.second;
+}
+
 void Exercises::updateKit()
 {
 	const DrumKitMidiMap& kit = _environment.getKit();
@@ -809,6 +872,7 @@ void Exercises::showError(const QString& title, const QString& error)
 
 void Exercises::updateList()
 {
+	updateSounds();
 	_pWidget->setList(_list);
 	updateResults();
 	_pWidget->setCurrentExercise(_current);
@@ -1417,6 +1481,15 @@ QString Exercises::add(ExerciseList::Node::Ptr pNode, int folder, int position)
 	const QString text = tr("Add \"%1\"").arg(pNode->name);
 	const ListState before = getListState();
 	int target = folder==ASSISTANT_FOLDER ? getAssistantFolder() : folder==DROPPED ? getFolder(tr("Dropped scores"), ExerciseList::SCORES) : folder;
+	if (folder==SONG_BARS)
+	{
+		target = ExerciseList::SCORES;
+		for (const QString& name : _temporaryFolders)
+		{
+			target = getFolder(name, target);
+			_list.find(target)->bExpanded = true; // The user must see it
+		}
+	}
 	if (!isFolder(target))
 	{
 		target = ExerciseList::SCORES; // Removed while LilyPond was drawing: the pack does not receive it
@@ -1441,7 +1514,7 @@ QString Exercises::addTemporary()
 	ExerciseList::Node::Ptr pNode = std::move(_pTemporary);
 	_current = ExerciseList::ROOT;
 	const int id = pNode->id;
-	const QString& error = add(std::move(pNode), ASSISTANT_FOLDER, ExerciseList::END);
+	const QString& error = add(std::move(pNode), _temporaryFolders.isEmpty() ? ASSISTANT_FOLDER : SONG_BARS, ExerciseList::END);
 	const ExerciseList::Node* pAdded = _list.find(id);
 	if (error.isEmpty() && pAdded && !pAdded->take.isEmpty() && _player.getState()==ExercisePlayer::FINISHED)
 	{
@@ -1503,6 +1576,35 @@ int Exercises::getFolder(const QString& name, int parent)
 QString Exercises::addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds)
 {
 	return addWritten(bars.isEmpty() ? QStringList({tr(SONG_FOLDER), song}) : QStringList({tr(SONG_FOLDER), song, bars}), exercises, callback, pIds);
+}
+
+QString Exercises::showSong(const QString& song, const QString& bars, const SongPassage::Exercise& exercise, const Callback& callback)
+{
+	if (_player.isPlaying())
+	{
+		return tr("Another exercise is being played.");
+	}
+	ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
+	pNode->name = exercise.name;
+	pNode->repeatCount = exercise.repeatCount;
+	pNode->score.source = exercise.text;
+	pNode->score.readTexts();
+	const QString key = pNode->getKey();
+	if (_pTemporary && _pTemporary->getKey()==key)
+	{
+		return select(_pTemporary->id, callback);
+	}
+	if (const ExerciseList::Node* pKnown = find(key))
+	{
+		return select(pKnown->id, callback);
+	}
+	if (_pTemporary)
+	{
+		keepResults(*_pTemporary);
+	}
+	_pTemporary = std::move(pNode);
+	_temporaryFolders = QStringList({tr(SONG_FOLDER), song, bars});
+	return select(_pTemporary->id, callback);
 }
 
 QString Exercises::addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
@@ -2253,6 +2355,7 @@ void Exercises::draw(const QString& source, const QString& title, const QString&
 					keepResults(*_pTemporary);
 				}
 				_pTemporary = std::move(pNode);
+				_temporaryFolders.clear();
 				addError = select(_pTemporary->id);
 			}
 			else

@@ -866,7 +866,7 @@ namespace
 			widget.adjustSize();
 			wait(50);
 			const QImage image = widget.grab().toImage();
-			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), widget.findChild<QDoubleSpinBox*>("spinBoxBpm")->geometry().bottom()+8));
+			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), topLeft(widget, widget.findChild<QPushButton*>("pushButtonSlower"), QPoint(0, 36)).y()));
 		}
 		{
 			Metronome metronome;
@@ -877,7 +877,7 @@ namespace
 			widget.show();
 			wait(100);
 			const QImage image = widget.grab().toImage();
-			writer.save("screen-metronome-song.png", image.copy(0, 0, image.width(), widget.findChild<QComboBox*>("comboBoxBeatUnit")->geometry().bottom()+8));
+			writer.save("screen-metronome-song.png", image.copy(0, 0, image.width(), topLeft(widget, widget.findChild<QComboBox*>("comboBoxBeatUnit"), QPoint(0, 32)).y()));
 		}
 		{
 			MetronomeSoundsDlg dlg(MetronomeSounds(), nullptr);
@@ -969,7 +969,7 @@ namespace
 
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1060, 740);
+			dialog.resize(1076, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			TriggerTableView* pTriggers = dialog.findChild<TriggerTableView*>();
@@ -985,7 +985,7 @@ namespace
 
 			writer.save("screen-settings-triggers.png", dialog.grab().toImage(), {
 				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs")->width()+190, 12)),
-				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSetupNotes"), QPoint(-2, 2)),
+				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonClearNotes"), QPoint(dialog.findChild<QPushButton*>("pushButtonClearNotes")->width()+16, 12)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(TriggerItemModel::COLUMN_MINIMUM_VELOCITY), 0)),
 				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
@@ -1032,7 +1032,7 @@ namespace
 		bench.saveTriggers();
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1060, 740);
+			dialog.resize(1076, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			const auto grab = [&]() {return dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage();};
@@ -1678,7 +1678,7 @@ namespace
 		wait(100);
 		QWidget* pTab = window.findChild<ExercisesWidget*>();
 		const QWidget* pLast = window.findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-exercise-list.png", pTab->grab(QRect(0, 0, pTab->width(), pLast->geometry().bottom()+6)).toImage());
+		writer.save("screen-exercise-list.png", pTab->grab(QRect(0, 0, pTab->width(), pLast->mapTo(pTab, QPoint(0, pLast->height())).y()+12)).toImage());
 
 		// The size does not depend on the screen
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -2033,7 +2033,7 @@ namespace
 			writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in the exercise");
 			writer.check(pMusic->isVisibleTo(pPanel) && pCheckBox->isEnabled() && pCheckBox->isChecked(), "music of the song");
 			writer.check(bench.pWindow->findChild<QWidget*>("sliderSongDrumsVolume")->isVisibleTo(pPanel), "drums of the song");
-			writer.save("screen-exercise-music.png", pPanel->grab(QRect(0, pMusic->mapTo(pPanel, QPoint()).y()-8, pPanel->width(), pMusic->height()+16)).toImage());
+			writer.save("screen-exercise-music.png", pPanel->grab(QRect(0, pMusic->mapTo(pPanel, QPoint()).y(), pPanel->width(), pMusic->height()+4)).toImage());
 		}
 
 		// The whole song
@@ -2054,7 +2054,21 @@ namespace
 		wait(200);
 		writer.check(pExercises->isScores() && !rExercises.isListModified(), "tab of the scores");
 		const QWidget* pLast = pExercises->findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-my-scores.png", pExercises->grab(QRect(0, 0, pExercises->width(), pLast->geometry().bottom()+6)).toImage());
+		writer.save("screen-my-scores.png", pExercises->grab(QRect(0, 0, pExercises->width(), pLast->mapTo(pExercises, QPoint(0, pLast->height())).y()+12)).toImage());
+
+		// The buttons of the full screen, with the volumes of the song
+		bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = bench.pWindow->findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1280, 720);
+		pFullScreen->findChild<ScoreView*>()->setReportVisible(false, false);
+		wait(300);
+		QWidget* pBar = pFullScreen->findChild<QWidget*>("barFullScreen");
+		pBar->show();
+		wait(100);
+		writer.check(pBar->width()==pFullScreen->width() && pBar->minimumSizeHint().width()<=pBar->width(), "buttons of the full screen");
+		writer.save("screen-full-screen-bar.png", pBar->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
 
 		// The real drawings of LilyPond can be written as PDF documents: all "My Scores", with its folders
 		QTemporaryDir exported;

@@ -91,6 +91,12 @@ public:
 	/// @param id Empty for the list of the songs
 	void showSetlist(const QString& id);
 
+	/// The list of the songs, with this one selected
+	void showInList(const QString& songId);
+
+	/// What can be done with one song: its score, a setlist, an objective
+	void fillSongMenu(QMenu* pMenu, const QString& songId);
+
 	/// @return Id of the setlist displayed, empty if there is none
 	QString getSetlist() const;
 

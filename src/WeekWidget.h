@@ -51,6 +51,9 @@ signals:
 	/// The user does not want this objective anymore
 	void signalObjectiveRemoved(qint64 id);
 
+	/// The user has clicked on the name of a song: what can be done with it is asked
+	void signalSongClicked(const QString& songId);
+
 public:
 	explicit WeekWidget(QWidget* pParent=nullptr);
 
@@ -77,6 +80,7 @@ private:
 
 	void request(int period, int ago);
 	void updateCharts(bool bSongs);
+	void connectSongs(QLabel* pLabel);
 
 private:
 	WeekReport				_report;
