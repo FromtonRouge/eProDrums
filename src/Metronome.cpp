@@ -269,6 +269,20 @@ Metronome::~Metronome()
 	_closings.clear(); // Waits for the end: the outputs use this object
 }
 
+void Metronome::changeOutput()
+{
+	if (_pOutput)
+	{
+		closeOutput();
+		_bFirstBeat = _bRunning;
+		if (_bRunning)
+		{
+			emit signalOutputChanged(); // Nothing is played now
+		}
+		openOutput();
+	}
+}
+
 void Metronome::closeOutput()
 {
 	{
@@ -289,6 +303,7 @@ void Metronome::setRhythm(const Rhythm& rhythm)
 {
 	_userRhythm = rhythm;
 	updateRhythm();
+	emit signalRhythmChanged();
 }
 
 void Metronome::lend(const Borrower& borrower)
@@ -299,11 +314,22 @@ void Metronome::lend(const Borrower& borrower)
 
 void Metronome::updateRhythm()
 {
-	const RhythmProgram program = _borrower ? _borrower(_userRhythm) : RhythmProgram(_userRhythm);
+	Rhythm rhythm = _userRhythm;
+	rhythm.bSound = rhythm.bSound || _bSoundForced;
+	const RhythmProgram program = _borrower ? _borrower(rhythm) : RhythmProgram(rhythm);
 	_rhythm = program.measures.front();
 	std::lock_guard<std::mutex> lock(_mutex);
 	_program = program;
 	_renderer.setProgram(program);
+}
+
+void Metronome::setSoundForced(bool state)
+{
+	if (_bSoundForced!=state)
+	{
+		_bSoundForced = state;
+		updateRhythm();
+	}
 }
 
 void Metronome::setSounds(const MetronomeSounds& sounds)
@@ -446,12 +472,13 @@ void Metronome::openOutput()
 		run = ++_run;
 		resetRenderer();
 	}
-	_pOutput->setStereoRender([this, run](float* pSamples, int count, int)
+	_pOutput->setMonoPair(_pair);
+	_pOutput->setStereoRender([this, run](const AudioOutput::Pairs& pairs, int count, int)
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
 		if (run==_run && _bCompanionPosition && _companion)
 		{
-			_companion(pSamples, count, _companionPosition);
+			_companion(pairs, count, _companionPosition);
 		}
 	});
 	_pOutput->start([this, run](float* pSamples, int count, int rate, long long time)
@@ -484,6 +511,10 @@ void Metronome::openOutput()
 			_companionPosition = _renderer.getPosition(rate);
 			_bCompanionPosition = rate==AudioOutput::RATE;
 			_renderer.render(pSamples, count, rate, clickHandler);
+		}
+		if (_filter)
+		{
+			_filter(pSamples, count);
 		}
 	},
 	[this, run](const std::string& error)

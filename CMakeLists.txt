@@ -42,6 +42,11 @@ endfunction()
 
 add_subdirectory(src)
 
+# The plugin of the drum kit and the ASIO sound cards
+if(WIN32)
+    add_subdirectory(sound)
+endif()
+
 enable_testing()
 add_subdirectory(tests)
 add_subdirectory(doc-images)

@@ -92,6 +92,8 @@ eprodrums_add_program(eProDrumsTests
     testSlotChange.cpp
     testSlots.cpp
     testSong.cpp
+    RealSoundProgram.h
+    testSoundMixer.cpp
     testTiming.cpp
     testTriggers.cpp
     testWindow.cpp
@@ -99,7 +101,18 @@ eprodrums_add_program(eProDrumsTests
 )
 target_link_libraries(eProDrumsTests PRIVATE Vorbis::vorbisenc) # The tests of the music write their own sound files
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity music objectives patterns players playerschange playersimport playersresults playerswindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
+# The real sound program, with a small drum kit
+if(TARGET eProDrumsSound)
+    target_sources(eProDrumsTests PRIVATE ${SOUND_TESTED_FILES})
+    target_include_directories(eProDrumsTests PRIVATE "${CMAKE_SOURCE_DIR}/sound" "${SOUND_ASIO_INCLUDE_DIR}")
+    target_link_libraries(eProDrumsTests PRIVATE ole32)
+    target_compile_definitions(eProDrumsTests PRIVATE SOUND_PROGRAM="$<TARGET_FILE:eProDrumsSound>" TEST_PLUGIN="$<TARGET_FILE:eProDrumsTestPlugin>")
+    add_dependencies(eProDrumsTests eProDrumsSound eProDrumsTestPlugin)
+    add_test(NAME soundprogram COMMAND eProDrumsTests soundprogram)
+    set_tests_properties(soundprogram PROPERTIES TIMEOUT 90)
+endif()
+
+foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

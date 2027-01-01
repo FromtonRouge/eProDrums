@@ -25,6 +25,10 @@
 				</section>
 				<section title="Graph and sessions" ref="graph-sessions.html" />
 				<section title="Metronome" ref="graph-sessions.html#metronome" />
+				<section title="Mixer and drum plugin" ref="mixer.html">
+					<section title="Hear your plugin in YARG" ref="mixer.html#yarg" />
+					<section title="Sound card, ASIO and outputs" ref="mixer.html#card" />
+				</section>
 				<section title="Timing" ref="graph-sessions.html#timing" />
 				<section title="Analysis" ref="graph-sessions.html#analysis" />
 				<section title="Songs, patterns and setlists" ref="songs.html" />

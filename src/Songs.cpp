@@ -44,6 +44,7 @@
 #include <iostream>
 
 const char* const Songs::SIMPLE_SOUNDS = "simple";
+const char* const Songs::PLUGIN_SOUNDS = "plugin";
 
 Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWidget, const std::function<QString()>& getKitName, QWidget* pParent):QObject(pParent),
 	_pListener(pListener),
@@ -764,7 +765,7 @@ bool Songs::isKnownByYarg(const QString& directory) const
 
 QString Songs::ExerciseSounds::getName() const
 {
-	return isSimple() ? tr("Simple sounds") : source==YARG ? tr("Drums of YARG") : tr("My sounds");
+	return isSimple() ? tr("Simple sounds") : source==YARG ? tr("Drums of YARG") : source==PLUGIN ? pluginName : tr("My sounds");
 }
 
 QString Songs::ExerciseSounds::getText() const
@@ -777,6 +778,10 @@ QString Songs::ExerciseSounds::getText() const
 	{
 		return source==YARG ? tr("The sounds of YARG are not found on this computer.") : error;
 	}
+	if (missing.isEmpty() && source==PLUGIN)
+	{
+		return tr("Found: the drum kit of %1, with what you have chosen in its window").arg(pluginName);
+	}
 	if (missing.isEmpty())
 	{
 		return source==YARG ? tr("Found: the %1 sounds of YARG").arg(fileCount) : fileCount==1 ? tr("Found: one sound with all the pads") : tr("Found: %1 sounds, for all the pads").arg(fileCount);
@@ -785,17 +790,23 @@ QString Songs::ExerciseSounds::getText() const
 	return tr("%1 pads found, %2 missing: %3.").arg(padCount-int(missing.size())).arg(missing.size()).arg(missing.join(", "));
 }
 
-Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& yargFolder, bool bFilled)
+Songs::SoundsSource Songs::getSoundsSource(const QString& sounds, bool bFilled) const
 {
+	return SoundsSource{sounds, getYargFolder(), bFilled, sounds==PLUGIN_SOUNDS ? getPluginSounds() : PluginSounds()};
+}
+
+Songs::ExerciseSounds Songs::readSounds(const SoundsSource& source)
+{
+	const QString& sounds = source.sounds;
 	ExerciseSounds result;
 	std::shared_ptr<DrumSamples> pSamples = std::make_shared<DrumSamples>();
 	result.pSamples = pSamples;
-	result.source = sounds.isEmpty() ? ExerciseSounds::YARG : sounds==SIMPLE_SOUNDS ? ExerciseSounds::SIMPLE : ExerciseSounds::USER;
+	result.source = sounds.isEmpty() ? ExerciseSounds::YARG : sounds==SIMPLE_SOUNDS ? ExerciseSounds::SIMPLE : sounds==PLUGIN_SOUNDS ? ExerciseSounds::PLUGIN : ExerciseSounds::USER;
 	if (result.source==ExerciseSounds::SIMPLE)
 	{
 		return result;
 	}
-	const QString yarg = result.source==ExerciseSounds::YARG || bFilled ? DrumSamples::findYarg(yargFolder) : QString();
+	const QString yarg = result.source==ExerciseSounds::YARG || source.bFilled ? DrumSamples::findYarg(source.yargFolder) : QString();
 	if (!yarg.isEmpty())
 	{
 		pSamples->load(yarg); // Before the sounds of the user: theirs replace them
@@ -804,6 +815,12 @@ Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& ya
 	{
 		result.bFound = !yarg.isEmpty() && pSamples->getFileCount()>0;
 		result.directory = result.bFound ? yarg : QString();
+	}
+	else if (result.source==ExerciseSounds::PLUGIN)
+	{
+		result.pluginName = source.plugin.name;
+		result.error = source.plugin.load ? source.plugin.load(*pSamples) : tr("No drum plugin is chosen in the Mixer tab.");
+		result.bFound = result.error.isEmpty();
 	}
 	else
 	{
@@ -823,10 +840,8 @@ Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& ya
 
 void Songs::loadSounds(QObject* pContext, const std::function<void(const ExerciseSounds&)>& callback) const
 {
-	const QString sounds = getExerciseSounds();
-	const QString yargFolder = getYargFolder();
-	const bool bFilled = isFilledWithYarg();
-	QtConcurrent::run([sounds, yargFolder, bFilled]() {return readSounds(sounds, yargFolder, bFilled);}).then(pContext, callback);
+	const SoundsSource source = getSoundsSource();
+	QtConcurrent::run([source]() {return readSounds(source);}).then(pContext, callback);
 }
 
 QString Songs::getNewExerciseTitle() const
@@ -965,15 +980,13 @@ void Songs::writeExercise(const YargExercise::Recipe& recipe, const QString& rep
 		QString					text;
 		YargExercise::Result	result;
 	};
-	const QString sounds = getExerciseSounds();
-	const QString yargFolder = getYargFolder();
-	const bool bFilled = isFilledWithYarg();
+	const SoundsSource source = getSoundsSource();
 	const QString directory = getExerciseDirectory();
 	const bool bKnown = isKnownByYarg(directory);
-	QtConcurrent::run([recipe, replaced, sounds, yargFolder, bFilled, directory, bKnown]()
+	QtConcurrent::run([recipe, replaced, source, directory, bKnown]()
 	{
 		Output output;
-		const ExerciseSounds& loaded = readSounds(sounds, yargFolder, bFilled);
+		const ExerciseSounds& loaded = readSounds(source);
 		if (!loaded.bFound && loaded.source!=ExerciseSounds::SIMPLE)
 		{
 			// Never other sounds than the ones that the user chose

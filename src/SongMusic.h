@@ -22,6 +22,7 @@
 #pragma once
 
 #include "SongAudio.h"
+#include "SoundMixer.h"
 
 #include <QtCore/QStringList>
 
@@ -61,6 +62,14 @@ public:
 
 		/// Time of the exercise for the bars
 		double getPassDuration() const {return (end-begin)/speed;}
+
+		/// Files with the same volume in the mixer
+		struct Part
+		{
+			int			channel;	///< See SoundMixer::Channel
+			QStringList	paths;
+		};
+		std::vector<Part> getParts() const;
 	};
 
 	/**
@@ -81,8 +90,12 @@ public:
 		 */
 		void read(float* pMusic, float* pDrums, int frameCount);
 
+		/// Same thing for each part of the plan, interleaved
+		void readParts(const std::vector<float*>& parts, int frameCount);
+		const std::vector<Plan::Part>& getParts() const {return _parts;}
+
 	private:
-		/// The music, or the drums
+		/// One part
 		struct Stream
 		{
 			Stream();
@@ -104,21 +117,21 @@ public:
 		void fillEnd(int frameCount, bool bLast);
 
 		Plan		_plan;
-		Stream		_music;
-		Stream		_drums;
+		std::vector<Plan::Part>	_parts;
+		std::vector<std::unique_ptr<Stream>> _streams;	///< One for each part
 		bool		_bOpen;
 		long long	_frame;		///< The next one
 		int			_pass;
 		bool		_bStarted;	///< The sound of the first pass
-		std::vector<float> _end[2];	///< Last frames of the current pass: the music, the drums
+		std::vector<std::vector<float>> _end;	///< Last frames of the current pass, for each part
 	};
 
 	/// The files are opened in the other thread
-	explicit SongMusic(const Plan& plan);
+	explicit SongMusic(const Plan& plan, const std::shared_ptr<const SoundMixer::Levels>& pLevels=std::make_shared<SoundMixer::Levels>());
 	~SongMusic();
 
 	/// Adds the music. From the thread of the sound, see Metronome::Companion
-	void render(float* pSamples, int count, long long position);
+	void render(const AudioOutput::Pairs& pairs, int count, long long position);
 
 	/// @param volume From 0 to 1
 	void setVolume(double volume) {_volume = float(volume);}
@@ -138,6 +151,9 @@ private:
 	static const long long CAPACITY = 1<<17; ///< In frames: more than 2 s
 
 	const Plan				_plan;
+	const std::vector<Plan::Part> _parts;
+	const size_t			_slot;		///< Samples of a frame in the ring
+	const std::shared_ptr<const SoundMixer::Levels> _pLevels;
 	std::vector<float>		_ring;
 	std::atomic<long long>	_written;	///< Frames from the first click
 	std::atomic<long long>	_consumed;

@@ -22,6 +22,7 @@
 #include "Diagrams.h"
 #include "Screens.h"
 #include "DrumSamples.h"
+#include "SoundProgram.h"
 #include "Exercises.h"
 #include "LearnScore.h"
 #include "Lilypond.h"
@@ -276,6 +277,7 @@ int main(int argc, char** argv)
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
 	YargExercise::moveToTrash = [](const QString& path) {return QDir(path).removeRecursively();}; // Nothing of this program in the recycle bin
+	SoundProgram::programPath = []() {return QString();}; // Nor their plugins
 	DrumSamples::yargDirectory = settingsDir.filePath("No YARG"); // The sounds of the user are not read
 	DrumSamples::launcherSettings = settingsDir.filePath("No YARG/settings.json");
 

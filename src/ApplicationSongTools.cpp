@@ -847,7 +847,7 @@ namespace
 
 	QJsonObject soundsToJson(const Songs::ExerciseSounds& sounds)
 	{
-		const char* const SOURCES[] = {"yarg", "simple", "mine"};
+		const char* const SOURCES[] = {"yarg", "simple", "mine", "plugin"};
 		return QJsonObject{{"sounds", SOURCES[sounds.source]}, {"found", sounds.bFound}, {"folder", QDir::toNativeSeparators(sounds.directory)}, {"files", sounds.fileCount},
 			{"pads_with_simple_sounds", QJsonArray::fromStringList(sounds.missing)}, {"text", sounds.bFound ? sounds.getText() : sounds.source==Songs::ExerciseSounds::YARG ? sounds.getText() : sounds.error}};
 	}
@@ -921,7 +921,7 @@ void ApplicationTools::addYargExerciseTools()
 			{"percentage_after_each_part", boolean("Each part is a solo for YARG, which shows the percentage of the part. true by default")},
 			{"tempo_step", integer(QString("bpm added at each repetition of a part, 0 to %1").arg(int(YargExercise::MAX_TEMPO_STEP)))},
 			{"listen_first", boolean("Each part is heard once, with nothing to play, before it is played")},
-			{"sounds", choice({"yarg", "simple"}, "Drum sounds: the ones of YARG, or the simple sounds of eProDrums. By default the ones of the settings, which can also be the own sounds of the user")},
+			{"sounds", choice({"yarg", "simple", "plugin"}, "Drum sounds: the ones of YARG, the simple sounds of eProDrums, or the drum kit of the plugin chosen in the Mixer tab, see get_mixer. By default the ones of the settings, which can also be the own sounds of the user")},
 			{"replace", text("Title of an exercise of list_yarg_exercises: it is written again with these values, and the previous one goes to the recycle bin. Its parts are kept if parts is not given")},
 			{"one_for_each", boolean("One exercise for YARG for each part, with the name of the part and its own tempo, instead of one exercise with all the parts")},
 			{"reason", reason}
@@ -1170,7 +1170,7 @@ void ApplicationTools::writeYargExercise(const QJsonObject& arguments, const Rep
 	}
 	if (recipe.title.isEmpty() || recipe.tempo<YargExercise::MIN_TEMPO || recipe.tempo>YargExercise::MAX_TEMPO || recipe.link<0 || (recipe.linkBars!=1 && recipe.linkBars!=2 && recipe.linkBars!=4)
 		|| recipe.repeatCount<1 || recipe.repeatCount>YargExercise::MAX_REPEATS || recipe.randomCount<0 || recipe.randomCount>YargExercise::MAX_RANDOM || recipe.tempoStep<0 || recipe.tempoStep>YargExercise::MAX_TEMPO_STEP
-		|| (!soundsName.isEmpty() && soundsName!="yarg" && soundsName!="simple") || (bSeparate && bReplace))
+		|| (!soundsName.isEmpty() && soundsName!="yarg" && soundsName!="simple" && soundsName!="plugin") || (bSeparate && bReplace))
 	{
 		refuse("A value is not possible: see the limits of the title, tempo, between_parts, between_bars, repeat, random_parts, tempo_step and sounds. one_for_each can't be used with replace.");
 		return;
@@ -1206,10 +1206,9 @@ void ApplicationTools::writeYargExercise(const QJsonObject& arguments, const Rep
 	}
 
 	// The sounds are read before the user is asked: nothing is written with other sounds than the chosen ones
-	const QString sounds = soundsName.isEmpty() ? pSongs->getExerciseSounds() : soundsName=="simple" ? QString(Songs::SIMPLE_SOUNDS) : QString();
-	const QString yargFolder = pSongs->getYargFolder();
-	const bool bFilled = !soundsName.isEmpty() ? false : pSongs->isFilledWithYarg();
-	QtConcurrent::run([sounds, yargFolder, bFilled]() {return Songs::readSounds(sounds, yargFolder, bFilled);}).then(this, [=](const Songs::ExerciseSounds& loaded)
+	const QString sounds = soundsName.isEmpty() ? pSongs->getExerciseSounds() : soundsName=="simple" ? QString(Songs::SIMPLE_SOUNDS) : soundsName=="plugin" ? QString(Songs::PLUGIN_SOUNDS) : QString();
+	const Songs::SoundsSource source = pSongs->getSoundsSource(sounds, soundsName.isEmpty() && pSongs->isFilledWithYarg());
+	QtConcurrent::run([source]() {return Songs::readSounds(source);}).then(this, [=](const Songs::ExerciseSounds& loaded)
 	{
 		if (!loaded.bFound)
 		{

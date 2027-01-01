@@ -25,6 +25,7 @@
 #include "SongAnalysis.h"
 #include "SongCovers.h"
 #include "Players.h"
+#include "PluginSounds.h"
 #include "Ranking.h"
 #include "SongHistory.h"
 #include "SongReport.h"
@@ -202,7 +203,12 @@ public:
 	/// Value of the setting of the sounds for the computed ones
 	static const char* const SIMPLE_SOUNDS;
 
-	/// See DrumSamples::load(). Empty for the sounds of YARG, or SIMPLE_SOUNDS
+	/// And for the ones of the plugin of the mixer
+	static const char* const PLUGIN_SOUNDS;
+	void setPluginSounds(const std::function<PluginSounds()>& getSounds) {_getPluginSounds = getSounds;}
+	PluginSounds getPluginSounds() const {return _getPluginSounds ? _getPluginSounds() : PluginSounds();}
+
+	/// See DrumSamples::load(). Empty for the sounds of YARG, or SIMPLE_SOUNDS, or PLUGIN_SOUNDS
 	QString getExerciseSounds() const;
 	void setExerciseSounds(const QString& path);
 
@@ -228,7 +234,8 @@ public:
 		{
 			YARG,
 			SIMPLE,
-			USER
+			USER,
+			PLUGIN
 		};
 
 		int									source = YARG;
@@ -236,16 +243,29 @@ public:
 		QString								directory;		///< Where they are
 		int									fileCount = 0;
 		QStringList							missing;		///< Pads without a sound: they have the simple ones
+		QString								pluginName;
 		QString								error;			///< Why the sounds of the user can not be read
 		std::shared_ptr<const DrumSamples>	pSamples;		///< Never null
 
 		bool isSimple() const {return source==SIMPLE || !bFound;}
+		bool canBeFilled() const {return source==USER || source==PLUGIN;} ///< With the ones of YARG
 		QString getName() const;	///< "Drums of YARG"
 		QString getText() const;	///< One sentence for the user
 	};
 
+	/// What is needed to read them in another thread
+	struct SoundsSource
+	{
+		QString			sounds;		///< See getExerciseSounds()
+		QString			yargFolder;
+		bool			bFilled = false;
+		PluginSounds	plugin;
+	};
+	SoundsSource getSoundsSource() const {return getSoundsSource(getExerciseSounds(), isFilledWithYarg());}
+	SoundsSource getSoundsSource(const QString& sounds, bool bFilled) const;
+
 	/// The files are read: not in the thread of the windows
-	static ExerciseSounds readSounds(const QString& sounds, const QString& yargFolder, bool bFilled);
+	static ExerciseSounds readSounds(const SoundsSource& source);
 
 	/// In another thread, with the settings. @param pContext The callback is not called if this object is deleted before the end
 	void loadSounds(QObject* pContext, const std::function<void(const ExerciseSounds&)>& callback) const;
@@ -319,6 +339,7 @@ private:
 	QString getSetlistName(const QString& name, const QString& id=QString()) const;
 
 private:
+	std::function<PluginSounds()>	_getPluginSounds;
 	SongHistory					_history;
 	std::map<QString, QString>	_songPaths;		///< See rememberSongPath()
 	SongCovers					_covers;

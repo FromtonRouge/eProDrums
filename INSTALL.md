@@ -20,7 +20,7 @@ $env:VCPKG_ROOT = "D:\Dev\vcpkg"
 Build
 -----
 
-Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio, SQLite, Ogg, Opus, Vorbis, Rubber Band) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
+Dependencies (Qt 6, Qwt 6.3, Boost, PortMidi, miniaudio, SQLite, Ogg, Opus, Vorbis, Rubber Band, and on Windows the VST3 and ASIO kits of Steinberg) are declared in [`vcpkg.json`](vcpkg.json) and installed automatically on first configure. The initial build can take 30–60 minutes while vcpkg compiles Qt.
 
 ```powershell
 cd D:\Dev\eProDrums
@@ -28,7 +28,7 @@ cmake --preset vcpkg-msvc-release
 cmake --build --preset release
 ```
 
-The executable is at `build\release\src\Release\eProDrums.exe`.
+The executable is at `build\release\src\Release\eProDrums.exe`. The program beside it, `eProDrumsSound.exe`, plays the drum plugin and opens the sound card.
 
 Deploy (copy Qt/Qwt DLLs next to the exe)
 -------------------------------------------

@@ -36,6 +36,7 @@
 #include "ProposalBanner.h"
 #include "ScoreCache.h"
 #include "ScoreView.h"
+#include "SoundMixer.h"
 #include "SongScore.h"
 
 #include <QtCore/QDir>
@@ -93,6 +94,8 @@ namespace
 	const char* const KEY_MUSIC("ExerciseMusic");
 	const char* const KEY_MUSIC_VOLUME("ExerciseMusicVolume");
 	const char* const KEY_SONG_DRUMS_VOLUME("ExerciseSongDrumsVolume");
+	const char* const KEY_SONG_DRUMS_RELATIVE("ExerciseSongDrumsRelative");
+	const char* const KEY_SONG_DRUMS_HEARD("ExerciseSongDrumsHeard"); // Volume before they were muted
 	const int MUSIC_VOLUME = 70; // In percent, the first time
 
 	/// The middle of a slider is far less loud than its end
@@ -715,7 +718,15 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	// Music of the song with the exercises which come from a song
 	_pWidget->setMusic(_environment.pSettings->value(KEY_MUSIC, true).toBool());
 	_pWidget->setMusicVolume(_environment.pSettings->value(KEY_MUSIC_VOLUME, MUSIC_VOLUME).toInt());
-	_pWidget->setSongDrumsVolume(_environment.pSettings->value(KEY_SONG_DRUMS_VOLUME, 0).toInt());
+	int drumsVolume = _environment.pSettings->value(KEY_SONG_DRUMS_VOLUME, 0).toInt();
+	if (!_environment.pSettings->value(KEY_SONG_DRUMS_RELATIVE, false).toBool())
+	{
+		// The volume of the music did not change the one of its drums before: they must be as loud as the last time
+		drumsVolume = std::min(100, 100*drumsVolume/std::max(1, _pWidget->getMusicVolume()));
+		_environment.pSettings->setValue(KEY_SONG_DRUMS_VOLUME, drumsVolume);
+		_environment.pSettings->setValue(KEY_SONG_DRUMS_RELATIVE, true);
+	}
+	_pWidget->setSongDrumsVolume(drumsVolume);
 	_player.setMusic(_pWidget->isMusic());
 	_player.setMusicVolume(toGain(_pWidget->getMusicVolume()));
 	_player.setSongDrumsVolume(toGain(_pWidget->getSongDrumsVolume()));
@@ -723,7 +734,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalMusic, this, [this](bool state)
 	{
 		_environment.pSettings->setValue(KEY_MUSIC, state);
-		_player.setMusic(state);
+		_player.setMusic(state || (_pMixer && _pMixer->isForced(SoundMixer::MUSIC)));
 	});
 	connect(_pWidget, &ExercisesWidget::signalMusicVolume, this, [this](int percent)
 	{
@@ -749,6 +760,53 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	addTools();
 }
 
+void Exercises::setMixer(SoundMixer* pMixer)
+{
+	// From the percents of toGain() to dB
+	const auto toDecibels = [](int percent) {return percent<=0 ? int(SoundMixer::MIN_VOLUME) : std::max(int(SoundMixer::MIN_VOLUME), int(std::lround(40*std::log10(percent/100.))));};
+	const auto toPercent = [](int volume) {return volume<=SoundMixer::MIN_VOLUME ? 0 : std::clamp(int(std::lround(100*std::pow(10., volume/40.))), 1, 100);};
+
+	// There are less percents than dB at the lowest volumes: the last dB are shown as long as their percent does not change, otherwise the arrows would stay on the same one
+	struct Typed
+	{
+		int	percent = -1;
+		int	volume = 0;
+	};
+	const auto toShown = [toDecibels](const Typed& typed, int percent) {return percent==typed.percent ? typed.volume : toDecibels(percent);};
+	const std::shared_ptr<Typed> pMusicVolume(new Typed);
+	const std::shared_ptr<Typed> pDrumsVolume(new Typed);
+	_pMixer = pMixer;
+	_player.setLevels(pMixer->getLevels());
+	pMixer->share(SoundMixer::MUSIC, SoundMixer::Shared{
+		[this, toShown, pMusicVolume]() {return toShown(*pMusicVolume, _pWidget->getMusicVolume());},
+		[this, toPercent, pMusicVolume](int volume) {*pMusicVolume = Typed{toPercent(volume), volume}; _pWidget->setMusicVolume(pMusicVolume->percent);},
+		[this]() {return !_pWidget->isMusic();}, [this](bool state) {_pWidget->setMusic(!state);}});
+	pMixer->share(SoundMixer::DRUMS, SoundMixer::Shared{
+		[this, toShown, pDrumsVolume]() {return toShown(*pDrumsVolume, _pWidget->getSongDrumsVolume()>0 ? _pWidget->getSongDrumsVolume() : _heardDrumsVolume);},
+		[this, toPercent, pDrumsVolume](int volume) {*pDrumsVolume = Typed{toPercent(volume), volume}; _pWidget->setSongDrumsVolume(pDrumsVolume->percent);},
+		[this]() {return _pWidget->getSongDrumsVolume()==0;},
+		[this](bool state)
+		{
+			// Without the drums in the Exercises tab too: their volume is found again later
+			_pWidget->setSongDrumsVolume(state ? 0 : _heardDrumsVolume);
+		},
+		[this]() {return _pWidget->isDrums();}}); // "Hear the drums" already plays them
+	_heardDrumsVolume = _pWidget->getSongDrumsVolume()>0 ? _pWidget->getSongDrumsVolume() : std::clamp(_environment.pSettings->value(KEY_SONG_DRUMS_HEARD, 100).toInt(), 1, 100);
+	connect(_pWidget, &ExercisesWidget::signalMusic, pMixer, [pMixer]() {pMixer->notify(SoundMixer::MUSIC);});
+	connect(_pWidget, &ExercisesWidget::signalMusicVolume, pMixer, [pMixer]() {pMixer->notify(SoundMixer::MUSIC);});
+	connect(_pWidget, &ExercisesWidget::signalSongDrumsVolume, pMixer, [this, pMixer, toDecibels](int percent)
+	{
+		if (toDecibels(percent)>SoundMixer::MIN_VOLUME && percent!=_heardDrumsVolume)
+		{
+			_heardDrumsVolume = percent;
+			_environment.pSettings->setValue(KEY_SONG_DRUMS_HEARD, percent);
+		}
+		pMixer->notify(SoundMixer::DRUMS);
+	});
+	connect(_pWidget, &ExercisesWidget::signalDrums, pMixer, [pMixer]() {pMixer->notify(SoundMixer::DRUMS);});
+	connect(pMixer, &SoundMixer::signalChanged, this, [this]() {_player.setMusic(_pWidget->isMusic() || _pMixer->isForced(SoundMixer::MUSIC));}); // A solo
+}
+
 /// The notes of the score heard with their sounds, and the button which only follows the score
 void Exercises::createDrums()
 {
@@ -768,7 +826,7 @@ void Exercises::createDrums()
 		updateDrums();
 		if (state)
 		{
-			_pMenuSounds->load(); // The user knows at once if the sounds are found
+			_pMenuSounds->load(true); // The user knows at once if the sounds are found
 		}
 	});
 	connect(_pWidget, &ExercisesWidget::signalDrumsVolume, this, [this](int percent)

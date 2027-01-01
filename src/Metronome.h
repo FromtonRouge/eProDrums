@@ -185,8 +185,10 @@ signals:
 	 * @param type See MidiSession::BeatType, BEAT_SILENT and BEAT_START
 	 */
 	void signalBeat(qint64 time, int type);
+	void signalRhythmChanged();	///< See getUserRhythm()
 	void signalRunning(bool);
 	void signalError(const QString&);
+	void signalOutputChanged();	///< While it runs, see changeOutput(): the first click comes again
 	void signalTempo(double); ///< Tempo of the midi clock, 0 if nothing is received
 
 public:
@@ -214,13 +216,26 @@ public:
 
 	/**
 	 * Adds a sound to the clicks, on the same samples: the music of a song... Called from the thread of the sound.
-	 * @param pSamples Left and right samples, interleaved
+	 * @param pairs Outputs, see AudioOutput
 	 * @param position Samples from the first click of the run to the first of these samples, negative before this click
 	 */
-	typedef std::function<void(float* pSamples, int count, long long position)> Companion;
+	typedef std::function<void(const AudioOutput::Pairs& pairs, int count, long long position)> Companion;
 
 	/// Used by the runs started after it, never with the midi clock. An empty one removes it at once
 	void setCompanion(const Companion& companion);
+
+	/// Stereo output of the clicks, before they are played
+	void setPair(const AudioOutput::MonoPair& pair) {_pair = pair;}
+
+	/// Can change the samples of the clicks, before they are played. Called from the thread of the sound
+	typedef std::function<void(float* pSamples, int count)> Filter;
+	void setFilter(const Filter& filter) {_filter = filter;}
+
+	/// The clicks are heard even if the user has muted them
+	void setSoundForced(bool state);
+
+	/// The sound must be played by something else: the clicks go on, after a short silence
+	void changeOutput();
 
 	/**
 	 * With the midi clock, another device gives the tempo, starts and stops the metronome.
@@ -250,6 +265,9 @@ private:
 	void closeOutput();
 
 private:
+	AudioOutput::MonoPair			_pair;
+	Filter							_filter;
+	bool							_bSoundForced = false;
 	std::unique_ptr<AudioOutput>	_pOutput;	///< With the midi clock it is always opened: opening it takes too much time
 	bool							_bRunning;
 	bool							_bClockMode;

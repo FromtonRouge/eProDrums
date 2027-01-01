@@ -47,6 +47,12 @@
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "MainWindow.h"
+#include "MixerWidget.h"
+#include "OutputMeter.h"
+#include "PluginDlg.h"
+#include "SoundCardDlg.h"
+#include "SoundMixer.h"
+#include "SoundProgram.h"
 #include "Metronome.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
@@ -3110,6 +3116,91 @@ namespace
 		}
 		Exercises::getNow = getNow;
 	}
+
+	/// The real sound program, without any sound: the plugin is the one of the tests, with another name
+	void createMixerImages(Bench& bench, Writer& writer)
+	{
+#ifdef SOUND_PROGRAM
+		MainWindow& window = *bench.pWindow;
+		const QTemporaryDir dir;
+		const auto programPath = SoundProgram::programPath;
+		const auto pluginDirectories = SoundProgram::pluginDirectories;
+		const auto stateDirectory = SoundProgram::stateDirectory;
+		SoundProgram::programPath = []() {return QString(SOUND_PROGRAM);};
+		SoundProgram::pluginDirectories = []() {return QStringList();};
+		SoundProgram::stateDirectory = [&dir]() {return dir.path();};
+		qputenv("EPRODRUMS_SILENT_SOUND", "6");
+		qputenv("QT_PLUGIN_PATH", QT_PLUGINS_DIR);
+
+		SoundMixer* pMixer = window.findChild<SoundMixer*>();
+		SoundProgram* pProgram = window.findChild<SoundProgram*>();
+		QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetMixer");
+		pDock->findChild<QWidget*>("frameMixerKit")->show(); // It was created without the sound program
+		pDock->findChild<QWidget*>("buttonSoundCard")->show();
+		pDock->raise();
+		pProgram->setPlugin(SoundProgram::Plugin{TEST_PLUGIN, QString(), "My Drum Plugin", "My Brand"});
+		pProgram->setCard(SoundProgram::Card{true, "My Interface"});
+		pProgram->findDevices();
+		const auto isReady = [&]() {return pProgram->getState().bPluginReady && pProgram->getState().bRunning && pProgram->getPairCount()==3;};
+		for (int i=0; i<100 && !isReady(); ++i)
+		{
+			wait(100);
+		}
+		writer.check(isReady(), "The plugin of the mixer");
+		const QStringList names = {"Speakers", "Headphones"};
+		for (int i=0; i<names.size(); ++i)
+		{
+			pProgram->setOutputName(i, names[i]);
+		}
+		pMixer->setLine(SoundMixer::KIT, SoundMixer::Line{-2, false, 0});
+		pMixer->setLine(SoundMixer::CLICK, SoundMixer::Line{-10, false, 1});
+		pMixer->setLine(SoundMixer::MUSIC, SoundMixer::Line{-4, false, 0});
+		pMixer->setLine(SoundMixer::DRUMS, SoundMixer::Line{-40, true, SoundMixer::SAME});
+		pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{-6, false, SoundMixer::SAME});
+		pMixer->setLine(SoundMixer::BASS, SoundMixer::Line{3, false, 1});
+		wait(300);
+		MixerWidget* pWidget = pDock->findChild<MixerWidget*>();
+		const QMap<QString, float> levels = {{"Kit", 0.8f}, {"Click", 0.1f}, {"Music", 0.5f}, {"Band", 0.45f}, {"Guitar", 0.2f}, {"Bass", 0.3f}, {"Keys", 0.05f}, {"Vocals", 0.35f}, {"Others", 0.1f}};
+		for (auto it=levels.begin(); it!=levels.end(); ++it)
+		{
+			pWidget->findChild<OutputMeter*>("meter"+it.key())->setPeaks(it.value(), it.value(), it.key()=="Kit" ? 1.3f : it.value());
+		}
+		pWidget->findChild<OutputMeter*>("meterOutput1")->setPeaks(0.9f, 0.8f, 1.3f);
+		pWidget->findChild<OutputMeter*>("meterOutput2")->setPeaks(0.35f, 0.3f, 0.35f);
+		writer.save("screen-mixer.png", pWidget->grab(QRect(0, 0, pWidget->width(), std::min(pWidget->height(), pWidget->minimumSizeHint().height()+8))).toImage());
+		pMixer->setSolo(SoundMixer::GUITAR, true);
+		pMixer->setSolo(SoundMixer::BASS, true);
+		wait(1800); // The previous levels go down
+		for (const char* szName : {"meterMusic", "meterBand", "meterGuitar", "meterBass"})
+		{
+			pWidget->findChild<OutputMeter*>(szName)->setPeaks(0.3f, 0.3f, 0.3f);
+		}
+		writer.save("screen-mixer-solo.png", pDock->findChild<QWidget*>("frameMixerSong")->grab().toImage());
+		pMixer->setSolo(SoundMixer::GUITAR, false);
+		pMixer->setSolo(SoundMixer::BASS, false);
+		writer.check(useDialog<PluginDlg>([&]() {pDock->findChild<QPushButton*>("buttonPluginSettings")->click();}, [&writer](PluginDlg& dialog)
+		{
+			dialog.findChild<QRadioButton*>("radioNotesGeneral")->click();
+			wait(50);
+			writer.save("screen-mixer-plugin.png", dialog.grab().toImage());
+			dialog.findChild<QRadioButton*>("radioNotesSame")->click();
+		}), "Settings of the plugin");
+		writer.check(useDialog<SoundCardDlg>([&]() {pDock->findChild<QPushButton*>("buttonSoundCard")->click();}, [&writer](SoundCardDlg& dialog)
+		{
+			wait(300);
+			writer.save("screen-mixer-card.png", dialog.grab().toImage());
+		}), "Sound card");
+		pProgram->setPlugin(SoundProgram::Plugin());
+		pProgram->setCard(SoundProgram::Card());
+		wait(300);
+		SoundProgram::programPath = programPath;
+		SoundProgram::pluginDirectories = pluginDirectories;
+		SoundProgram::stateDirectory = stateDirectory;
+#else
+		Q_UNUSED(bench);
+		Q_UNUSED(writer);
+#endif
+	}
 }
 
 bool Screens::create(const QString& directory)
@@ -3129,5 +3220,6 @@ bool Screens::create(const QString& directory)
 	createSongImage(bench, writer);
 	createSongsImages(bench, writer);
 	createPlayersImages(bench, writer);
+	createMixerImages(bench, writer);
 	return writer.isOk();
 }

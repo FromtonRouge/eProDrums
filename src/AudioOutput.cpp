@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "AudioOutput.h"
+#include "SampleClock.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -51,8 +52,11 @@ namespace
 	 */
 	class DeviceOutput : public AudioOutput
 	{
+	private:
+		static constexpr double START_DELAY = 25e6;		///< In ns, between the first call and the first sound: measured on Windows
+
 	public:
-		DeviceOutput(): _bStop(false), _bDeviceStopped(false), _writtenCount(0), _startTime(0), _reference(0), _referenceCount(0), _shift(0) {}
+		DeviceOutput(): _bStop(false), _bDeviceStopped(false), _writtenCount(0), _clock(START_DELAY) {}
 
 		virtual ~DeviceOutput()
 		{
@@ -173,7 +177,11 @@ namespace
 			}
 			if (pThis->_stereoRender)
 			{
-				pThis->_stereoRender(pSamples, int(count), rate);
+				pThis->_stereoRender(Pairs(pSamples), int(count), rate);
+			}
+			measure(pSamples, int(count), 2, peaks);
+			if (pThis->_stereoRender)
+			{
 				for (ma_uint32 i=0; i<2*count; ++i)
 				{
 					pSamples[i] = std::min(1.f, std::max(-1.f, pSamples[i]));
@@ -182,38 +190,9 @@ namespace
 			pThis->_writtenCount += count;
 		}
 
-		/**
-		 * When the next sample will be heard. The system does not call at regular times and hides the size of its
-		 * buffers. But all the samples follow the first one at a regular speed: their count gives the time. The
-		 * difference with the clock only corrects the speed of the device and the interruptions of the sound.
-		 */
 		long long computeTime(int rate)
 		{
-			const double START_DELAY = 25e6;		// Between the first call and the first sound, measured on Windows
-			const double SETTLE_BEGIN = 0.2e9;		// The first calls only fill the buffers
-			const double SETTLE_END = 0.7e9;
-			const double MAX_SHIFT = 50e6;			// The sound was interrupted, or the computer was in standby
-
-			const double now = double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-			const double length = 1e9*double(_writtenCount)/rate;
-			if (_writtenCount==0)
-			{
-				_startTime = now;
-				_reference = 0;
-				_referenceCount = 0;
-				_shift = 0;
-			}
-			const double difference = now-_startTime-length;
-			if (length>=SETTLE_BEGIN && length<SETTLE_END)
-			{
-				_reference += (difference-_reference)/(++_referenceCount);
-			}
-			else if (length>=SETTLE_END && _referenceCount>0)
-			{
-				const double error = difference-_reference-_shift;
-				_shift += std::abs(error)>MAX_SHIFT ? error : 0.02*error;
-			}
-			return static_cast<long long>(_startTime+START_DELAY+_shift+length);
+			return _clock.compute(double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()), _writtenCount, rate);
 		}
 
 	private:
@@ -226,12 +205,7 @@ namespace
 		ErrorHandler			_errorHandler;
 		std::atomic<long long>	_writtenCount;
 		std::vector<float>		_mono;				///< Only used by the sound thread
-
-		// Only used by the sound thread, in ns
-		double					_startTime;			///< First call
-		double					_reference;			///< Usual difference between the clock and the samples
-		int						_referenceCount;
-		double					_shift;
+		SampleClock				_clock;				///< Only used by the sound thread
 	};
 }
 
@@ -355,4 +329,23 @@ void AudioOutput::Resampler::reset()
 	}
 }
 
+std::atomic<float> AudioOutput::peaks[2] = {};
+
+void AudioOutput::measure(const float* pSamples, int count, int channelCount, std::atomic<float>* pPeaks)
+{
+	for (int channel=0; channel<channelCount; ++channel)
+	{
+		float peak = 0;
+		for (int i=channel; i<count*channelCount; i+=channelCount)
+		{
+			peak = std::max(peak, std::abs(pSamples[i]));
+		}
+		if (peak>pPeaks[channel].load(std::memory_order_relaxed))
+		{
+			pPeaks[channel].store(peak, std::memory_order_relaxed);
+		}
+	}
+}
+
 AudioOutput::Factory AudioOutput::factory = []() {return std::unique_ptr<AudioOutput>(new DeviceOutput());};
+AudioOutput::Factory AudioOutput::route;

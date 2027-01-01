@@ -446,6 +446,7 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addSongTools();
 	addPlayTools();
 	addPlayerTools();
+	addMixerTools();
 	addViewTools();
 	addEvents();
 	addGuideTools();
@@ -862,7 +863,7 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->isPreciseTime();}, [this](bool value) {_pExercises->getWidget()->setPreciseTime(value);});
 	addSwitch("exercises.music", "With an exercise which comes from a song (a passage to practice, or its full score), the sound files of the song are played with it, at the tempo of the exercise and at the same pitch. "
 			"get_state tells if the exercise which is shown has this music", true, [this]() {return _pExercises->getWidget()->isMusic();}, [this](bool value) {_pExercises->getWidget()->setMusic(value);});
-	addNumber("exercises.music_volume", "Volume of the music of the song, in percent, without its drums if they have their own files", 0, 100, true,
+	addNumber("exercises.music_volume", "Volume of the music of the song, in percent, its drums too. The same as music in get_mixer, which also has each instrument", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getMusicVolume();}, [this](int value) {_pExercises->getWidget()->setMusicVolume(value);});
 	addNumber("exercises.song_drums_volume", "Volume of the drums of the song, in percent. 0: the user plays without them. More: they hear what the drummer plays", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getSongDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setSongDrumsVolume(value);});
@@ -873,21 +874,25 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->isDrums();}, [this](bool value) {_pExercises->getWidget()->setDrums(value);});
 	addNumber("exercises.drums_volume", "Volume of the drums of exercises.hear_drums, in percent", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setDrumsVolume(value);});
-	add("exercises.drum_sounds", "Sounds of exercises.hear_drums and of the exercises for YARG: \"yarg\", the ones of the game on this computer, or \"simple\", made by eProDrums. "
-			"\"user\": the own sounds of the user, that only they can choose, with the button Sounds of the Exercises tab. If the chosen ones are not found, the simple ones are heard", Parameter::CHOICE, 0, 0, {"yarg", "simple", "user"}, true,
+	add("exercises.drum_sounds", "Sounds of exercises.hear_drums and of the exercises for YARG: \"yarg\", the ones of the game on this computer, \"simple\", made by eProDrums, or \"plugin\", the drum kit of the plugin chosen in the Mixer tab. "
+			"\"user\": the own sounds of the user, that only they can choose, with the button Sounds of the Exercises tab. If the chosen ones are not found, the simple ones are heard", Parameter::CHOICE, 0, 0, {"yarg", "simple", "plugin", "user"}, true,
 		[pWindow]()
 		{
 			const QString sounds = pWindow->_pSongs->getExerciseSounds();
-			return QJsonValue(sounds.isEmpty() ? QString("yarg") : sounds==Songs::SIMPLE_SOUNDS ? QString("simple") : QString("user"));
+			return QJsonValue(sounds.isEmpty() ? QString("yarg") : sounds==Songs::SIMPLE_SOUNDS ? QString("simple") : sounds==Songs::PLUGIN_SOUNDS ? QString("plugin") : QString("user"));
 		},
 		[this, pWindow](const QJsonValue& value)
 		{
 			const QString sounds = pWindow->_pSongs->getExerciseSounds();
 			if (value.toString()=="user")
 			{
-				return sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS ? QString("Only the user can choose their sounds: button Sounds of the Exercises tab.") : QString();
+				return sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS || sounds==Songs::PLUGIN_SOUNDS ? QString("Only the user can choose their sounds: button Sounds of the Exercises tab.") : QString();
 			}
-			_pExercises->getSoundsMenu()->setSounds(value.toString()=="simple" ? QString(Songs::SIMPLE_SOUNDS) : QString());
+			if (value.toString()=="plugin" && pWindow->_pSongs->getPluginSounds().name.isEmpty())
+			{
+				return QString("No plugin is chosen, see set_mixer.");
+			}
+			_pExercises->getSoundsMenu()->setSounds(value.toString()=="simple" ? QString(Songs::SIMPLE_SOUNDS) : value.toString()=="plugin" ? QString(Songs::PLUGIN_SOUNDS) : QString());
 			return QString();
 		});
 	addSwitch("exercises.colors_while_playing", "Color of each note just after the hit", true, [this]() {return _pExercises->getWidget()->isLiveColors();}, [this](bool value) {_pExercises->getWidget()->setLiveColors(value);});
@@ -3912,7 +3917,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 
 void ApplicationTools::addViewTools()
 {
-	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
+	const QStringList DOCKS({"slots", "pad_settings", "metronome", "mixer", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -3961,7 +3966,7 @@ void ApplicationTools::addViewTools()
 void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply)
 {
 	MainWindow& w = *_pWindow;
-	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
+	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"mixer", w.dockWidgetMixer}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
 			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
@@ -4084,7 +4089,7 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const QString part = arguments["part"].toString("window");
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
-			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
+			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"mixer", w.dockWidgetMixer},
 			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
 	const bool bGuide = part=="guide"; // Its window with the marks, and the bubble which is another window

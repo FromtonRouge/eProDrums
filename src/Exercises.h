@@ -46,6 +46,7 @@
 #include <vector>
 
 class DrumSoundsMenu;
+class SoundMixer;
 class ExerciseStatsWidget;
 class PlayerChoice;
 class Players;
@@ -105,6 +106,9 @@ public:
 
 	ExercisePlayer& getPlayer() {return _player;}
 	DrumSoundsMenu* getSoundsMenu() const {return _pMenuSounds;}
+
+	/// The volumes of the music are also in the mixer
+	void setMixer(SoundMixer* pMixer);
 	bool isScreenAwake() const {return _screen.isActive();}
 
 	/// The score is only followed: the result which was displayed before comes back after it
@@ -827,6 +831,8 @@ private:
 		int	firstMeasure;
 		int	lastMeasure;	///< -1 for the whole exercise
 	};
+	SoundMixer*			_pMixer = nullptr;
+	int					_heardDrumsVolume = 0;	///< In percent, before they were muted in the mixer
 	DrumSoundsMenu*		_pMenuSounds = nullptr;	///< Sounds of the drums of the score
 	ScreenAwake			_screen;
 

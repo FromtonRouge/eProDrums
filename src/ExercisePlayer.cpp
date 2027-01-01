@@ -219,6 +219,7 @@ ExercisePlayer::ExercisePlayer(Metronome* pMetronome, MidiEngine* pEngine, QObje
 	_timer.setInterval(TIMER_PERIOD);
 	connect(&_timer, &QTimer::timeout, this, &ExercisePlayer::onTimeout);
 	connect(pMetronome, &Metronome::signalBeat, this, &ExercisePlayer::onBeat);
+	connect(pMetronome, &Metronome::signalOutputChanged, this, &ExercisePlayer::restart);
 	connect(pMetronome, &Metronome::signalRunning, this, [this](bool state)
 	{
 		if (!state && isPlaying() && _metronome.isUsed()) // The user has stopped the metronome, or it has no sound
@@ -416,12 +417,7 @@ void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int la
 	_bFollowed = _bFollowing;
 	_bEngine = _pEngine->isRunning() && !_bFollowed;
 	_clock.start();
-	for (const auto& control : _controls) // The first position of the pedal
-	{
-		MidiSession::Message message = control.second;
-		message.time = getNow();
-		_take.messages.push_back(message);
-	}
+	keepControls();
 
 	_rhythm = createRhythm(0);
 	startMusic();
@@ -435,6 +431,41 @@ void ExercisePlayer::start(double tempo, int passCount, int firstMeasure, int la
 		return;
 	}
 	_timer.start();
+	setState(COUNTING);
+	emit signalReportChanged();
+}
+
+/// The first position of the pedal
+void ExercisePlayer::keepControls()
+{
+	for (const auto& control : _controls)
+	{
+		MidiSession::Message message = control.second;
+		message.time = getNow();
+		_take.messages.push_back(message);
+	}
+}
+
+/// The sound goes to another output: the clicks begin again with the count, and everything else with them
+void ExercisePlayer::restart()
+{
+	if (!isPlaying() || !_metronome.isUsed())
+	{
+		return;
+	}
+	_startedPasses = 0;
+	_measures.clear();
+	_hits.clear();
+	_report = ScoreMatcher::Report();
+	_bReportDirty = false;
+	_take.expected.clear();
+	_take.messages.clear();
+	keepControls();
+	_rhythm = createRhythm(0);
+	_pMusic.reset();
+	startMusic();
+	startDrums();
+	updateCompanion();
 	setState(COUNTING);
 	emit signalReportChanged();
 }
@@ -461,8 +492,8 @@ void ExercisePlayer::startMusic()
 	plan.speed = _tempo/song.tempo;
 	plan.count = _countDuration/1000;
 	plan.passCount = _passCount;
-	_pMusic.reset(new SongMusic(plan));
-	_pMusic->setVolume(_musicVolume);
+	_pMusic.reset(new SongMusic(plan, _pLevels));
+	updateMusicVolume();
 	_pMusic->setDrumsVolume(_songDrumsVolume);
 }
 
@@ -480,15 +511,15 @@ void ExercisePlayer::updateCompanion()
 {
 	const std::shared_ptr<SongMusic> pMusic = _pMusic;
 	const std::shared_ptr<ScoreDrums> pDrums = _pDrums;
-	_pMetronome->setCompanion(!pMusic && !pDrums ? Metronome::Companion() : [pMusic, pDrums](float* pSamples, int count, long long position)
+	_pMetronome->setCompanion(!pMusic && !pDrums ? Metronome::Companion() : [pMusic, pDrums, pLevels = _pLevels](const AudioOutput::Pairs& pairs, int count, long long position)
 	{
 		if (pMusic)
 		{
-			pMusic->render(pSamples, count, position);
+			pMusic->render(pairs, count, position);
 		}
-		if (pDrums)
+		if (pDrums && pLevels->gains[SoundMixer::DRUMS]>0) // Silent if another sound is solo
 		{
-			pDrums->render(pSamples, count, position);
+			pDrums->render(pairs.get(pLevels->pairs[SoundMixer::DRUMS]), count, position);
 		}
 	});
 }
@@ -531,12 +562,29 @@ void ExercisePlayer::stopSounds()
 	}
 }
 
+/// Also while playing, from the mixer: the music which was not prepared is heard as soon as it is at the right place
+void ExercisePlayer::setMusic(bool state)
+{
+	_bMusic = state;
+	if (state && !_pMusic && isPlaying())
+	{
+		startMusic();
+		updateCompanion();
+	}
+	updateMusicVolume();
+}
+
 void ExercisePlayer::setMusicVolume(double volume)
 {
 	_musicVolume = std::clamp(volume, 0., 1.);
+	updateMusicVolume();
+}
+
+void ExercisePlayer::updateMusicVolume()
+{
 	if (_pMusic)
 	{
-		_pMusic->setVolume(_musicVolume);
+		_pMusic->setVolume(_bMusic ? _musicVolume : 0);
 	}
 }
 

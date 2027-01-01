@@ -20,6 +20,7 @@
 // ============================================================ 
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -37,8 +38,26 @@ public:
 	 */
 	typedef std::function<void(float* pSamples, int count, int rate, long long time)> Render;
 
-	/// Adds samples to the two channels, after the mono ones: the left and the right samples are interleaved. Called right after Render, from the same thread
-	typedef std::function<void(float* pSamples, int count, int rate)> StereoRender;
+	/// Stereo outputs of a sound card: 1-2, 3-4... Most of the time there is only one
+	struct Pairs
+	{
+		static constexpr int MAX = 8;
+
+		float*	pSamples[MAX] = {};	///< Left and right samples, interleaved
+		int		count = 0;
+
+		Pairs() {}
+		explicit Pairs(float* pStereo): count(1) {pSamples[0] = pStereo;}
+
+		/// The first one if this output does not exist
+		float* get(int pair) const {return pSamples[pair>0 && pair<count ? pair : 0];}
+	};
+
+	/// Adds samples to the outputs, after the mono ones. Called right after Render, from the same thread
+	typedef std::function<void(const Pairs& pairs, int count, int rate)> StereoRender;
+
+	/// Stereo output of the mono samples, called from the thread of the output
+	typedef std::function<int()> MonoPair;
 	typedef std::function<void(const std::string& error)> ErrorHandler;
 
 	/// Creates the output of the default device
@@ -50,13 +69,16 @@ public:
 	/// Before start(): music on the two channels, over the mono samples
 	void setStereoRender(const StereoRender& render) {_stereoRender = render;}
 
+	/// Before start(): only used if there are several outputs
+	void setMonoPair(const MonoPair& monoPair) {_monoPair = monoPair;}
+
 	/// Both functions are called from the thread of the output
 	virtual void start(const Render& render, const ErrorHandler& errorHandler) = 0;
 
 	/// The functions are not called anymore when it returns
 	virtual void stop() = 0;
 
-	static std::unique_ptr<AudioOutput> create() {return factory();}
+	static std::unique_ptr<AudioOutput> create() {return route ? route() : factory();}
 
 	/**
 	 * Read a sound file (wav, flac or mp3).
@@ -68,7 +90,16 @@ public:
 	/// Only replaced by the tests
 	static Factory factory;
 
+	/// Used instead of the default device while the sound program plays everything, see SoundProgram
+	static Factory route;
+
 	static constexpr int RATE = 48000;	///< Asked to the device
+
+	/// Loudest samples of the default device, left and right. More than 1 is too loud. Set to 0 by the one who reads them
+	static std::atomic<float> peaks[2];
+
+	/// Keeps the loudest sample of each channel, from the thread of the sound
+	static void measure(const float* pSamples, int count, int channelCount, std::atomic<float>* pPeaks);
 
 	/// What a sound file is read from
 	struct Source
@@ -120,4 +151,5 @@ public:
 
 protected:
 	StereoRender _stereoRender;
+	MonoPair _monoPair;
 };

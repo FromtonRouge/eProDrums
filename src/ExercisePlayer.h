@@ -26,6 +26,7 @@
 #include "ScoreMatcher.h"
 #include "Slot.h"
 #include "SongAudio.h"
+#include "SoundMixer.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonObject>
@@ -167,7 +168,7 @@ public:
 	void setMusicFunction(const MusicFunction& findMusic) {_findMusic = findMusic;}
 
 	/// The music of the song is played without its drums, with an exercise which comes from a song. Used by the next start()
-	void setMusic(bool state) {_bMusic = state;}
+	void setMusic(bool state);
 	bool isMusic() const {return _bMusic;}
 
 	/// @param volume From 0 to 1, used at once
@@ -179,10 +180,13 @@ public:
 	double getSongDrumsVolume() const {return _songDrumsVolume;}
 
 	/// The music is played with the exercise which is started
-	bool isMusicPlaying() const {return _pMusic!=nullptr;}
+	bool isMusicPlaying() const {return _pMusic!=nullptr && _bMusic;}
 
 	/// Sounds of the drums of the score, see setDrumsVolume(). Null: nothing is heard. Used at once
 	void setDrumSamples(const std::shared_ptr<const DrumSamples>& pSamples);
+
+	/// Volumes and outputs of the music, see SoundMixer. Used by the next exercise which is played
+	void setLevels(const std::shared_ptr<const SoundMixer::Levels>& pLevels) {_pLevels = pLevels;}
 	bool hasDrumSamples() const {return _pSamples!=nullptr;}
 
 	/// eProDrums plays the notes of the score, from 0 to 1. Used at once
@@ -273,9 +277,12 @@ private:
 	int getPassLength() const;					///< In measures
 	double getFirstMoment() const;
 	double getLastMoment() const;
+	void restart();
+	void keepControls();
 	void addPass();
 	void computeExpected(int pass);
 	void startMusic();
+	void updateMusicVolume();
 	void startDrums();
 	void updateCompanion();
 	void stopSounds();
@@ -318,6 +325,7 @@ private:
 	double				_musicVolume;
 	double				_songDrumsVolume;
 	std::shared_ptr<SongMusic> _pMusic;	///< Null without music
+	std::shared_ptr<const SoundMixer::Levels> _pLevels = std::make_shared<SoundMixer::Levels>();
 	std::shared_ptr<const DrumSamples> _pSamples;
 	std::shared_ptr<ScoreDrums> _pDrums;	///< Null if nothing is played, or without samples
 	double				_drumsVolume;

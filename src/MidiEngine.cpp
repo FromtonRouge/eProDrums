@@ -193,6 +193,7 @@ MidiEngine::MidiEngine():
 	_bSlotRequested(false),
 	_slotRequestTime(0),
 	_processTime(0),
+	_kitTime(0),
 	_replayTime(0),
 	_lastMeasure(-1),
 	_previousMeasure(-1)
@@ -733,6 +734,7 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			}
 
 			emit signalMidiIn(midiMessage);
+			_kitTime = PortMidiLibrary::toNanoseconds(buffer[i].timestamp);
 			processMessage(midiMessage);
 		}
 	}
@@ -748,21 +750,26 @@ void MidiEngine::processMessage(MidiMessage& midiMessage)
 		return;
 	}
 
-	// First filtering, we get note-on, note-off and controller messages
-	if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
+	// A hit which is not one of the drum kit is heard too: the sound of the kit can know it
+	const bool bClassified = (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg()) && classify(midiMessage);
+	const bool bFalseHit = bClassified && isFalseHit(midiMessage);
+	if (!bFalseHit && !_bReplay)
 	{
-		if (classify(midiMessage) && !isFalseHit(midiMessage))
+		emit signalKitMessage(midiMessage.getStatus(), midiMessage.getOriginalNote(), midiMessage.getValue(), _kitTime);
+	}
+
+	// First filtering, we get note-on, note-off and controller messages
+	if (bClassified && !bFalseHit)
+	{
+		if (_inputBufferLength==0)
 		{
-			if (_inputBufferLength==0)
-			{
-				// Transform the message now when no buffering
-				transform(midiMessage);
-			}
-			else
-			{
-				// Add the message in the midi buffer
-				_inputBufferedMessages.push_back(midiMessage);
-			}
+			// Transform the message now when no buffering
+			transform(midiMessage);
+		}
+		else
+		{
+			// Add the message in the midi buffer
+			_inputBufferedMessages.push_back(midiMessage);
 		}
 	}
 }

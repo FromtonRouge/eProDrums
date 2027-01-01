@@ -441,6 +441,73 @@ TEST(music, "the bars are played after the music of the count, then again, at th
 	CHECK_EQUAL(getPeak(generate(plan, 2), 0, 2), 0.f);
 }
 
+TEST(music, "each instrument has its volume and its output")
+{
+	QTemporaryDir dir;
+	CHECK(writeFile(dir.filePath("guitar.wav"), toWav(createNotes(4, {{0.5, 0.4f}}))));
+	CHECK(writeFile(dir.filePath("bass.wav"), toWav(createNotes(4, {{1, 0.4f}}))));
+	CHECK(writeFile(dir.filePath("drums.wav"), toWav(createNotes(4, {{1.5, 0.4f}}))));
+	SongMusic::Plan plan;
+	plan.paths = {dir.filePath("guitar.wav"), dir.filePath("bass.wav")};
+	plan.drumPaths = {dir.filePath("drums.wav")};
+	plan.end = 4;
+	plan.passCount = 1;
+	const std::shared_ptr<SoundMixer::Levels> pLevels = std::make_shared<SoundMixer::Levels>();
+	pLevels->gains[SoundMixer::GUITAR] = 0.5f;
+	pLevels->pairs[SoundMixer::BASS] = 1;
+	pLevels->pairs[SoundMixer::OTHER_DRUMS] = 5; // An output which is not there any more: the first one
+	SongMusic song(plan, pLevels);
+	song.setVolume(1);
+	song.setDrumsVolume(1);
+	std::vector<float> outputs[2];
+	const int BLOCK = 480;
+	for (long long position=0; position<2*RATE; position+=BLOCK)
+	{
+		CHECK(song.waitFor(position+BLOCK, 5000));
+		std::vector<float> blocks[2] = {std::vector<float>(2*BLOCK), std::vector<float>(2*BLOCK)};
+		AudioOutput::Pairs pairs;
+		pairs.count = 2;
+		pairs.pSamples[0] = blocks[0].data();
+		pairs.pSamples[1] = blocks[1].data();
+		song.render(pairs, BLOCK, position);
+		for (int i=0; i<2; ++i) {outputs[i].insert(outputs[i].end(), blocks[i].begin(), blocks[i].end());}
+	}
+	CHECK(isNear(getPeak(outputs[0], 0.45, 0.55), 0.2, 1e-3));
+	CHECK(getPeak(outputs[1], 0.45, 0.55)<1e-4);
+	CHECK(getPeak(outputs[0], 0.95, 1.05)<1e-4);
+	CHECK(isNear(getPeak(outputs[1], 0.95, 1.05), 0.4, 1e-3));
+	CHECK(isNear(getPeak(outputs[0], 1.45, 1.55), 0.4, 1e-3));
+
+	// The level of each one, and of the groups
+	const auto isPeak = [&pLevels](int channel, double peak) {return isNear(pLevels->peaks[size_t(channel)].load(), peak, 1e-3);};
+	CHECK(isPeak(SoundMixer::GUITAR, 0.2) && isPeak(SoundMixer::BASS, 0.4) && isPeak(SoundMixer::OTHER_DRUMS, 0.4) && isPeak(SoundMixer::KICK, 0));
+	CHECK(isPeak(SoundMixer::BAND, 0.4) && isPeak(SoundMixer::DRUMS, 0.4) && isPeak(SoundMixer::MUSIC, 0.4));
+}
+
+TEST(music, "the level of a group is the one of the sum of its instruments")
+{
+	QTemporaryDir dir;
+	SongMusic::Plan plan;
+	for (const char* pName : {"guitar.wav", "bass.wav", "drums.wav"})
+	{
+		CHECK(writeFile(dir.filePath(pName), toWav(createNotes(2, {{0.5, 0.6f}}))));
+		(QString(pName)=="drums.wav" ? plan.drumPaths : plan.paths) << dir.filePath(pName);
+	}
+	plan.end = 2;
+	plan.passCount = 1;
+	const std::shared_ptr<SoundMixer::Levels> pLevels = std::make_shared<SoundMixer::Levels>();
+	SongMusic song(plan, pLevels);
+	song.setVolume(1);
+	song.setDrumsVolume(0.5);
+	CHECK(song.waitFor(RATE, 5000));
+	std::vector<float> samples(size_t(RATE)*2);
+	song.render(AudioOutput::Pairs(samples.data()), RATE, 0);
+	const auto isPeak = [&pLevels](int channel, double peak) {return isNear(pLevels->peaks[size_t(channel)].load(), peak, 2e-3);};
+	CHECK(isPeak(SoundMixer::GUITAR, 0.6) && isPeak(SoundMixer::BASS, 0.6) && isPeak(SoundMixer::DRUMS, 0.3));
+	CHECK(isPeak(SoundMixer::BAND, 1.2) && isPeak(SoundMixer::MUSIC, 1.5));
+	CHECK(isNear(getPeak(samples, 0.4, 0.6), 1.5, 2e-3));
+}
+
 TEST(music, "slower or faster, each note stays at its place")
 {
 	// Notes which are not regular: a wrong place would be seen
@@ -621,7 +688,7 @@ TEST(music, "the music of the song is played with its exercise, on the clicks")
 	player.start(120, 0);
 	music = play(1);
 	CHECK(isNear(getPeak(music, 0.5, 0.501), 0.5*TestSong::getLevel(3.5), 1e-4)); // The count is the bar before the first one
-	CHECK(isNear(getPeak(music, 0.625, 0.626), 0.3, 1e-4));
+	CHECK(isNear(getPeak(music, 0.625, 0.626), 0.5*0.3, 1e-4)); // The volume of the music is the one of the whole song
 	player.setSongDrumsVolume(0);
 	player.setMusicVolume(1);
 	music = play(1);
@@ -629,6 +696,30 @@ TEST(music, "the music of the song is played with its exercise, on the clicks")
 	const std::vector<float> end(music.begin()+last*2, music.end());
 	CHECK(getPeak(end, 0, 1)>0.1f);
 	CHECK(getPeak(end, 0.025, 0.026)<1e-4 && getPeak(end, 0.525, 0.526)<1e-4); // The second part begins 0.1 s later
+	player.stop();
+
+	// Started without the music, then asked while playing, by a solo: it is at its place. The sounds of each call of play() are after the previous ones
+	player.setMusic(false);
+	player.start(120, 0);
+	play(2);
+	player.setMusic(true);
+	CHECK(player.isMusicPlaying());
+	play(1); // Until 3.1 s
+	music = play(1);
+	CHECK_EQUAL(getPeak(music, 0, 2), 0.f);
+	CHECK(isNear(getPeak(music, 3.5, 3.501), TestSong::getLevel(6.5), 1e-4));
+	CHECK(getPeak(music, 3.3, 3.45)<1e-4);
+	player.setMusic(false);
+	CHECK_EQUAL(getPeak(play(1), 4.25, 5.2), 0.f);
+	player.setMusic(true);
+
+	// The sounds go to another output: the count again, with the music, and nothing of what was played before
+	metronome.changeOutput();
+	CHECK(player.isPlaying() && player.isMusicPlaying());
+	CHECK_EQUAL(int(player.getState()), int(ExercisePlayer::COUNTING));
+	music = play(2);
+	CHECK(isNear(getPeak(music, 0.5, 0.501), TestSong::getLevel(3.5), 1e-4));
+	CHECK(isNear(getPeak(music, 1.5, 1.501), TestSong::getLevel(4.5), 1e-4));
 	player.stop();
 
 	// Twice slower: the same notes, twice later, at the same pitch

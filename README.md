@@ -28,6 +28,7 @@ Features
 
 - **Sessions**: everything you play is recorded. Replay it with other settings, without the drum kit. Click on an ignored hit to see why.
 - **Metronome**: tap tempo, your own sounds, silent measures, or the midi clock of another device.
+- **Mixer**: your hits play a VST3 drum kit, also in YARG, without any other program. Windows sound or ASIO, and a volume and an output for each sound. Windows only for now.
 - **Timing**: early or late, and how regular, for each pad.
 - **Analysis**: one click proposes the settings to change. Each value is tried with your own hits first. It also finds the freezes of the computer, and the pads that get worse.
 - **Export Everything**: one file with your sessions, settings and results, to open on another computer or to add to your history there.

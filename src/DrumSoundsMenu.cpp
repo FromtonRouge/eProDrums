@@ -52,6 +52,7 @@ DrumSoundsMenu::DrumSoundsMenu(const std::function<Songs*()>& getSongs, QWidget*
 	_pActionSimple = addChoice(tr("Simple Sounds"), "actionSoundsSimple", [this]() {setSounds(Songs::SIMPLE_SOUNDS);});
 	_pActionFolder = addChoice(tr("My Sounds: a Folder with a File for Each Pad..."), "actionSoundsFolder", [this]() {choose(true);});
 	_pActionFile = addChoice(tr("My Sounds: One File with a Hit Every 4 Seconds..."), "actionSoundsFile", [this]() {choose(false);});
+	_pActionPlugin = addChoice(QString(), "actionSoundsPlugin", [this]() {setSounds(Songs::PLUGIN_SOUNDS);});
 	addSeparator();
 	_pActionFill = addAction(tr("Use the Drums of YARG for the Missing Pads"), this, [this]()
 	{
@@ -89,23 +90,26 @@ QString DrumSoundsMenu::getKey() const
 		return "simple";
 	}
 	const QString sounds = pSongs->getExerciseSounds();
-	const QString time = sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS ? QString() : QString::number(QFileInfo(sounds).lastModified().toMSecsSinceEpoch()); // A file was added
+	const QString time = sounds==Songs::PLUGIN_SOUNDS ? pSongs->getPluginSounds().key : sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS ? QString() : QString::number(QFileInfo(sounds).lastModified().toMSecsSinceEpoch()); // A file was added
 	return QStringList{sounds, time, pSongs->getYargFolder(), QString::number(pSongs->isFilledWithYarg())}.join('\n');
 }
 
-void DrumSoundsMenu::load()
+void DrumSoundsMenu::load(bool bRetry)
 {
 	const QString key = getKey();
-	if (key==_key && (!_sounds.pSamples || _sounds.bFound)) // They are being read, or they are there. YARG can be installed since the last time
+	const bool bFailedPlugin = !_sounds.bFound && _sounds.source==Songs::ExerciseSounds::PLUGIN;
+	if (key==_key && (_bLoading || _sounds.bFound || (bFailedPlugin && !bRetry))) // They are being read, or they are there. YARG can be installed since the last time
 	{
 		return;
 	}
 	_key = key;
+	_bLoading = true;
 	const int run = ++_run;
 	const auto onLoaded = [this, run](const Songs::ExerciseSounds& sounds)
 	{
 		if (run==_run)
 		{
+			_bLoading = false;
 			_sounds = sounds;
 			update();
 			emit signalLoaded();
@@ -118,7 +122,7 @@ void DrumSoundsMenu::load()
 	}
 	else
 	{
-		onLoaded(Songs::readSounds(Songs::SIMPLE_SOUNDS, QString(), false));
+		onLoaded(Songs::readSounds(Songs::SoundsSource{Songs::SIMPLE_SOUNDS, QString(), false, PluginSounds()}));
 	}
 }
 
@@ -136,7 +140,7 @@ void DrumSoundsMenu::setSounds(const QString& sounds)
 void DrumSoundsMenu::choose(bool bFolder)
 {
 	const QString sounds = _getSongs()->getExerciseSounds();
-	const QString previous = sounds==Songs::SIMPLE_SOUNDS ? QString() : sounds;
+	const QString previous = sounds==Songs::SIMPLE_SOUNDS || sounds==Songs::PLUGIN_SOUNDS ? QString() : sounds;
 	const QString path = bFolder ? QFileDialog::getExistingDirectory(parentWidget(), tr("Drum sounds"), previous)
 		: QFileDialog::getOpenFileName(parentWidget(), tr("Drum sounds"), previous, tr("Sounds (*.wav *.flac *.mp3 *.opus)"));
 	if (!path.isEmpty())
@@ -154,15 +158,21 @@ void DrumSoundsMenu::update()
 {
 	const Songs* pSongs = _getSongs ? _getSongs() : nullptr;
 	const QString sounds = pSongs ? pSongs->getExerciseSounds() : QString(Songs::SIMPLE_SOUNDS);
-	const bool bUser = !sounds.isEmpty() && sounds!=Songs::SIMPLE_SOUNDS;
+	const bool bPlugin = sounds==Songs::PLUGIN_SOUNDS;
+	const bool bUser = !sounds.isEmpty() && sounds!=Songs::SIMPLE_SOUNDS && !bPlugin;
 	const bool bFolder = QFileInfo(sounds).isDir();
 	_pActionYarg->setChecked(sounds.isEmpty());
 	_pActionSimple->setChecked(sounds==Songs::SIMPLE_SOUNDS);
+	_pActionPlugin->setChecked(bPlugin);
+	const QString plugin = pSongs ? pSongs->getPluginSounds().name : QString();
+	_pActionPlugin->setText(plugin.isEmpty() ? tr("Drum Plugin of the Mixer Tab") : tr("Drum Kit of %1").arg(QString(plugin).replace("&", "&&")));
+	_pActionPlugin->setEnabled(!plugin.isEmpty());
+	_pActionPlugin->setVisible(!plugin.isEmpty() || bPlugin);
 	_pActionFolder->setChecked(bUser && bFolder);
 	_pActionFile->setChecked(bUser && !bFolder);
 	for (QAction* pAction : {_pActionYarg, _pActionFolder, _pActionFile}) {pAction->setEnabled(pSongs);}
-	const QString text = !_sounds.pSamples || getKey()!=_key ? tr("The sounds are being read...") : !_sounds.bFound ? getWarning() : _sounds.getText();
+	const QString text = !_sounds.pSamples || getKey()!=_key ? (bPlugin ? tr("%1 plays each pad once: some seconds the first time...").arg(plugin) : tr("The sounds are being read...")) : !_sounds.bFound ? getWarning() : _sounds.getText();
 	_pActionState->setText(QString(text).replace("&", "&&"));
-	_pActionFill->setVisible(pSongs && _sounds.pSamples && _sounds.bFound && _sounds.source==Songs::ExerciseSounds::USER && !_sounds.missing.isEmpty() && !pSongs->isFilledWithYarg());
+	_pActionFill->setVisible(pSongs && _sounds.pSamples && _sounds.bFound && _sounds.canBeFilled() && !_sounds.missing.isEmpty() && !pSongs->isFilledWithYarg());
 	_pActionShowYarg->setVisible(pSongs && _sounds.pSamples && !_sounds.bFound && _sounds.source==Songs::ExerciseSounds::YARG);
 }

@@ -57,7 +57,7 @@ public:
 		if (_stereoRender)
 		{
 			std::vector<float> stereo(2*size_t(count));
-			_stereoRender(stereo.data(), count, RATE);
+			_stereoRender(Pairs(stereo.data()), count, RATE);
 			music.insert(music.end(), stereo.begin(), stereo.end());
 		}
 	}

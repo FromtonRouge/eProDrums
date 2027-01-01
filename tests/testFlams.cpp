@@ -613,12 +613,14 @@ TEST(flams, "learn the settings with the metronome")
 		waitGui(150); // The flams are on the next click
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
 
-		hit(Pad::TOM1, 100, 20);
+		hit(Pad::TOM1, 100, 100);
 		CHECK_EQUAL(dialog.findChild<QLabel*>("labelHint")->text().toStdString(), std::string("You hit Tom 1, play on Snare."));
 		for (int i=0; i<FlamLearnDlg::FLAM_COUNT; ++i)
 		{
 			CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_FLAMS));
-			hit(Pad::SNARE, 40, 25);
+			// Each one has its own time, even if the engine reads both together
+			waitGui(25);
+			FakePortMidi::input.push_back(FakePortMidi::Message{25, 0x99, inputNote(Pad::SNARE), 40});
 			hit(Pad::SNARE, 100, i==FlamLearnDlg::FLAM_COUNT-1 ? 380 : 180);
 		}
 		CHECK_EQUAL(int(dialog.getStep()), int(FlamLearnDlg::STEP_COUNT_ROLL));

@@ -23,7 +23,10 @@
 
 #include <rubberband/RubberBandStretcher.h>
 
+#include <QtCore/QFileInfo>
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 
@@ -33,7 +36,6 @@ namespace
 	const long long FADE = 720;			// 15 ms: no click at the beginning and at the end of the bars
 	const double SAME_SPEED = 1e-6;
 	const int CHANNELS = SongAudio::CHANNELS;
-	const int SLOT = 2*CHANNELS;		// Samples of a frame in the ring: the music, then the drums
 }
 
 SongMusic::Generator::Stream::Stream()
@@ -136,11 +138,20 @@ SongMusic::Generator::Generator(const Plan& plan):
 	_pass(0),
 	_bStarted(false)
 {
-	_bOpen = _plan.speed>0 && _plan.end>_plan.begin && _music.open(_plan.paths, _plan.speed);
-	if (_bOpen)
+	if (_plan.speed>0 && _plan.end>_plan.begin)
 	{
-		_drums.open(_plan.drumPaths, _plan.speed);
+		for (const Plan::Part& part : plan.getParts())
+		{
+			std::unique_ptr<Stream> pStream(new Stream());
+			if (pStream->open(part.paths, _plan.speed))
+			{
+				_bOpen = _bOpen || !SoundMixer::isDrumFile(part.channel);
+			}
+			_parts.push_back(part); // Silence if its files can't be read
+			_streams.push_back(std::move(pStream));
+		}
 	}
+	_end.resize(_parts.size());
 }
 
 SongMusic::Generator::~Generator()
@@ -166,24 +177,25 @@ double SongMusic::Generator::getTime(int pass, long long frame) const
  */
 void SongMusic::Generator::fillEnd(int frameCount, bool bLast)
 {
-	Stream* const streams[] = {&_music, &_drums};
-	for (int i=0; i<2; ++i)
+	for (size_t i=0; i<_streams.size(); ++i)
 	{
 		_end[i].resize(size_t(frameCount)*CHANNELS);
-		streams[i]->read(_end[i].data(), frameCount);
+		_streams[i]->read(_end[i].data(), frameCount);
 	}
 	if (!bLast)
 	{
 		const double time = getTime(_pass+1, getPassEnd(_pass)-frameCount);
-		_music.start(time);
-		_drums.start(time);
+		for (const std::unique_ptr<Stream>& pStream : _streams)
+		{
+			pStream->start(time);
+		}
 	}
 	std::vector<float> next(size_t(frameCount)*CHANNELS);
-	for (int i=0; i<2; ++i)
+	for (size_t i=0; i<_streams.size(); ++i)
 	{
 		if (!bLast)
 		{
-			streams[i]->read(next.data(), frameCount);
+			_streams[i]->read(next.data(), frameCount);
 		}
 		for (int frame=0; frame<frameCount; ++frame)
 		{
@@ -199,12 +211,36 @@ void SongMusic::Generator::fillEnd(int frameCount, bool bLast)
 
 void SongMusic::Generator::read(float* pMusic, float* pDrums, int frameCount)
 {
+	std::vector<std::vector<float>> samples(_parts.size(), std::vector<float>(size_t(frameCount)*CHANNELS));
+	std::vector<float*> parts;
+	for (std::vector<float>& rSamples : samples)
+	{
+		parts.push_back(rSamples.data());
+	}
+	readParts(parts, frameCount);
+	std::fill(pMusic, pMusic+size_t(frameCount)*CHANNELS, 0.f);
+	std::fill(pDrums, pDrums+size_t(frameCount)*CHANNELS, 0.f);
+	for (size_t i=0; i<_parts.size(); ++i)
+	{
+		float* pOutput = SoundMixer::isDrumFile(_parts[i].channel) ? pDrums : pMusic;
+		for (size_t j=0; j<samples[i].size(); ++j)
+		{
+			pOutput[j] += samples[i][j];
+		}
+	}
+}
+
+void SongMusic::Generator::readParts(const std::vector<float*>& parts, int frameCount)
+{
+	size_t offset = 0; // In samples
 	while (frameCount>0)
 	{
 		if (!_bOpen || (_plan.passCount>0 && _pass>=_plan.passCount))
 		{
-			std::fill(pMusic, pMusic+size_t(frameCount)*CHANNELS, 0.f);
-			std::fill(pDrums, pDrums+size_t(frameCount)*CHANNELS, 0.f);
+			for (float* pSamples : parts)
+			{
+				std::fill(pSamples+offset, pSamples+offset+size_t(frameCount)*CHANNELS, 0.f);
+			}
 			_frame += frameCount;
 			return;
 		}
@@ -219,21 +255,23 @@ void SongMusic::Generator::read(float* pMusic, float* pDrums, int frameCount)
 		{
 			// The first pass begins with the music before the bars, during the count
 			_bStarted = true;
-			_music.start(getTime(0, 0));
-			_drums.start(getTime(0, 0));
+			for (const std::unique_ptr<Stream>& pStream : _streams)
+			{
+				pStream->start(getTime(0, 0));
+			}
 		}
 		const long long fade = std::max(begin, end-FADE);
 		int count = 0;
 		if (_frame<fade)
 		{
 			count = int(std::min<long long>(frameCount, fade-_frame));
-			_music.read(pMusic, count);
-			_drums.read(pDrums, count);
-			for (int i=0; _frame+i<FADE && i<count; ++i) // No click when the sound comes
+			for (size_t part=0; part<_streams.size(); ++part)
 			{
-				const float gain = float(_frame+i)/FADE;
-				for (float* pSamples : {pMusic, pDrums})
+				float* pSamples = parts[part]+offset;
+				_streams[part]->read(pSamples, count);
+				for (int i=0; _frame+i<FADE && i<count; ++i) // No click when the sound comes
 				{
+					const float gain = float(_frame+i)/FADE;
 					pSamples[2*i] *= gain;
 					pSamples[2*i+1] *= gain;
 				}
@@ -247,19 +285,51 @@ void SongMusic::Generator::read(float* pMusic, float* pDrums, int frameCount)
 			}
 			count = int(std::min<long long>(frameCount, end-_frame));
 			const size_t first = size_t(_frame-fade)*CHANNELS;
-			std::copy(_end[0].begin()+first, _end[0].begin()+first+size_t(count)*CHANNELS, pMusic);
-			std::copy(_end[1].begin()+first, _end[1].begin()+first+size_t(count)*CHANNELS, pDrums);
+			for (size_t part=0; part<_streams.size(); ++part)
+			{
+				std::copy(_end[part].begin()+ptrdiff_t(first), _end[part].begin()+ptrdiff_t(first+size_t(count)*CHANNELS), parts[part]+offset);
+			}
 		}
-		pMusic += size_t(count)*CHANNELS;
-		pDrums += size_t(count)*CHANNELS;
+		offset += size_t(count)*CHANNELS;
 		frameCount -= count;
 		_frame += count;
 	}
 }
 
-SongMusic::SongMusic(const Plan& plan):
+/// The files of the songs have the same names as in YARG
+std::vector<SongMusic::Plan::Part> SongMusic::Plan::getParts() const
+{
+	const auto getBase = [](const QString& path) {return QFileInfo(path).completeBaseName().toLower();};
+	const bool bBass = std::any_of(paths.begin(), paths.end(), [&](const QString& path) {return getBase(path)=="bass";});
+	std::vector<Part> parts;
+	const auto add = [&parts](int channel, const QString& path)
+	{
+		const auto it = std::find_if(parts.begin(), parts.end(), [channel](const Part& part) {return part.channel==channel;});
+		(it==parts.end() ? *parts.insert(parts.end(), Part{channel, QStringList()}) : *it).paths << path;
+	};
+	for (const QString& path : paths)
+	{
+		const QString name = getBase(path);
+		add(name=="guitar" || (name=="rhythm" && bBass) ? SoundMixer::GUITAR
+			: name=="bass" || name=="rhythm" ? SoundMixer::BASS // "rhythm" is the bass if there is no other one
+			: name=="keys" ? SoundMixer::KEYS
+			: name.startsWith("vocals") ? SoundMixer::VOCALS : SoundMixer::OTHERS, path);
+	}
+	for (const QString& path : drumPaths)
+	{
+		// With three files or more: the kick, the snare, then the other ones. With two: the kick, then everything else
+		const QString name = getBase(path);
+		add(drumPaths.size()>1 && name=="drums_1" ? SoundMixer::KICK : drumPaths.size()>2 && name=="drums_2" ? SoundMixer::SNARE : SoundMixer::OTHER_DRUMS, path);
+	}
+	return parts;
+}
+
+SongMusic::SongMusic(const Plan& plan, const std::shared_ptr<const SoundMixer::Levels>& pLevels):
 	_plan(plan),
-	_ring(size_t(CAPACITY)*SLOT),
+	_parts(plan.getParts()),
+	_slot(_parts.size()*CHANNELS),
+	_pLevels(pLevels),
+	_ring(size_t(CAPACITY)*_slot),
 	_written(0),
 	_consumed(0),
 	_volume(1),
@@ -282,8 +352,12 @@ SongMusic::~SongMusic()
 void SongMusic::run()
 {
 	Generator generator(_plan);
-	std::vector<float> music(size_t(BLOCK)*CHANNELS);
-	std::vector<float> drums(size_t(BLOCK)*CHANNELS);
+	std::vector<std::vector<float>> samples(_parts.size(), std::vector<float>(size_t(BLOCK)*CHANNELS));
+	std::vector<float*> parts;
+	for (std::vector<float>& rSamples : samples)
+	{
+		parts.push_back(rSamples.data());
+	}
 	long long written = 0;
 	while (!_bStop)
 	{
@@ -294,34 +368,81 @@ void SongMusic::run()
 			_condition.wait_for(lock, std::chrono::milliseconds(5), [this]() {return _bStop.load();});
 			continue;
 		}
-		generator.read(music.data(), drums.data(), BLOCK);
+		if (generator.getParts().size()==_parts.size())
+		{
+			generator.readParts(parts, BLOCK);
+		}
 		for (int i=0; i<BLOCK; ++i)
 		{
-			const size_t slot = size_t((written+i)%CAPACITY)*SLOT;
-			_ring[slot] = music[size_t(i)*CHANNELS];
-			_ring[slot+1] = music[size_t(i)*CHANNELS+1];
-			_ring[slot+2] = drums[size_t(i)*CHANNELS];
-			_ring[slot+3] = drums[size_t(i)*CHANNELS+1];
+			float* pSlot = _ring.data()+size_t((written+i)%CAPACITY)*_slot;
+			for (const float* pSamples : parts)
+			{
+				*(pSlot++) = pSamples[size_t(i)*CHANNELS];
+				*(pSlot++) = pSamples[size_t(i)*CHANNELS+1];
+			}
 		}
 		written += BLOCK;
 		_written = written;
 	}
 }
 
-void SongMusic::render(float* pSamples, int count, long long position)
+void SongMusic::render(const AudioOutput::Pairs& pairs, int count, long long position)
 {
 	// What is not ready is not played later: the music stays with the clicks
 	const long long written = _written;
 	const long long consumed = _consumed;
-	const float volume = _volume;
-	const float drumsVolume = _drumsVolume;
-	const long long first = std::max(position, consumed); // Never back: these samples can be replaced
-	for (long long frame=std::max(0LL, first); frame<std::min(written, position+count); ++frame)
+	const long long first = std::max({0LL, position, consumed}); // Never back: these samples can be replaced
+	const long long end = std::min(written, position+count);
+	const float soloVolume = _pLevels->drumsVolume;
+	const float drumsVolume = soloVolume==SoundMixer::NO_VOLUME ? float(_drumsVolume) : soloVolume;
+
+	// The parts which are heard: never two for the same line of the mixer
+	struct Part
 	{
-		const size_t slot = size_t(frame%CAPACITY)*SLOT;
-		const size_t index = size_t(frame-position)*CHANNELS;
-		pSamples[index] += volume*_ring[slot]+drumsVolume*_ring[slot+2];
-		pSamples[index+1] += volume*_ring[slot+1]+drumsVolume*_ring[slot+3];
+		size_t	index;
+		int		channel;
+		int		group;
+		float	gain;
+		float*	pSamples;
+	};
+	std::array<Part, SoundMixer::CHANNEL_COUNT> parts;
+	size_t partCount = 0;
+	for (size_t i=0; i<_parts.size() && partCount<parts.size(); ++i)
+	{
+		const int channel = _parts[i].channel;
+		const float gain = _volume*(SoundMixer::isDrumFile(channel) ? drumsVolume : 1.f)*_pLevels->gains[size_t(channel)];
+		if (gain>0)
+		{
+			parts[partCount++] = Part{i, channel, SoundMixer::getGroup(channel), gain, pairs.get(_pLevels->pairs[size_t(channel)])};
+		}
+	}
+
+	// The level of a group is the one of the sum of its parts
+	std::array<float, SoundMixer::CHANNEL_COUNT> peaks = {};
+	const auto measure = [&peaks](int channel, float sample) {peaks[size_t(channel)] = std::max(peaks[size_t(channel)], std::abs(sample));};
+	for (long long frame=first; partCount>0 && frame<end; ++frame)
+	{
+		const float* pSlot = _ring.data()+size_t(frame%CAPACITY)*_slot;
+		for (int side=0; side<CHANNELS; ++side)
+		{
+			float drums = 0;
+			float band = 0;
+			for (size_t i=0; i<partCount; ++i)
+			{
+				const Part& part = parts[i];
+				const float sample = part.gain*pSlot[part.index*CHANNELS+size_t(side)];
+				part.pSamples[size_t(frame-position)*CHANNELS+size_t(side)] += sample;
+				measure(part.channel, sample);
+				(part.group==SoundMixer::DRUMS ? drums : band) += sample;
+			}
+			measure(SoundMixer::DRUMS, drums);
+			measure(SoundMixer::BAND, band);
+			measure(SoundMixer::MUSIC, drums+band);
+		}
+	}
+	for (int i=SoundMixer::MUSIC; i<SoundMixer::CHANNEL_COUNT; ++i)
+	{
+		_pLevels->addPeak(i, peaks[size_t(i)]);
 	}
 	_consumed = std::max(consumed, position+count);
 }

@@ -44,8 +44,11 @@ public:
 	DrumSoundsMenu(const std::function<Songs*()>& getSongs, QWidget* pParent);
 	virtual ~DrumSoundsMenu();
 
-	/// Reads the sounds in another thread if they have changed, then signalLoaded() is sent
-	void load();
+	/**
+	 * Reads the sounds in another thread if they have changed, then signalLoaded() is sent.
+	 * @param bRetry The user asks for them: also a plugin which has failed, it can need a long time
+	 */
+	void load(bool bRetry=false);
 
 	const Songs::ExerciseSounds& getSounds() const {return _sounds;}
 
@@ -65,11 +68,13 @@ private:
 	Songs::ExerciseSounds	_sounds;	///< pSamples is null until the first ones are read
 	QString					_key;		///< What was read
 	int						_run;
+	bool					_bLoading = false;
 	QAction*				_pActionState;
 	QAction*				_pActionYarg;
 	QAction*				_pActionSimple;
 	QAction*				_pActionFolder;
 	QAction*				_pActionFile;
+	QAction*				_pActionPlugin;
 	QAction*				_pActionFill;
 	QAction*				_pActionShowYarg;
 };

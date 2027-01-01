@@ -38,7 +38,7 @@ namespace
 
 	const char* const TARGET =
 		"What the bubble shows, with one of these keys. \"text\": the text of a button, a tab, a check box or a label, as it is displayed. \"item\": the text of a line of a list, for example a setting of Pad Settings. "
-		"\"panel\": slots, pad_settings, metronome, timing, song, exercises, analysis, progress, undo, logs or center, framed as a whole. \"object\": a name given by list_guide_targets. "
+		"\"panel\": slots, pad_settings, metronome, mixer, timing, song, exercises, analysis, progress, undo, logs or center, framed as a whole. \"object\": a name given by list_guide_targets. "
 		"\"menu\": the texts to click on, [\"File\", \"Export Everything\"], also in a menu opened with a right click, [\"Add From Template\", \"YARG Elite\"]: the frame is on the action when its menu is open, or else on the menu to open. "
 		"\"point\": [x, y] and \"area\": [x, y, width, height], fractions from 0 to 1 of the window or of \"in\". "
 		"\"graph\": {from_ms, to_ms} a zone of the graph, with pads: [\"Snare\"] a frame around the hits of these pads, or {points: [{time_ms, pad}]} a ring on each hit. "

@@ -132,6 +132,12 @@ YargListener::~YargListener()
 {
 }
 
+bool YargListener::isSongPlayed() const
+{
+	const int MAX_SILENCE = 3000;
+	return _bSong && _silence.isValid() && !_silence.hasExpired(MAX_SILENCE);
+}
+
 quint16 YargListener::getPort() const
 {
 	return _pSocket ? _pSocket->localPort() : 0;
@@ -495,6 +501,7 @@ bool YargListener::isSource(const QHostAddress& sender, qint64 time)
 		std::cout << (isLocal(sender) ? tr("YARG found on this computer") : tr("YARG found on another computer: %1").arg(sender.toString())).toStdString() << std::endl;
 	}
 	_sourceTime = time;
+	_silence.start();
 	return true;
 }
 

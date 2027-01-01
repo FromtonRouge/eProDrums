@@ -158,6 +158,16 @@ set(EPRODRUMS_HEADERS
     SngFile.h
     SongAudio.h
     SongMusic.h
+    KitNotes.h
+    LinkOutput.h
+    SampleClock.h
+    SoundLink.h
+    SoundMixer.h
+    MixerWidget.h
+    OutputMeter.h
+    PluginDlg.h
+    SoundCardDlg.h
+    SoundProgram.h
     ScoreDrums.h
     DrumSoundsMenu.h
     ScreenAwake.h
@@ -232,6 +242,7 @@ set(EPRODRUMS_HEADERS
     UndoCommand.h
     UniqueName.h
     UserSettings.h
+    VolumeField.h
     YargListener.h
     YargExercise.h
     YargExerciseDlg.h
@@ -325,6 +336,8 @@ set(EPRODRUMS_SOURCES
     SlotParameter.cpp
     Statistics.cpp
     Players.cpp
+    PluginSounds.cpp
+    PluginSounds.h
     PlayerChoice.cpp
     PictureDlg.cpp
     PlayerDialogs.cpp
@@ -333,6 +346,7 @@ set(EPRODRUMS_SOURCES
     RankingWidget.cpp
     MainWindowPlayers.cpp
     ApplicationPlayerTools.cpp
+    ApplicationMixerTools.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
@@ -399,6 +413,15 @@ set(EPRODRUMS_SOURCES
     SngFile.cpp
     SongAudio.cpp
     SongMusic.cpp
+    KitNotes.cpp
+    LinkOutput.cpp
+    SoundMixer.cpp
+    MainWindowMixer.cpp
+    MixerWidget.cpp
+    OutputMeter.cpp
+    PluginDlg.cpp
+    SoundCardDlg.cpp
+    SoundProgram.cpp
     ScoreDrums.cpp
     DrumSoundsMenu.cpp
     ScreenAwake.cpp
@@ -439,6 +462,7 @@ set(EPRODRUMS_SOURCES
     TriggerTableView.cpp
     UniqueName.cpp
     UserSettings.cpp
+    VolumeField.cpp
     YargListener.cpp
     YargExercise.cpp
     YargExerciseDlg.cpp

@@ -49,6 +49,9 @@ class MidiEngine : public QObject
 signals:
 	void signalMidiIn(const MidiMessage&);
 	void signalMidiOut(const MidiMessage&);
+
+	/// What the drum kit sends, without the false hits: for the sound of the kit. Sent at once, before the input buffer. @param time See PortMidiLibrary::now()
+	void signalKitMessage(int status, int data1, int data2, qint64 time);
 	void signalHitIgnored(const MidiMessage&); ///< Hit not sent, see MidiMessage::getIgnoreReason()
 	void signalHiHatStartMoving(int movingState, int pos, int timestamp);
 	void signalFootCancelStarted(int timestamp, int maskLength, int velocity);
@@ -168,6 +171,7 @@ private:
 	bool						_bSlotRequested;
 	int							_slotRequestTime;
 	PtTimestamp					_processTime; ///< Time of the last processMidi()
+	qint64						_kitTime;	///< When the current message has arrived, see signalKitMessage()
 	PtTimestamp					_lastInputTime = 0;	///< Of the last message of the drum kit: the time never goes back
 	PtTimestamp					_replayTime;
 	SongRhythm					_songRhythm;	///< Last one sent

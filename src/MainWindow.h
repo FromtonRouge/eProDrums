@@ -62,6 +62,9 @@ class QMenu;
 namespace GuideTarget {struct Context;}
 class Exercises;
 class ScoreWindow;
+class MixerWidget;
+class SoundMixer;
+class SoundProgram;
 class MidiClockInput;
 class Settings;
 class HitHistory;
@@ -225,6 +228,7 @@ private:
 
 	// Report of the week, see MainWindowWeek.cpp
 	void		createWeekTab();
+	void		createMixerTab();
 	void		updateWeek();
 	/// @param period See WeekReport::Period
 	WeekReport	createWeekReport(int period, int ago, const QString& kit) const;
@@ -294,6 +298,9 @@ private:
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant
 	Guide*					_pGuide;			///< Bubbles which show something in the windows
+	SoundMixer*				_pSoundMixer = nullptr;
+	SoundProgram*			_pSoundProgram = nullptr;	///< Plugin played by the hits, sound card
+	MixerWidget*			_pMixerWidget = nullptr;
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit
 	QString					_szSessionName;			///< Empty if no session is replayed
 	QLabel*					_pLabelSession;

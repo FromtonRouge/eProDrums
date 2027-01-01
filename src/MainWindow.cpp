@@ -56,6 +56,7 @@
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
+#include "SoundProgram.h"
 #include "TimingWidget.h"
 #include "TriggerConfig.h"
 #include "Exercises.h"
@@ -165,7 +166,7 @@ MainWindow::MainWindow():
 		tabBarPadSettings->addTab(Icons::get(Icons::FLAMS), tr("Flams"));
 	}
 
-	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetTiming, Icons::TIMING},
+	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetMixer, Icons::MIXER}, {dockWidgetTiming, Icons::TIMING},
 		{dockWidgetExercises, Icons::DRUM}, {dockWidgetSong, Icons::SONG}, {dockWidgetAnalysis, Icons::ANALYSIS}, {dockWidgetWeek, Icons::PROGRESS}, {dockWidgetUndo, Icons::UNDO},
 		{dockWidgetLogs, Icons::LOGS}});
 	actionOpen->setIcon(Icons::get(Icons::OPEN));
@@ -662,6 +663,7 @@ MainWindow::MainWindow():
 	layoutGraph->addWidget(_pSongs->getWidget(), 1);
 	_pSongs->getWidget()->hide();
 	createWeekTab();
+	createMixerTab();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
 	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateSongs); // The songs are read after the exercises: the sound files are found now
@@ -834,6 +836,8 @@ MainWindow::~MainWindow()
 	showFullScreenScore(false);
 
 	_pExercises->getPlayers().saveSettings();
+
+	delete _pSoundProgram; // It saves the plugin
 
 	// Before the metronome and the engine
 	delete _pTools;
@@ -1810,7 +1814,7 @@ GuideTarget::Context MainWindow::getGuideContext() const
 	GuideTarget::Context context;
 	context.pWindow = isFullScreenScore() ? static_cast<QWidget*>(_pScoreWindow) : pThis;
 	context.pCovered = isFullScreenScore() ? pThis : nullptr;
-	context.panels = {{"slots", dockWidgetSlots}, {"pad_settings", dockWidgetPadSettings}, {"metronome", dockWidgetMetronome}, {"timing", dockWidgetTiming}, {"song", dockWidgetSong},
+	context.panels = {{"slots", dockWidgetSlots}, {"pad_settings", dockWidgetPadSettings}, {"metronome", dockWidgetMetronome}, {"mixer", dockWidgetMixer}, {"timing", dockWidgetTiming}, {"song", dockWidgetSong},
 		{"exercises", dockWidgetExercises}, {"analysis", dockWidgetAnalysis}, {"progress", dockWidgetWeek}, {"undo", dockWidgetUndo}, {"logs", dockWidgetLogs}};
 	context.pCenter = isSongsVisible() ? static_cast<QWidget*>(_pSongs->getWidget()) : _pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : _pGrapSubWindow;
 	context.pGraph = _pGrapSubWindow;
@@ -2142,7 +2146,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetMixer, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -2150,7 +2154,8 @@ void MainWindow::resetLayout()
 	addDockWidget(Qt::RightDockWidgetArea, dockWidgetPadSettings);
 	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
 	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
-	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
+	tabifyDockWidget(dockWidgetMetronome, dockWidgetMixer);
+	tabifyDockWidget(dockWidgetMixer, dockWidgetTiming);
 	tabifyDockWidget(dockWidgetTiming, dockWidgetSong);
 	tabifyDockWidget(dockWidgetSong, dockWidgetExercises);
 	tabifyDockWidget(dockWidgetExercises, dockWidgetAnalysis);
@@ -2162,6 +2167,7 @@ void MainWindow::resetLayout()
 	toolBar->show();
 	dockWidgetSlots->show();
 	dockWidgetMetronome->show();
+	dockWidgetMixer->show();
 	dockWidgetTiming->show();
 	dockWidgetSong->show();
 	dockWidgetExercises->show();
@@ -2184,7 +2190,7 @@ void MainWindow::restoreLayout()
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
 	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
-	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
+	for (QDockWidget* pDock : {dockWidgetMixer, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
 	{
 		if (!savedDocks.contains(pDock->objectName()))
 		{

@@ -26,6 +26,7 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtNetwork/QHostAddress>
@@ -110,6 +111,9 @@ public:
 	void setImportDirectory(const QString& directory) {_importDirectory = directory;}
 	const QString& getImportDirectory() const {return _importDirectory;}
 
+	/// @return false in the menus, and if YARG sends nothing any more: it was closed during a song
+	bool isSongPlayed() const;
+
 	/// Port really used, 0 if not listening
 	quint16 getPort() const;
 
@@ -173,6 +177,7 @@ private:
 	QHash<QHostAddress, bool>	_senders;		///< true for the addresses of this computer
 	QHostAddress				_source;		///< The only YARG used, null if there is none
 	qint64						_sourceTime;	///< Time of its last datagram
+	QElapsedTimer				_silence;		///< Since this datagram
 	qint64						_lastBeatTime;	///< -1 if there is no previous beat
 	SongTempo					_tempo;
 	QString						_directory;
