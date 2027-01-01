@@ -24,6 +24,8 @@
 
 #include <QtWidgets/QWidget>
 
+#include <functional>
+
 class ColumnFlow;
 class Players;
 class QLabel;
@@ -36,6 +38,10 @@ class RankingWidget : public QWidget
 {
 	Q_OBJECT
 
+signals:
+	void signalSongClicked(const QString& songId);
+	void signalExerciseClicked(const QString& key);
+
 public:
 	static const int MAX_LINES = 8;	///< Songs and exercises
 
@@ -47,8 +53,9 @@ public:
 	/**
 	 * The best result of each player for something, in one line if there is enough space.
 	 * @param bPercent The value is a percentage, otherwise a tempo
+	 * @param onClick The name is a link if it is not empty
 	 */
-	static QWidget* createComparison(const Ranking::Comparison& comparison, bool bPercent, const Players& players, QWidget* pParent);
+	static QWidget* createComparison(const Ranking::Comparison& comparison, bool bPercent, const Players& players, QWidget* pParent, const std::function<void()>& onClick=std::function<void()>());
 
 private:
 	void addTitle(const QString& title, const QString& detail);

@@ -145,6 +145,9 @@ signals:
 	/// The score of the whole song is needed
 	void signalScore();
 
+	/// The name of the song is clicked
+	void signalSongClicked();
+
 	/// The report of an older attempt of this song is needed: the answer is given to setComparison()
 	/// @param key See SongResult::getKey()
 	void signalComparisonRequested(const QString& key);

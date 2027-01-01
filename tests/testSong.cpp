@@ -1310,6 +1310,15 @@ TEST(song, "cover, year and charter of a song")
 	write("song.ini", "[song]\nyear = 2006\nfrets = Old\n");
 	CHECK_EQUAL(SongInfo::read(dir.path()).charter.toStdString(), std::string("Old"));
 
+	// Who has written the drums is before the others
+	CHECK(info.getCharter(false)=="Red Drummer" && info.getCharter(true)=="Red Drummer");
+	write("song.ini", "[song]\ncharter = One, Two, Three\ncharter_guitar = One\ncharter_drums = <b>Two</b>, Three\n"); // It can be a list too
+	info = SongInfo::read(dir.path());
+	CHECK(info.charter=="One, Two, Three" && info.getCharter(false)=="Two, Three" && info.getCharter(true)=="Two, Three");
+	write("song.ini", "[song]\ncharter = One, Two, Three\ncharter_drums =\ncharter_elite_drums = Three\n");
+	info = SongInfo::read(dir.path());
+	CHECK(info.getCharter(false)=="One, Two, Three" && info.getCharter(true)=="Three");
+
 	// Most of the covers are JPEG files: Qt must be compiled with them
 	CHECK(QImageReader::supportedImageFormats().contains("jpeg"));
 	QImage image(600, 300, QImage::Format_RGB32);
@@ -1356,7 +1365,7 @@ TEST(song, "cover, year and charter of a song")
 	writer.add("a", "", 0);
 	writer.add("b", "", 0);
 	writer.add("gen", "", 2);
-	writer.add("songs.dta", "; list\n(one (song (name \"songs/a/a\")) (year_released 1970) (author \"Wrong\"))\n('two' ('name' \"It's (mine)\") ('song' ('name' \"songs/b/b\") (tracks (drum (0 1))))\n('year_released' 1991) ; comment )\n(album_name \"Third (album)\")\n(author \"Me, You\"))", 0);
+	writer.add("songs.dta", "; list\n(one (song (name \"songs/a/a\")) (year_released 1970) (author \"Wrong\"))\n('two' ('name' \"It's (mine)\") ('song' ('name' \"songs/b/b\") (tracks (drum (0 1))))\n('year_released' 1991) ; comment )\n(album_name \"Third (album)\")\n(author \"Me, You\") (elite_drums_author \"You\"))", 0);
 	writer.add("a.mid", "MThd1", 1);
 	writer.add("b.mid", "MThd2", 2);
 	writer.add("b_keep.png_xbox", header+red+mixed, 3);
@@ -1364,6 +1373,7 @@ TEST(song, "cover, year and charter of a song")
 	info = SongInfo::read(dir.filePath("My pack_rb3con")+"/songs/b/b.mid");
 	CHECK_EQUAL(info.year.toStdString(), std::string("1991"));
 	CHECK_EQUAL(info.charter.toStdString(), std::string("Me, You"));
+	CHECK(info.getCharter(false)=="Me, You" && info.getCharter(true)=="You");
 	CHECK_EQUAL(info.album.toStdString(), std::string("Third (album)"));
 	CHECK(info.cover==cover);
 	info = SongInfo::read(dir.filePath("My pack_rb3con"));

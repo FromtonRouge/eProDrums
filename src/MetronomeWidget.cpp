@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "MetronomeWidget.h"
+#include "Songs.h"
 #include "ClickPatternWidget.h"
 #include "ColumnFlow.h"
 #include "GroupFrame.h"
@@ -340,7 +341,8 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pLabelSongTitle = new QLabel(tr("Song"), this);
 	_pLabelSong = new QLabel(this);
 	_pLabelSong->setObjectName("labelSong");
-	_pLabelSong->setTextFormat(Qt::PlainText); // The name can contain anything
+	_pLabelSong->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelSong, [this](const QString& name) {emit signalSongClicked(name);});
 	_pLabelSong->setWordWrap(true);
 	_pLabelSong->setToolTip(tr("Tempo and time signature of the last song played in YARG"));
 	_pButtonSong = new QPushButton(tr("Use"), this);
@@ -755,7 +757,8 @@ void MetronomeWidget::showSong()
 	const Rhythm song = _songRhythm.toRhythm();
 	const Rhythm current = readRhythm();
 	const QString text = _songRhythm.getText();
-	_pLabelSong->setText(_songName.isEmpty() ? text : _songName+"\n"+text);
+	const QString html = text.toHtmlEscaped().replace("  ", "&nbsp; ");
+	_pLabelSong->setText(_songName.isEmpty() ? html : Songs::toLink(_songName, _songName, _songName)+"<br>"+html);
 	const bool bUsed = song.bpm==current.bpm && song.basis==current.basis && song.beatCount==current.beatCount && song.beatUnit==current.beatUnit;
 	_pButtonSong->setEnabled(!bUsed && !_bExercise && _pComboBoxClock->currentIndex()<=0);
 }

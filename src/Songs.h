@@ -42,6 +42,7 @@
 
 class Exercises;
 class PatternsWidget;
+class QLabel;
 class SongTab;
 class SongWidget;
 class SongsWidget;
@@ -75,6 +76,9 @@ signals:
 
 	/// The score of a whole song which was never played is needed, see createReport()
 	void signalScore(const QString& songId);
+
+	/// The name of a song is clicked in a text, see connectLinks()
+	void signalSongClicked(const QString& songId);
 
 	/// The user wants to see the page Players of the settings
 	void signalPlayersRequested();
@@ -165,6 +169,23 @@ public:
 	/// @param family See SongPattern::getFamily(). @param pIds Exercises of this pattern
 	/// @return Error message, empty if an exercise is displayed
 	QString practice(const QString& family, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+
+	/// Only to read the exercise that practice() would display: nothing is written in the list
+	/// @return Error message, empty if the score is displayed
+	QString showScore(const QString& family, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>());
+
+	/// The name of a song in a rich text, for connectLinks(). @param text Begins with this name
+	static QString toLink(const QString& songId, const QString& name, const QString& text);
+
+	/// Same thing for an exercise. @param key See ExerciseList::Node::getKey()
+	static QString toExerciseLink(const QString& key, const QString& name);
+
+	/// Same thing for a pattern. @param family See SongPattern::getFamily()
+	static QString toPatternLink(const QString& family, const QString& name, const QString& text);
+
+	/// @param onSong Receives the id of the song which is clicked. @param onExercise Same thing with the key of an exercise. @param onPattern And with the family of a pattern
+	typedef std::function<void(const QString&)> OnLink;
+	static void connectLinks(QLabel* pLabel, const OnLink& onSong, const OnLink& onExercise=OnLink(), const OnLink& onPattern=OnLink());
 
 	const SongHistory::Practice* findPractice(const QString& family) const;
 	PatternTraining::Progress getProgress(const SongHistory::Practice& practice) const;
@@ -333,6 +354,8 @@ public:
 	QString getEdition() const;
 
 private:
+	int findNextExercise(const SongHistory::Practice& practice) const;
+	SongAnalysis::WeakPattern describePattern(const QString& family) const;
 	void updatePlayer();
 
 	/// @param id The setlist which can already have this name

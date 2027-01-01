@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "WeekWidget.h"
+#include "Songs.h"
 #include "RankingWidget.h"
 #include "ChartView.h"
 #include "ColumnFlow.h"
@@ -79,24 +80,6 @@ namespace
 		pLabel->setObjectName(pName);
 		pLabel->setWordWrap(true);
 		return pLabel;
-	}
-
-	const char* const SONG_LINK = "song:";
-
-	/// The name of a song is a link. @param text Begins with this name
-	QString toLink(const QString& songId, const QString& name, const QString& text)
-	{
-		return songId.isEmpty() ? text.toHtmlEscaped() : QString("<a href=\"%1%2\">%3</a>%4").arg(SONG_LINK, songId.toHtmlEscaped(), name.toHtmlEscaped(), text.mid(name.size()).toHtmlEscaped());
-	}
-
-	QStringList toEscaped(const QStringList& lines)
-	{
-		QStringList escaped;
-		for (const QString& line : lines)
-		{
-			escaped << line.toHtmlEscaped();
-		}
-		return escaped;
 	}
 
 	/// A title and its lines, in rich text
@@ -209,6 +192,8 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	QVBoxLayout* pBody = pFlow->getLayout();
 	pLayout->addWidget(_pBody);
 	_pRanking = new RankingWidget(players, this);
+	connect(_pRanking, &RankingWidget::signalSongClicked, this, &WeekWidget::signalSongClicked);
+	connect(_pRanking, &RankingWidget::signalExerciseClicked, this, [this](const QString& key) {emit signalExerciseClicked(QStringList(key));});
 	_pRanking->hide();
 	pLayout->addWidget(_pRanking);
 	pBody->addWidget(_pComboKit);
@@ -260,6 +245,18 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	_pLabelObjectivesHelp = createText("labelWeekObjectivesHelp", this);
 	_pLabelObjectivesHelp->setText(tr("None yet. To set one: right-click on a song in the tab Songs, or on a folder in the list of the exercises."));
 	pBody->addWidget(_pLabelObjectivesHelp);
+	connect(_pObjectives, &PadBarsView::signalClicked, this, [this](int row)
+	{
+		const Objective::Item item = _objectives[size_t(row)].item;
+		if (item.kind==Objective::SONG)
+		{
+			emit signalSongClicked(item.songId);
+		}
+		else
+		{
+			emit signalExerciseClicked(item.exercises);
+		}
+	});
 	connect(_pObjectives, &PadBarsView::signalMenuRequested, this, [this](int row, const QPoint& position)
 	{
 		QMenu menu;
@@ -325,14 +322,8 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 /// The names of the songs of a label are links
 void WeekWidget::connectSongs(QLabel* pLabel)
 {
-	pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
-	connect(pLabel, &QLabel::linkActivated, this, [this](const QString& link)
-	{
-		if (link.startsWith(SONG_LINK))
-		{
-			emit signalSongClicked(link.mid(int(qstrlen(SONG_LINK))));
-		}
-	});
+	Songs::connectLinks(pLabel, [this](const QString& songId) {emit signalSongClicked(songId);}, [this](const QString& key) {emit signalExerciseClicked(QStringList(key));},
+		[this](const QString& family) {emit signalPatternClicked(family);});
 }
 
 void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
@@ -345,6 +336,7 @@ void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
 		row.value = state.value;
 		row.target = state.item.kind==Objective::SONG ? state.target : -1;
 		row.bDone = state.bReached;
+		row.bLink = true;
 		rows.push_back(row);
 	}
 	_pObjectives->setRows(rows);
@@ -408,7 +400,7 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 		QStringList names;
 		for (const TechniqueSpeed::SongLine& song : level.songs)
 		{
-			names << toLink(song.songId, song.name, (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed));
+			names << Songs::toLink(song.songId, song.name, (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed));
 		}
 		if (!names.isEmpty())
 		{
@@ -623,7 +615,7 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::SongLine& line : lines)
 		{
-			texts << toLink(line.songId, line.name, WeekReport::getRecordText(line));
+			texts << Songs::toLink(line.songId, line.name, WeekReport::getRecordText(line));
 		}
 		return texts;
 	};
@@ -632,17 +624,22 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::PatternLine& line : lines)
 		{
-			texts << WeekReport::getPatternText(line).toHtmlEscaped();
+			texts << Songs::toPatternLink(line.family, line.name, WeekReport::getPatternText(line));
 		}
 		return texts;
 	};
 	QStringList fullCombos;
 	for (const WeekReport::SongLine& line : report.fullCombos)
 	{
-		fullCombos << toLink(line.songId, line.name, line.name);
+		fullCombos << Songs::toLink(line.songId, line.name, line.name);
+	}
+	QStringList goals;
+	for (int i=0; i<int(report.goals.size()); ++i)
+	{
+		goals << Songs::toExerciseLink(report.goalKeys[i], report.goals[i]);
 	}
 	const QString lists = getList(tr("Records beaten"), getSongs(report.records), COLOR_BETTER)+getList(tr("First full combos"), fullCombos, COLOR_BETTER)+getList(tr("New songs"), getSongs(report.newSongs))
-		+getList(tr("Exercises: goal reached for the first time"), toEscaped(report.goals), COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
+		+getList(tr("Exercises: goal reached for the first time"), goals, COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
 		+getList(tr("Patterns which are worse"), getPatterns(report.worse), COLOR_WORSE);
 	_pLabelLists->setText(lists);
 	_pLabelLists->setVisible(!lists.isEmpty());

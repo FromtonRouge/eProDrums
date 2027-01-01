@@ -563,6 +563,8 @@ QStringList SongReport::getAdvice(bool bPassages) const
 	return advice;
 }
 
+QString SongReport::getCharter() const {return info.getCharter(result.instrument==SongResult::ELITE_DRUMS);}
+
 QJsonObject SongReport::toJson() const
 {
 	QJsonObject object = result.toJson();
@@ -589,9 +591,10 @@ QJsonObject SongReport::toJson() const
 	{
 		object["album"] = info.album;
 	}
-	if (!info.charter.isEmpty())
+	const QString& charter = getCharter();
+	if (!charter.isEmpty())
 	{
-		object["charter"] = info.charter;
+		object["charter"] = charter;
 	}
 	if (!bDetailed)
 	{

@@ -138,6 +138,9 @@ struct SongReport
 	/// For the assistants
 	QJsonObject toJson() const;
 
+	/// Of the notes that were played, see SongInfo::getCharter()
+	QString getCharter() const;
+
 	SongResult				result;
 	bool					bDetailed = false;	///< The notes were compared with the hits, with the same numbers as in YARG
 	QString					problem;			///< Why it is not detailed

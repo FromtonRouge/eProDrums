@@ -23,6 +23,7 @@
 #include "BorderFrame.h"
 #include "ChartView.h"
 #include "ColumnFlow.h"
+#include "Songs.h"
 #include "Icons.h"
 
 #include <QtCore/QLocale>
@@ -137,6 +138,7 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	pLayoutResults->setContentsMargins(6, 6, 6, 6);
 	_pLabelResults = createLabel(QString(), _pFrameResults);
 	_pLabelResults->setObjectName("labelAnalysisResults");
+	connectNames(_pLabelResults);
 	pLayoutResults->addWidget(_pLabelResults);
 	_pLabelMessage = createLabel(QString(), _pCards);
 	_pLabelMessage->setObjectName("labelAnalysisMessage");
@@ -291,6 +293,12 @@ void AnalysisWidget::placeCards()
 	add(_pLabelPadTable, false);
 }
 
+/// The songs and the exercises are links
+void AnalysisWidget::connectNames(QLabel* pLabel)
+{
+	Songs::connectLinks(pLabel, [this](const QString& name) {emit signalSongClicked(name);}, [this](const QString& name) {emit signalExerciseClicked(name);});
+}
+
 void AnalysisWidget::setMessage(const QString& text)
 {
 	_pLabelMessage->setText(text);
@@ -336,12 +344,19 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 	{
 		sources << "...";
 	}
-	QString side = sources.isEmpty() ? QString() : tr("in %1").arg(sources.join(", ")).toHtmlEscaped();
+	for (QString& rSource : sources)
+	{
+		rSource = analysis.result.songNames.contains(rSource) ? Songs::toLink(rSource, rSource, rSource) : rSource=="..." ? rSource : Songs::toExerciseLink(rSource, rSource);
+	}
+	QString side = sources.isEmpty() ? QString() : tr("in %1").arg(sources.join(", "));
 	if (suggestion.bGain && suggestion.gain>0)
 	{
 		side += QString("%1<span style=\"color:%2\"><b>%3</b></span>").arg(side.isEmpty() ? "" : " &nbsp; ", DONE_COLOR, getNotesText(suggestion.gain).toHtmlEscaped());
 	}
-	pLayout->addWidget(createLabel(QString("<b>%1</b>").arg(suggestion.title.toHtmlEscaped())+(side.isEmpty() ? QString() : QString("<br><small>%1</small>").arg(side)), pCard));
+	QLabel* pLabelTitle = createLabel(QString("<b>%1</b>").arg(suggestion.title.toHtmlEscaped())+(side.isEmpty() ? QString() : QString("<br><small>%1</small>").arg(side)), pCard);
+	pLabelTitle->setObjectName("labelSuggestionTitle");
+	connectNames(pLabelTitle);
+	pLayout->addWidget(pLabelTitle);
 	if (suggestion.bIgnored)
 	{
 		QPushButton* pRestore = new QPushButton(tr("Restore"), pCard);
@@ -452,12 +467,12 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 		if (reference.bSong)
 		{
 			// The percentage of YARG, and an estimate: the drummer would not play exactly the same thing
-			lines << tr("%1: <b>%2</b> in YARG %3 about <b>%4</b> %5").arg(reference.name.toHtmlEscaped(), getSongPercent(reference.rightBefore, reference.count), QString(ARROW),
+			lines << tr("%1: <b>%2</b> in YARG %3 about <b>%4</b> %5").arg(Songs::toLink(reference.name, reference.name, reference.name), getSongPercent(reference.rightBefore, reference.count), QString(ARROW),
 					getSongPercent(reference.rightAfter, reference.count), gain);
 		}
 		else
 		{
-			lines << QString("%1: <b>%2 %</b> %3 <b>%4 %</b> %5").arg(reference.name.toHtmlEscaped()).arg(getPercent(reference.rightBefore, reference.count))
+			lines << QString("%1: <b>%2 %</b> %3 <b>%4 %</b> %5").arg(Songs::toExerciseLink(reference.name, reference.name)).arg(getPercent(reference.rightBefore, reference.count))
 				.arg(QString(ARROW)).arg(getPercent(reference.rightAfter, reference.count)).arg(gain);
 		}
 	}

@@ -792,7 +792,8 @@ QWidget* SongsWidget::createSetlistsPage()
 	pLayoutCover->addLayout(pLayoutNext, 1);
 	_pLabelNext = new QLabel(_pNext);
 	_pLabelNext->setObjectName("labelNextSong");
-	_pLabelNext->setTextFormat(Qt::PlainText);
+	_pLabelNext->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelNext, [this](const QString& songId) {emit _pSongs->signalSongClicked(songId);});
 	_pLabelNext->setWordWrap(true);
 	QFont font = _pLabelNext->font();
 	font.setPointSizeF(font.pointSizeF()*2.6);
@@ -829,6 +830,25 @@ QWidget* SongsWidget::createSetlistsPage()
 	pActionRemove->setShortcutContext(Qt::WidgetShortcut);
 	connect(pActionRemove, &QAction::triggered, this, [this]() {removeItems();});
 	_pTreeSetlist->addAction(pActionRemove);
+	_pTreeSetlist->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(_pTreeSetlist, &QWidget::customContextMenuRequested, this, [this, pActionRemove](const QPoint& position)
+	{
+		const QList<QTreeWidgetItem*>& items = _pTreeSetlist->selectedItems();
+		if (!items.isEmpty())
+		{
+			QMenu menu;
+			menu.setObjectName("menuSetlistSong");
+			if (items.size()==1)
+			{
+				const QString songId = items[0]->data(SETLIST_SONG, ROLE_ID).toString();
+				fillSongMenu(&menu, songId);
+				menu.addAction(tr("Show in Songs"), this, [this, songId]() {showInList(songId);})->setObjectName("actionShowInSongs");
+				menu.addSeparator();
+			}
+			menu.addAction(pActionRemove);
+			menu.exec(_pTreeSetlist->viewport()->mapToGlobal(position));
+		}
+	});
 
 	_pSetlistSuggestions = new SongCards(_pSongs, 2, pPage);
 	_pSetlistSuggestions->setObjectName("setlistSuggestions");
@@ -1393,7 +1413,7 @@ void SongsWidget::updateSetlists()
 	{
 		const SongHistory::Setlist::Item& item = pSetlist->items[size_t(next)];
 		_pLabelNextInfo->setText(tr("Next song, %1 of %2").arg(next+1).arg(pSetlist->items.size()));
-		_pLabelNext->setText(item.artist.isEmpty() ? item.title : item.title+"\n"+item.artist);
+		_pLabelNext->setText(Songs::toLink(item.songId, item.title, item.title)+(item.artist.isEmpty() ? QString() : "<br>"+item.artist.toHtmlEscaped()));
 	}
 	updateNextCover();
 	const bool bSongs = pSetlist && !pSetlist->items.empty();

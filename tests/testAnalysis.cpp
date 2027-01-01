@@ -258,6 +258,7 @@ TEST(patterns, "the report of the week: records, new songs, full combos, exercis
 	CHECK_EQUAL(int(report.fullCombos.size()), 1);
 	CHECK_EQUAL(report.fullCombos[0].name.toStdString(), std::string("D - Band"));
 	CHECK_EQUAL(report.goals.join("|").toStdString(), std::string("Rolls|Other"));
+	CHECK_EQUAL(int(report.goalKeys.size()), 2);
 	CHECK_EQUAL(WeekReport::getDurationText(3660).toStdString(), std::string("1 h 01"));
 	CHECK_EQUAL(WeekReport::getDurationText(59*60).toStdString(), std::string("59 min"));
 	{

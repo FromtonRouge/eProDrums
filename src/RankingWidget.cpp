@@ -24,6 +24,7 @@
 #include "Players.h"
 
 #include <QtCore/QLocale>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QResizeEvent>
 #include <QtWidgets/QGridLayout>
@@ -117,8 +118,12 @@ namespace
 	class ComparisonView : public QWidget
 	{
 	public:
-		ComparisonView(const Ranking::Comparison& comparison, bool bPercent, const Players& players, QWidget* pParent):QWidget(pParent), _name(comparison.name), _players(players)
+		ComparisonView(const Ranking::Comparison& comparison, bool bPercent, const Players& players, const std::function<void()>& onClick, QWidget* pParent):QWidget(pParent), _name(comparison.name), _players(players), _onClick(onClick)
 		{
+			if (_onClick)
+			{
+				setCursor(Qt::PointingHandCursor);
+			}
 			setObjectName("viewComparison");
 			QStringList lines;
 			lines << comparison.name;
@@ -147,6 +152,17 @@ namespace
 		virtual QSize minimumSizeHint() const override {return QSize(160, 8+LINE);}
 
 	protected:
+		void mouseReleaseEvent(QMouseEvent* pEvent) override
+		{
+			if (_onClick && pEvent->button()==Qt::LeftButton && rect().contains(pEvent->position().toPoint()))
+			{
+				_onClick();
+			}
+		}
+
+		// Otherwise the release is not received
+		void mousePressEvent(QMouseEvent* pEvent) override {pEvent->setAccepted(_onClick && pEvent->button()==Qt::LeftButton);}
+
 		void paintEvent(QPaintEvent*) override
 		{
 			QPainter painter(this);
@@ -158,8 +174,12 @@ namespace
 			const int cell = getCell();
 			const int left = bOneLine ? width()-cell*int(_results.size()) : MARGIN;
 			const int nameWidth = (bOneLine ? left : width()-MARGIN)-MARGIN-4;
-			painter.setPen(palette().color(QPalette::WindowText));
+			QFont nameFont = font();
+			nameFont.setUnderline(bool(_onClick));
+			painter.setFont(nameFont);
+			painter.setPen(palette().color(_onClick ? QPalette::Link : QPalette::WindowText));
 			painter.drawText(QRect(MARGIN, 4, nameWidth, LINE), Qt::AlignLeft|Qt::AlignVCenter, fontMetrics().elidedText(_name, Qt::ElideRight, nameWidth));
+			painter.setPen(palette().color(QPalette::WindowText));
 			for (size_t i=0; i<_results.size(); ++i)
 			{
 				const int column = bOneLine ? int(i) : int(i)%getColumns(width());
@@ -194,6 +214,7 @@ namespace
 	private:
 		QString									_name;
 		const Players&							_players;
+		std::function<void()>					_onClick;
 		std::vector<std::pair<qint64, QString>>	_results;
 		double									_best = 0;
 		int										_bestCount = 0;
@@ -211,9 +232,9 @@ RankingWidget::RankingWidget(const Players& players, QWidget* pParent):QWidget(p
 	pLayout->setContentsMargins(0, 0, 0, 0);
 }
 
-QWidget* RankingWidget::createComparison(const Ranking::Comparison& comparison, bool bPercent, const Players& players, QWidget* pParent)
+QWidget* RankingWidget::createComparison(const Ranking::Comparison& comparison, bool bPercent, const Players& players, QWidget* pParent, const std::function<void()>& onClick)
 {
-	return new ComparisonView(comparison, bPercent, players, pParent);
+	return new ComparisonView(comparison, bPercent, players, onClick, pParent);
 }
 
 void RankingWidget::addTitle(const QString& title, const QString& detail)
@@ -229,7 +250,17 @@ void RankingWidget::addComparisons(const std::vector<Ranking::Comparison>& compa
 {
 	for (size_t i=0; i<std::min(size_t(MAX_LINES), comparisons.size()); ++i)
 	{
-		_pLayoutContent->addWidget(createComparison(comparisons[i], bPercent, _players, _pContent));
+		_pLayoutContent->addWidget(createComparison(comparisons[i], bPercent, _players, _pContent, [this, bPercent, id = comparisons[i].id]()
+		{
+			if (bPercent)
+			{
+				emit signalSongClicked(id);
+			}
+			else
+			{
+				emit signalExerciseClicked(id);
+			}
+		}));
 	}
 	if (comparisons.size()>size_t(MAX_LINES))
 	{

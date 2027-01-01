@@ -2529,6 +2529,8 @@ namespace
 			const QDir dir(coverDir.filePath(QString::number(index)));
 			QDir().mkpath(dir.path());
 			writer.check((rSong.first=="Seven Broken Sticks" ? createCover() : createCover(index)).save(dir.filePath("album.png")), "cover");
+			QFile ini(dir.filePath("song.ini"));
+			writer.check(ini.open(QIODevice::WriteOnly) && ini.write("[song]\nalbum = Rehearsal Room\n")>0, "album");
 			rSong.second.path = dir.path();
 			++index;
 		}

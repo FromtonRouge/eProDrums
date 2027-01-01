@@ -39,6 +39,7 @@
 #include "ui_MainWindow.h"
 
 #include <QtWidgets/QMainWindow>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
 
 #include <boost/iostreams/stream_buffer.hpp>
@@ -87,6 +88,8 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
 	friend class ApplicationTools; ///< It does what the user can do
 
 public:
+	static int maxMenuDelay; ///< In ms. If the songs are read later, their menu does not open: the user does something else
+
 	typedef boost::recursive_mutex Mutex;
 
 public:
@@ -228,6 +231,15 @@ private:
 
 	// Report of the week, see MainWindowWeek.cpp
 	void		createWeekTab();
+
+	/// What can be done with a song whose name is clicked in a tab. The songs are read if they are not known yet
+	/// @param name See SongHistory::Song::getName(), if the song has no such id
+	void		showSongMenu(const QString& songId, const QString& name);
+	void		openSongMenu();
+
+	/// An exercise is clicked in a tab: it is displayed, or the next one to play if there are several
+	/// @param name If the keys are not known
+	void		showExercise(const QStringList& keys, const QString& name);
 	void		createMixerTab();
 	void		updateWeek();
 	/// @param period See WeekReport::Period
@@ -328,6 +340,8 @@ private:
 	int						_weekPeriod;		///< Displayed in the tab Progress, see WeekReport::Period
 	int						_weeksAgo;			///< 0 for the last period
 	QString					_weekKit;			///< Empty for all the drum kits
+	std::pair<QString, QString>	_clickedSong;	///< Id and name, see showSongMenu()
+	QElapsedTimer			_clickTimer;		///< Since this click
 	bool					_bWeekDirty;		///< Something was played since the tab Progress was computed
 	mutable int						_speedRevision = -1;	///< Of the songs, for the two next ones
 	mutable TechniqueSpeed::Plays	_songSpeedPlays;		///< Speeds of the songs which were played

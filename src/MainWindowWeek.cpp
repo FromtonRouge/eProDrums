@@ -25,6 +25,9 @@
 #include "SongAnalysis.h"
 #include "Players.h"
 #include "RankingWidget.h"
+#include "MetronomeWidget.h"
+#include "SongInfo.h"
+#include "SongWidget.h"
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "WeekWidget.h"
@@ -40,6 +43,77 @@
 /**
  * Tab Progress: it is only computed when it is displayed, the patterns of all the songs are compared.
  */
+int MainWindow::maxMenuDelay = 5000;
+
+void MainWindow::showSongMenu(const QString& songId, const QString& name)
+{
+	_clickedSong = std::make_pair(songId, name);
+	_clickTimer.start();
+	_pSongs->use();
+	if (_pSongs->getHistory().isRead())
+	{
+		QTimer::singleShot(0, this, &MainWindow::openSongMenu); // Not in the click: the text can be replaced while the menu is open
+	}
+	else
+	{
+		statusbar->showMessage(tr("Reading the songs of YARG...")); // The menu comes after it
+	}
+}
+
+void MainWindow::showExercise(const QStringList& keys, const QString& name)
+{
+	QTimer::singleShot(0, this, [this, keys, name]() // As the menu of a song
+	{
+		const int id = _pExercises->findNext(keys.isEmpty() ? QStringList(_pExercises->findKey(name)) : keys);
+		const QString& error = id==ExerciseList::ROOT ? tr("This exercise is not in your lists: it was removed, or it is in another exercise pack.") : _pExercises->select(id);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Exercises"), error);
+			return;
+		}
+		dockWidgetExercises->show();
+		dockWidgetExercises->raise();
+	});
+}
+
+void MainWindow::openSongMenu()
+{
+	if (_clickedSong==std::pair<QString, QString>())
+	{
+		return; // Already opened
+	}
+	const std::pair<QString, QString> clicked = std::exchange(_clickedSong, std::pair<QString, QString>());
+	const SongHistory::Data& data = _pSongs->getHistory().getData();
+	const SongHistory::Song* pSong = data.find(clicked.first);
+	if (!pSong)
+	{
+		// The names of YARG can have tags, the ones of the history have none
+		const QString& name = clicked.second;
+		const QString cleaned = SongInfo::clean(name);
+		const auto it = std::find_if(data.songs.begin(), data.songs.end(), [&](const auto& item) {return !name.isEmpty() && (item.second.getName()==name || item.second.getName()==cleaned);});
+		const auto itPlay = std::find_if(data.plays.begin(), data.plays.end(), [&name](const SongHistory::Play& play) {return !name.isEmpty() && play.result.song==name;});
+		pSong = it!=data.songs.end() ? &it->second : itPlay!=data.plays.end() ? data.find(itPlay->songId) : nullptr;
+	}
+	QMenu menu;
+	menu.setObjectName("menuClickedSong");
+	if (pSong)
+	{
+		const QString songId = pSong->id;
+		_pSongs->getWidget()->fillSongMenu(&menu, songId);
+		menu.addSeparator();
+		menu.addAction(tr("Show in Songs"), this, [this, songId]()
+		{
+			showSongs();
+			_pSongs->getWidget()->showInList(songId);
+		})->setObjectName("actionShowInSongs");
+	}
+	else
+	{
+		menu.addAction(tr("This song is not in the folders of YARG."))->setEnabled(false);
+	}
+	menu.exec(QCursor::pos());
+}
+
 void MainWindow::createWeekTab()
 {
 	_weekPeriod = WeekReport::WEEK;
@@ -60,19 +134,37 @@ void MainWindow::createWeekTab()
 		_weekKit = kit;
 		updateWeek();
 	});
-	connect(_pWeekWidget, &WeekWidget::signalSongClicked, this, [this](const QString& songId)
+	connect(_pWeekWidget, &WeekWidget::signalSongClicked, this, [this](const QString& songId) {showSongMenu(songId, QString());});
+	connect(_pWeekWidget, &WeekWidget::signalPatternClicked, this, [this](const QString& family)
 	{
-		QMenu menu;
-		menu.setObjectName("menuWeekSong");
-		_pSongs->getWidget()->fillSongMenu(&menu, songId);
-		menu.addSeparator();
-		menu.addAction(tr("Show in Songs"), this, [this, songId]()
+		const QString& error = _pSongs->showScore(family);
+		if (!error.isEmpty())
 		{
-			showSongs();
-			_pSongs->getWidget()->showInList(songId);
-		})->setObjectName("actionShowInSongs");
-		menu.exec(QCursor::pos());
+			QMessageBox::warning(this, tr("Show Score"), error);
+		}
 	});
+	connect(_pWeekWidget, &WeekWidget::signalExerciseClicked, this, [this](const QStringList& keys) {showExercise(keys, QString());});
+	connect(_pSongs, &Songs::signalSongClicked, this, [this](const QString& songId) {showSongMenu(songId, QString());});
+	connect(_pSongs, &Songs::signalChanged, this, [this]()
+	{
+		if (_pSongs->getHistory().isRead() && _clickedSong!=std::pair<QString, QString>())
+		{
+			statusbar->clearMessage();
+			if (_clickTimer.elapsed()>maxMenuDelay)
+			{
+				_clickedSong = std::pair<QString, QString>();
+				statusbar->showMessage(tr("The songs of YARG are read: click again on the name of the song."));
+				return;
+			}
+			QTimer::singleShot(0, this, &MainWindow::openSongMenu);
+		}
+	});
+	connect(_pSongWidget, &SongWidget::signalSongClicked, this, [this]()
+	{
+		const SongResult& result = _pSongWidget->getReport().result;
+		showSongMenu(SongHistory::getSongId(result), result.song);
+	});
+	connect(_pMetronomeWidget, &MetronomeWidget::signalSongClicked, this, [this](const QString& name) {showSongMenu(QString(), name);});
 	connect(dockWidgetWeek, &QDockWidget::visibilityChanged, this, [this](bool bVisible)
 	{
 		if (!bVisible)

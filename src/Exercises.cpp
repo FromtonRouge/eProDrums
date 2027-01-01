@@ -1763,15 +1763,34 @@ QString Exercises::addSong(const QString& song, const QString& bars, const std::
 
 QString Exercises::showSong(const QString& song, const QString& bars, const SongPassage::Exercise& exercise, const Callback& callback)
 {
-	if (_player.isPlaying())
-	{
-		return tr("Another exercise is being played.");
-	}
+	return showWritten({tr(SONG_FOLDER), song, bars}, exercise, callback);
+}
+
+QString Exercises::showPattern(const QString& name, const SongPassage::Exercise& exercise, const Callback& callback)
+{
+	return showWritten({tr(PATTERN_FOLDER), name}, exercise, callback);
+}
+
+ExerciseList::Node::Ptr Exercises::createNode(const SongPassage::Exercise& exercise)
+{
 	ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
 	pNode->name = exercise.name;
 	pNode->repeatCount = exercise.repeatCount;
 	pNode->score.source = exercise.text;
 	pNode->score.readTexts();
+	return pNode;
+}
+
+bool Exercises::isDone(const SongPassage::Exercise& exercise) const {return getProgress(*createNode(exercise)).grade==ExerciseReport::DONE;}
+
+/// @param folders Where the exercise goes if the user adds it
+QString Exercises::showWritten(const QStringList& folders, const SongPassage::Exercise& exercise, const Callback& callback)
+{
+	if (_player.isPlaying())
+	{
+		return tr("Another exercise is being played.");
+	}
+	ExerciseList::Node::Ptr pNode = createNode(exercise);
 	const QString key = pNode->getKey();
 	if (_pTemporary && _pTemporary->getKey()==key)
 	{
@@ -1786,7 +1805,7 @@ QString Exercises::showSong(const QString& song, const QString& bars, const Song
 		keepResults(*_pTemporary);
 	}
 	_pTemporary = std::move(pNode);
-	_temporaryFolders = QStringList({tr(SONG_FOLDER), song, bars});
+	_temporaryFolders = folders;
 	return select(_pTemporary->id, callback);
 }
 
@@ -1802,6 +1821,76 @@ const ExerciseList::Node* Exercises::find(const QString& key) const
 	return it!=nodes.end() ? *it : nullptr;
 }
 
+QString Exercises::findKey(const QString& name) const
+{
+	std::set<QString> keys; // Once: a key is computed from the whole text of the score
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		keys.insert(pNode->getKey());
+	}
+	const auto itPlayed = _playedKeys.find(name);
+	if (itPlayed!=_playedKeys.end() && keys.count(itPlayed->second)>0)
+	{
+		return itPlayed->second;
+	}
+	const std::vector<Statistics::Attempt>& attempts = _statistics.getAttempts();
+	for (auto it=attempts.rbegin(); it!=attempts.rend(); ++it)
+	{
+		if (it->name==name && keys.count(it->exercise)>0)
+		{
+			return it->exercise;
+		}
+	}
+	const ExerciseList::Node* pCurrent = getCurrentNode(); // It is not always in the list
+	if (pCurrent && (pCurrent->name==name || pCurrent->score.title==name))
+	{
+		return pCurrent->getKey();
+	}
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		if (pNode->name==name || pNode->score.title==name)
+		{
+			return pNode->getKey();
+		}
+	}
+	return QString();
+}
+
+int Exercises::findNext(const QStringList& keys) const
+{
+	std::map<QString, const ExerciseList::Node*> nodes; // The keys and the attempts are only read once: there can be hundreds of exercises
+	if (const ExerciseList::Node* pCurrent = getCurrentNode())
+	{
+		nodes.insert({pCurrent->getKey(), pCurrent});
+	}
+	for (const ExerciseList::Node* pNode : _list.getExercises())
+	{
+		nodes.insert({pNode->getKey(), pNode});
+	}
+	const Attempts attempts = getAttempts();
+	int first = ExerciseList::ROOT;
+	int firstPlayable = ExerciseList::ROOT;
+	for (const QString& key : keys)
+	{
+		const auto it = nodes.find(key);
+		if (it==nodes.end())
+		{
+			continue;
+		}
+		const ExerciseList::Node& node = *it->second;
+		first = first==ExerciseList::ROOT ? node.id : first;
+		if (!isOutOfReach(node))
+		{
+			if (getProgress(node, attempts).grade!=ExerciseReport::DONE)
+			{
+				return node.id;
+			}
+			firstPlayable = firstPlayable==ExerciseList::ROOT ? node.id : firstPlayable;
+		}
+	}
+	return firstPlayable!=ExerciseList::ROOT ? firstPlayable : first;
+}
+
 QString Exercises::addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect)
 {
 	if (_player.isPlaying())
@@ -1814,11 +1903,7 @@ QString Exercises::addWritten(const QStringList& folders, const std::vector<Song
 	QString error;
 	for (const SongPassage::Exercise& exercise : exercises)
 	{
-		ExerciseList::Node::Ptr pNode(new ExerciseList::Node);
-		pNode->name = exercise.name;
-		pNode->repeatCount = exercise.repeatCount;
-		pNode->score.source = exercise.text;
-		pNode->score.readTexts();
+		ExerciseList::Node::Ptr pNode = createNode(exercise);
 		const QString key = pNode->getKey();
 		const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
 		auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pOther) {return pOther->getKey()==key;});
@@ -4694,8 +4779,10 @@ void Exercises::useCommand(DrumCommand command)
 	}
 }
 
-void Exercises::addPlayedTake(const QString& name, const ExerciseTake& take)
+/// @param key The exercise, if it is known
+void Exercises::addPlayedTake(const QString& name, const ExerciseTake& take, const QString& key)
 {
+	_playedKeys[name] = key;
 	_playedTakes.push_back(std::make_pair(name, take));
 	if (_playedTakes.size()>MAX_PLAYED_TAKES)
 	{
@@ -4725,7 +4812,7 @@ void Exercises::onStateChanged()
 		}
 		if (bFinished && report.bHits && report.played.count>0)
 		{
-			addPlayedTake(_player.getScore().title, _player.getTake());
+			addPlayedTake(_player.getScore().title, _player.getTake(), pNode->getKey());
 		}
 		if (bFinished)
 		{

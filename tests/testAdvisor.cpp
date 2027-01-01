@@ -860,6 +860,7 @@ TEST(advisor, "a freeze of the computer is found: its hits are not the ones of t
 	if (pSuggestion && result.stalls.size()==4)
 	{
 		const SessionAdvisor::Stall& stall = result.stalls[1];
+		CHECK(!stall.song.isEmpty() && result.songNames.contains(stall.song)); // Not an exercise
 		CHECK(stall.time==90000 && stall.silence==2000 && stall.hitCount==12 && stall.beats==SessionAdvisor::Stall::BEATS_STOPPED && stall.song=="Invented Song");
 		CHECK(pSuggestion->group==SessionAdvisor::COMPUTER && pSuggestion->count==4 && pSuggestion->changes.empty() && result.getChanges().empty());
 		CHECK(pSuggestion->times==std::vector<int>({30000, 90000, 210000, 270000}) && pSuggestion->sources==QStringList({"Invented Song"}));

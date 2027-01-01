@@ -316,6 +316,15 @@ namespace
 			findLateHits();
 			findBeatOffset();
 			combine();
+			for (const SessionAdvisor::Song& song : _input.songs)
+			{
+				_result.songNames << song.name;
+			}
+			for (const SessionAdvisor::Stall& stall : _result.stalls)
+			{
+				_result.songNames << stall.song;
+			}
+			_result.songNames.removeDuplicates();
 			return _result;
 		}
 

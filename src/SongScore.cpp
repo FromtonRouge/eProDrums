@@ -94,9 +94,10 @@ std::vector<SongPassage::Exercise> SongScore::createExercises(const SongReport& 
 		const QString album = report.info.album.simplified();
 		texts << album+(album.endsWith('.') || album.endsWith('?') || album.endsWith('!') ? "" : ".");
 	}
-	if (!report.info.charter.isEmpty())
+	const QString& charter = report.info.getCharter(track.bElite);
+	if (!charter.isEmpty())
 	{
-		texts << tr("Charter: %1.").arg(report.info.charter);
+		texts << tr("Charter: %1.").arg(charter);
 	}
 	texts << (mode.isEmpty() ? QString() : mode+".");
 	texts.removeAll(QString());

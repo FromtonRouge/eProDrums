@@ -84,6 +84,10 @@ signals:
 	void signalSelected(int index);
 	/// A hit of this suggestion in the graph, the next one at each click
 	void signalShowRequested(const QString& id);
+
+	/// @param name See SongResult
+	void signalSongClicked(const QString& name);
+	void signalExerciseClicked(const QString& name);
 	/// @param id Empty: all the suggestions which are not ignored
 	void signalApplyRequested(const QString& id);
 	void signalRevertRequested(const QString& id);
@@ -105,6 +109,7 @@ private:
 	QFrame* createCard(const SessionAnalysis& analysis, const SessionAdvisor::Suggestion& suggestion);
 	void addTitle(const QString& text, QWidget* pButton=nullptr);
 	void clearCards();
+	void connectNames(QLabel* pLabel);
 	void placeCards();
 
 private:

@@ -91,6 +91,8 @@ void MainWindow::createAnalysisTab()
 	_pAnalysisWidget->setPadHistory(getPadState());
 	connect(_pSession, &MidiSession::signalRecorded, this, &MainWindow::recordPads);
 	_pSettings->signalKitDefined.connect([this](DrumKitMidiMap*, const boost::filesystem::path&) {_pAnalysisWidget->setPadHistory(getPadState());});
+	connect(_pAnalysisWidget, &AnalysisWidget::signalSongClicked, this, [this](const QString& name) {showSongMenu(QString(), name);});
+	connect(_pAnalysisWidget, &AnalysisWidget::signalExerciseClicked, this, [this](const QString& name) {showExercise(QStringList(), name);});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalShowRequested, this, &MainWindow::showAdvice);
 	connect(_pAnalysisWidget, &AnalysisWidget::signalApplyRequested, this, [this, report](const QString& id) {report(applyAdvice(id));});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalRevertRequested, this, [this, report](const QString& id) {report(revertAdvice(id));});

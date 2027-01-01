@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include "SongInfo.h"
+
 #include <QtCore/QString>
 #include <QtWidgets/QWidget>
 
@@ -50,6 +52,8 @@ private:
 private:
 	Songs*			_pSongs;
 	QString			_songId;
+	QString			_infoPath;	///< Song of _info
+	SongInfo		_info;
 	QLabel*			_pLabelCover;
 	QLabel*			_pLabelTitle;
 	QLabel*			_pLabelInfo;

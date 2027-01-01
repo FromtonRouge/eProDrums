@@ -186,8 +186,20 @@ public:
 	/// @param bSelect false if the first exercise must not be displayed
 	QString addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr, bool bSelect=true);
 
+	/// Same thing as showSong() for an exercise of addPattern()
+	QString showPattern(const QString& name, const SongPassage::Exercise& exercise, const Callback& callback=Callback());
+
 	/// @param key See ExerciseList::Node::getKey(). @return Null if it is not in the list anymore
 	const ExerciseList::Node* find(const QString& key) const;
+
+	/// @return Key of the exercise with this name or this title, the last played one if there are several. Empty if there is none
+	QString findKey(const QString& name) const;
+
+	/// @return Id of the first of these exercises which is not done and that the drum kit can play, or of the first one. ExerciseList::ROOT if none is in the list
+	int findNext(const QStringList& keys) const;
+
+	/// Also for an exercise which was removed from the list: its results are kept
+	bool isDone(const SongPassage::Exercise& exercise) const;
 
 	/// The exercises are green, even if they are not played. The folders are accepted
 	QString setDone(const std::vector<int>& ids, bool bDone);
@@ -520,7 +532,7 @@ public:
 
 	/// The last exercises played with the drum kit, with their names: what should have been played is known, for the analysis of the session
 	const std::vector<std::pair<QString, ExerciseTake>>& getPlayedTakes() const {return _playedTakes;}
-	void addPlayedTake(const QString& name, const ExerciseTake& take);
+	void addPlayedTake(const QString& name, const ExerciseTake& take, const QString& key=QString());
 
 	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
 	void setTabVisible(bool state);
@@ -582,6 +594,8 @@ private:
 	void updatePracticeButton();	///< Of this window: not while an exercise is played, or while the tempo ladder waits
 
 	/// @param folders From the first level, they are created if they do not exist
+	static ExerciseList::Node::Ptr createNode(const SongPassage::Exercise& exercise);
+	QString showWritten(const QStringList& folders, const SongPassage::Exercise& exercise, const Callback& callback);
 	QString addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect=true);
 
 	/// What Undo restores
@@ -784,6 +798,7 @@ private:
 	};
 	std::vector<OldResult>	_oldResults;	///< Of the exercises which are not in the list anymore, and the ones which are replaced
 	std::vector<std::pair<QString, ExerciseTake>> _playedTakes;	///< See getPlayedTakes()
+	std::map<QString, QString> _playedKeys;	///< By name, see findKey(): the same bars of two songs have the same title
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;
 	bool				_bOpening;

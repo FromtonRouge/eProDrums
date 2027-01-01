@@ -427,7 +427,8 @@ void ApplicationTools::addSongTools()
 
 	add("practice_pattern", "Shows the next exercise of a pattern of find_patterns: the pattern alone, in a groove, then the real bars of the songs. The exercises are written the first time, in the folder My Patterns of My Scores (my_scores in list_exercises): the exercise pack does not change. "
 		"Then play_exercise when the user is ready. A few minutes each day are better than one long session: find_patterns gives the days of the reviews.",
-		Exercises::createSchema(QJsonObject{{"family", text("In find_patterns")}}, {"family"}), false,
+		Exercises::createSchema(QJsonObject{{"family", text("In find_patterns")},
+			{"only_show", QJsonObject{{"type", "boolean"}, {"description", "Only shows the score of this exercise, as the button Show Score: nothing is added to My Scores"}}}}, {"family"}), false,
 		[this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {practicePattern(arguments, reply);});});
 
 	add("edit_setlist", "Setlists of eProDrums, with any song of list_songs, played or not. list: all of them. create: with these songs, or with a proposal. add, remove, move (one song, to a position from 1), rename, delete. "
@@ -674,6 +675,18 @@ void ApplicationTools::findPatterns(const QJsonObject& arguments, const Reply& r
 
 void ApplicationTools::practicePattern(const QJsonObject& arguments, const Reply& reply)
 {
+	if (arguments["only_show"].toBool())
+	{
+		const QString& error = _pWindow->_pSongs->showScore(arguments["family"].toString(), [this, reply](const QString& drawError)
+		{
+			reply(drawError.isEmpty() ? _pExercises->getScoreSummary() : QJsonObject(), drawError);
+		});
+		if (!error.isEmpty())
+		{
+			reply(QJsonObject(), error);
+		}
+		return;
+	}
 	const std::shared_ptr<std::vector<int>> pIds = std::make_shared<std::vector<int>>();
 	const QString& error = _pWindow->_pSongs->practice(arguments["family"].toString(), [this, reply, pIds](const QString& drawError)
 	{

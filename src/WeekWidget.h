@@ -57,6 +57,12 @@ signals:
 	/// The user has clicked on the name of a song: what can be done with it is asked
 	void signalSongClicked(const QString& songId);
 
+	/// Same thing for some exercises, by their keys: the next one to play is displayed
+	void signalExerciseClicked(const QStringList& keys);
+
+	/// Same thing for a pattern: its score is displayed
+	void signalPatternClicked(const QString& family);
+
 public:
 	explicit WeekWidget(const Players& players, QWidget* pParent=nullptr);
 

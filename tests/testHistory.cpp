@@ -393,6 +393,13 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	report.info.charter = "Me";
 	const std::vector<SongPassage::Exercise>& described = SongScore::createExercises(report);
 	CHECK(!described.empty() && described[0].text.contains("%% instructions: The album. Charter: Me. Elite Drums Expert.\n"));
+	report.info.drumCharter = "Drummer";
+	const std::vector<SongPassage::Exercise>& credited = SongScore::createExercises(report);
+	CHECK(!credited.empty() && credited[0].text.contains("Charter: Drummer. Elite Drums Expert.\n"));
+	report.info.eliteCharter = "Elite drummer"; // The score has the notes of this track
+	const std::vector<SongPassage::Exercise>& elite = SongScore::createExercises(report);
+	CHECK(!elite.empty() && elite[0].text.contains("Charter: Elite drummer. Elite Drums Expert.\n"));
+	CHECK(report.getCharter()=="Drummer"); // Played with the pads of the Pro Drums
 
 	// What it tells about the song, without any guess
 	const SongTechniques techniques = SongTechniques::compute(chart);

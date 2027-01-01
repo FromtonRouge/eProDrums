@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "SongWidget.h"
+#include "Songs.h"
 #include "ColumnFlow.h"
 #include "EProPlot.h"
 #include "MidiMessage.h"
@@ -523,7 +524,8 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLabelSong = new QLabel(this);
 	_pLabelSong->setObjectName("labelSongName");
 	_pLabelSong->setWordWrap(true);
-	_pLabelSong->setTextFormat(Qt::PlainText);
+	_pLabelSong->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelSong, [this](const QString&) {emit signalSongClicked();});
 	setFont(_pLabelSong, 1.2, true);
 	const auto createButton = [this](const QString& name, Qt::ArrowType arrow, const QString& toolTip)
 	{
@@ -1062,13 +1064,16 @@ void SongWidget::updateReport()
 		pixmap.setDevicePixelRatio(ratio);
 		_pLabelCover->setPixmap(pixmap);
 	}
-	const QString charter = _report.info.charter.isEmpty() ? QString() : tr("charter: %1").arg(_report.info.charter);
+	const QString& name = _report.getCharter();
+	const QString charter = name.isEmpty() ? QString() : tr("charter: %1").arg(name);
 	const QString info = _report.info.year+(_report.info.year.isEmpty() || charter.isEmpty() ? "" : ", ")+charter;
-	_pLabelInfo->setText(info.left(1).toUpper()+info.mid(1));
-	_pLabelInfo->setVisible(!info.isEmpty());
+	QStringList lines = {_report.info.album.simplified(), info.left(1).toUpper()+info.mid(1)};
+	lines.removeAll(QString());
+	_pLabelInfo->setText(lines.join('\n'));
+	_pLabelInfo->setVisible(!lines.isEmpty());
 	_pButtonScore->setVisible(bDetailed && !_report.songPath.isEmpty());
 
-	_pLabelSong->setText(result.song);
+	_pLabelSong->setText(Songs::toLink(result.song, result.song, result.song));
 	QStringList mode(result.getModeText());
 	if (result.date.isValid())
 	{

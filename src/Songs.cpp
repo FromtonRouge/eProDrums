@@ -34,6 +34,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QPointer>
+#include <QtWidgets/QLabel>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
@@ -347,6 +348,112 @@ PatternTraining::Progress Songs::getProgress(const SongHistory::Practice& practi
 	return PatternTraining::getProgress(practice, _pExercises->getStatistics().getAttempts(), getPlays(SCOPE_ALL), _filter.kit);
 }
 
+namespace
+{
+	const char* const SONG_LINK = "song:";
+	const char* const EXERCISE_LINK = "exercise:";
+	const char* const PATTERN_LINK = "pattern:";
+
+	QString createLink(const char* szScheme, const QString& id, const QString& name, const QString& text)
+	{
+		return QString("<a href=\"%1%2\">%3</a>%4").arg(szScheme, id.toHtmlEscaped(), name.toHtmlEscaped(), text.mid(name.size()).toHtmlEscaped());
+	}
+}
+
+QString Songs::toLink(const QString& songId, const QString& name, const QString& text)
+{
+	return songId.isEmpty() ? text.toHtmlEscaped() : createLink(SONG_LINK, songId, name, text);
+}
+
+QString Songs::toExerciseLink(const QString& key, const QString& name) {return createLink(EXERCISE_LINK, key, name, name);}
+QString Songs::toPatternLink(const QString& family, const QString& name, const QString& text) {return createLink(PATTERN_LINK, family, name, text);}
+
+void Songs::connectLinks(QLabel* pLabel, const OnLink& onSong, const OnLink& onExercise, const OnLink& onPattern)
+{
+	pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+	connect(pLabel, &QLabel::linkActivated, pLabel, [onSong, onExercise, onPattern](const QString& link)
+	{
+		for (const auto& item : {std::make_pair(SONG_LINK, onSong), std::make_pair(EXERCISE_LINK, onExercise), std::make_pair(PATTERN_LINK, onPattern)})
+		{
+			if (item.second && link.startsWith(item.first))
+			{
+				item.second(link.mid(int(qstrlen(item.first))));
+				return;
+			}
+		}
+	});
+}
+
+/**
+ * The next one to play: the first which is not done, or the one that was played a long time ago.
+ * @return Index in the exercises of the practice, -1 if it has none. Some of them can be removed from the list
+ */
+int Songs::findNextExercise(const SongHistory::Practice& practice) const
+{
+	int oldest = -1;
+	QDateTime oldestDate;
+	for (int i=0; i<int(practice.exercises.size()); ++i)
+	{
+		const QString& key = practice.exercises[i];
+		const ExerciseList::Node* pNode = _pExercises->find(key);
+		if (pNode ? _pExercises->getProgress(*pNode).grade!=ExerciseReport::DONE : size_t(i)>=practice.scores.size() || !_pExercises->isDone(practice.scores[size_t(i)]))
+		{
+			return i;
+		}
+		QDateTime date;
+		for (const Statistics::Attempt& attempt : _pExercises->getStatistics().getAttempts())
+		{
+			date = attempt.exercise==key ? attempt.date : date;
+		}
+		if (oldest<0 || date<oldestDate)
+		{
+			oldest = i;
+			oldestDate = date;
+		}
+	}
+	return oldest;
+}
+
+/// A pattern to write its exercises. It is empty if it is not known
+SongAnalysis::WeakPattern Songs::describePattern(const QString& family) const
+{
+	SongAnalysis::WeakPattern pattern = SongAnalysis::describe(getPlays(_selection.size()>1 ? SCOPE_SELECTED : SCOPE_ALL), family);
+	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(getPlays(SCOPE_ALL), family) : pattern;
+	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(SongAnalysis::select(_history.getData(), SongAnalysis::Filter()), family) : pattern; // The tab Progress has another period and another drum kit
+	const SongHistory::Practice* pPractice = findPractice(family);
+	if (pattern.pattern.isEmpty() && pPractice)
+	{
+		pattern.family = family;
+		pattern.pattern = SongPattern::fromKey(pPractice->pattern);
+		pattern.note = pPractice->note;
+		pattern.tempo = pPractice->tempo;
+		pattern.cause = pPractice->cause;
+	}
+	return pattern;
+}
+
+QString Songs::showScore(const QString& family, const std::function<void(const QString&)>& callback)
+{
+	const SongHistory::Practice* pPractice = findPractice(family);
+	if (pPractice)
+	{
+		const int next = findNextExercise(*pPractice);
+		const ExerciseList::Node* pNode = next>=0 ? _pExercises->find(pPractice->exercises[next]) : nullptr;
+		if (pNode)
+		{
+			return _pExercises->select(pNode->id, callback);
+		}
+		if (next>=0 && size_t(next)<pPractice->scores.size()) // Removed from the list, or another exercise pack is open
+		{
+			return _pExercises->showPattern(SongPattern::fromKey(pPractice->pattern).getName(pPractice->note), pPractice->scores[size_t(next)], callback);
+		}
+	}
+	const SongAnalysis::WeakPattern& pattern = describePattern(family);
+	QString error;
+	const std::vector<SongPassage::Exercise>& exercises = PatternTraining::createExercises(pattern, _history.getData(), &error);
+	return exercises.empty() ? error : _pExercises->showPattern(pattern.getName(), exercises[0], callback);
+}
+
 QString Songs::practice(const QString& family, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
 {
 	const auto show = [&](int id)
@@ -371,11 +478,7 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 	}
 	if (pPractice)
 	{
-		// The next one to play: the first which is not done, or the one that was played a long time ago
 		std::vector<int> ids;
-		int next = ExerciseList::ROOT;
-		int oldest = ExerciseList::ROOT;
-		QDateTime oldestDate;
 		for (const QString& key : pPractice->exercises)
 		{
 			const ExerciseList::Node* pNode = _pExercises->find(key);
@@ -385,18 +488,6 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 				break;
 			}
 			ids.push_back(pNode->id);
-			const Exercises::Progress& progress = _pExercises->getProgress(*pNode);
-			next = next==ExerciseList::ROOT && progress.grade!=ExerciseReport::DONE ? pNode->id : next;
-			QDateTime date;
-			for (const Statistics::Attempt& attempt : _pExercises->getStatistics().getAttempts())
-			{
-				date = attempt.exercise==key ? attempt.date : date;
-			}
-			if (oldest==ExerciseList::ROOT || date<oldestDate)
-			{
-				oldest = pNode->id;
-				oldestDate = date;
-			}
 		}
 		if (!ids.empty())
 		{
@@ -404,20 +495,11 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 			{
 				*pIds = ids;
 			}
-			return show(next!=ExerciseList::ROOT ? next : oldest);
+			return show(ids[size_t(findNextExercise(*pPractice))]);
 		}
 	}
 
-	SongAnalysis::WeakPattern pattern = SongAnalysis::describe(getPlays(_selection.size()>1 ? SCOPE_SELECTED : SCOPE_ALL), family);
-	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(getPlays(SCOPE_ALL), family) : pattern;
-	if (pattern.pattern.isEmpty() && pPractice)
-	{
-		pattern.family = family;
-		pattern.pattern = SongPattern::fromKey(pPractice->pattern);
-		pattern.note = pPractice->note;
-		pattern.tempo = pPractice->tempo;
-		pattern.cause = pPractice->cause;
-	}
+	const SongAnalysis::WeakPattern& pattern = describePattern(family);
 	QString error;
 	const std::vector<SongPassage::Exercise>& exercises = PatternTraining::createExercises(pattern, _history.getData(), &error);
 	if (exercises.empty())

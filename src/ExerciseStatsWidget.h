@@ -43,6 +43,9 @@ signals:
 	/// Right click on a row
 	void signalMenuRequested(int row, const QPoint& globalPosition);
 
+	/// On the name of a row which is a link
+	void signalClicked(int row);
+
 public:
 	struct Row
 	{
@@ -53,6 +56,7 @@ public:
 		QString	value;			///< Written in place of the percent, for example "150 bpm". Empty for the percent
 		int		target = -1;	///< A mark on the bar, from 0 to 100. -1 without it
 		bool	bDone = false;	///< The bar is green: say it in the detail too
+		bool	bLink = false;	///< See signalClicked()
 	};
 
 	explicit PadBarsView(QWidget* pParent=nullptr);
@@ -73,9 +77,13 @@ protected:
 	bool event(QEvent* pEvent) override;
 	void paintEvent(QPaintEvent* pEvent) override;
 	void contextMenuEvent(QContextMenuEvent* pEvent) override;
+	void mouseMoveEvent(QMouseEvent* pEvent) override;
+	void mousePressEvent(QMouseEvent* pEvent) override;
+	void mouseReleaseEvent(QMouseEvent* pEvent) override;
 
 private:
 	int getRowHeight() const;
+	int getLinkAt(const QPoint& position) const;
 	QString getValue(const Row& row) const;
 	int getNameWidth() const;
 

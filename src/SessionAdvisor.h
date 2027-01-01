@@ -182,6 +182,7 @@ public:
 		std::map<QString, int>		counts;			///< Cases of each problem by id, also the ones which are too rare for a suggestion
 		std::map<QString, QString>	titles;			///< Their names
 		std::vector<Stall>			stalls;
+		QStringList					songNames;		///< The other names of Suggestion::sources are exercises
 		int							stallPeriod;	///< In ms, 0 if the freezes do not come back at a regular time
 	};
 
