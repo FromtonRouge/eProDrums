@@ -61,7 +61,7 @@ To run only some groups: `build\release\tests\Release\eProDrumsTests.exe hihat s
 Images of the help
 ------------------
 
-The screenshots and the diagrams of `src\doc\images` are created by the program `eProDrumsDocImages`, in the `doc-images` folder. It plays a simulated drum kit in the real window, your settings are not used. Run it again when the user interface changes:
+The screenshots and the diagrams of `src\doc\images` are created by the program `eProDrumsDocImages`, in the `doc-images` folder. It plays a simulated drum kit in the real window, your settings are not used. [LilyPond](https://lilypond.org) 2.26 or later must be installed, with its `bin` folder in the PATH. Run it again when the user interface changes:
 
 ```powershell
 $env:VCPKG_ROOT = "D:\Dev\vcpkg"
@@ -70,7 +70,7 @@ cmake --build --preset doc-images
 .\build\release\doc-images\Release\eProDrumsDocImages.exe src\doc\images
 ```
 
-The windows are displayed for about 15 seconds: close eProDrums first and do not move the mouse over them. The photos of the hardware are not created by this program.
+The windows are displayed for about 2 minutes: close eProDrums first and do not move the mouse over them. The photos of the hardware are not created by this program.
 
 To build the help alone, in `build\qt-help`: `.\cmake\build-qt-help.ps1`
 

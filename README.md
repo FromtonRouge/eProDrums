@@ -39,7 +39,7 @@ Features
 
 ### Exercises
 
-- **Play a score** with the metronome: each note becomes green or orange, also the accents and the ghost notes.
+- **Play a score** with the metronome: each note becomes green or orange, also the accents, the ghost notes, the rimshots, the cross-sticks and the bell of the ride.
 - **Follow a score** without being checked, on an acoustic drum kit for example, and **hear its drums**.
 - **A report** shows the bars and the pads to work on.
 - **The tempo rises by itself**: faster after each right attempt, up to the goal.

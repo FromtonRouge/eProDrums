@@ -16778,6 +16778,45 @@ namespace
 	};
 }
 
+TEST(columnswindow, "the color of the links follows the theme, also for the texts which are already displayed")
+{
+	WindowBench bench;
+	QLabel label;
+	label.setTextFormat(Qt::RichText);
+	QString clicked;
+	Songs::connectLinks(&label, [&clicked](const QString& id) {clicked = id;});
+	const QString text = Songs::toLink("7", "MMMMMMMM", "MMMMMMMM");
+	label.setText(text);
+	label.show();
+	const auto count = [&label](const QColor& color)
+	{
+		const QImage image = label.grab().toImage();
+		int result = 0;
+		for (int y=0; y<image.height(); ++y)
+		{
+			for (int x=0; x<image.width(); ++x)
+			{
+				result += image.pixelColor(x, y)==color;
+			}
+		}
+		return result;
+	};
+	for (const QColor& color : {QColor(255, 0, 0), QColor(0, 255, 0)})
+	{
+		QPalette palette = QApplication::palette();
+		palette.setColor(QPalette::Link, color);
+		QApplication::setPalette(palette);
+		bench.wait(50);
+		CHECK(count(color)>0);
+	}
+	CHECK_EQUAL(count(QColor(255, 0, 0)), 0);
+	CHECK_EQUAL(label.text().toStdString(), text.toStdString());
+	emit label.linkActivated("song:7");
+	CHECK_EQUAL(clicked.toStdString(), std::string("7"));
+	QApplication::setPalette(QPalette());
+	bench.wait(20);
+}
+
 TEST(columnswindow, "the groups of the metronome are side by side in a wide tab")
 {
 	const SmallFont font;

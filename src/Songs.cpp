@@ -32,12 +32,14 @@
 #include "YargPlaylist.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QEvent>
 #include <QtCore/QFileInfo>
 #include <QtCore/QPointer>
 #include <QtWidgets/QLabel>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -358,6 +360,31 @@ namespace
 	{
 		return QString("<a href=\"%1%2\">%3</a>%4").arg(szScheme, id.toHtmlEscaped(), name.toHtmlEscaped(), text.mid(name.size()).toHtmlEscaped());
 	}
+
+	/// The color of a link is read once, when its text is set: it is set again when the theme changes
+	class LinkColorUpdater : public QObject
+	{
+	public:
+		LinkColorUpdater(QLabel* pLabel):QObject(pLabel), _pLabel(pLabel) {pLabel->installEventFilter(this);}
+
+	protected:
+		bool eventFilter(QObject* pObject, QEvent* pEvent) override
+		{
+			if (pObject==_pLabel && pEvent->type()==QEvent::PaletteChange)
+			{
+				QTimer::singleShot(0, _pLabel, [pLabel = _pLabel]()
+				{
+					const QString text = pLabel->text();
+					pLabel->setText(QString()); // Nothing is done with the same text
+					pLabel->setText(text);
+				});
+			}
+			return QObject::eventFilter(pObject, pEvent);
+		}
+
+	private:
+		QLabel* _pLabel;
+	};
 }
 
 QString Songs::toLink(const QString& songId, const QString& name, const QString& text)
@@ -371,6 +398,7 @@ QString Songs::toPatternLink(const QString& family, const QString& name, const Q
 void Songs::connectLinks(QLabel* pLabel, const OnLink& onSong, const OnLink& onExercise, const OnLink& onPattern)
 {
 	pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+	new LinkColorUpdater(pLabel);
 	connect(pLabel, &QLabel::linkActivated, pLabel, [onSong, onExercise, onPattern](const QString& link)
 	{
 		for (const auto& item : {std::make_pair(SONG_LINK, onSong), std::make_pair(EXERCISE_LINK, onExercise), std::make_pair(PATTERN_LINK, onPattern)})
