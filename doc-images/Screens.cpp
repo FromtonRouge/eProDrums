@@ -1705,15 +1705,15 @@ namespace
 		writer.check(rPlayer.getReport().all.right>80, "hits of the exercise");
 		writer.save("screen-exercises.png", window.grab().toImage());
 
-		// The menu beside the button to play, and the line of the drums
+		// The menu beside the button to play
 		{
 			QWidget* pPanel = window.findChild<ExercisesWidget*>();
 			QPushButton* pPlay = window.findChild<QPushButton*>("buttonPlayExercise");
-			const QWidget* pDrums = window.findChild<QWidget*>("checkBoxDrums");
 			QMenu* pMenu = window.findChild<QMenu*>("menuPlay");
 			const QImage& image = grabMenu(pPanel, [&]() {pMenu->exec(pPlay->mapToGlobal(QPoint(0, pPlay->height())));}, QString(), window.findChild<QAction*>("actionFollowScore")->text());
-			const int top = std::max(0, pPlay->mapTo(pPanel, QPoint()).y()-60);
-			const int bottom = std::max(pDrums->mapTo(pPanel, QPoint(0, pDrums->height())).y()+12, pPlay->mapTo(pPanel, QPoint(0, pPlay->height())).y()+pMenu->sizeHint().height()+8);
+			const QWidget* pFrame = window.findChild<QWidget*>("framePlay");
+			const int top = std::max(0, pFrame->mapTo(pPanel, QPoint()).y()-4);
+			const int bottom = pPanel->height();
 			writer.check(!image.isNull(), "menu to follow the score");
 			writer.save("screen-exercise-follow.png", image.copy(0, top, pPanel->width(), std::min(bottom, pPanel->height())-top));
 		}
@@ -1726,8 +1726,7 @@ namespace
 		window.findChild<ExerciseTree*>("treeExercises")->scrollToTop();
 		wait(100);
 		QWidget* pTab = window.findChild<ExercisesWidget*>();
-		const QWidget* pLast = window.findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-exercise-list.png", pTab->grab(QRect(0, 0, pTab->width(), pLast->mapTo(pTab, QPoint(0, pLast->height())).y()+12)).toImage());
+		writer.save("screen-exercise-list.png", pTab->grab().toImage());
 
 		// The size does not depend on the screen
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -2076,13 +2075,25 @@ namespace
 
 		// The music of the song can be heard with them
 		{
-			const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("widgetMusic");
+			QToolButton* pMusic = bench.pWindow->findChild<QToolButton*>("buttonMusic");
 			QWidget* pPanel = bench.pWindow->findChild<ExercisesWidget*>();
-			const QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxMusic");
 			writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in the exercise");
-			writer.check(pMusic->isVisibleTo(pPanel) && pCheckBox->isEnabled() && pCheckBox->isChecked(), "music of the song");
-			writer.check(bench.pWindow->findChild<QWidget*>("sliderSongDrumsVolume")->isVisibleTo(pPanel), "drums of the song");
-			writer.save("screen-exercise-music.png", pPanel->grab(QRect(0, pMusic->mapTo(pPanel, QPoint()).y(), pPanel->width(), pMusic->height()+4)).toImage());
+			writer.check(pMusic->isVisibleTo(pPanel) && pMusic->isEnabled() && pMusic->isChecked(), "music of the song");
+			writer.check(!bench.pWindow->findChild<QWidget*>("sliderSongDrumsVolume")->isHidden(), "drums of the song");
+			const QWidget* pFrame = bench.pWindow->findChild<QWidget*>("framePlay");
+			const int top = std::max(0, pFrame->mapTo(pPanel, QPoint()).y()-4);
+			const QImage& panel = pPanel->grab(QRect(0, top, pPanel->width(), pPanel->height()-top)).toImage();
+			const QImage& menu = grabMenu(nullptr, [&]() {pMusic->showMenu();}, QString(), QString());
+			writer.check(!menu.isNull(), "menu of the music");
+			const QPoint position = pMusic->mapTo(pPanel, QPoint(0, pMusic->height()))-QPoint(0, top);
+			QImage image(panel.width(), std::max(panel.height(), position.y()+menu.height()+8), QImage::Format_RGB32);
+			image.fill(pPanel->palette().color(QPalette::Window));
+			{
+				QPainter painter(&image);
+				painter.drawImage(0, 0, panel);
+				painter.drawImage(std::max(0, std::min(position.x(), panel.width()-menu.width()-8)), position.y(), menu);
+			}
+			writer.save("screen-exercise-music.png", image);
 		}
 
 		// The whole song
@@ -2102,8 +2113,7 @@ namespace
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->raise();
 		wait(200);
 		writer.check(pExercises->isScores() && !rExercises.isListModified(), "tab of the scores");
-		const QWidget* pLast = pExercises->findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-my-scores.png", pExercises->grab(QRect(0, 0, pExercises->width(), pLast->mapTo(pExercises, QPoint(0, pLast->height())).y()+12)).toImage());
+		writer.save("screen-my-scores.png", pExercises->grab().toImage());
 
 		// The buttons of the full screen, with the volumes of the song
 		bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -3161,13 +3171,26 @@ namespace
 		wait(300);
 		MixerWidget* pWidget = pDock->findChild<MixerWidget*>();
 		const QMap<QString, float> levels = {{"Kit", 0.8f}, {"Click", 0.1f}, {"Music", 0.5f}, {"Band", 0.45f}, {"Guitar", 0.2f}, {"Bass", 0.3f}, {"Keys", 0.05f}, {"Vocals", 0.35f}, {"Others", 0.1f}};
-		for (auto it=levels.begin(); it!=levels.end(); ++it)
+		const auto play = [&]()
 		{
-			pWidget->findChild<OutputMeter*>("meter"+it.key())->setPeaks(it.value(), it.value(), it.key()=="Kit" ? 1.3f : it.value());
-		}
-		pWidget->findChild<OutputMeter*>("meterOutput1")->setPeaks(0.9f, 0.8f, 1.3f);
-		pWidget->findChild<OutputMeter*>("meterOutput2")->setPeaks(0.35f, 0.3f, 0.35f);
+			for (auto it=levels.begin(); it!=levels.end(); ++it)
+			{
+				pWidget->findChild<OutputMeter*>("meter"+it.key())->setPeaks(it.value(), it.value(), it.key()=="Kit" ? 1.3f : it.value());
+			}
+			pWidget->findChild<OutputMeter*>("meterOutput1")->setPeaks(0.9f, 0.8f, 1.3f);
+			pWidget->findChild<OutputMeter*>("meterOutput2")->setPeaks(0.35f, 0.3f, 0.35f);
+		};
+		play();
 		writer.save("screen-mixer.png", pWidget->grab(QRect(0, 0, pWidget->width(), std::min(pWidget->height(), pWidget->minimumSizeHint().height()+8))).toImage());
+		pDock->setFloating(true);
+		pDock->resize(1180, 330);
+		wait(300);
+		writer.check(pWidget->isVertical(), "The wide mixer");
+		play();
+		writer.save("screen-mixer-wide.png", pWidget->grab().toImage());
+		pDock->setFloating(false);
+		pDock->raise();
+		wait(300);
 		pMixer->setSolo(SoundMixer::GUITAR, true);
 		pMixer->setSolo(SoundMixer::BASS, true);
 		wait(1800); // The previous levels go down

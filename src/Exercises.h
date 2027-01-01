@@ -111,8 +111,6 @@ public:
 	void setMixer(SoundMixer* pMixer);
 	bool isScreenAwake() const {return _screen.isActive();}
 
-	/// The score is only followed: the result which was displayed before comes back after it
-	bool isResultKept() const {return !_followedResult.take.isEmpty();}
 	ExercisesWidget* getWidget() const {return _pWidget;}
 	ScoreView* getView() const {return _pView;}
 	ProposalBanner* getBanner() const {return _pBanner;}
@@ -635,7 +633,6 @@ private:
 	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure, bool bFollow=false);
 	void createDrums();
 	void updateDrums();
-	void restoreResult();
 	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
 	void playLadderStep();
 	void stopLadder();
@@ -836,17 +833,6 @@ private:
 	DrumSoundsMenu*		_pMenuSounds = nullptr;	///< Sounds of the drums of the score
 	ScreenAwake			_screen;
 
-	/// What was displayed before the score was followed
-	struct Result
-	{
-		int									exercise = 0;
-		qint64								player = 0;
-		qint64								recordedId = 0;
-		ExerciseTake						take;	///< Empty if there is nothing to display again
-		std::vector<ScoreMatcher::Hit>		hits;
-		bool								bCommands = false;	///< The pads chose the buttons of the report
-	};
-	Result				_followedResult;
 	bool				_bLadder;			///< Choice of the user
 	bool				_bLadderRunning;
 	int					_ladderStuck;		///< Attempts in a row at the same tempo which are not right

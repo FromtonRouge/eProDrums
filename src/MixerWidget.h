@@ -26,11 +26,15 @@
 #include <QtWidgets/QWidget>
 
 #include <array>
+#include <vector>
 
+class GroupLine;
 class OutputMeter;
+class QBoxLayout;
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QScrollArea;
 class QSlider;
 class QTimer;
 class QToolButton;
@@ -38,7 +42,7 @@ class SoundProgram;
 class VolumeField;
 
 /**
- * Tab Mixer: one line for each sound, the plugin played by the hits, the sound card.
+ * Tab Mixer: one line for each sound, the plugin played by the hits, the sound card. If the tab is wider than high, the lines are strips beside each other, with vertical sliders.
  */
 class MixerWidget : public QWidget
 {
@@ -49,6 +53,11 @@ public:
 
 	/// The names of the outputs of the sound card. @param group The first choice is the output of this group, if it is not empty
 	static void fillOutputs(QComboBox* pComboBox, const SoundProgram& program, const QString& group, int pair);
+
+	/// The tab is in this area: its shape chooses between lines and strips
+	void setArea(QScrollArea* pArea);
+
+	bool isVertical() const {return _bVertical;}
 
 public slots:
 	void openPluginSettings();
@@ -61,6 +70,7 @@ protected:
 private:
 	struct Line
 	{
+		QWidget*		pIcon = nullptr;
 		QWidget*		pName = nullptr;
 		QToolButton*	pMute = nullptr;
 		QToolButton*	pSolo = nullptr;
@@ -71,11 +81,24 @@ private:
 		QComboBox*		pOutput = nullptr;
 	};
 
-	void addLine(class QGridLayout* pLayout, int channel, int indent=0);
+	/// Lines, or strips, of the same frame
+	struct Group
+	{
+		QWidget*			pWidget = nullptr;
+		std::vector<int>	channels;
+		std::vector<GroupLine*> separators;	///< Before the groups of the song
+		QWidget*			pInstruments = nullptr;	///< Darker, behind the strips of what is in a group
+		QWidget*			pDrumFiles = nullptr;
+	};
+
+	Group& addLines(QBoxLayout* pLayout);
+	void addLine(Group& rGroup, int channel);
+	void setVertical(bool bVertical);
+	void placeLines(const Group& group);
 	void setVolume(int channel, int volume);
 	void updateLine(int channel);
 	void updateSolos();
-	QToolButton* addGroup(class QGridLayout* pLayout, int group, const QString& toolTip);
+	QToolButton* addGroup(Group& rGroup, int group, const QString& toolTip);
 	void openGroup(QToolButton* pButton, bool bOpen);
 	void updateGroups();
 	bool isShown(int channel) const;
@@ -88,6 +111,15 @@ private:
 	SoundMixer*			_pMixer;
 	SoundProgram*		_pProgram;
 	std::array<Line, SoundMixer::CHANNEL_COUNT> _lines;
+	std::array<Group, 3> _groups;				///< Drum kit, metronome, song
+	size_t				_groupCount;
+	bool				_bVertical;
+	QScrollArea*		_pArea;
+	QBoxLayout*			_pFrames;
+	std::vector<QBoxLayout*> _bodies;			///< What is in a line in a wide tab, and in a column in a high one
+	std::vector<QBoxLayout*> _rows;				///< The contrary
+	class QGridLayout*	_pMetersLayout;
+	QBoxLayout*			_pCardLayout;
 	QToolButton*		_pButtonDrums;		///< Shows the files of the drums
 	QToolButton*		_pButtonBand;		///< Shows the other instruments
 	QComboBox*			_pComboBoxPlugin;

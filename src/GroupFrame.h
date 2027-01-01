@@ -48,6 +48,11 @@ class GroupLine : public QWidget
 public:
 	explicit GroupLine(QWidget* pParent=nullptr);
 
+	void setOrientation(Qt::Orientation orientation);
+
 protected:
 	void paintEvent(QPaintEvent* pEvent) override;
+
+private:
+	Qt::Orientation	_orientation;
 };

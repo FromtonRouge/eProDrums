@@ -45,6 +45,7 @@ namespace
 
 OutputMeter::OutputMeter(bool bTrack, QWidget* pParent):QWidget(pParent),
 	_bTrack(bTrack),
+	_bVertical(false),
 	_levels{MINIMUM, MINIMUM},
 	_hold(MINIMUM),
 	_loudest(0),
@@ -55,6 +56,14 @@ OutputMeter::OutputMeter(bool bTrack, QWidget* pParent):QWidget(pParent),
 	setToolTip(bTrack ? tr("Level of this sound, after its volume. A red end: it was louder than what the sound card can play. Click to forget it") : tr("Loudest sound of this output. Clip: it is louder than what the sound card can play, and it crackles. Lower a volume. Click to forget it"));
 	_timer.start();
 	_holdTimer.start();
+}
+
+void OutputMeter::setOrientation(Qt::Orientation orientation)
+{
+	_bVertical = orientation==Qt::Vertical;
+	setSizePolicy(_bVertical ? QSizePolicy::Fixed : QSizePolicy::Expanding, _bVertical ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+	updateGeometry();
+	update();
 }
 
 void OutputMeter::setPeaks(float left, float right, float loudest)
@@ -105,27 +114,48 @@ QRect OutputMeter::getBars() const
 {
 	if (_bTrack)
 	{
-		return QRect(TRACK_MARGIN, 0, std::max(1, width()-2*TRACK_MARGIN), TRACK_BAR);
+		return _bVertical ? QRect(0, TRACK_MARGIN, TRACK_BAR, std::max(1, height()-2*TRACK_MARGIN)) : QRect(TRACK_MARGIN, 0, std::max(1, width()-2*TRACK_MARGIN), TRACK_BAR);
 	}
-	const int textWidth = fontMetrics().horizontalAdvance(tr("Clip +%1 dB").arg(12))+10;
-	return QRect(0, (height()-2*BAR-1)/2, std::max(1, width()-textWidth-6), 2*BAR+1);
+	return _bVertical ? QRect((width()-2*BAR-1)/2, 0, 2*BAR+1, std::max(1, height()-fontMetrics().height()-6)) : QRect(0, (height()-2*BAR-1)/2, std::max(1, width()-getTextWidth()-6), 2*BAR+1);
+}
+
+int OutputMeter::getTextWidth() const
+{
+	return fontMetrics().horizontalAdvance(tr("Clip +%1 dB").arg(12))+10;
+}
+
+int OutputMeter::getFullLength() const
+{
+	return _bVertical ? getBars().height() : getBars().width();
+}
+
+QRect OutputMeter::getPart(int bar, int begin, int end) const
+{
+	const QRect bars = getBars();
+	const int thickness = _bTrack ? TRACK_BAR : BAR;
+	const int side = bar*(BAR+1);
+	return _bVertical ? QRect(bars.left()+side, bars.bottom()+1-end, thickness, end-begin) : QRect(bars.left()+begin, bars.top()+side, end-begin, thickness);
 }
 
 int OutputMeter::getLength(double level) const
 {
-	return int(std::lround(getBars().width()*std::clamp((level-MINIMUM)/-double(MINIMUM), 0., 1.)));
+	return int(std::lround(getFullLength()*std::clamp((level-MINIMUM)/-double(MINIMUM), 0., 1.)));
 }
 
 QSize OutputMeter::minimumSizeHint() const
 {
 	if (_bTrack)
 	{
-		return QSize(20, TRACK_BAR+1);
+		return _bVertical ? QSize(TRACK_BAR+1, 20) : QSize(20, TRACK_BAR+1);
 	}
-	return QSize(width()-getBars().width()+60, std::max(2*BAR+1, fontMetrics().height())+4);
+	if (_bVertical)
+	{
+		return QSize(getTextWidth(), fontMetrics().height()+6+40);
+	}
+	return QSize(getTextWidth()+6+60, std::max(2*BAR+1, fontMetrics().height())+4);
 }
 
-QSize OutputMeter::sizeHint() const {return minimumSizeHint()+QSize(60, 0);}
+QSize OutputMeter::sizeHint() const {return minimumSizeHint()+(_bVertical ? QSize(0, 60) : QSize(60, 0));}
 
 void OutputMeter::paintEvent(QPaintEvent*)
 {
@@ -138,22 +168,21 @@ void OutputMeter::paintEvent(QPaintEvent*)
 	const QColor red = bDark ? QColor(255, 110, 105) : QColor(205, 45, 45);
 	QColor empty = palette().color(QPalette::WindowText);
 	empty.setAlpha(35);
-	const int ends[3] = {getLength(ORANGE_LEVEL), getLength(RED_LEVEL), bars.width()};
+	const int ends[3] = {getLength(ORANGE_LEVEL), getLength(RED_LEVEL), getFullLength()};
 	const QColor colors[3] = {green, orange, red};
 	_lengths[1] = getLength(_levels[1]);
 	for (int i=0; i<(_bTrack ? 1 : 2); ++i)
 	{
-		const QRect bar(bars.left(), bars.top()+i*(BAR+1), bars.width(), _bTrack ? TRACK_BAR : BAR);
 		_lengths[i] = getLength(_levels[i]);
 		for (int j=0, begin=0; j<3; begin=ends[j++])
 		{
 			const int end = std::min(ends[j], _lengths[i]);
 			if (end>begin)
 			{
-				painter.fillRect(bar.left()+begin, bar.top(), end-begin, bar.height(), colors[j]);
+				painter.fillRect(getPart(i, begin, end), colors[j]);
 			}
 		}
-		painter.fillRect(bar.adjusted(_lengths[i], 0, 0, 0), empty);
+		painter.fillRect(getPart(i, _lengths[i], ends[2]), empty);
 	}
 
 	_text = _bTrack && !isClipped() ? QString() : getText();
@@ -161,11 +190,11 @@ void OutputMeter::paintEvent(QPaintEvent*)
 	{
 		if (isClipped())
 		{
-			painter.fillRect(QRect(bars.right()+1-TRACK_CLIP, 0, TRACK_CLIP, TRACK_BAR), QColor(225, 45, 45));
+			painter.fillRect(getPart(0, std::max(0, ends[2]-TRACK_CLIP), ends[2]), QColor(225, 45, 45));
 		}
 		return;
 	}
-	const QRect textRect(bars.right()+7, 0, width()-bars.right()-7, height());
+	const QRect textRect = _bVertical ? QRect(0, bars.bottom()+5, width(), height()-bars.bottom()-5) : QRect(bars.right()+7, 0, width()-bars.right()-7, height());
 	if (isClipped())
 	{
 		painter.setRenderHint(QPainter::Antialiasing);
@@ -178,7 +207,7 @@ void OutputMeter::paintEvent(QPaintEvent*)
 	else
 	{
 		painter.setPen(palette().color(QPalette::WindowText));
-		painter.drawText(textRect, Qt::AlignRight|Qt::AlignVCenter, _text);
+		painter.drawText(textRect, (_bVertical ? Qt::AlignHCenter : Qt::AlignRight)|Qt::AlignVCenter, _text);
 	}
 }
 

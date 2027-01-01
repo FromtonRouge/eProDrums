@@ -63,6 +63,7 @@
 #include "MainWindow.h"
 #include "Theme.h"
 #include "Metronome.h"
+#include "MixerWidget.h"
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
 #include "BeatCurve.h"
@@ -138,6 +139,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtWidgets/QWidgetAction>
 #include <QtGui/QShortcut>
 #include <QtGui/QPainter>
 #include <QtGui/QUndoStack>
@@ -357,7 +359,7 @@ public:
 	{
 		FakePortMidi::input.push_back(FakePortMidi::Message{0, status, data1, data2});
 		wait(15);
-		for (int i=0; i<20 && !FakePortMidi::input.empty(); ++i) // Just after the start, Windows can read the messages every 16 ms
+		for (int i=0; i<200 && !FakePortMidi::input.empty(); ++i) // Windows can read the messages every 16 ms, and later if the computer is busy
 		{
 			wait(5);
 		}
@@ -11899,7 +11901,7 @@ TEST(tempoladder, "the tempo rises by itself after an attempt which is right")
 		Exercises& rExercises = bench.rExercises;
 		ExercisePlayer& rPlayer = rExercises.getPlayer();
 		ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
-		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
 		QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
 		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
 		const Statistics& statistics = rExercises.getStatistics();
@@ -13064,7 +13066,7 @@ TEST(exercisestats, "Practice is ready again when the tempo ladder is stopped du
 		ToolBench bench;
 		Exercises& rExercises = bench.rExercises;
 		ExercisePlayer& rPlayer = rExercises.getPlayer();
-		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
 		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
 		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
 		CHECK(!bench.use("show_exercise", {{"title", "Ladder"}, {"instructions", "Goal: 90 % at 300 bpm"}, {"lilypond", "sn4 bd sn bd"}, {"tempo", 300}}).contains("error"));
@@ -13899,9 +13901,9 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
 		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
 		QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
-		QCheckBox* pDrums = bench.pWindow->findChild<QCheckBox*>("checkBoxDrums");
+		QToolButton* pDrums = bench.pWindow->findChild<QToolButton*>("buttonHearDrums");
 		QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderDrumsVolume");
-		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
 		const QLabel* pWarning = bench.pWindow->findChild<QLabel*>("labelDrumsWarning");
 		const QLabel* pResult = bench.pWindow->findChild<QLabel*>("labelResult");
 		CHECK(pPlay && pMenuPlay && pDrums && pVolume && pLadder && pWarning && pResult);
@@ -13921,7 +13923,7 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 		CHECK(!pWarning->isHidden() && pWarning->text().contains("YARG are not found") && pWarning->text().contains("simple sounds"));
 		CHECK(std::abs(rPlayer.getDrumsVolume()-0.64)<1e-6);
 		QMenu* pSounds = bench.pWindow->findChild<QMenu*>("menuDrumSounds");
-		CHECK(pSounds && bench.pWindow->findChild<QPushButton*>("buttonDrumSounds")->menu()==pSounds);
+		CHECK(pSounds && pDrums->menu()->actions().contains(pSounds->menuAction()));
 		CHECK(pSounds->findChild<QAction*>("actionSoundsYarg")->isChecked() && pSounds->findChild<QAction*>("actionSoundsShowYarg")->isVisible());
 		{
 			// A file is added to the folder of the user, which is chosen again or not
@@ -14043,7 +14045,7 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 			CHECK_EQUAL(bench.pWindow->findChild<Metronome*>()->isClockMode(), !clock.isEmpty());
 		}
 
-		// The result which was displayed comes back after the score was followed, also the one of some bars
+		// The errors of an attempt are not displayed again after the score was followed, also the ones of some bars
 		for (const bool bBars : {false, true})
 		{
 			QJsonObject arguments{{"tempo", 300}, {"times", 1}, {"follow", false}};
@@ -14053,9 +14055,8 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 			}
 			bench.use("play_exercise", arguments);
 			playExercise(bench);
-			CHECK(rPlayer.getState()==ExercisePlayer::FINISHED && rPlayer.getReport().all.right>0);
-			const int right = rPlayer.getReport().all.right;
-			const qint64 attempt = bench.rExercises.getRecordedId();
+			ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+			CHECK(rPlayer.getState()==ExercisePlayer::FINISHED && rPlayer.getReport().all.right>0 && pView->isReportVisible());
 			const int attemptCount = bench.use("get_statistics")["days"][0]["attempts"].toInt();
 			for (int i=0; i<2; ++i)
 			{
@@ -14063,40 +14064,13 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying() && rPlayer.getReport().all.count==0);
 				pPlay->click();
 				bench.wait(50);
-				CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
-				CHECK_EQUAL(rPlayer.getReport().all.right, right);
-				CHECK_EQUAL(rPlayer.isPractice(), bBars);
+				CHECK(rPlayer.getState()==ExercisePlayer::READY);
+				CHECK_EQUAL(rPlayer.getReport().all.count, 0);
+				CHECK(!pView->isReportVisible());
+				CHECK(pView->getReportView()->getActions()->getCommands().state==ReportActions::Commands::OFF); // No pad chooses a button which is not seen
+				CHECK(!bench.pWindow->findChild<QToolButton*>("buttonSaveResult")->isEnabled());
 			}
-			CHECK_EQUAL(bench.rExercises.getRecordedId(), attempt);
-			CHECK_EQUAL(bench.use("get_statistics")["days"][0]["attempts"].toInt(), attemptCount); // Not counted again
-			CHECK(bench.pWindow->findChild<ScoreView*>()->isReportVisible());
-			const ReportActions* pActions = bench.pWindow->findChild<ScoreView*>()->getReportView()->getActions();
-			CHECK(pActions->getCommands().state!=ReportActions::Commands::OFF); // The pads choose its buttons, as before
-
-			// The settings are changed while the score is followed: the result which comes back has the new ones
-			const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
-			const Pad::List pads = pSlot->getPads();
-			std::vector<Pad::Type> types;
-			for (const Pad::Ptr& pPad : pads) {types.push_back(pPad->type->get());}
-			const int buffer = bench.getValue("buffer_ms").toInt();
-			for (const bool bOther : {true, false})
-			{
-				pPlay->click();
-				for (size_t i=0; i<types.size(); ++i) {pads[i]->type->set(bOther ? Pad::TOM3 : types[i]);}
-				for (QSpinBox* pSpinBox : bench.pWindow->findChildren<QSpinBox*>())
-				{
-					if (pSpinBox->toolTip().startsWith("Midi input buffer"))
-					{
-						pSpinBox->setValue(buffer+(bOther ? 1 : 0));
-					}
-				}
-				bench.wait(250);
-				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying());
-				pPlay->click();
-				bench.wait(50);
-				CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
-				CHECK_EQUAL(rPlayer.getReport().all.right<right, bOther);
-			}
+			CHECK_EQUAL(bench.use("get_statistics")["days"][0]["attempts"].toInt(), attemptCount); // The attempt is still there
 		}
 
 		// The drum kit is stopped: the metronome of the user does not come back alone
@@ -14143,9 +14117,9 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 		// The choices are kept
 		WindowBench bench(QKeySequence(), false, false, true);
 		CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderDrumsVolume")->value(), 50);
-		CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxDrums")->isChecked());
+		CHECK(bench.pWindow->findChild<QToolButton*>("buttonHearDrums")->isChecked());
 		CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("buttonPlayExercise")->text().toStdString(), std::string("Follow the Score"));
-		CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder")->isEnabled());
+		CHECK(!bench.pWindow->findChild<QToolButton*>("buttonTempoLadder")->isEnabled());
 	}
 	clean();
 }
@@ -14188,8 +14162,8 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 
 	{
 		ToolBench bench;
-		const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("widgetMusic");
-		const QCheckBox* pCheckBox = bench.pWindow->findChild<QCheckBox*>("checkBoxMusic");
+		const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("buttonMusic");
+		const QToolButton* pCheckBox = bench.pWindow->findChild<QToolButton*>("buttonMusic");
 		const QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderMusicVolume");
 		const QSlider* pDrums = bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume");
 		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
@@ -14268,12 +14242,12 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 		CHECK(QDir(dir.path()).rename("first/song.later", "first/song.wav"));
 		emit pSongs->signalChanged();
 		CHECK(pCheckBox->isEnabled() && pCheckBox->isChecked());
-		CHECK_EQUAL(pCheckBox->text().toStdString(), std::string("Music of the song"));
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelMusic")->text().toStdString(), std::string("Music of the song"));
 		CHECK(pTreeScores->hasSound(firstId));
 		CHECK(pTreeScores->findItem(firstId)->toolTip(0).contains("Played with the music of its song"));
 		CHECK_EQUAL(bench.pWindow->findChild<ExerciseTree*>("treeExercises")->hasSound(bench.rExercises.getList().getExercises().front()->id), false);
 		CHECK(QJsonDocument(bench.use("list_exercises")).toJson().contains("song_music"));
-		CHECK(pVolume->isEnabled() && pDrums->isEnabled() && pDrums->isVisibleTo(pMusic->window()));
+		CHECK(pVolume->isEnabled() && pDrums->isEnabled() && !pDrums->isHidden());
 		{
 			QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
 			QSlider* pFullVolume = pFull->findChild<QSlider*>("sliderMusicVolumeFullScreen");
@@ -14323,11 +14297,15 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 		state = bench.use("get_state")["song_music"].toObject();
 		CHECK(state["sound_files_found"].toBool() && state["drums_in_their_own_files"].toBool() && !state["playing"].toBool());
 
-		// It is played with the exercise. The volumes can change while playing, not the option
+		// It is played with the exercise. Everything can change while playing
 		bench.use("play_exercise", QJsonObject{{"tempo", 80}, {"times", 1}});
 		CHECK(rPlayer.isPlaying() && rPlayer.isMusicPlaying());
 		CHECK(bench.use("get_state")["song_music"].toObject()["playing"].toBool());
-		CHECK(!pCheckBox->isEnabled() && pVolume->isEnabled() && pDrums->isEnabled());
+		CHECK(pCheckBox->isEnabled() && pVolume->isEnabled() && pDrums->isEnabled());
+		bench.pWindow->findChild<QToolButton*>("buttonMusic")->click();
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying() && !bench.getValue("exercises.music").toBool());
+		bench.pWindow->findChild<QToolButton*>("buttonMusic")->click();
+		CHECK(rPlayer.isPlaying() && rPlayer.isMusicPlaying() && bench.getValue("exercises.music").toBool());
 		bench.use("stop_exercise");
 		CHECK(!rPlayer.isMusicPlaying());
 		CHECK(pCheckBox->isEnabled());
@@ -14340,7 +14318,7 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 		const int secondId = add(second);
 		CHECK(secondId!=firstId);
 		CHECK(pCheckBox->isEnabled());
-		CHECK_EQUAL(pCheckBox->text().toStdString(), std::string("Music of the song, with its drums"));
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelMusic")->text().toStdString(), std::string("Music of the song, with its drums"));
 		CHECK(pCheckBox->toolTip().contains("can't be removed"));
 		CHECK(pDrums->isHidden());
 		CHECK(!bench.use("get_state")["song_music"].toObject()["drums_in_their_own_files"].toBool());
@@ -14355,7 +14333,7 @@ TEST(music, "the music of a song is an option of its exercises, with the volume 
 
 	// The option and the volumes are kept
 	WindowBench bench(QKeySequence(), false, false, true);
-	CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxMusic")->isChecked());
+	CHECK(!bench.pWindow->findChild<QToolButton*>("buttonMusic")->isChecked());
 	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->value(), 40);
 	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->value(), 55);
 }
@@ -15814,6 +15792,93 @@ namespace
 	};
 }
 
+TEST(exercisewindow, "the exercise which is chosen is below the list, with its result and its options on demand")
+{
+	const FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	raiseDock(bench, "dockWidgetExercises");
+	const auto isShown = [pWidget](const char* szName) {return pWidget->findChild<QWidget*>(szName)->isVisibleTo(pWidget);};
+	const QWidget* pName = pWidget->findChild<QWidget*>("widgetExerciseName");
+	CHECK(!isShown("widgetResultDetails") && !isShown("buttonSaveResult") && !isShown("buttonResultDetails"));
+
+	// Its name, and its folder in the tip
+	selectExercise(bench, 2);
+	const QTreeWidgetItem* pItem = bench.pWindow->findChild<ExerciseTree*>("treeExercises")->currentItem();
+	CHECK(isShown("widgetExerciseName") && !isShown("buttonSaveResult"));
+	CHECK_EQUAL(pName->accessibleName().toStdString(), pItem->text(0).toStdString());
+	CHECK(pName->toolTip().contains(pItem->parent()->text(0).toHtmlEscaped()));
+
+	// The details of the result are on demand, and the choice is kept
+	pWidget->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
+	bench.pWindow->findChild<Exercises*>()->play(300, 1);
+	playExercise(bench);
+	CHECK(isShown("buttonSaveResult") && isShown("buttonResultDetails") && !isShown("widgetResultDetails"));
+	QToolButton* pDetails = pWidget->findChild<QToolButton*>("buttonResultDetails");
+	pDetails->click();
+	CHECK(isShown("widgetResultDetails") && isShown("buttonFindSettings"));
+	CHECK(QSettings().value("ExerciseResultDetails").toBool());
+	pDetails->click();
+	CHECK(!isShown("widgetResultDetails") && !QSettings().value("ExerciseResultDetails").toBool());
+	selectExercise(bench, 3);
+	CHECK(!isShown("buttonSaveResult") && !isShown("buttonResultDetails"));
+
+	// The options are in a menu, which is closed before a window is opened
+	QMenu* pOptions = pWidget->findChild<QMenu*>("menuExerciseOptions");
+	pOptions->popup(QPoint(0, 0)); // The button would wait until it is closed
+	CHECK(pOptions->isVisible());
+	for (const char* szName : {"checkBoxColors", "checkBoxForce", "spinBoxAccents", "spinBoxGhosts", "buttonLearnForce", "checkBoxPreciseTime", "checkBoxDrumCommands", "buttonCommandPads"})
+	{
+		CHECK(pOptions->findChild<QWidget*>(szName) && pOptions->findChild<QWidget*>(szName)->isVisible());
+	}
+	pWidget->findChild<QCheckBox*>("checkBoxColors")->click();
+	CHECK(pOptions->isVisible());
+	pWidget->findChild<QCheckBox*>("checkBoxColors")->click();
+	bool bClosed = false;
+	pWidget->disconnect(SIGNAL(signalCommandPads()));
+	QObject::connect(pWidget, &ExercisesWidget::signalCommandPads, pWidget, [&]() {bClosed = !pOptions->isVisible();});
+	pWidget->findChild<QPushButton*>("buttonCommandPads")->click();
+	CHECK(bClosed);
+
+	// Everything can be reached in a narrow tab
+	const QWidget* pFrame = pWidget->findChild<QWidget*>("framePlay");
+	pWidget->resize(pWidget->minimumSizeHint().width(), 900);
+	pWidget->layout()->activate();
+	QRect previous;
+	for (const char* szName : {"buttonPlayExercise", "buttonPreviousExercise", "buttonNextExercise", "spinBoxTempo", "buttonTempoLadder", "buttonHearDrums", "buttonExerciseOptions"})
+	{
+		const QWidget* pChild = pWidget->findChild<QWidget*>(szName);
+		CHECK(pChild);
+		if (pChild)
+		{
+			const QRect rect(pChild->mapTo(pFrame, QPoint()), pChild->size());
+			CHECK(pFrame->rect().contains(rect));
+			CHECK(!rect.intersects(previous));
+			previous = rect;
+		}
+	}
+
+	// In a low tab, the list gives its place to the button to play. Otherwise it has all the height which is left
+	QWidget* pList = pWidget->findChild<QWidget*>("frameList");
+	QScrollArea* pArea = qobject_cast<QScrollArea*>(pWidget->parentWidget()->parentWidget());
+	CHECK(pArea);
+	if (pArea)
+	{
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises");
+		pDock->setFloating(true);
+		for (int height : {480, 900})
+		{
+			pDock->resize(400, height);
+			bench.wait(50);
+			CHECK_EQUAL(pArea->verticalScrollBar()->maximum(), 0);
+			CHECK(pFrame->geometry().bottom()<=pArea->viewport()->height());
+		}
+		CHECK(pList->height()>2*pFrame->height());
+		pDock->setFloating(false);
+	}
+	QSettings().remove("ExerciseResultDetails");
+}
+
 TEST(mixerwindow, "the volumes are the ones of the other tabs")
 {
 	const MixerSettings settings;
@@ -15848,9 +15913,20 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 	CHECK_EQUAL(getSlider("sliderMixerDrums")->value(), -12);
 
 	// The parts of the drums are only shown on demand
-	CHECK(!getSlider("sliderMixerKick")->isVisible());
+	CHECK(!getSlider("sliderMixerKick")->isVisible() && !pDock->findChild<QWidget*>("iconMixerKick")->isVisible());
 	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
-	CHECK(getSlider("sliderMixerKick")->isVisible());
+	CHECK(getSlider("sliderMixerKick")->isVisible() && pDock->findChild<QWidget*>("iconMixerKick")->isVisible());
+
+	// Each line has its own icon
+	QSet<QByteArray> icons;
+	for (int i=0; i<SoundMixer::CHANNEL_COUNT; ++i)
+	{
+		QString key = SoundMixer::getKey(i);
+		key[0] = key[0].toUpper();
+		const QImage icon = pDock->findChild<QWidget*>("iconMixer"+key)->grab().toImage();
+		icons.insert(QByteArray(reinterpret_cast<const char*>(icon.constBits()), icon.sizeInBytes()));
+	}
+	CHECK_EQUAL(int(icons.size()), int(SoundMixer::CHANNEL_COUNT));
 
 	// Solo: the other lines are gray, and the clicks which are muted are heard without changing the setting
 	const auto isGray = [&](const char* szName) {return pDock->findChild<VolumeField*>(szName)->isSilenced();};
@@ -16107,6 +16183,174 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 		CHECK(!pMixer->getLine(channel).bMuted);
 		CHECK_EQUAL(pMixer->getLine(channel).volume, -12);
 	}
+}
+
+/// Of Qt, for its own tests: a click as the system sends it. Qt then remembers where the mouse is
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* pWindow, const QPointF& local, const QPointF& global, Qt::MouseButtons buttons, Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers modifiers, int timestamp);
+
+TEST(exercisewindow, "the menus with fields have the size of their content, and only close when the user wants it")
+{
+	const FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	raiseDock(bench, "dockWidgetExercises");
+	selectExercise(bench, 2);
+	QMenu* pOptions = pWidget->findChild<QMenu*>("menuExerciseOptions");
+	QMenu* pMusic = pWidget->findChild<QMenu*>("menuExerciseMusic");
+	const auto getPanel = [](QMenu* pMenu) {return qobject_cast<QWidgetAction*>(pMenu->actions().front())->defaultWidget();};
+	const auto getHeight = [&](QMenu* pMenu) // Of the menu, and not of the small screen of the tests
+	{
+		pMenu->popup(QPoint(0, 0));
+		const int height = pMenu->sizeHint().height();
+		CHECK(height>=getPanel(pMenu)->sizeHint().height());
+		pMenu->close();
+		return height;
+	};
+
+	// What is shown in it changes between two openings
+	pWidget->setMusicState(true, true, false);
+	const int oneVolume = getHeight(pMusic);
+	pWidget->setMusicState(true, true, true);
+	CHECK(getHeight(pMusic)>oneVolume);
+	pWidget->setMusicState(true, true, false);
+	CHECK_EQUAL(getHeight(pMusic), oneVolume);
+	pWidget->setKitLimits(false, false, false, QStringList());
+	const int noLimit = getHeight(pOptions);
+	pWidget->setKitLimits(true, true, true, QStringList("A sound that this drum kit does not have"));
+	CHECK(getHeight(pOptions)>noLimit);
+
+	// A click beside a box, on a title or on a field which is disabled
+	const auto click = [](QWidget* pTarget, const QPoint& position)
+	{
+		for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+		{
+			QMouseEvent event(type, position, pTarget->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(pTarget, &event);
+		}
+	};
+	pWidget->findChild<QCheckBox*>("checkBoxForce")->setChecked(false);
+	pWidget->setMusic(false);
+	for (QWidget* pTarget : std::initializer_list<QWidget*>{getPanel(pOptions), getPanel(pOptions)->findChild<QLabel*>(), pWidget->findChild<QSpinBox*>("spinBoxGhosts"), pWidget->findChild<QSlider*>("sliderMusicVolume")})
+	{
+		QMenu* pMenu = pMusic->isAncestorOf(pTarget) ? pMusic : pOptions;
+		pMenu->popup(QPoint(0, 0));
+		bench.wait(50);
+		click(pTarget, QPoint(2, 2));
+		bench.wait(200);
+		CHECK(pMenu->isVisible());
+		pMenu->close();
+	}
+
+	// A second click on the button closes its menu, as the other ones. With a real mouse, Qt then does not send this click to the button which owns the menu: another one would open it again
+	pWidget->setKitLimits(false, false, false, QStringList()); // Small enough to be below the button on the screen of the tests
+	QToolButton* pButton = pWidget->findChild<QToolButton*>("buttonExerciseOptions");
+	CHECK(pButton->menu()==pOptions && pButton->popupMode()==QToolButton::InstantPopup);
+	qobject_cast<QScrollArea*>(pWidget->parentWidget()->parentWidget())->ensureWidgetVisible(pButton);
+	bench.pWindow->move(QPoint(100, 20)-pButton->mapTo(pButton->window(), QPoint()));
+	bench.wait(QApplication::doubleClickInterval()+50);
+	const auto sendAt = [pButton](QEvent::Type type, const QPointF& position) // As the system does: to the menu when it is open
+	{
+		QWidget* pPopup = QApplication::activePopupWidget();
+		QWindow* pTarget = (pPopup ? pPopup : pButton->window())->windowHandle();
+		qt_handleMouseEvent(pTarget, pTarget->mapFromGlobal(position), position, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::LeftButton, type, Qt::NoModifier, 0);
+		QCoreApplication::processEvents();
+	};
+	const auto send = [&](QEvent::Type type) {sendAt(type, pButton->mapToGlobal(QPointF(pButton->rect().center())));};
+	bench.pWindow->activateWindow(); // Qt only sends the click again to an active window
+	bench.wait(50);
+	CHECK(QApplication::activeWindow());
+	pOptions->popup(QPoint(0, 0)); // This click is for nothing: Qt would send the next one again, because this test has closed menus by itself
+	for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {sendAt(type, QPointF(-5000, -5000));}
+	CHECK(!pOptions->isVisible());
+	bench.wait(QApplication::doubleClickInterval()+50);
+	bool bOpened = false;
+	QTimer::singleShot(100, pButton, [&]()
+	{
+		send(QEvent::MouseButtonRelease);
+		bOpened = pOptions->isVisible();
+		CHECK(!pOptions->geometry().contains(pButton->mapToGlobal(pButton->rect().center())));
+		send(QEvent::MouseButtonPress);
+	});
+	send(QEvent::MouseButtonPress);
+	bench.wait(150); // If the button does not wait for its menu
+	CHECK(bOpened && !pOptions->isVisible());
+	send(QEvent::MouseButtonRelease);
+	bench.wait(50);
+	CHECK(!pOptions->isVisible());
+	pOptions->close();
+}
+
+TEST(mixerwindow, "the sliders are vertical when the tab is wider than high")
+{
+	const MixerSettings settings;
+	ToolBench bench;
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMixer");
+	MixerWidget* pWidget = pDock->findChild<MixerWidget*>();
+	pDock->show();
+	pDock->raise();
+	pDock->setFloating(true);
+	const auto getPlace = [pDock, pWidget](const char* szName)
+	{
+		const QWidget* pChild = pDock->findChild<QWidget*>(szName);
+		CHECK(pChild && pChild->isVisible());
+		return pChild ? QRect(pChild->mapTo(pWidget, QPoint()), pChild->size()) : QRect();
+	};
+	const auto resize = [&](int width, int height)
+	{
+		pDock->resize(width, height);
+		bench.wait(50);
+	};
+
+	resize(420, 800);
+	CHECK(!pWidget->isVertical());
+	const QRect click = getPlace("sliderMixerClick");
+	CHECK(click.width()>click.height() && getPlace("meterClick").top()>=click.bottom());
+	CHECK(getPlace("sliderMixerMusic").top()>click.bottom());
+	bench.pWindow->findChild<SoundMixer*>()->setLine(SoundMixer::BASS, SoundMixer::Line{-9, false, SoundMixer::SAME});
+
+	// A wide one: strips from left to right, with everything in the height of the tab
+	for (int height : {500, 290})
+	{
+		resize(1250, height);
+		CHECK(pWidget->isVertical());
+		int right = -1;
+		for (const char* szName : {"Click", "Music", "Drums", "Band", "Guitar", "Bass", "Keys", "Vocals", "Others"})
+		{
+			const QString name = szName;
+			const QRect slider = getPlace(("sliderMixer"+name).toLatin1());
+			const QRect meter = getPlace(("meter"+name).toLatin1());
+			CHECK(slider.height()>slider.width() && slider.left()>right);
+			CHECK(meter.left()>=slider.right() && meter.top()==slider.top() && meter.height()==slider.height());
+			CHECK(getPlace(("iconMixer"+name).toLatin1()).bottom()<slider.top() && getPlace(("buttonSolo"+name).toLatin1()).bottom()<=slider.top());
+			CHECK(getPlace(("labelMixer"+name).toLatin1()).top()>=slider.bottom());
+			CHECK(pDock->widget()->rect().contains(getPlace(("labelMixer"+name).toLatin1())));
+			right = meter.right();
+		}
+		CHECK(getPlace("meterOutput1").height()>getPlace("meterOutput1").width()/2 && getPlace("meterOutput1").left()>right);
+		CHECK(getPlace("backMixerBand").contains(getPlace("sliderMixerGuitar")) && getPlace("backMixerBand").contains(getPlace("sliderMixerOthers")));
+		CHECK(!getPlace("backMixerBand").intersects(getPlace("sliderMixerBand")));
+	}
+	CHECK_EQUAL(pDock->findChild<QSlider*>("sliderMixerBass")->value(), -9);
+
+	// The groups and the volumes are used in the same way
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+	CHECK(!pDock->findChild<QWidget*>("sliderMixerBass")->isVisible() && !pDock->findChild<QWidget*>("backMixerBand")->isVisible());
+	CHECK(!pDock->findChild<QWidget*>("backMixerDrums")->isVisible());
+	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
+	CHECK(pDock->findChild<QWidget*>("backMixerDrums")->isVisible() && pDock->findChild<QWidget*>("sliderMixerKick")->isVisible());
+	QSlider* pKick = pDock->findChild<QSlider*>("sliderMixerKick");
+	pKick->setValue(-5);
+	CHECK_EQUAL(pDock->findChild<VolumeField*>("labelMixerKick")->text().toStdString(), std::string("-5 dB"));
+	QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(5, 5), pKick->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(pKick, &doubleClick);
+	CHECK_EQUAL(pKick->value(), 0);
+
+	// Small, it is a list again, with the same groups
+	resize(600, 400);
+	CHECK(!pWidget->isVertical());
+	CHECK(getPlace("sliderMixerKick").width()>getPlace("sliderMixerKick").height());
+	CHECK(!pDock->findChild<QWidget*>("backMixerDrums")->isVisible() && !pDock->findChild<QWidget*>("sliderMixerBass")->isVisible());
+	CHECK(getPlace("sliderMixerSnare").top()>getPlace("sliderMixerKick").bottom());
 }
 
 TEST(mixerwindow, "the volume of the muted drums is found again at the next start")

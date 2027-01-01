@@ -22,6 +22,7 @@
 
 #include "ExercisePlayer.h"
 #include "ExerciseTree.h"
+#include "Icons.h"
 
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
@@ -48,9 +49,10 @@ class QTabBar;
 class QVBoxLayout;
 class QTableWidget;
 class QToolButton;
+class WrapLayout;
 
 /**
- * Tab of the exercises: list in folders with its description and its search, tempo and result.
+ * Tab of the exercises: list in folders with its description and its search, and below it the exercise which is chosen, as in a music player.
  */
 class ExercisesWidget : public QWidget
 {
@@ -82,6 +84,7 @@ signals:
 	void signalDescriptionChanged(const QString& text);	///< While the user writes
 	void signalDescriptionFinished();
 	void signalDescriptionFolded(bool bFolded);
+	void signalDetailsVisible(bool);
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
@@ -134,6 +137,9 @@ public:
 	std::function<bool(const std::vector<int>&)> canPlayInYarg;
 
 	void setDescriptionFolded(bool bFolded);
+
+	/// The result of each pad is shown below the result
+	void setDetailsVisible(bool state);
 
 	/// Texts of the commands, empty if there is nothing to undo or to redo
 	void setUndo(const QString& undoText, const QString& redoText);
@@ -288,6 +294,9 @@ public:
 
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value, and keys of the search
 
+protected:
+	void changeEvent(QEvent* pEvent) override;
+
 public slots:
 	/// Starts or stops the exercise
 	void togglePlay();
@@ -296,6 +305,15 @@ private:
 	QString getPlayText(bool bFollowing) const;
 	void playAs(bool bFollowing);
 	void updateDrums();
+	void createPlayer(QVBoxLayout* pLayout);
+	QToolButton* createSwitch(WrapLayout* pLayout, const char* szName, Icons::Type icon, const QString& text, QMenu* pMenu);
+	void createSounds(WrapLayout* pLayout);
+	void addPanel(QMenu* pMenu, QWidget* pPanel);
+	void createResult(QVBoxLayout* pLayout);
+	void createOptions(QMenu* pMenu);
+	void updateResult();
+	void updateName();
+	void updateColors();
 	void createList(QVBoxLayout* pLayout);
 	ExerciseTree* createTree(const char* pName);
 	ExerciseTree* getTree() const;		///< The one which is displayed
@@ -365,32 +383,36 @@ private:
 	QPushButton*	_pButtonSlower;
 	QPushButton*	_pButtonFaster;
 	QSpinBox*		_pSpinBoxRepeat;
-	QCheckBox*		_pCheckBoxLadder;
+	QToolButton*	_pButtonLadder;
 	bool			_bChaining;			///< See setChaining()
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
 	QCheckBox*		_pCheckBoxPrecise;
-	QWidget*		_pMusic;			///< Only with an exercise which comes from a song
-	QCheckBox*		_pCheckBoxMusic;
+	QToolButton*	_pButtonMusic;		///< Only with an exercise which comes from a song
+	QLabel*			_pLabelMusic;
 	QSlider*		_pSliderMusic;
 	QLabel*			_pLabelSongDrums;
 	QSlider*		_pSliderSongDrums;
 	bool			_bMusicFound;
 	bool			_bSongDrums;
-	QCheckBox*		_pCheckBoxDrums;	///< The notes of the score are heard
+	QToolButton*	_pButtonDrums;		///< The notes of the score are heard
+	QMenu*			_pMenuDrums;
 	QSlider*		_pSliderDrums;
-	QPushButton*	_pButtonSounds;
 	QLabel*			_pLabelDrums;		///< See setDrumsWarning()
 	QLabel*			_pLabelKitLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;
 	QPushButton*	_pButtonLearnForce;
 	QCheckBox*		_pCheckBoxCommands;
-	QPushButton*	_pButtonPlay;
+	QPushButton*	_pButtonPlay = nullptr;
 	QPushButton*	_pButtonPlayMenu;	///< Beside it: here or in YARG
+	QWidget*		_pName;				///< Name of the exercise, above its result
+	QWidget*		_pResult;
 	QLabel*			_pLabelResult;
+	QToolButton*	_pButtonDetails;	///< Shows the result of each pad
+	QToolButton*	_pButtonSave;
+	QWidget*		_pDetails;
 	QTableWidget*	_pTable;
 	QPushButton*	_pButtonFind;
-	QPushButton*	_pButtonSave;
 	bool			_bBusy;
 };

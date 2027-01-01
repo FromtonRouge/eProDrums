@@ -84,6 +84,7 @@ void MainWindow::createMixerTab()
 	pScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	pScroll->setWidget(_pMixerWidget);
 	pScroll->setMinimumWidth(_pMixerWidget->minimumSizeHint().width()+style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+	_pMixerWidget->setArea(pScroll);
 	dockWidgetMixer->setWidget(pScroll);
 
 	// The hits, and when they are heard

@@ -138,6 +138,9 @@ public:
 	/// Without the ones which are in a selected folder
 	std::vector<int> getSelectedIds() const;
 
+	/// The minimum: the area which scrolls would keep the preferred height in a small window, and hide what is below the tree
+	QSize sizeHint() const override {return QSize(QTreeWidget::sizeHint().width(), minimumHeight());}
+
 protected:
 	virtual bool event(QEvent* pEvent);
 	virtual void keyPressEvent(QKeyEvent* pEvent);

@@ -248,6 +248,7 @@ set(EPRODRUMS_HEADERS
     YargExerciseDlg.h
     DockIcons.h
     GroupFrame.h
+    WrapLayout.h
     Guide.h
     GuideBubble.h
     GuideMarker.h
@@ -468,6 +469,7 @@ set(EPRODRUMS_SOURCES
     YargExerciseDlg.cpp
     DockIcons.cpp
     GroupFrame.cpp
+    WrapLayout.cpp
     ApplicationGuideTools.cpp
     Guide.cpp
     GuideBubble.cpp

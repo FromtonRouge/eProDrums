@@ -110,6 +110,7 @@ namespace
 	const int LADDER_MAX_STUCK(2);
 	const char* const KEY_COMMANDS("ExerciseDrumCommands");
 	const char* const KEY_FOLDED("ExerciseDescriptionFolded");
+	const char* const KEY_DETAILS("ExerciseResultDetails");
 	const char* const KEY_COMMAND_PADS("ExerciseCommandPads");
 	const int COMMANDS_PERIOD(100);		// ms
 	const int NEXT_WAIT(600);			// ms, before the commands of an exercise chosen from the drum kit: the user does not play
@@ -557,6 +558,8 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalDescriptionFinished, this, [this]() {++_descriptionSession;});
 	connect(_pWidget, &ExercisesWidget::signalDescriptionFolded, this, [this](bool bFolded) {_environment.pSettings->setValue(KEY_FOLDED, bFolded);});
 	_pWidget->setDescriptionFolded(_environment.pSettings->value(KEY_FOLDED, false).toBool());
+	connect(_pWidget, &ExercisesWidget::signalDetailsVisible, this, [this](bool state) {_environment.pSettings->setValue(KEY_DETAILS, state);});
+	_pWidget->setDetailsVisible(_environment.pSettings->value(KEY_DETAILS, false).toBool());
 	connect(_pWidget, &ExercisesWidget::signalDrawAgain, this, [this, TITLE](int id) {showError(TITLE, drawAgain(id));});
 	connect(_pWidget, &ExercisesWidget::signalDrawFolder, this, [this, TITLE](int folder)
 	{
@@ -1398,7 +1401,6 @@ QString Exercises::select(int id, const Callback& callback)
 /// Its score, with its last result
 void Exercises::display(const ExerciseList::Node& node)
 {
-	_followedResult = Result(); // Maybe erased, or of another exercise
 	closePlayerChoice();
 	_recordedId = node.take.isEmpty() ? 0 : node.attemptId;
 	if (node.take.isEmpty())
@@ -2262,10 +2264,6 @@ void Exercises::refresh(bool bRecordBetter)
 	{
 		const ExerciseTake take = _player.getTake();
 		_player.setTake(take, take.play(_environment.getKit(), *pSlot, _environment.getBuffer()));
-	}
-	else if (isResultKept() && pSlot)
-	{
-		_followedResult.hits = _followedResult.take.play(_environment.getKit(), *pSlot, _environment.getBuffer()); // See restoreResult()
 	}
 }
 
@@ -3217,14 +3215,6 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 		return;
 	}
 	closePlayerChoice();
-	if (!bFollow)
-	{
-		_followedResult = Result();
-	}
-	else if (_player.getState()==ExercisePlayer::FINISHED)
-	{
-		_followedResult = Result{_current, _pPlayers->getCurrent(), _recordedId, _player.getTake(), _player.getHits(), _bCommands};
-	}
 	_lastPlayed = bFollow ? _lastPlayed : getNow();
 	_recordedId = 0;
 	_timerLadder.stop();
@@ -3242,29 +3232,8 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 	if (!_player.isPlaying())
 	{
 		stopLadder(); // The metronome has no sound
-		restoreResult();
 	}
 	emit signalShown();
-}
-
-/// The score was only followed: the result which was displayed before is still the last one
-void Exercises::restoreResult()
-{
-	if (_player.isPlaying() || _followedResult.take.isEmpty())
-	{
-		return;
-	}
-	const Result result = _followedResult;
-	_followedResult = Result();
-	if (result.exercise==_current && result.player==_pPlayers->getCurrent() && getNode() && result.take.score.getSvg()==_player.getScore().getSvg())
-	{
-		_recordedId = result.recordedId;
-		_player.setTake(result.take, result.hits);
-		if (result.bCommands)
-		{
-			setDrumCommands(true);
-		}
-	}
 }
 
 int Exercises::ladderPause = 1500;
@@ -4802,10 +4771,6 @@ void Exercises::onStateChanged()
 			data["tempo_ladder"] = QJsonObject{{"next_tempo", _ladderStep.tempo}, {"help", "The same thing starts again by itself at this tempo: wait for the next exercise_finished. stop_exercise ends it."}};
 		}
 		_server.emitEvent("exercise_finished", data);
-		if (_player.isFollowed())
-		{
-			QMetaObject::invokeMethod(this, &Exercises::restoreResult, Qt::QueuedConnection); // The player still sends its signals
-		}
 	}
 }
 

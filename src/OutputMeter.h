@@ -24,7 +24,7 @@
 #include <QtWidgets/QWidget>
 
 /**
- * Level of a stereo output: two bars and a number. Or the one of a track: a thin bar under its volume, with a red end if it was too loud. The engine is in the same thread: it is small, and only painted again if something has moved.
+ * Level of a stereo output: two bars and a number. Or the one of a track: a thin bar along its volume, with a red end if it was too loud. The engine is in the same thread: it is small, and only painted again if something has moved.
  */
 class OutputMeter : public QWidget
 {
@@ -38,6 +38,9 @@ public:
 
 	/// @param bTrack The thin one, its left and its right must be the same
 	explicit OutputMeter(bool bTrack, QWidget* pParent=nullptr);
+
+	/// Vertical: the loudest sounds are at the top, and the number is below the bars
+	void setOrientation(Qt::Orientation orientation);
 
 	/**
 	 * @param left Loudest sample since the last call, 1 is the limit of the sound card
@@ -64,10 +67,14 @@ protected:
 
 private:
 	QRect getBars() const;
+	int getTextWidth() const;
+	int getFullLength() const;
 	int getLength(double level) const;
+	QRect getPart(int bar, int begin, int end) const;	///< Part of a bar. @param begin In pixels, from the silence
 
 private:
 	const bool		_bTrack;
+	bool			_bVertical;
 	double			_levels[2];	///< In dB, they go down slowly
 	double			_hold;		///< Number on the right
 	QElapsedTimer	_holdTimer;

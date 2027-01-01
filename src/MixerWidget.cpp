@@ -33,12 +33,17 @@
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QTimer>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QPainter>
+#include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QSlider>
+#include <QtWidgets/QStyleOptionComboBox>
+#include <QtWidgets/QStylePainter>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QVBoxLayout>
 
@@ -50,6 +55,126 @@ namespace
 	const int METER_PERIOD = 33;		// In ms
 	const int QUIET_METER_PERIOD = 100;	// Nothing is lost: the loudest sample waits
 	const int METER_CHECK = 30;			// In ticks: painted from time to time, to know if the meters are still seen
+
+	const int ICON_SIZE = 16;
+	const int MIN_WIDE_TAB = 700;		// In pixels: in a smaller tab, the strips would not all be visible
+	const int STRIP_WIDTH = 62;
+	const int BODY_SPACING = 12;
+	const int MIN_SLIDER = 36;
+	const int CARD_WIDTH = 130;
+	const int ARROW_WIDTH = 42;			// Of the list of the outputs, with its margins
+	const int SHORT_TEXT_ROLE = Qt::UserRole+1;
+
+	Icons::Type getIcon(int channel)
+	{
+		switch (channel)
+		{
+		case SoundMixer::KIT: return Icons::TRIGGER;
+		case SoundMixer::CLICK: return Icons::METRONOME;
+		case SoundMixer::MUSIC: return Icons::SONG;
+		case SoundMixer::DRUMS: return Icons::DRUM;
+		case SoundMixer::KICK: return Icons::KICK_DRUM;
+		case SoundMixer::SNARE: return Icons::SNARE_DRUM;
+		case SoundMixer::OTHER_DRUMS: return Icons::CRASHES;
+		case SoundMixer::BAND: return Icons::BAND;
+		case SoundMixer::GUITAR: return Icons::GUITAR;
+		case SoundMixer::BASS: return Icons::BASS;
+		case SoundMixer::KEYS: return Icons::KEYS;
+		case SoundMixer::VOCALS: return Icons::VOCALS;
+		default: return Icons::OTHER_SOUNDS;
+		}
+	}
+
+	/// Painted: a picture in a label would keep its colors when the theme changes
+	class LineIcon : public QWidget
+	{
+	public:
+		LineIcon(int channel, QWidget* pParent):QWidget(pParent), _icon(Icons::get(getIcon(channel))) {setFixedSize(ICON_SIZE, ICON_SIZE);}
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter(this);
+			_icon.paint(&painter, rect());
+		}
+
+	private:
+		QIcon	_icon;
+	};
+
+	/// Behind the strips of what is in a group
+	class GroupBack : public QWidget
+	{
+	public:
+		using QWidget::QWidget;
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter(this);
+			painter.setRenderHint(QPainter::Antialiasing);
+			painter.setPen(Qt::NoPen);
+			QColor color = palette().color(QPalette::WindowText);
+			color.setAlpha(14);
+			painter.setBrush(color);
+			painter.drawRoundedRect(rect(), 4, 4);
+		}
+	};
+
+	/// The names of the outputs are too long for a strip: there, only the list has them
+	class OutputBox : public QComboBox
+	{
+	public:
+		using QComboBox::QComboBox;
+
+		void setShort(bool state)
+		{
+			_bShort = state;
+			setMinimumContentsLength(state ? 3 : 9);
+			updateGeometry();
+			update();
+		}
+
+		QSize sizeHint() const override {return _bShort ? minimumSizeHint() : QComboBox::sizeHint();}
+		QSize minimumSizeHint() const override
+		{
+			QSize size = QComboBox::minimumSizeHint();
+			if (_bShort)
+			{
+				int width = 0;
+				for (int i=0; i<count(); ++i)
+				{
+					width = std::max(width, fontMetrics().horizontalAdvance(itemData(i, SHORT_TEXT_ROLE).toString()));
+				}
+				size.setWidth(width+ARROW_WIDTH);
+			}
+			return size;
+		}
+
+	protected:
+		void paintEvent(QPaintEvent* pEvent) override
+		{
+			if (!_bShort)
+			{
+				QComboBox::paintEvent(pEvent);
+				return;
+			}
+			QStylePainter painter(this);
+			QStyleOptionComboBox option;
+			initStyleOption(&option);
+			option.currentText = currentData(SHORT_TEXT_ROLE).toString();
+			painter.drawComplexControl(QStyle::CC_ComboBox, option);
+			painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+		}
+		void showPopup() override
+		{
+			view()->setMinimumWidth(_bShort ? view()->sizeHintForColumn(0)+2*ICON_SIZE : 0);
+			QComboBox::showPopup();
+		}
+
+	private:
+		bool	_bShort = false;
+	};
 
 	/// For the names of the widgets
 	QString getSuffix(int channel)
@@ -65,19 +190,34 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 	_pProgram(pProgram),
 	_pButtonDrums(nullptr),
 	_pButtonBand(nullptr),
+	_groupCount(0),
+	_bVertical(false),
+	_pArea(nullptr),
 	_pMeterTimer(new QTimer(this)),
 	_meterTicks(0),
 	_bPluginsFound(false)
 {
 	QVBoxLayout* pFrames = new QVBoxLayout(this);
 	pFrames->setContentsMargins(4, 4, 4, 4);
+	_pFrames = pFrames;
+
+	// @param rBoxes The direction of the new layout changes with the shape of the tab
+	const auto addBox = [](QBoxLayout* pParentLayout, std::vector<QBoxLayout*>& rBoxes, QBoxLayout::Direction direction, int stretch=0)
+	{
+		QBoxLayout* pBox = new QBoxLayout(direction);
+		pParentLayout->addLayout(pBox, stretch);
+		rBoxes.push_back(pBox);
+		return pBox;
+	};
 
 	// The plugin which is played by the hits
 	QVBoxLayout* pKit = GroupFrame::add(pFrames, "frameMixerKit", tr("My Drum Kit"));
 	pKit->parentWidget()->setVisible(SoundProgram::isSupported());
-	QGridLayout* pKitLines = new QGridLayout;
-	pKit->addLayout(pKitLines);
-	QHBoxLayout* pPlugin = new QHBoxLayout;
+	QBoxLayout* pKitBody = addBox(pKit, _bodies, QBoxLayout::TopToBottom, 1);
+	Group& rKitLines = addLines(pKitBody);
+	QVBoxLayout* pKitPlugin = new QVBoxLayout;
+	pKitBody->addLayout(pKitPlugin);
+	QBoxLayout* pPlugin = addBox(pKitPlugin, _rows, QBoxLayout::LeftToRight);
 	pPlugin->addWidget(new QLabel(tr("Plugin"), this));
 	_pComboBoxPlugin = new QComboBox(this);
 	_pComboBoxPlugin->setObjectName("comboBoxPlugin");
@@ -85,8 +225,7 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 	_pComboBoxPlugin->setMinimumContentsLength(12);
 	_pComboBoxPlugin->setToolTip(tr("VST3 instrument played by your hits: you hear your drum kit without any other program, also while you play in YARG"));
 	pPlugin->addWidget(_pComboBoxPlugin, 1);
-	pKit->addLayout(pPlugin);
-	QHBoxLayout* pButtons = new QHBoxLayout;
+	QBoxLayout* pButtons = addBox(pKitPlugin, _rows, QBoxLayout::LeftToRight);
 	pButtons->addStretch(1);
 	_pButtonOpen = new QPushButton(tr("Open..."), this);
 	_pButtonOpen->setObjectName("buttonOpenPlugin");
@@ -96,46 +235,40 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 	_pButtonSettings->setObjectName("buttonPluginSettings");
 	_pButtonSettings->setToolTip(tr("Notes sent to the plugin, and when it is heard"));
 	pButtons->addWidget(_pButtonSettings);
-	pKit->addLayout(pButtons);
 	_pLabelError = new QLabel(this);
 	_pLabelError->setObjectName("labelSoundError");
 	_pLabelError->setTextFormat(Qt::PlainText);
 	_pLabelError->setWordWrap(true);
-	pKit->addWidget(_pLabelError);
-	addLine(pKitLines, SoundMixer::KIT);
+	pKitPlugin->addWidget(_pLabelError);
+	pKitPlugin->addStretch(1);
+	addLine(rKitLines, SoundMixer::KIT);
 
-	QGridLayout* pClick = new QGridLayout;
-	GroupFrame::add(pFrames, "frameMixerMetronome", tr("Metronome"))->addLayout(pClick);
-	addLine(pClick, SoundMixer::CLICK);
+	addLine(addLines(GroupFrame::add(pFrames, "frameMixerMetronome", tr("Metronome"))), SoundMixer::CLICK);
 
 	QVBoxLayout* pSong = GroupFrame::add(pFrames, "frameMixerSong", tr("Music of the Song"));
 	pSong->parentWidget()->setToolTip(tr("The songs played by eProDrums: Practice, Full Score, Follow the Score. YARG has its own volumes"));
-	QGridLayout* pMusic = new QGridLayout;
-	pSong->addLayout(pMusic);
-	addLine(pMusic, SoundMixer::MUSIC);
-	pMusic->addWidget(new GroupLine(this), pMusic->rowCount(), 0, 1, 6);
-	_pButtonDrums = addGroup(pMusic, SoundMixer::DRUMS, tr("Shows the kick, the snare and the other drums: some songs have a file for each one"));
-	_pButtonBand = addGroup(pMusic, SoundMixer::BAND, tr("Everything but the drums. Shows each instrument"));
+	Group& rMusic = addLines(pSong);
+	addLine(rMusic, SoundMixer::MUSIC);
+	_pButtonDrums = addGroup(rMusic, SoundMixer::DRUMS, tr("Shows the kick, the snare and the other drums: some songs have a file for each one"));
+	_pButtonBand = addGroup(rMusic, SoundMixer::BAND, tr("Everything but the drums. Shows each instrument"));
 	_pButtonBand->setArrowType(Qt::DownArrow);
 	_lines[SoundMixer::OTHERS].pName->setToolTip(tr("Everything else. Also the whole song if it only has one file"));
 
 	QVBoxLayout* pOutput = GroupFrame::add(pFrames, "frameMixerOutput", tr("Output"));
-	QGridLayout* pMeters = new QGridLayout;
-	pMeters->setColumnStretch(1, 1);
-	pOutput->addLayout(pMeters);
+	QBoxLayout* pOutputBody = addBox(pOutput, _bodies, QBoxLayout::TopToBottom, 1);
+	_pMetersLayout = new QGridLayout;
+	pOutputBody->addLayout(_pMetersLayout);
 	for (int i=0; i<SoundLink::PAIRS; ++i)
 	{
 		_meterNames[size_t(i)] = new QLabel(this);
 		_meterNames[size_t(i)]->setTextFormat(Qt::PlainText);
 		_meters[size_t(i)] = new OutputMeter(false, this);
 		_meters[size_t(i)]->setObjectName(QString("meterOutput%1").arg(i+1));
-		pMeters->addWidget(_meterNames[size_t(i)], i, 0);
-		pMeters->addWidget(_meters[size_t(i)], i, 1);
 		connect(_meters[size_t(i)], &OutputMeter::signalReset, _pProgram, &SoundProgram::resetLoudest);
 	}
 	connect(_pMeterTimer, &QTimer::timeout, this, &MixerWidget::updateMeters);
 
-	QHBoxLayout* pCard = new QHBoxLayout;
+	QBoxLayout* pCard = addBox(pOutputBody, _rows, QBoxLayout::LeftToRight);
 	_pLabelCard = new QLabel(this);
 	_pLabelCard->setObjectName("labelSoundCard");
 	_pLabelCard->setTextFormat(Qt::PlainText);
@@ -146,7 +279,8 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 	pButtonCard->setToolTip(tr("Windows or ASIO, and the names of the outputs"));
 	pButtonCard->setVisible(SoundProgram::isSupported());
 	pCard->addWidget(pButtonCard);
-	pOutput->addLayout(pCard);
+	pCard->addStretch(0);
+	_pCardLayout = pCard;
 	pFrames->addStretch(1);
 
 	connect(_pMixer, &SoundMixer::signalChanged, this, &MixerWidget::updateLine);
@@ -175,14 +309,155 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 		}
 	});
 
-	updateGroups();
+	setVertical(false);
 	updatePlugins();
 	updateState();
 }
 
-/// A line for the group, then the ones of what is in it
-QToolButton* MixerWidget::addGroup(QGridLayout* pLayout, int group, const QString& toolTip)
+MixerWidget::Group& MixerWidget::addLines(QBoxLayout* pLayout)
 {
+	Group& rGroup = _groups[_groupCount++];
+	rGroup.pWidget = new QWidget(this);
+	pLayout->addWidget(rGroup.pWidget, 1);
+	return rGroup;
+}
+
+void MixerWidget::setArea(QScrollArea* pArea)
+{
+	_pArea = pArea;
+	_pArea->installEventFilter(this);
+}
+
+/// The same widgets are placed in another way: nothing else changes
+void MixerWidget::setVertical(bool bVertical)
+{
+	_bVertical = bVertical;
+	const Qt::Orientation orientation = bVertical ? Qt::Vertical : Qt::Horizontal;
+	_pFrames->setDirection(bVertical ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+	_pFrames->setStretch(2, bVertical ? 1 : 0); // The song has the most strips
+	_pFrames->setStretch(_pFrames->count()-1, bVertical ? 0 : 1);
+	for (QBoxLayout* pBody : _bodies)
+	{
+		pBody->setDirection(bVertical ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+		pBody->setSpacing(bVertical ? BODY_SPACING : -1);
+	}
+	for (QBoxLayout* pRow : _rows) {pRow->setDirection(bVertical ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);}
+	_pCardLayout->setStretch(0, bVertical ? 0 : 1); // The text, and what is after the button
+	_pCardLayout->setStretch(_pCardLayout->count()-1, bVertical ? 1 : 0);
+	_pLabelCard->setMinimumWidth(bVertical ? CARD_WIDTH : 0);
+	_pLabelCard->setMaximumWidth(bVertical ? CARD_WIDTH : QWIDGETSIZE_MAX);
+
+	for (Line& rLine : _lines)
+	{
+		QBoxLayout* pLevel = static_cast<QBoxLayout*>(rLine.pLevel->layout());
+		pLevel->setDirection(bVertical ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+		pLevel->setSpacing(bVertical ? 4 : 0);
+		pLevel->setAlignment(rLine.pSlider, bVertical ? Qt::AlignRight : Qt::Alignment());
+		pLevel->setAlignment(rLine.pMeter, bVertical ? Qt::AlignLeft : Qt::Alignment());
+		rLine.pLevel->setMinimumWidth(bVertical ? STRIP_WIDTH : 0);
+		rLine.pSlider->setOrientation(orientation);
+		rLine.pSlider->setMinimumSize(bVertical ? QSize(0, MIN_SLIDER) : QSize(40, 0));
+		rLine.pMeter->setOrientation(orientation);
+		rLine.pVolume->setAlignment((bVertical ? Qt::AlignHCenter : Qt::AlignRight)|Qt::AlignVCenter);
+		static_cast<OutputBox*>(rLine.pOutput)->setShort(bVertical);
+	}
+	for (const Group& group : _groups) {placeLines(group);}
+
+	for (int i=0; i<SoundLink::PAIRS; ++i)
+	{
+		QLabel* pName = _meterNames[size_t(i)];
+		OutputMeter* pMeter = _meters[size_t(i)];
+		pMeter->setOrientation(orientation);
+		_pMetersLayout->removeWidget(pName);
+		_pMetersLayout->removeWidget(pMeter);
+		_pMetersLayout->addWidget(pName, bVertical ? 0 : i, bVertical ? i : 0, bVertical ? Qt::AlignHCenter : Qt::Alignment());
+		_pMetersLayout->addWidget(pMeter, bVertical ? 1 : i, bVertical ? i : 1);
+	}
+	_pMetersLayout->setColumnStretch(1, bVertical ? 0 : 1);
+	_pMetersLayout->setRowStretch(1, bVertical ? 1 : 0);
+	updateGroups();
+	updateOutputs();
+}
+
+/// One row for each sound, or one strip of two columns
+void MixerWidget::placeLines(const Group& group)
+{
+	delete group.pWidget->layout(); // A grid never forgets its old rows
+	QGridLayout* pLayout = new QGridLayout(group.pWidget);
+	pLayout->setContentsMargins(0, 0, 0, 0);
+	enum Row {ICON, NAME, BUTTONS, LEVEL, VOLUME, OUTPUT, ROW_COUNT};
+	int position = 0;
+	size_t separator = 0;
+	std::pair<int, int> drumFiles(-1, -1);
+	std::pair<int, int> instruments(-1, -1);
+	for (int channel : group.channels)
+	{
+		const Line& line = _lines[size_t(channel)];
+		const bool bGroup = channel==SoundMixer::DRUMS || channel==SoundMixer::BAND;
+		if (bGroup && separator<group.separators.size())
+		{
+			GroupLine* pSeparator = group.separators[separator++];
+			pSeparator->setOrientation(_bVertical ? Qt::Vertical : Qt::Horizontal);
+			pSeparator->setVisible(_bVertical || separator==1);
+			if (_bVertical)
+			{
+				pLayout->addWidget(pSeparator, 0, position++, ROW_COUNT, 1);
+			}
+			else
+			{
+				pLayout->addWidget(pSeparator, position++, 0, 1, 7);
+			}
+		}
+		if (!_bVertical)
+		{
+			int column = 0;
+			for (QWidget* pWidget : {line.pIcon, line.pName, static_cast<QWidget*>(line.pMute), static_cast<QWidget*>(line.pSolo), line.pLevel, static_cast<QWidget*>(line.pVolume), static_cast<QWidget*>(line.pOutput)})
+			{
+				pLayout->addWidget(pWidget, position, column++);
+			}
+			++position;
+			continue;
+		}
+		if (!SoundMixer::isMain(channel) && !bGroup)
+		{
+			std::pair<int, int>& rColumns = SoundMixer::isDrumFile(channel) ? drumFiles : instruments;
+			rColumns = {rColumns.first<0 ? position : rColumns.first, position+1};
+		}
+		pLayout->addWidget(line.pIcon, ICON, position, 1, 2, Qt::AlignHCenter);
+		pLayout->addWidget(line.pName, NAME, position, 1, 2, Qt::AlignHCenter);
+		pLayout->addWidget(line.pMute, BUTTONS, position, Qt::AlignRight);
+		pLayout->addWidget(line.pSolo, BUTTONS, position+1, Qt::AlignLeft);
+		pLayout->addWidget(line.pLevel, LEVEL, position, 1, 2);
+		pLayout->addWidget(line.pVolume, VOLUME, position, 1, 2);
+		pLayout->addWidget(line.pOutput, OUTPUT, position, 1, 2);
+		position += 2;
+	}
+	if (!_bVertical)
+	{
+		pLayout->setColumnStretch(4, 1);
+		return;
+	}
+	pLayout->setHorizontalSpacing(4);
+	pLayout->setVerticalSpacing(3);
+	pLayout->setRowStretch(LEVEL, 1);
+	pLayout->setColumnStretch(position, 1); // The strips are at the left
+	for (const auto& back : {std::make_pair(group.pDrumFiles, drumFiles), std::make_pair(group.pInstruments, instruments)})
+	{
+		if (back.first)
+		{
+			pLayout->addWidget(back.first, 0, back.second.first, ROW_COUNT, back.second.second-back.second.first+1);
+			back.first->lower();
+		}
+	}
+}
+
+/// A line for the group, then the ones of what is in it
+QToolButton* MixerWidget::addGroup(Group& rGroup, int group, const QString& toolTip)
+{
+	rGroup.separators.push_back(new GroupLine(this));
+	QWidget* pBack = new GroupBack(this);
+	pBack->setObjectName("backMixer"+getSuffix(group));
+	(group==SoundMixer::DRUMS ? rGroup.pDrumFiles : rGroup.pInstruments) = pBack;
 	QToolButton* pButton = new QToolButton(this);
 	pButton->setObjectName("buttonMixer"+getSuffix(group));
 	pButton->setAutoRaise(true);
@@ -191,28 +466,28 @@ QToolButton* MixerWidget::addGroup(QGridLayout* pLayout, int group, const QStrin
 	pButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	pButton->setToolTip(toolTip);
 	_lines[size_t(group)].pName = pButton;
-	addLine(pLayout, group);
+	addLine(rGroup, group);
 	for (int i=0; i<SoundMixer::CHANNEL_COUNT; ++i)
 	{
 		if (SoundMixer::getGroup(i)==group)
 		{
-			addLine(pLayout, i, INDENT);
+			addLine(rGroup, i);
 		}
 	}
 	return pButton;
 }
 
-void MixerWidget::addLine(QGridLayout* pLayout, int channel, int indent)
+void MixerWidget::addLine(Group& rGroup, int channel)
 {
+	rGroup.channels.push_back(channel);
 	Line& rLine = _lines[size_t(channel)];
 	const QString suffix = getSuffix(channel);
-	const int row = pLayout->rowCount();
 	if (!rLine.pName)
 	{
-		QLabel* pLabel = new QLabel(SoundMixer::getName(channel), this);
-		pLabel->setContentsMargins(indent, 0, 0, 0);
-		rLine.pName = pLabel;
+		rLine.pName = new QLabel(SoundMixer::getName(channel), this);
 	}
+	rLine.pIcon = new LineIcon(channel, this);
+	rLine.pIcon->setObjectName("iconMixer"+suffix);
 	rLine.pMute = new QToolButton(this);
 	rLine.pMute->setObjectName("buttonMute"+suffix);
 	rLine.pMute->setAutoRaise(true);
@@ -227,7 +502,6 @@ void MixerWidget::addLine(QGridLayout* pLayout, int channel, int indent)
 	rLine.pSlider->setPageStep(3);
 	rLine.pSlider->setToolTip(tr("Volume. Double click: 0 dB"));
 	rLine.pSlider->installEventFilter(this);
-	rLine.pSlider->setMinimumWidth(40);
 	rLine.pMeter = new OutputMeter(true, this);
 	rLine.pMeter->setObjectName("meter"+suffix);
 	connect(rLine.pMeter, &OutputMeter::signalReset, _pProgram, &SoundProgram::resetLoudest);
@@ -239,20 +513,11 @@ void MixerWidget::addLine(QGridLayout* pLayout, int channel, int indent)
 	pLevelLayout->addWidget(rLine.pMeter);
 	rLine.pVolume = new VolumeField(this);
 	rLine.pVolume->setObjectName("labelMixer"+suffix);
-	rLine.pVolume->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
 	rLine.pVolume->setMinimumWidth(rLine.pVolume->fontMetrics().horizontalAdvance("Muted "));
-	rLine.pOutput = new QComboBox(this);
+	rLine.pOutput = new OutputBox(this);
 	rLine.pOutput->setObjectName("comboBoxOutput"+suffix);
 	rLine.pOutput->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	rLine.pOutput->setMinimumContentsLength(9);
 	rLine.pOutput->setToolTip(tr("Output of the sound card"));
-	pLayout->addWidget(rLine.pName, row, 0);
-	pLayout->addWidget(rLine.pMute, row, 1);
-	pLayout->addWidget(rLine.pSolo, row, 2);
-	pLayout->addWidget(rLine.pLevel, row, 3);
-	pLayout->addWidget(rLine.pVolume, row, 4);
-	pLayout->addWidget(rLine.pOutput, row, 5);
-	pLayout->setColumnStretch(3, 1);
 
 	connect(rLine.pMute, &QToolButton::clicked, this, [this, channel]()
 	{
@@ -401,11 +666,13 @@ void MixerWidget::fillOutputs(QComboBox* pComboBox, const SoundProgram& program,
 	if (!group.isEmpty())
 	{
 		pComboBox->addItem(tr("Same as %1").arg(group), int(SoundMixer::SAME));
+		pComboBox->setItemData(0, "= "+group, SHORT_TEXT_ROLE);
 	}
 	for (int i=0; i<std::max(program.getPairCount(), pair+1); ++i)
 	{
 		const QString text = program.getOutputText(i);
 		pComboBox->addItem(i<program.getPairCount() ? text : tr("%1 (not there)").arg(text), i);
+		pComboBox->setItemData(pComboBox->count()-1, QString("%1-%2").arg(2*i+1).arg(2*i+2), SHORT_TEXT_ROLE);
 	}
 	pComboBox->setCurrentIndex(pComboBox->findData(pair));
 }
@@ -428,9 +695,21 @@ void MixerWidget::updateGroups()
 	for (int i=0; i<SoundMixer::CHANNEL_COUNT; ++i)
 	{
 		const Line& line = _lines[size_t(i)];
-		for (QWidget* pWidget : {line.pName, static_cast<QWidget*>(line.pMute), static_cast<QWidget*>(line.pSolo), line.pLevel, static_cast<QWidget*>(line.pVolume)})
+		for (QWidget* pWidget : {line.pIcon, line.pName, static_cast<QWidget*>(line.pMute), static_cast<QWidget*>(line.pSolo), line.pLevel, static_cast<QWidget*>(line.pVolume)})
 		{
 			pWidget->setVisible(isShown(i));
+		}
+		if (QLabel* pLabel = qobject_cast<QLabel*>(line.pName))
+		{
+			pLabel->setContentsMargins(SoundMixer::isMain(i) || _bVertical ? 0 : INDENT, 0, 0, 0);
+		}
+	}
+	for (const Group& group : _groups)
+	{
+		if (group.pInstruments)
+		{
+			group.pDrumFiles->setVisible(_bVertical && isShown(SoundMixer::KICK));
+			group.pInstruments->setVisible(_bVertical && isShown(SoundMixer::GUITAR));
 		}
 	}
 	updateOutputs();
@@ -487,6 +766,16 @@ void MixerWidget::updateState()
 /// On the sliders: a double click puts the volume back to 0 dB, and the user can type a number
 bool MixerWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 {
+	if (pObject==_pArea)
+	{
+		const bool bVertical = _pArea->width()>=MIN_WIDE_TAB && _pArea->width()>_pArea->height();
+		if (pEvent->type()==QEvent::Resize && bVertical!=_bVertical)
+		{
+			_pArea->setHorizontalScrollBarPolicy(bVertical ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff); // All the groups can be open
+			setVertical(bVertical);
+		}
+		return false;
+	}
 	const auto it = std::find_if(_lines.begin(), _lines.end(), [pObject](const Line& line) {return line.pSlider==pObject;});
 	if (it==_lines.end())
 	{

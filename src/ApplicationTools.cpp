@@ -3255,7 +3255,7 @@ void ApplicationTools::addPlayTools()
 			{"last_bar", integer("Same bar as first_bar by default")},
 			{"follow", boolean("true: as the button Follow the Score, the hits of the user are not checked and there is no result: to read a score, to hear it (see exercises.hear_drums in list_settings), or to play it on an acoustic drum kit. "
 				"By default, what the user has chosen for the button: exercises.follow_score. false with tempo_ladder, which needs a result")},
-			{"tempo_ladder", boolean("The box \"Raise the tempo by itself\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
+			{"tempo_ladder", boolean("The button \"Raise tempo\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
 				"5 bpm faster when it is right, slower when it is not, until the goal of the exercise. Without \"tempo\", it begins at 70 % of the tempo of the goal the first time, then after the last attempt. "
 				"Each attempt sends exercise_finished, with tempo_ladder.next_tempo while another one follows. It ends at the goal, with stop_exercise, or when the user plays nothing during one attempt")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply)

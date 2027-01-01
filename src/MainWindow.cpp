@@ -1410,7 +1410,7 @@ void MainWindow::onSlotRequested(int offset)
 void MainWindow::scheduleReplay()
 {
 	_bOnlySession = false;
-	if (!_szSessionName.isEmpty() || (_pExercises && (_pExercises->getPlayer().getState()==ExercisePlayer::FINISHED || _pExercises->isResultKept())))
+	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
 	{
 		_pTimerReplay->start();
 	}

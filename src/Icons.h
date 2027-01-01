@@ -118,6 +118,16 @@ namespace Icons
 		PLAYERS,
 		TROPHY,
 
+		// Lines of the mixer
+		KICK_DRUM,
+		SNARE_DRUM,
+		BAND,
+		GUITAR,
+		BASS,
+		KEYS,
+		VOCALS,
+		OTHER_SOUNDS,
+
 		TYPE_COUNT
 	};
 

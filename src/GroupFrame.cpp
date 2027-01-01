@@ -67,11 +67,21 @@ void GroupFrame::paintEvent(QPaintEvent*)
 
 GroupLine::GroupLine(QWidget* pParent): QWidget(pParent)
 {
-	setFixedHeight(5);
+	setOrientation(Qt::Horizontal);
+}
+
+void GroupLine::setOrientation(Qt::Orientation orientation)
+{
+	const int thickness = 5;
+	const bool bHorizontal = orientation==Qt::Horizontal;
+	_orientation = orientation;
+	setMinimumSize(bHorizontal ? QSize(0, thickness) : QSize(thickness, 0));
+	setMaximumSize(bHorizontal ? QSize(QWIDGETSIZE_MAX, thickness) : QSize(thickness, QWIDGETSIZE_MAX));
+	update();
 }
 
 void GroupLine::paintEvent(QPaintEvent*)
 {
 	QPainter painter(this);
-	painter.fillRect(0, height()/2, width(), 1, getLineColor(palette()));
+	painter.fillRect(_orientation==Qt::Horizontal ? QRect(0, height()/2, width(), 1) : QRect(width()/2, 0, 1, height()), getLineColor(palette()));
 }

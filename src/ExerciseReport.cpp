@@ -366,7 +366,7 @@ void ExerciseReport::findAdvice(const ScoreMatcher::Report& report)
 	}
 	if (report.counts[ScoreMatcher::WRONG_HIHAT]>=MIN_ERRORS && 2*report.counts[ScoreMatcher::WRONG_HIHAT]>=errorCount)
 	{
-		advice << tr("The hi-hat is often in the wrong state. If your foot is right, use Find Hi-hat Settings.");
+		advice << tr("The hi-hat is often in the wrong state. If your foot is right, use Find Hi-hat Settings, in the details of the result.");
 	}
 
 	if (report.counts[ScoreMatcher::TOO_LOUD]>=MIN_ERRORS)

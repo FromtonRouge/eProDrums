@@ -1674,7 +1674,7 @@ TEST(exercisestats, "time, attempts, best result, stuck and to play again")
 	const ExerciseStats slow = create(attempts);
 	CHECK(slow.bStuck && slow.stuckCount==3 && slow.grade==ExerciseReport::ALMOST);
 	CHECK(slow.getAdvice().startsWith("Your notes are right at 80 bpm, but your last 3 attempts are not faster than before") && slow.getAdvice().contains("100 bpm"));
-	CHECK(!slow.getAdvice().contains("slower") && slow.getAdvice().contains("Raise the tempo by itself"));
+	CHECK(!slow.getAdvice().contains("slower") && slow.getAdvice().contains("Raise tempo"));
 	add(0, 8, -1, 1, 80);	// Not right anymore
 	CHECK(create(attempts).getAdvice().startsWith("Stuck at 80 bpm") && create(attempts).getAdvice().contains("slower"));
 
