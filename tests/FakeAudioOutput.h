@@ -56,13 +56,15 @@ public:
 		_render(samples.data(), count, RATE, time);
 		if (_stereoRender)
 		{
-			std::vector<float> stereo(2*size_t(count));
-			_stereoRender(Pairs(stereo.data()), count, RATE);
-			music.insert(music.end(), stereo.begin(), stereo.end());
+			for (float sample : samples) {mixed.insert(mixed.end(), 2, sample);} // As the real output: the clicks are already there
+			float* pMixed = mixed.data()+mixed.size()-2*size_t(count);
+			_stereoRender(Pairs(pMixed), count, RATE);
+			for (size_t i=0; i<2*size_t(count); ++i) {music.push_back(pMixed[i]-samples[i/2]);}
 		}
 	}
 
 	std::vector<float> music; ///< What the stereo function has added, left and right samples interleaved
+	std::vector<float> mixed; ///< With the clicks
 
 	void fail(const std::string& error) {_errorHandler(error);}
 

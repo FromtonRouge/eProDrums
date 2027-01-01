@@ -778,6 +778,7 @@ void Exercises::setMixer(SoundMixer* pMixer)
 	const auto toShown = [toDecibels](const Typed& typed, int percent) {return percent==typed.percent ? typed.volume : toDecibels(percent);};
 	const std::shared_ptr<Typed> pMusicVolume(new Typed);
 	const std::shared_ptr<Typed> pDrumsVolume(new Typed);
+	const std::shared_ptr<Typed> pScoreVolume(new Typed);
 	_pMixer = pMixer;
 	_player.setLevels(pMixer->getLevels());
 	pMixer->share(SoundMixer::MUSIC, SoundMixer::Shared{
@@ -792,8 +793,11 @@ void Exercises::setMixer(SoundMixer* pMixer)
 		{
 			// Without the drums in the Exercises tab too: their volume is found again later
 			_pWidget->setSongDrumsVolume(state ? 0 : _heardDrumsVolume);
-		},
-		[this]() {return _pWidget->isDrums();}}); // "Hear the drums" already plays them
+		}});
+	pMixer->share(SoundMixer::SCORE, SoundMixer::Shared{
+		[this, toShown, pScoreVolume]() {return toShown(*pScoreVolume, _pWidget->getDrumsVolume());},
+		[this, toPercent, pScoreVolume](int volume) {*pScoreVolume = Typed{toPercent(volume), volume}; _pWidget->setDrumsVolume(pScoreVolume->percent);},
+		[this]() {return !_pWidget->isDrums();}, [this](bool state) {_pWidget->setDrums(!state);}});
 	_heardDrumsVolume = _pWidget->getSongDrumsVolume()>0 ? _pWidget->getSongDrumsVolume() : std::clamp(_environment.pSettings->value(KEY_SONG_DRUMS_HEARD, 100).toInt(), 1, 100);
 	connect(_pWidget, &ExercisesWidget::signalMusic, pMixer, [pMixer]() {pMixer->notify(SoundMixer::MUSIC);});
 	connect(_pWidget, &ExercisesWidget::signalMusicVolume, pMixer, [pMixer]() {pMixer->notify(SoundMixer::MUSIC);});
@@ -806,8 +810,17 @@ void Exercises::setMixer(SoundMixer* pMixer)
 		}
 		pMixer->notify(SoundMixer::DRUMS);
 	});
-	connect(_pWidget, &ExercisesWidget::signalDrums, pMixer, [pMixer]() {pMixer->notify(SoundMixer::DRUMS);});
-	connect(pMixer, &SoundMixer::signalChanged, this, [this]() {_player.setMusic(_pWidget->isMusic() || _pMixer->isForced(SoundMixer::MUSIC));}); // A solo
+	connect(_pWidget, &ExercisesWidget::signalDrums, pMixer, [pMixer]() {pMixer->notify(SoundMixer::SCORE);});
+	connect(_pWidget, &ExercisesWidget::signalDrumsVolume, pMixer, [pMixer]() {pMixer->notify(SoundMixer::SCORE);});
+	connect(pMixer, &SoundMixer::signalChanged, this, [this]() // A solo
+	{
+		_player.setMusic(_pWidget->isMusic() || _pMixer->isForced(SoundMixer::MUSIC));
+		if (_player.isPlaying() && isDrumsHeard() && !_player.hasDrumSamples()) // Never read again for a volume: the sounds of a plugin can be recorded
+		{
+			_pMenuSounds->load();
+		}
+		updateDrums();
+	});
 }
 
 /// The notes of the score heard with their sounds, and the button which only follows the score
@@ -850,9 +863,15 @@ void Exercises::createDrums()
 	});
 }
 
+/// Also with a solo of the mixer
+bool Exercises::isDrumsHeard() const
+{
+	return _pWidget->isDrums() || (_pMixer && _pMixer->isForced(SoundMixer::SCORE));
+}
+
 void Exercises::updateDrums()
 {
-	_player.setDrumsVolume(_pWidget->isDrums() ? toGain(_pWidget->getDrumsVolume()) : 0);
+	_player.setDrumsVolume(isDrumsHeard() ? toGain(_pWidget->getDrumsVolume()) : 0);
 }
 
 void Exercises::onForceCheck()
@@ -3308,7 +3327,7 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
 	updateKit();
-	if (_pWidget->isDrums())
+	if (isDrumsHeard())
 	{
 		_pMenuSounds->load(); // They are heard as soon as they are read
 	}

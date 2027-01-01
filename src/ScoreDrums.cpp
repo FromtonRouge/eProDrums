@@ -25,6 +25,7 @@
 #include "SongChart.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -33,7 +34,11 @@ namespace
 {
 	const int CHANNELS = 2;
 	const long long FADE = 400;					// In frames, when a sound is stopped
-	const float HEADROOM = 0.5f;				// An accent is not distorted at the highest volume
+	const float NORMAL_PEAK = 0.8f;				// Of the kick and of the snare at the highest volume, without accent
+	const float MAX_LEVEL = 8;					// A nearly silent sound stays soft
+	const int TURNS = 4;						// Sounds of a pad which are measured
+	const float SOFT_LIMIT = 0.8f;				// Over it, the sound is rounded and never reaches 1
+	const int BLOCK = 256;						// In frames
 	const double ROLL_STEP = 0.065;				// In s, between two hits of a free roll
 	const long long END_MARGIN = 65*48;			// In frames: the metronome stops its sound just before the end of the exercise
 	const long long END_FADE = 40*48;
@@ -102,6 +107,26 @@ namespace
 	{
 		return hit.bOpen ? samples.getOpenHiHat(hit.strength, turn) : samples.get(hit.pad, hit.strength, turn);
 	}
+
+	/// The sounds of a plugin are recorded with the room needed by its loudest accent: its other hits are soft, much more than the ones of YARG
+	float findLevel(const DrumSamples& samples)
+	{
+		float peak = 0;
+		for (int pad : {int(SongChart::KICK), int(SongChart::RED)})
+		{
+			for (int turn=0; turn<TURNS; ++turn)
+			{
+				for (const float sample : samples.get(pad, DrumSamples::NORMAL, turn)) {peak = std::max(peak, std::abs(sample));}
+			}
+		}
+		return peak>0 ? std::min(MAX_LEVEL, NORMAL_PEAK/peak) : 1.f;
+	}
+
+	float limit(float sample)
+	{
+		const float over = std::abs(sample)-SOFT_LIMIT;
+		return over<=0 ? sample : std::copysign(SOFT_LIMIT+(1-SOFT_LIMIT)*std::tanh(over/(1-SOFT_LIMIT)), sample);
+	}
 }
 
 ScoreDrums::Plan ScoreDrums::createPlan(const Score& score, double tempo, int passCount, int firstMeasure, int measureCount)
@@ -156,6 +181,7 @@ ScoreDrums::ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples
 	_count(plan.count),
 	_passDuration(plan.passDuration),
 	_passCount(plan.passCount),
+	_level(findLevel(*pSamples)),
 	_volume(0)
 {
 	std::map<std::pair<int, int>, int> turns;
@@ -190,13 +216,34 @@ long long ScoreDrums::getPassBegin(int pass) const
 	return std::llround((_count+pass*_passDuration)*RATE);
 }
 
-void ScoreDrums::render(float* pSamples, int count, long long position) const
+float ScoreDrums::render(float* pSamples, int count, long long position) const
 {
-	const float volume = _volume*HEADROOM;
+	const float volume = _volume*_level;
 	if (volume<=0 || _sounds.empty() || _passDuration<=0)
 	{
-		return;
+		return 0;
 	}
+	float peak = 0;
+	std::array<float, size_t(BLOCK*CHANNELS)> block;
+	for (int done=0; done<count; done+=BLOCK)
+	{
+		const int length = std::min(BLOCK, count-done);
+		block.fill(0);
+		mix(block.data(), length, position+done, volume);
+		for (int i=0; i<length*CHANNELS; ++i)
+		{
+			// The sum is limited, not only the drums: the clicks and the music are already there, and do not change without drums
+			const float sample = block[size_t(i)];
+			float& rSample = pSamples[done*CHANNELS+i];
+			rSample += limit(rSample+sample)-limit(rSample);
+			peak = std::max(peak, std::abs(limit(sample)));
+		}
+	}
+	return peak;
+}
+
+void ScoreDrums::mix(float* pSamples, int count, long long position, float volume) const
+{
 	const auto findPass = [this](long long frame) {return int(std::floor((double(frame)/RATE-_count)/_passDuration));};
 	const long long end = _passCount>0 ? getPassBegin(_passCount)-END_MARGIN : NO_STOP;
 	const int firstPass = std::max(0, findPass(position-_maxLength)-1);

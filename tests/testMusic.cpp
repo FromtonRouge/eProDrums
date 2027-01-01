@@ -873,10 +873,29 @@ TEST(music, "the notes of a score are heard with their sounds, on the clicks")
 	const std::vector<float> part = renderDrums(drums, 3.6, 0.4, 480);
 	CHECK(std::equal(part.begin(), part.end(), sound.begin()+std::llround(3.6*RATE)*2));
 
-	// The loudest hit of the simple sounds is not distorted, even at the highest volume
+	// All the kits are as loud, also the one of a plugin, whose normal hits are much softer than its loudest accent. Never over the limit
 	ScoreDrums simple(plan, std::make_shared<DrumSamples>());
 	simple.setVolume(1);
-	CHECK(getPeak(renderDrums(simple, 0, 6, 480), 0, 6)<1.f);
+	const QTemporaryDir softDir;
+	for (const auto& file : std::vector<std::pair<QString, float>>{{"kick", 0.15f}, {"snare", 0.12f}, {"snare soft", 0.02f}, {"snare accent", 0.4f}, {"crash accent", 0.9f}})
+	{
+		writeFile(softDir.filePath(file.first+".wav"), toWav(createNotes(0.05, {{0, file.second}})));
+	}
+	const std::shared_ptr<DrumSamples> pSoft = std::make_shared<DrumSamples>();
+	CHECK_EQUAL(pSoft->load(softDir.path()).toStdString(), std::string());
+	ScoreDrums soft(plan, pSoft);
+	soft.setVolume(1);
+	for (const ScoreDrums* pKit : {&drums, &simple, &soft})
+	{
+		const std::vector<float> kitSound = renderDrums(*pKit, 0, 6, 480);
+		CHECK(getPeak(kitSound, 0, 6)<1.f && getPeak(kitSound, 1.25, 1.26)>0.8f);
+		CHECK(getPeak(kitSound, 1, 1.02)>0.3f); // The kick
+	}
+	CHECK(isNear(getPeak(renderDrums(soft, 0, 6, 480), 1, 1.02), 0.72, 0.01));
+	std::vector<float> added(960, 0.5f);
+	CHECK(isNear(soft.render(added.data(), 480, RATE), 0.72, 0.01)); // Alone: for its level in the mixer
+	soft.setVolume(0.1);
+	CHECK(isNear(getPeak(renderDrums(soft, 0, 6, 480), 1, 1.02), 0.072, 0.001));
 
 	// The stick and the pedal at the same time: none of them stops the other one
 	{
@@ -938,6 +957,27 @@ TEST(music, "a score which is only followed has its cursor and its drums, but no
 	const std::vector<float> silence = play(1);
 	CHECK_EQUAL(getPeak(std::vector<float>(silence.end()-RATE, silence.end()), 0, 0.5), 0.f);
 	player.stop();
+
+	// Accents on the clicks, with the first volume of the drums or the highest one: the sum does not crackle
+	Score beats;
+	CHECK_EQUAL(beats.load("<svg/>", "music\nwritten 0.0 1 0.0 0 bassdrum\nwritten 0.0 2 0.0 0 crashcymbal accent\nwritten 0.25 3 0.0 0 snare accent\nwritten 0.25 4 0.0 0 closedhihat\nlength 0.5\n"
+		"score\nsignature 0.0 2 4\ntempo 0.0 120.0\nnote 1 0.0\nnote 2 0.0\nnote 3 0.25\nnote 4 0.25\n").toStdString(), "");
+	player.setScore(beats);
+	for (const std::shared_ptr<const DrumSamples>& pKit : {createDrumSamples(), std::shared_ptr<const DrumSamples>(std::make_shared<DrumSamples>())})
+	{
+		player.setDrumSamples(pKit);
+		for (double volume : {0.64, 1.})
+		{
+			player.start(120, 0);
+			player.setDrumsVolume(volume);
+			play(3);
+			const float peak = getPeak(FakeAudioOutput::pInstance.load()->mixed, 0, 3);
+			CHECK(peak>0.7f && peak<=1);
+			player.stop();
+		}
+	}
+	player.setDrumsVolume(0);
+	player.setScore(createGroove());
 
 	// The drum kit is started, but nothing is compared
 	player.setFollowing(true);

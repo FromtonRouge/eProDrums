@@ -647,6 +647,7 @@ private:
 	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure, bool bFollow=false);
 	void createDrums();
 	void updateDrums();
+	bool isDrumsHeard() const;
 	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
 	void playLadderStep();
 	void stopLadder();

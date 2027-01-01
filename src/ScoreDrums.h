@@ -61,10 +61,11 @@ public:
 	ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples>& pSamples);
 
 	/**
-	 * Adds the drums, left and right samples interleaved. From the thread of the sound, see Metronome::Companion: nothing is allocated.
+	 * Adds the drums to the other sounds, left and right samples interleaved: call it after them, so that the sum stays under the limit. From the thread of the sound, see Metronome::Companion: nothing is allocated.
 	 * @param position First frame, since the first click. It can jump
+	 * @return Loudest sample of the drums alone
 	 */
-	void render(float* pSamples, int count, long long position) const;
+	float render(float* pSamples, int count, long long position) const;
 
 	/// @param volume From 0 to 1, 0 at the beginning
 	void setVolume(double volume) {_volume = float(volume);}
@@ -80,6 +81,7 @@ private:
 	};
 
 	long long getPassBegin(int pass) const;
+	void mix(float* pSamples, int count, long long position, float volume) const;
 
 	const std::shared_ptr<const DrumSamples>	_pSamples;
 	std::vector<Sound>							_sounds;
@@ -87,5 +89,6 @@ private:
 	double										_count;
 	double										_passDuration;
 	int											_passCount;
+	float										_level;		///< Gain which makes all the drum kits as loud
 	std::atomic<float>							_volume;
 };

@@ -14175,6 +14175,16 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 
 		// The sounds of YARG are not on this computer: the simple ones are heard, and the user is told
 		CHECK(!rPlayer.hasDrumSamples() && !pVolume->isEnabled());
+
+		// Their solo in the mixer is enough, also in the middle of an exercise: the sounds are read, and the button does not change
+		bench.use("play_exercise", QJsonObject{{"follow", true}});
+		CHECK(rPlayer.isPlaying() && rPlayer.getDrumsVolume()==0);
+		bench.pWindow->findChild<SoundMixer*>()->setSolo(SoundMixer::SCORE, true);
+		for (int i=0; i<200 && !rPlayer.hasDrumSamples(); ++i) {bench.wait(20);}
+		CHECK(rPlayer.hasDrumSamples() && rPlayer.getDrumsVolume()>0 && !pDrums->isChecked());
+		bench.pWindow->findChild<SoundMixer*>()->setSolo(SoundMixer::SCORE, false);
+		CHECK(rPlayer.getDrumsVolume()==0);
+		bench.use("stop_exercise", QJsonObject());
 		pDrums->click();
 		for (int i=0; i<200 && !rPlayer.hasDrumSamples(); ++i) {bench.wait(20);}
 		CHECK(rPlayer.hasDrumSamples() && pVolume->isEnabled());
@@ -14207,6 +14217,19 @@ TEST(music, "a score can be followed without a result, and its drums are heard")
 			addSound("hihat open.opus");
 			rMenu.load();
 			waitCount(3);
+
+			// While a score is played, a volume of the mixer does not read the sounds again: the ones of a plugin would be recorded
+			bench.use("play_exercise", QJsonObject{{"follow", true}});
+			CHECK(rPlayer.isPlaying());
+			addSound("crash.opus");
+			SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+			pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{-3, false, SoundMixer::SAME});
+			pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{0, false, SoundMixer::SAME});
+			bench.wait(300);
+			CHECK_EQUAL(rMenu.getSounds().fileCount, 3);
+			bench.use("stop_exercise", QJsonObject());
+			rMenu.load();
+			waitCount(4);
 		}
 		pSounds->findChild<QAction*>("actionSoundsSimple")->trigger();
 		for (int i=0; i<200 && rPlayer.hasDrumSamples() && bench.rExercises.getSoundsMenu()->getSounds().source!=Songs::ExerciseSounds::SIMPLE; ++i) {bench.wait(20);}
@@ -16172,6 +16195,22 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 	pExercises->setSongDrumsVolume(50);
 	CHECK_EQUAL(getSlider("sliderMixerDrums")->value(), -12);
 
+	// The notes of a score have their own line: the button and the slider of the tab Exercises
+	pExercises->setDrums(false);
+	pExercises->setDrumsVolume(50);
+	CHECK_EQUAL(getSlider("sliderMixerScore")->value(), -12);
+	CHECK_EQUAL(pDock->findChild<QLabel*>("labelMixerScore")->text().toStdString(), std::string("Muted"));
+	getSlider("sliderMixerScore")->setValue(0); // Heard at once
+	CHECK(pExercises->isDrums());
+	CHECK_EQUAL(pExercises->getDrumsVolume(), 100);
+	CHECK(bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==1);
+	pDock->findChild<QToolButton*>("buttonMuteScore")->click();
+	CHECK(!pExercises->isDrums() && bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==0);
+	pDock->findChild<QToolButton*>("buttonSoloScore")->click();
+	CHECK(!pExercises->isDrums() && bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==1);
+	pDock->findChild<QToolButton*>("buttonSoloScore")->click();
+	CHECK(bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==0);
+
 	// The parts of the drums are only shown on demand
 	CHECK(!getSlider("sliderMixerKick")->isVisible() && !pDock->findChild<QWidget*>("iconMixerKick")->isVisible());
 	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
@@ -16209,7 +16248,7 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 	CHECK(rPlayer.isMusic() && !pExercises->isMusic());
 	CHECK(getSlider("sliderMixerKick")->isVisible());
 	CHECK(!isGray("labelMixerKick") && !isGray("labelMixerDrums") && !isGray("labelMixerMusic") && isGray("labelMixerSnare") && isGray("labelMixerClick"));
-	CHECK(bench.use("get_mixer")["sounds"][4]["solo"].toBool());
+	CHECK(bench.use("get_mixer")["sounds"][SoundMixer::KICK]["solo"].toBool());
 	bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "kick"}, {"solo", false}}}}});
 	CHECK(!rPlayer.isMusic() && !isGray("labelMixerSnare"));
 	pExercises->setMusic(true);
@@ -16373,7 +16412,7 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 	pMixer->getLevels()->addPeak(SoundMixer::GUITAR, 1.2f);
 	bench.wait(150);
 	CHECK(pGuitar->isMoving() && pGuitar->isClipped() && !pDock->findChild<OutputMeter*>("meterBass")->isMoving());
-	CHECK_EQUAL(bench.use("get_mixer")["sounds"][8]["loudest_db"].toDouble(), 1.6);
+	CHECK_EQUAL(bench.use("get_mixer")["sounds"][SoundMixer::GUITAR]["loudest_db"].toDouble(), 1.6);
 	QApplication::sendEvent(pGuitar, &click);
 	bench.wait(150);
 	CHECK(!pGuitar->isClipped());
@@ -16429,10 +16468,10 @@ TEST(mixerwindow, "the volumes are the ones of the other tabs")
 
 	// The volume of a muted sound can be changed, it stays muted
 	const auto change = [&bench](const QJsonObject& sound) {bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{sound}}});};
-	for (const QString& sound : {"click", "music", "drums"})
+	for (const QString& sound : {"click", "score", "music", "drums"})
 	{
 		const SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
-		const int channel = sound=="click" ? SoundMixer::CLICK : sound=="music" ? SoundMixer::MUSIC : SoundMixer::DRUMS;
+		const int channel = sound=="click" ? SoundMixer::CLICK : sound=="score" ? SoundMixer::SCORE : sound=="music" ? SoundMixer::MUSIC : SoundMixer::DRUMS;
 		change(QJsonObject{{"sound", sound}, {"volume_db", -3}, {"muted", false}});
 		change(QJsonObject{{"sound", sound}, {"volume_db", -10}, {"muted", true}});
 		CHECK(pMixer->getLine(channel).bMuted);
@@ -16574,7 +16613,7 @@ TEST(mixerwindow, "the sliders are vertical when the tab is wider than high")
 		resize(1250, height);
 		CHECK(pWidget->isVertical());
 		int right = -1;
-		for (const char* szName : {"Click", "Music", "Drums", "Band", "Guitar", "Bass", "Keys", "Vocals", "Others"})
+		for (const char* szName : {"Click", "Score", "Music", "Drums", "Band", "Guitar", "Bass", "Keys", "Vocals", "Others"})
 		{
 			const QString name = szName;
 			const QRect slider = getPlace(("sliderMixer"+name).toLatin1());
@@ -16730,7 +16769,7 @@ TEST(mixerwindow, "the plugin and the sound card are chosen in the tab, or by an
 	bench.use("set_mixer", QJsonObject{{"output_names", QJsonArray{QJsonObject{{"output", 2}, {"name", "Headphones"}}}}, {"sounds", QJsonArray{QJsonObject{{"sound", "guitar"}, {"output", 2}}}}});
 	CHECK_EQUAL(pOutput->currentText().toStdString(), std::string("3-4 Headphones"));
 	choose(pOutput, 0);
-	CHECK_EQUAL(bench.use("get_mixer")["sounds"][8]["output"].toString().toStdString(), std::string("same"));
+	CHECK_EQUAL(bench.use("get_mixer")["sounds"][SoundMixer::GUITAR]["output"].toString().toStdString(), std::string("same"));
 	CHECK(bench.refuse("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "click"}, {"output", 4}}}}}).contains("1 to 3"));
 	bench.refuse("set_mixer", QJsonObject{{"plugin", "Unknown"}});
 	bench.refuse("set_mixer", QJsonObject{{"sound_card", "Unknown"}});

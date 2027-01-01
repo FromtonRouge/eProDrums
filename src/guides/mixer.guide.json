@@ -7,6 +7,7 @@
 		{"title": "The tab Mixer", "text": "One line for each sound. The loudspeaker mutes it, the headphones play it alone, and a double click on the slider comes back to 0 dB.", "target": {"panel": "mixer"}},
 		{"title": "My hits", "text": "What your hits play, if you have chosen a drum plugin.", "target": {"object": "sliderMixerKit"}, "advance": "next", "icon": "drum"},
 		{"title": "The clicks", "text": "The same volume as in the metronome.", "target": {"object": "sliderMixerClick"}, "advance": "next", "icon": "metronome"},
+		{"title": "The drums of a score", "text": "The notes played by eProDrums, if you have turned on **Drums** in the tab **Exercises**.", "target": {"object": "sliderMixerScore"}, "advance": "next", "icon": "score"},
 		{"title": "The music of a song", "text": "For the songs played by eProDrums. **Drums** is the drummer of the song: muted, you are the only one. The instruments are separate only if the song has a file for each one.", "target": {"object": "sliderMixerMusic"}, "advance": "next", "icon": "song"},
 		{"title": "Too loud?", "text": "The bars are the levels. **Clip** in red tells by how much to lower a volume, most of the time **My hits**.", "target": {"panel": "mixer"}, "style": "warning"}
 	]

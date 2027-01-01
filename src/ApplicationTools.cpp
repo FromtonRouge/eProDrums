@@ -872,7 +872,7 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->isFollowing();}, [this](bool value) {_pExercises->getWidget()->setFollowing(value);});
 	addSwitch("exercises.hear_drums", "eProDrums plays the notes of the score with its drum sounds while the exercise is played: the user hears how it sounds", true,
 		[this]() {return _pExercises->getWidget()->isDrums();}, [this](bool value) {_pExercises->getWidget()->setDrums(value);});
-	addNumber("exercises.drums_volume", "Volume of the drums of exercises.hear_drums, in percent", 0, 100, true,
+	addNumber("exercises.drums_volume", "Volume of the drums of exercises.hear_drums, in percent. The same as score in get_mixer", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setDrumsVolume(value);});
 	add("exercises.drum_sounds", "Sounds of exercises.hear_drums and of the exercises for YARG: \"yarg\", the ones of the game on this computer, \"simple\", made by eProDrums, or \"plugin\", the drum kit of the plugin chosen in the Mixer tab. "
 			"\"user\": the own sounds of the user, that only they can choose, with the button Sounds of the Exercises tab. If the chosen ones are not found, the simple ones are heard", Parameter::CHOICE, 0, 0, {"yarg", "simple", "plugin", "user"}, true,

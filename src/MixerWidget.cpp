@@ -71,6 +71,7 @@ namespace
 		{
 		case SoundMixer::KIT: return Icons::TRIGGER;
 		case SoundMixer::CLICK: return Icons::METRONOME;
+		case SoundMixer::SCORE: return Icons::SCORE_TEXT;
 		case SoundMixer::MUSIC: return Icons::SONG;
 		case SoundMixer::DRUMS: return Icons::DRUM;
 		case SoundMixer::KICK: return Icons::KICK_DRUM;
@@ -245,6 +246,10 @@ MixerWidget::MixerWidget(SoundMixer* pMixer, SoundProgram* pProgram, QWidget* pP
 
 	addLine(addLines(GroupFrame::add(pFrames, "frameMixerMetronome", tr("Metronome"))), SoundMixer::CLICK);
 
+	QVBoxLayout* pScore = GroupFrame::add(pFrames, "frameMixerScore", tr("Score"));
+	pScore->parentWidget()->setToolTip(tr("The notes of a score played by eProDrums: the button Drums of the tab Exercises, which also has their sounds"));
+	addLine(addLines(pScore), SoundMixer::SCORE);
+
 	QVBoxLayout* pSong = GroupFrame::add(pFrames, "frameMixerSong", tr("Music of the Song"));
 	pSong->parentWidget()->setToolTip(tr("The songs played by eProDrums: Practice, Full Score, Follow the Score. YARG has its own volumes"));
 	Group& rMusic = addLines(pSong);
@@ -334,7 +339,7 @@ void MixerWidget::setVertical(bool bVertical)
 	_bVertical = bVertical;
 	const Qt::Orientation orientation = bVertical ? Qt::Vertical : Qt::Horizontal;
 	_pFrames->setDirection(bVertical ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-	_pFrames->setStretch(2, bVertical ? 1 : 0); // The song has the most strips
+	_pFrames->setStretch(3, bVertical ? 1 : 0); // The song has the most strips
 	_pFrames->setStretch(_pFrames->count()-1, bVertical ? 0 : 1);
 	for (QBoxLayout* pBody : _bodies)
 	{

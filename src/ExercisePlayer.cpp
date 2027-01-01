@@ -517,9 +517,9 @@ void ExercisePlayer::updateCompanion()
 		{
 			pMusic->render(pairs, count, position);
 		}
-		if (pDrums && pLevels->gains[SoundMixer::DRUMS]>0) // Silent if another sound is solo
+		if (pDrums && pLevels->gains[SoundMixer::SCORE]>0) // Silent if another sound is solo
 		{
-			pDrums->render(pairs.get(pLevels->pairs[SoundMixer::DRUMS]), count, position);
+			pLevels->addPeak(SoundMixer::SCORE, pDrums->render(pairs.get(pLevels->pairs[SoundMixer::SCORE]), count, position));
 		}
 	});
 }

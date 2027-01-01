@@ -257,7 +257,7 @@ QString ApplicationTools::setMixer(const QJsonObject& arguments)
 void ApplicationTools::addMixerTools()
 {
 	add("get_mixer", "The Mixer tab: volume, mute and output of each sound of eProDrums, the VST3 plugin played by the hits of the user, and the sound card. "
-		"kit: the plugin. click: the metronome, the same volume as in its tab. music: the whole song in the exercises made from a song, drums included. drums: the drums of the song, then kick, snare and other_drums if the song has a file for each one. "
+		"kit: the plugin. click: the metronome, the same volume as in its tab. score: the notes of a score played by eProDrums, the same as exercises.hear_drums and exercises.drums_volume. music: the whole song in the exercises made from a song, drums included. drums: the drums of the song, then kick, snare and other_drums if the song has a file for each one. "
 		"band: everything but the drums at once, then guitar, bass, keys, vocals and others, the other files of the song: the volume of band is added to the one of each file. "
 		"An output is a stereo pair: 1 for the channels 1-2, 2 for 3-4, same for the one of the group: drums or band for their files, music for drums and band. "
 		"solo: if a sound is solo, the ones which are not solo are silent, the kit and the click too. The solo of music, drums or band is also for what is in it. "
@@ -267,7 +267,7 @@ void ApplicationTools::addMixerTools()
 	add("set_mixer", "Changes the Mixer tab, see get_mixer. Only what is given is changed, at once. To hear the plugin in YARG, the user must set the volume of the drums of YARG to 0, otherwise they hear both. "
 		"Another sound card, above all with ASIO, can stop the sound of the other programs on some cards: ask the user first.",
 		Exercises::createSchema(QJsonObject{
-			{"sounds", list(QJsonObject{{"sound", choice(getSounds(), "See get_mixer")}, {"volume_db", integer("From -40, silent, to 6. At most 0 for click, music and drums")}, {"muted", boolean("Not heard, its volume is kept")},
+			{"sounds", list(QJsonObject{{"sound", choice(getSounds(), "See get_mixer")}, {"volume_db", integer("From -40, silent, to 6. At most 0 for click, score, music and drums")}, {"muted", boolean("Not heard, its volume is kept")},
 				{"solo", boolean("Only the solo sounds are heard, even if they are muted. Never saved. Put it back to false when the user has finished: their hits are silent too, also in YARG")},
 				{"output", integer("From 1. 0: the same as the group")}}, {"sound"}, "Sounds to change")},
 			{"plugin", text("Name of an installed VST3 instrument, empty for none")},

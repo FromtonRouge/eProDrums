@@ -45,6 +45,7 @@ public:
 	{
 		KIT,			///< Plugin played by the hits
 		CLICK,
+		SCORE,			///< Notes of a score, see ScoreDrums
 		MUSIC,			///< The whole song, its drums too
 		DRUMS,			///< Drums of the song
 		KICK,
@@ -95,7 +96,6 @@ public:
 		std::function<void(int)>	setVolume;
 		std::function<bool()>		isMuted;
 		std::function<void(bool)>	setMuted;
-		std::function<bool()>		isReplaced;	///< Can be empty. Something else plays this sound: if it is muted, its solo does not play it
 	};
 
 	explicit SoundMixer(QSettings* pSettings, QObject* pParent=nullptr);
@@ -133,7 +133,7 @@ public:
 	const std::shared_ptr<const Levels>& getLevels() const {return _pConstLevels;}
 
 	/// @return It always has an output. The other ones can have the one of the song
-	static bool isMain(int channel) {return channel==KIT || channel==CLICK || channel==MUSIC;}
+	static bool isMain(int channel) {return channel==KIT || channel==CLICK || channel==SCORE || channel==MUSIC;}
 
 	/// @return One of the files of the drums of the song
 	static bool isDrumFile(int channel) {return channel==KICK || channel==SNARE || channel==OTHER_DRUMS;}

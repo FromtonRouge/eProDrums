@@ -176,9 +176,7 @@ bool SoundMixer::isSoloInside(int channel) const
 	bool bSolo = _solos[size_t(channel)];
 	for (int i=0; i<CHANNEL_COUNT && !bSolo; ++i)
 	{
-		const Shared& shared = _shared[size_t(i)];
-		const bool bReplaced = getLine(i).bMuted && shared.isReplaced && shared.isReplaced();
-		bSolo = getGroup(i)==channel && isSoloInside(i) && !bReplaced;
+		bSolo = getGroup(i)==channel && isSoloInside(i);
 	}
 	return bSolo;
 }
@@ -190,8 +188,7 @@ bool SoundMixer::isSilenced(int channel) const
 
 bool SoundMixer::isForced(int channel) const
 {
-	const Shared& shared = _shared[size_t(channel)];
-	return getLine(channel).bMuted && isSoloInside(channel) && !(shared.isReplaced && shared.isReplaced());
+	return getLine(channel).bMuted && isSoloInside(channel);
 }
 
 void SoundMixer::updateLevels()
@@ -229,7 +226,7 @@ QString SoundMixer::toText(const Line& line)
 
 QString SoundMixer::getKey(int channel)
 {
-	static const char* const KEYS_[CHANNEL_COUNT] = {"kit", "click", "music", "drums", "kick", "snare", "other_drums", "band", "guitar", "bass", "keys", "vocals", "others"};
+	static const char* const KEYS_[CHANNEL_COUNT] = {"kit", "click", "score", "music", "drums", "kick", "snare", "other_drums", "band", "guitar", "bass", "keys", "vocals", "others"};
 	return KEYS_[channel];
 }
 
@@ -239,6 +236,7 @@ QString SoundMixer::getName(int channel)
 	{
 	case KIT: return tr("My hits");
 	case CLICK: return tr("Click");
+	case SCORE: return tr("Notes");
 	case MUSIC: return tr("All");
 	case DRUMS: return tr("Drums");
 	case KICK: return tr("Kick");

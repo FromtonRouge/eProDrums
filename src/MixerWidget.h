@@ -111,7 +111,7 @@ private:
 	SoundMixer*			_pMixer;
 	SoundProgram*		_pProgram;
 	std::array<Line, SoundMixer::CHANNEL_COUNT> _lines;
-	std::array<Group, 3> _groups;				///< Drum kit, metronome, song
+	std::array<Group, 4> _groups;				///< Drum kit, metronome, score, song
 	size_t				_groupCount;
 	bool				_bVertical;
 	QScrollArea*		_pArea;

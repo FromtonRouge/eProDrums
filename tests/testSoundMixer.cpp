@@ -175,23 +175,19 @@ TEST(mixer, "only the solo sounds are heard, even if they are muted")
 	// The drums of the song are muted in another tab, and so is the whole song
 	SoundMixer::Line drums{-6, true, 0};
 	SoundMixer::Line music{0, true, 0};
-	bool bReplaced = false;
-	const auto share = [&mixer](int channel, SoundMixer::Line& rLine, const std::function<bool()>& isReplaced)
+	const auto share = [&mixer](int channel, SoundMixer::Line& rLine)
 	{
-		mixer.share(channel, SoundMixer::Shared{[&rLine]() {return rLine.volume;}, [&rLine](int volume) {rLine.volume = volume;}, [&rLine]() {return rLine.bMuted;}, [&rLine](bool state) {rLine.bMuted = state;}, isReplaced});
+		mixer.share(channel, SoundMixer::Shared{[&rLine]() {return rLine.volume;}, [&rLine](int volume) {rLine.volume = volume;}, [&rLine]() {return rLine.bMuted;}, [&rLine](bool state) {rLine.bMuted = state;}});
 	};
-	share(SoundMixer::DRUMS, drums, [&bReplaced]() {return bReplaced;});
-	share(SoundMixer::MUSIC, music, {});
+	share(SoundMixer::DRUMS, drums);
+	share(SoundMixer::MUSIC, music);
 	const std::atomic<float>& drumsVolume = mixer.getLevels()->drumsVolume;
 	CHECK_EQUAL(drumsVolume.load(), SoundMixer::NO_VOLUME);
 	mixer.setSolo(SoundMixer::SNARE, true);
 	CHECK_EQUAL(getHeard(), std::string("snare"));
 	CHECK(std::abs(drumsVolume-0.501f)<0.001f);
 	CHECK(mixer.isForced(SoundMixer::MUSIC) && mixer.isForced(SoundMixer::DRUMS));
-	bReplaced = true; // The notes of the score are heard
-	mixer.notify(SoundMixer::DRUMS);
-	CHECK_EQUAL(drumsVolume.load(), SoundMixer::NO_VOLUME);
-	CHECK(!mixer.isForced(SoundMixer::MUSIC) && !mixer.isForced(SoundMixer::DRUMS));
+	CHECK(mixer.isSilenced(SoundMixer::SCORE)); // Another line: the notes of a score are not the drums of the song
 	mixer.setSolo(SoundMixer::SNARE, false);
 	mixer.setSolo(SoundMixer::MUSIC, true); // Its drums stay muted
 	CHECK(mixer.isForced(SoundMixer::MUSIC) && !mixer.isForced(SoundMixer::DRUMS));
