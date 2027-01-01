@@ -1,0 +1,14 @@
+{
+	"title": "Rimshot, cross-stick, bell, China, splash",
+	"description": "Tell eProDrums what you really have: the exercises then check these sounds",
+	"icon": "drum",
+	"keywords": ["zone", "rim", "bell", "ride", "element", "cymbal", "trigger", "side stick", "notes"],
+	"steps": [
+		{"title": "What it is for", "text": "The games do not know these sounds. The scores of the exercises can write them, and the result checks them, if your triggers have them.", "icon": "score"},
+		{"title": "Open the settings", "text": "They are set with the triggers of your drum kit. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "The element", "text": "**Element** is what is in front of you: a China or a splash is not a crash. **Pad** stays what the game receives.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "The zone of a note", "text": "Click on **+** in the column of the notes, play the rimshot, the cross-stick or the bell, then choose its zone beside the note.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "A sound that your triggers do not have is not checked: nothing is asked from you that your drum kit can not do.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

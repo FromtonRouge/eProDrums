@@ -1,0 +1,12 @@
+{
+	"title": "Did I get better on a song?",
+	"description": "Compare two attempts, and find the bars that you miss each time",
+	"icon": "song",
+	"keywords": ["compare", "attempts", "hard spots", "progress", "better", "worse", "older", "replay"],
+	"steps": [
+		{"title": "The report of the song", "text": "Play a song at least twice, or choose one in the list of the songs.", "target": {"object": "buttonThisSong"}, "advance": "click"},
+		{"title": "Compare with", "text": "Choose an older attempt: you see what is better, what is worse, and the bars where it has changed.", "target": {"object": "comboBoxSongCompare"}, "advance": "next"},
+		{"title": "Hard spots", "text": "The bars that you miss in most of your attempts: not bad luck. The strip shows the whole song, the darker the more often.", "target": {"object": "songHardSpots"}, "advance": "next", "style": "warning"},
+		{"title": "Work on them", "text": "**Practice**, beside them, makes the exercises: see the guide **Practice a passage of a song**.", "target": {"object": "songHardSpots"}, "advance": "next", "icon": "score"}
+	]
+}

@@ -1,0 +1,12 @@
+{
+	"title": "Backups, and history of another computer",
+	"description": "Your statistics are copied each day: restore a copy, or add what you have played somewhere else",
+	"icon": "copy",
+	"keywords": ["backup", "restore", "import", "merge", "add an export", "lost", "statistics", "history", "two computers"],
+	"steps": [
+		{"title": "Backups and Import", "text": "Menu **File**, then this line.", "target": {"menu": ["File", "Backups and Import"]}},
+		{"title": "The copies", "text": "eProDrums copies your statistics by itself, once a day.", "target": {"object": "treeBackups"}, "advance": "next"},
+		{"title": "Restore", "text": "The selected copy takes the place of your statistics. The ones of today are copied first: nothing is lost.", "target": {"object": "buttonRestoreBackup"}, "advance": "next", "style": "warning"},
+		{"title": "You also play somewhere else?", "text": "Export everything there, then **Add an Export...** here: you have only one history. What is already here is skipped.", "target": {"object": "buttonImportHistory"}, "advance": "next"}
+	]
+}

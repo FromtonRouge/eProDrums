@@ -1,0 +1,12 @@
+{
+	"title": "Discover new songs at your level",
+	"description": "Songs never played, neither too easy nor too hard for you",
+	"icon": "song",
+	"keywords": ["suggestions", "similar", "like this one", "progress", "probable result", "recommend", "discover"],
+	"steps": [
+		{"title": "Open your songs", "text": "Click here.", "target": {"object": "buttonSongs"}, "advance": "click"},
+		{"title": "Songs to progress", "text": "Under the list: new songs for your level, with a pattern that you miss. At least five songs must be played.", "target": {"object": "songSuggestions"}, "advance": "next", "style": "success"},
+		{"title": "Songs like this one", "text": "Select a song, then click here: the songs with the closest drum rhythms at the same speed.", "target": {"object": "buttonSimilarSongs"}, "advance": "next"},
+		{"title": "Only the new ones", "text": "**Not played** shows only them, with their probable result in blue.", "target": {"object": "buttonSongsNotPlayed"}, "advance": "next"}
+	]
+}

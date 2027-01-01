@@ -2,6 +2,7 @@
 	"title": "Set the flams of a pad",
 	"description": "Where the flams are set, and what each line does",
 	"icon": "pad_settings",
+	"keywords": ["flam", "grace note", "second hit", "roll", "learn"],
 	"steps": [
 		{"title": "The tab Flams", "text": "The flams are set in the panel **Pad Settings**, for the selected slot. Click on this tab.", "target": {"text": "Flams", "in": "pad_settings"}, "advance": "click"},
 		{"title": "One group for each pad", "text": "A flam is a soft hit immediately followed by a strong one. Each pad has its own group: its switch turns the flams of the pad on, its arrow opens it.", "target": {"item": "Snare", "in": "pad_settings"}},

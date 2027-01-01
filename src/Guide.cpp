@@ -49,6 +49,7 @@ namespace
 	const QString SUFFIX(".guide.json");
 	const QString RECENT_FILE("recent-guides.json");
 	const QString PROVIDED_DIRECTORY(":/guides");
+	const QString INDEX_FILE("index.json"); // Categories and order of the provided guides
 	QString directory;
 	Guide::Documents memoryRecent;	// When nothing is written: an export which is visited
 
@@ -72,6 +73,61 @@ namespace
 			}
 		}
 		return documents;
+	}
+
+	/// The words of a text, without accents. "hi-hat" is found as hi, hat and hihat
+	QStringList getWords(const QString& text, bool bJoined)
+	{
+		QStringList words;
+		QString word;
+		QString joined;
+		for (const QChar& c : text.normalized(QString::NormalizationForm_KD).toCaseFolded()+" ")
+		{
+			if (c.isLetterOrNumber())
+			{
+				word += c;
+				joined += c;
+			}
+			else if (c.category()!=QChar::Mark_NonSpacing)
+			{
+				if (!word.isEmpty())
+				{
+					words << word;
+				}
+				if (c!='-')
+				{
+					if (bJoined && joined!=word)
+					{
+						words << joined;
+					}
+					joined.clear();
+				}
+				word.clear();
+			}
+		}
+		return words;
+	}
+
+	bool hasWord(const QStringList& words, const QString& wanted)
+	{
+		return std::any_of(words.begin(), words.end(), [&wanted](const QString& word) {return word.startsWith(wanted);});
+	}
+
+	/// The words to look for: "how to remove the cymbals" is found with remove and cymbal
+	QStringList getWantedWords(const QString& text)
+	{
+		static const QStringList SMALL_WORDS({"a", "an", "and", "are", "can", "do", "for", "how", "i", "in", "is", "it", "my", "of", "on", "or", "the", "to", "what", "when", "why", "with"});
+		const QStringList all = getWords(text, false);
+		QStringList words;
+		for (const QString& word : all)
+		{
+			if (!SMALL_WORDS.contains(word))
+			{
+				// The words are found by their beginning: without its s, a plural finds both
+				words << (word.size()>3 && word.endsWith('s') && !word.endsWith("ss") ? word.chopped(1) : word);
+			}
+		}
+		return words.isEmpty() ? all : words;
 	}
 
 	bool isNumber(const QString& text)
@@ -159,6 +215,10 @@ QJsonObject Guide::Document::toJson() const
 	{
 		result["icon"] = icon;
 	}
+	if (!keywords.isEmpty())
+	{
+		result["keywords"] = QJsonArray::fromStringList(keywords);
+	}
 	if (!name.isEmpty())
 	{
 		result["name"] = name;
@@ -201,6 +261,10 @@ QString Guide::Document::fromJson(const QJsonObject& json, Document& rDocument)
 	document.title = json["title"].toString().simplified();
 	document.description = json["description"].toString().simplified();
 	document.icon = json["icon"].toString();
+	for (const QJsonValue& keyword : json["keywords"].toArray())
+	{
+		document.keywords << keyword.toString().simplified();
+	}
 	const QJsonArray steps = json["steps"].toArray();
 	if (document.title.isEmpty() || steps.isEmpty() || steps.size()>MAX_STEPS)
 	{
@@ -458,6 +522,12 @@ void Guide::update()
 	}
 	const Step& step = _document.steps[_step];
 	const GuideTarget::Context context = _provider();
+	const QWidget* pActive = GuideTarget::getActiveWindow(context);
+	if (pActive && pActive->testAttribute(Qt::WA_DontShowOnScreen))
+	{
+		_pBubble->hide(); // A file window of the system: its place is not known. The bubble comes back after it
+		return;
+	}
 	const GuideTarget::Place place = step.target.isEmpty() ? GuideTarget::Place() : GuideTarget::find(context, step.target, _reveals>0);
 	_reveals = std::max(0, _reveals-1);
 	GuideBubble::Side side = GuideBubble::toSide(step.side);
@@ -526,7 +596,7 @@ bool Guide::eventFilter(QObject* pWatched, QEvent* pEvent)
 	{
 		return QObject::eventFilter(pWatched, pEvent);
 	}
-	if (pEvent->type()==QEvent::MouseButtonPress && !_bAdvancing && _place.isFound() && _document.steps[_step].isAdvancedByClick() && pWidget->window()==_place.pHost)
+	if (pEvent->type()==QEvent::MouseButtonPress && !_bAdvancing && _place.isFound() && !_place.bOnTheWay && _document.steps[_step].isAdvancedByClick() && pWidget->window()==_place.pHost)
 	{
 		const QPointF position = _place.pHost->mapFromGlobal(static_cast<QMouseEvent*>(pEvent)->globalPosition());
 		if (_place.getBounds().adjusted(-3, -3, 3, 3).contains(position))
@@ -596,9 +666,89 @@ void Guide::setDirectory(const QString& path)
 	memoryRecent.clear();
 }
 
-Guide::Documents Guide::getProvided()
+const Guide::Documents& Guide::getProvided()
 {
-	return readDirectory(PROVIDED_DIRECTORY);
+	static const Documents provided = []()
+	{
+		Documents documents = readDirectory(PROVIDED_DIRECTORY);
+		Documents ordered;
+		for (const QJsonValue& category : readFile(QDir(PROVIDED_DIRECTORY).filePath(INDEX_FILE))["categories"].toArray())
+		{
+			for (const QJsonValue& name : category["guides"].toArray())
+			{
+				const auto it = std::find_if(documents.begin(), documents.end(), [&name](const Document& document) {return document.name==name.toString();});
+				if (it!=documents.end())
+				{
+					it->category = category["title"].toString();
+					ordered.push_back(*it);
+					documents.erase(it);
+				}
+			}
+		}
+		ordered.insert(ordered.end(), documents.begin(), documents.end());
+		return ordered;
+	}();
+	return provided;
+}
+
+std::vector<Guide::Found> Guide::search(const Documents& documents, const QString& text)
+{
+	struct Ranked
+	{
+		Found	found;
+		int		rank;
+	};
+	const QStringList wanted = getWantedWords(text);
+	std::vector<Ranked> ranked;
+	for (size_t i=0; i<documents.size() && !wanted.isEmpty(); ++i)
+	{
+		const Document& document = documents[i];
+		// The title is worth more than the keywords, and much more than the text of a step
+		const std::vector<std::pair<QStringList, int>> heads = {{getWords(document.title, true), 8}, {getWords(document.keywords.join(", "), true), 5}, {getWords(document.description, true), 4}};
+		std::vector<QStringList> steps;
+		for (const Step& step : document.steps)
+		{
+			steps.push_back(getWords(step.title+" "+step.text, true));
+		}
+		int rank = 0;
+		bool bInHead = true;
+		bool bFound = true;
+		for (const QString& word : wanted)
+		{
+			int value = 0;
+			for (const auto& head : heads)
+			{
+				value = std::max(value, hasWord(head.first, word) ? head.second : 0);
+			}
+			bInHead = bInHead && value>0;
+			const bool bInStep = std::any_of(steps.begin(), steps.end(), [&word](const QStringList& words) {return hasWord(words, word);});
+			bFound = bFound && (value>0 || bInStep);
+			rank += value+(bInStep ? 1 : 0);
+		}
+		if (!bFound)
+		{
+			continue;
+		}
+		int step = -1;
+		int best = 0;
+		for (size_t s=0; s<steps.size() && !bInHead; ++s)
+		{
+			const int count = int(std::count_if(wanted.begin(), wanted.end(), [&](const QString& word) {return hasWord(steps[s], word);}));
+			if (count>best)
+			{
+				best = count;
+				step = int(s);
+			}
+		}
+		ranked.push_back({{int(i), step}, rank});
+	}
+	std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& left, const Ranked& right) {return left.rank>right.rank;});
+	std::vector<Found> result;
+	for (const Ranked& one : ranked)
+	{
+		result.push_back(one.found);
+	}
+	return result;
 }
 
 Guide::Documents Guide::getSaved()

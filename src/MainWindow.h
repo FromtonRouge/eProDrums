@@ -282,6 +282,9 @@ private:
 	GuideTarget::Context getGuideContext() const;
 	/// @param bRecent The last guides which were shown, or else the provided and the saved ones
 	void		fillGuideMenu(QMenu* pMenu, bool bRecent);
+	/// The window of all the guides: the one which is chosen is started
+	/// @param search Words of its search field
+	void		chooseGuide(const QString& search=QString());
 	/// @param bNew A new session begins. Otherwise the analyses are kept if the session is still the same one
 	void		forgetAnalyses(bool bNew);
 

@@ -125,7 +125,7 @@ namespace
 		"3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
 		"If get_state has player, several persons use this drum kit: the results are the ones of this player, see get_players. "
-		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text. "
+		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text: list_guides with search finds the ready ones, there is one for each feature. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
@@ -3942,11 +3942,12 @@ void ApplicationTools::addViewTools()
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
 		"change_lilypond: if the LilyPond of the user is too old to draw a score. "
 		"yarg_exercise: the window which prepares an exercise for YARG, for a user who wants to choose the parts themself (exercises: ids of list_exercises to begin with them); yarg_exercises: the exercises written for YARG. "
+		"guides: the window in which the user looks for a guide (list_guides and show_guide do the same). "
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_players", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "about"})},
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "guides", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")},
 			{"exercises", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "yarg_exercise: ids of exercises or folders of list_exercises"}}}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
@@ -4141,6 +4142,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"change_lilypond", [this]() {_pExercises->changeLilypond();}},
 		{"yarg_exercises", [pWindow]() {pWindow->_pSongs->showExerciseWindow({}, true);}},
 		{"help", [pWindow]() {pWindow->on_actionAssistant_triggered();}},
+		{"guides", [pWindow]() {pWindow->chooseGuide();}},
 		{"about", [pWindow]() {pWindow->on_actionAbout_triggered();}}
 	};
 	const QString name = arguments["window"].toString();

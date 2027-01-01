@@ -1,0 +1,12 @@
+{
+	"title": "Statistics of an exercise",
+	"description": "The time that you have spent, your tempo since the first day, and the bars that you miss",
+	"icon": "progress",
+	"keywords": ["history", "attempts", "chart", "stuck", "to play again", "best result", "time spent", "reset", "mark as done"],
+	"steps": [
+		{"title": "In the list", "text": "Leave the mouse on an exercise or on a folder: its attempts, its time and its best result.", "target": {"object": "stackExercises"}, "advance": "next"},
+		{"title": "The window Statistics", "text": "**Right-click** on an exercise, then **Statistics...**: the tempo and the right notes of each attempt, where you miss, and on which pad. It stays open while you play.", "target": {"object": "stackExercises"}, "advance": "next"},
+		{"title": "What to play now?", "text": "This box shows only some exercises: to work on, not played yet, **Stuck**, or **To play again** after 30 days.", "target": {"object": "comboBoxState"}, "advance": "next"},
+		{"title": "Mark as done, or begin again", "text": "In the same right-click menu: **Mark as Done** for what you know already, **Reset the Result** to begin again.", "target": {"object": "stackExercises"}, "advance": "next"}
+	]
+}

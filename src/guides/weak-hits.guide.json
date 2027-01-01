@@ -1,0 +1,15 @@
+{
+	"title": "Remove the weak false hits",
+	"description": "Notes which come alone: another pad vibrates, or your foot moves on the pedal",
+	"icon": "trigger",
+	"keywords": ["min velocity", "minimum velocity", "crosstalk", "ghost hits", "kick pedal", "learn", "soft hits"],
+	"steps": [
+		{"title": "Start first", "text": "The assistant needs your hits: this button must be green.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "Open the settings", "text": "The false hits are removed in the settings, for all the games. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Select the trigger", "text": "Click on the line of the drum, the cymbal or the pedal which plays alone.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Learn Min Velocity", "text": "Play normal hits on the loud clicks, and the softest hit that you want to keep on the soft clicks. Then play **everything except this element**: all that it sends is false.", "target": {"object": "pushButtonLearnMinimum"}, "advance": "next"},
+		{"title": "Min velocity", "text": "The hits under this value are ignored. Keep it under your ghost notes.", "target": {"object": "tableViewTriggers"}, "advance": "next", "style": "warning"},
+		{"title": "Keep the changes", "text": "The game uses the new value after **OK**.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

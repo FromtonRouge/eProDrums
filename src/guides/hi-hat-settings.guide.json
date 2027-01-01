@@ -1,0 +1,16 @@
+{
+	"title": "Understand the settings of the hi-hat",
+	"description": "Positions, speeds, half-open mode, and what an open hit becomes",
+	"icon": "hi_hat",
+	"keywords": ["secured position", "control position", "open by speed", "acceleration", "half-open", "edge", "bow", "conversion", "ride", "pedal"],
+	"steps": [
+		{"title": "The tab Hi-hat", "text": "These settings belong to the selected slot. Click on this tab.", "target": {"text": "Hi-hat", "in": "pad_settings"}, "advance": "click"},
+		{"title": "What the hits become", "text": "**Open becomes**: the ride for Rock Band, which writes the open hi-hat in blue, or the open hi-hat for the Elite Drums of YARG.", "target": {"item": "Open becomes", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Always closed", "text": "Under this position of the pedal, the hi-hat is always closed. Set it first: a little above your pedal when it is closed as you play.", "target": {"item": "Secured close position", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Open by position", "text": "Above the **Control position**, the hi-hat is open. The simplest one.", "target": {"item": "Open by position", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Open by speed", "text": "It opens as soon as your foot goes up quickly, before the pedal is up. The most natural one. It opens too late? Lower the **Open speed**.", "target": {"item": "Open by speed", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Half-open mode", "text": "Only for Rock Band: a hi-hat which stays a little open is played as a closed one. Do not use it with the Elite Drums.", "target": {"item": "Half-open mode", "in": "pad_settings"}, "advance": "next", "style": "warning"},
+		{"title": "Open on edge accent", "text": "A strong hit on the edge is open, whatever the pedal does.", "target": {"item": "Open on edge accent", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Without thinking about it", "text": "**Learn Hi-Hat...** finds these values while you play.", "target": {"object": "pushButtonLearnHiHat"}, "advance": "next", "style": "success"}
+	]
+}

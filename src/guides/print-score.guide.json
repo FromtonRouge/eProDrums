@@ -1,0 +1,11 @@
+{
+	"title": "Print or export a score",
+	"description": "On paper, as a PDF, or as a LilyPond text",
+	"icon": "export",
+	"keywords": ["print", "pdf", "lilypond", "ly", "paper", "file", "export the score"],
+	"steps": [
+		{"title": "Right-click on an exercise", "text": "**Print...** prints its score. **Export the Score** writes a **PDF**, or a **LilyPond** text: another program draws the same page from it.", "target": {"object": "stackExercises"}, "advance": "next"},
+		{"title": "Several at once", "text": "Select some exercises or a folder: one file for each score.", "target": {"object": "stackExercises"}, "advance": "next"},
+		{"title": "Your songs", "text": "**Full Score**, in the tab **Song**, makes a score too. Keep the scores of the songs for yourself: they are the work of their authors.", "target": {"panel": "song"}, "style": "warning"}
+	]
+}

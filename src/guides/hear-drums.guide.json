@@ -1,0 +1,11 @@
+{
+	"title": "Hear the drums of a score",
+	"description": "Listen to a rhythm before you play it, with the sounds that you like",
+	"icon": "sound",
+	"keywords": ["listen", "sounds", "samples", "drums", "play the notes", "demo", "own sounds", "open hi-hat"],
+	"steps": [
+		{"title": "Drums", "text": "Turn on this button, then play: eProDrums plays the notes of the score with the clicks, at any tempo, accents and ghost notes included.", "target": {"object": "buttonHearDrums"}, "advance": "next", "icon": "drum"},
+		{"title": "The sounds", "text": "The small arrow beside **Drums** opens the volume and the sounds: the ones of YARG, simple ones, your own files, or the drum kit of your plugin.", "target": {"object": "buttonHearDrums"}, "advance": "next"},
+		{"title": "Only to listen", "text": "Choose **Follow the Score** in this arrow: your hits are not judged.", "target": {"object": "buttonPlayMenu"}, "advance": "next"}
+	]
+}

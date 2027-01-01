@@ -1,0 +1,11 @@
+{
+	"title": "Read the score from the drum kit",
+	"description": "The score on the full screen, and your pads to choose what comes next",
+	"icon": "score",
+	"keywords": ["full screen", "F11", "large", "pads", "commands", "hands free", "tom", "menu"],
+	"steps": [
+		{"title": "Your pads are buttons", "text": "After an exercise: **Tom 1** goes up, **Tom 2** goes down, **Tom 3** chooses, and the snare closes the report.", "icon": "drum"},
+		{"title": "Other pads?", "text": "**Options...** has the **Commands from the drum kit**: the pads to use, or none.", "target": {"object": "buttonExerciseOptions"}, "advance": "next", "icon": "settings"},
+		{"title": "Full screen", "text": "This button, or **F11**. The notes are larger and the score moves by itself. Move the mouse to see the buttons, **Esc** comes back.", "target": {"object": "buttonFullScreen"}}
+	]
+}

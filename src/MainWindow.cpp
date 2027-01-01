@@ -27,6 +27,7 @@
 #include "ApplicationTools.h"
 #include "Icons.h"
 #include "Guide.h"
+#include "GuideListDlg.h"
 #include "ExerciseReport.h"
 #include "Theme.h"
 #include "TimeBar.h"
@@ -244,6 +245,7 @@ MainWindow::MainWindow():
 
 	pLayout->addWidget(new QLabel(tr("Buffer")));
 	_pSpinBoxInputBuffer = new QSpinBox(this);
+	_pSpinBoxInputBuffer->setObjectName("spinBoxInputBuffer");
 	_pSpinBoxInputBuffer->setToolTip(tr("Midi input buffer in milliseconds, improve specific features (Chameleon cymbal), affects the latency"));
 	_pSpinBoxInputBuffer->setMaximum(300);
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), this, SLOT(onInputBufferChanged(int)));
@@ -1843,14 +1845,19 @@ GuideTarget::Context MainWindow::getGuideContext() const
 void MainWindow::fillGuideMenu(QMenu* pMenu, bool bRecent)
 {
 	pMenu->clear();
-	const auto add = [this, pMenu](const Guide::Documents& documents)
+	qDeleteAll(pMenu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly)); // The categories: clear() keeps them
+	const auto addOne = [this](QMenu* pParent, const Guide::Document& document)
+	{
+		QString title = document.title;
+		QAction* pAction = pParent->addAction(document.getIcon(), title.replace("&", "&&"));
+		pAction->setToolTip(document.description);
+		connect(pAction, &QAction::triggered, this, [this, document]() {_pGuide->start(document);});
+	};
+	const auto add = [pMenu, &addOne](const Guide::Documents& documents)
 	{
 		for (const Guide::Document& document : documents)
 		{
-			QString title = document.title;
-			QAction* pAction = pMenu->addAction(document.getIcon(), title.replace("&", "&&"));
-			pAction->setToolTip(document.description);
-			connect(pAction, &QAction::triggered, this, [this, document]() {_pGuide->start(document);});
+			addOne(pMenu, document);
 		}
 	};
 	if (bRecent)
@@ -1859,7 +1866,21 @@ void MainWindow::fillGuideMenu(QMenu* pMenu, bool bRecent)
 	}
 	else
 	{
-		add(Guide::getProvided());
+		QAction* pSearch = pMenu->addAction(Icons::get(Icons::GUIDE), tr("Search a Guide..."));
+		pSearch->setObjectName("actionSearchGuide");
+		connect(pSearch, &QAction::triggered, this, [this]() {chooseGuide();});
+		pMenu->addSeparator();
+		QMenu* pCategory = nullptr;
+		for (const Guide::Document& document : Guide::getProvided())
+		{
+			if (!pCategory || pCategory->title()!=document.category)
+			{
+				pCategory = pMenu->addMenu(document.category);
+				pCategory->setToolTipsVisible(true);
+				pCategory->setIcon(document.getIcon());
+			}
+			addOne(pCategory, document);
+		}
 		const Guide::Documents saved = Guide::getSaved();
 		if (!saved.empty())
 		{
@@ -1869,7 +1890,17 @@ void MainWindow::fillGuideMenu(QMenu* pMenu, bool bRecent)
 	}
 	if (pMenu->isEmpty())
 	{
-		pMenu->addAction(bRecent ? tr("No guide was shown yet") : tr("No guide"))->setEnabled(false);
+		pMenu->addAction(tr("No guide was shown yet"))->setEnabled(false);
+	}
+}
+
+void MainWindow::chooseGuide(const QString& search)
+{
+	GuideListDlg dlg(Guide::getProvided(), Guide::getSaved(), this);
+	dlg.setSearch(search);
+	if (dlg.exec()==QDialog::Accepted)
+	{
+		_pGuide->start(dlg.getDocument());
 	}
 }
 

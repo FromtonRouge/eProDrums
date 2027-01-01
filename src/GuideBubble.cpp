@@ -60,7 +60,9 @@ namespace
 	{
 		{"help", Icons::HELP}, {"settings", Icons::SETTINGS}, {"play", Icons::PLAY}, {"stop", Icons::STOP}, {"metronome", Icons::METRONOME}, {"trigger", Icons::TRIGGER}, {"drum", Icons::DRUM},
 		{"graph", Icons::GRAPH}, {"slots", Icons::SLOTS}, {"game", Icons::GAME}, {"edit", Icons::EDIT}, {"assistant", Icons::ASSISTANT}, {"score", Icons::SCORE_PDF}, {"pad_settings", Icons::PAD_SETTINGS},
-		{"timing", Icons::TIMING}, {"song", Icons::SONG}, {"analysis", Icons::ANALYSIS}, {"progress", Icons::PROGRESS}, {"export", Icons::EXPORT}, {"open", Icons::OPEN}, {"save", Icons::SAVE}
+		{"timing", Icons::TIMING}, {"song", Icons::SONG}, {"analysis", Icons::ANALYSIS}, {"progress", Icons::PROGRESS}, {"export", Icons::EXPORT}, {"open", Icons::OPEN}, {"save", Icons::SAVE},
+		{"hi_hat", Icons::HI_HAT}, {"crashes", Icons::CRASHES}, {"foot_splash", Icons::FOOT_SPLASH}, {"flams", Icons::FLAMS}, {"mixer", Icons::MIXER}, {"sound", Icons::SOUND}, {"players", Icons::PLAYERS},
+		{"trophy", Icons::TROPHY}, {"session", Icons::SESSION_REPLAY}, {"undo", Icons::UNDO}, {"theme", Icons::THEME}, {"pack", Icons::PACK}, {"copy", Icons::COPY}, {"guide", Icons::GUIDE}
 	};
 
 	/// Sign of a style: "i", check mark, "!" in a triangle or cross
@@ -377,6 +379,22 @@ void GuideBubble::place(QWidget* pHost, const QRectF& target, Side preferred)
 	Side side = CORNER;
 	QPoint corner(window.right()-box.width()-MARGIN, window.bottom()-box.height()-MARGIN);
 	QPoint tip;
+	if (target.isNull() && pHost->isModal())
+	{
+		// A window that the user must answer has its buttons in this corner: the bubble is beside it, or at its top when the screen has no room
+		const QRect frame = pHost->frameGeometry().united(window);
+		const int x = clamp(window.right()-box.width(), screen.left(), screen.right()-box.width());
+		const int y = clamp(window.bottom()-box.height(), screen.top(), screen.bottom()-box.height());
+		corner = QPoint(screen.right()-box.width(), window.top()+MARGIN);
+		for (const QPoint& position : {QPoint(frame.right()+GAP, y), QPoint(frame.left()-GAP-box.width(), y), QPoint(x, frame.bottom()+GAP), QPoint(x, frame.top()-GAP-box.height())})
+		{
+			if (screen.contains(QRect(position, box)))
+			{
+				corner = position;
+				break;
+			}
+		}
+	}
 	if (!target.isNull() && preferred!=CORNER)
 	{
 		const int x = clamp(rect.center().x()-box.width()/2, screen.left(), screen.right()-box.width());

@@ -84,6 +84,10 @@ namespace
 		{
 			object["icon"] = document.icon;
 		}
+		if (!document.category.isEmpty())
+		{
+			object["category"] = document.category;
+		}
 		return object;
 	}
 
@@ -182,14 +186,33 @@ void ApplicationTools::addGuideTools()
 		reply(QJsonObject{{"stopped", bRunning}}, QString());
 	});
 
-	add("list_guides", "Guides provided with eProDrums, guides saved for the user, and the last guides which were shown: they are also in the menu ? of eProDrums. With guide: all its steps, to show it or to write another one from it.",
-		Exercises::createSchema(QJsonObject{{"guide", text("Name or title of a guide")}}, {}), true, [this](const QJsonObject& arguments, const Reply& reply)
+	add("list_guides", "Guides provided with eProDrums, one or more for each feature, guides saved for the user, and the last guides which were shown: they are also in the menu ? of eProDrums. "
+		"Look here first when the user asks how to do something: a provided guide is shown with show_guide. With search: only the guides with these words, the nearest ones first. With guide: all its steps, to show it or to write another one from it.",
+		Exercises::createSchema(QJsonObject{{"guide", text("Name or title of a guide")}, {"search", text("Words of the title, the keywords or the steps, for example \"double hits\"")}}, {}), true, [this](const QJsonObject& arguments, const Reply& reply)
 	{
 		if (arguments.contains("guide"))
 		{
 			Guide::Document document;
 			const bool bFound = Guide::find(arguments["guide"].toString(), document);
 			reply(bFound ? document.toJson() : QJsonObject(), bFound ? QString() : QString("There is no guide \"%1\".").arg(arguments["guide"].toString()));
+			return;
+		}
+		if (arguments.contains("search"))
+		{
+			Guide::Documents documents = Guide::getProvided();
+			const Guide::Documents saved = Guide::getSaved();
+			documents.insert(documents.end(), saved.begin(), saved.end());
+			QJsonArray found;
+			for (const Guide::Found& one : Guide::search(documents, arguments["search"].toString()))
+			{
+				QJsonObject guide = describe(documents[size_t(one.index)]);
+				if (one.step>=0)
+				{
+					guide["found_in_step"] = one.step+1;
+				}
+				found.append(guide);
+			}
+			reply(QJsonObject{{"found", found}}, QString());
 			return;
 		}
 		QJsonObject result{{"provided", describe(Guide::getProvided())}, {"saved", describe(Guide::getSaved())}, {"recent", describe(Guide::getRecent())}};
@@ -217,6 +240,7 @@ void ApplicationTools::addGuideTools()
 			{"description", text("One sentence: what the guide explains")},
 			{"steps", QJsonObject{{"type", "array"}, {"items", getStepSchema()}, {"description", "As show_guide"}}},
 			{"icon", getGuideIconSchema()},
+			{"keywords", QJsonObject{{"type", "array"}, {"items", string}, {"description", "Other words that the user can look for to find it"}}},
 			{"name", text("Of its file, made from the title by default")}
 		}, {"title", "steps"}), false, [](const QJsonObject& arguments, const Reply& reply)
 	{

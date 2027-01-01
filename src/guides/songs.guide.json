@@ -1,0 +1,14 @@
+{
+	"title": "Find a song to play",
+	"description": "All your songs, by style, difficulty, tempo or technique",
+	"icon": "song",
+	"keywords": ["library", "list", "filter", "search", "fills", "rolls", "double pedal", "blast beat", "best", "level", "style", "contains", "sort"],
+	"steps": [
+		{"title": "Open your songs", "text": "The first time, all the songs of YARG are read: it can take some minutes.", "target": {"object": "buttonSongs"}, "advance": "click"},
+		{"title": "Search", "text": "Some letters of a title or of an artist. The buttons beside it choose the songs already played or not.", "target": {"object": "editSongSearch"}, "advance": "next"},
+		{"title": "Style, drums, tempo, length", "text": "These boxes choose the songs of the list. A click on the title of a column sorts them.", "target": {"object": "comboSongStyle"}, "advance": "next"},
+		{"title": "With a technique", "text": "**Contains**: the songs with fills, snare rolls, double pedal, blast beats... with a lot of them, or without.", "target": {"object": "buttonSongContains"}, "advance": "next"},
+		{"title": "The columns", "text": "**Best** is your best result, or the probable one of a song never played. **Your level** compares it with your other songs: an orange number is a song to work on.", "target": {"object": "treeSongs"}, "advance": "next"},
+		{"title": "Click on a song", "text": "Its report is in the tab **Song**. **Right-click** to play its full score, to add it to a setlist or to make it an objective.", "target": {"object": "treeSongs"}, "advance": "next"}
+	]
+}

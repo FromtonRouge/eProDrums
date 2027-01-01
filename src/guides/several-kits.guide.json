@@ -1,0 +1,14 @@
+{
+	"title": "Several drum kits on one computer",
+	"description": "One file of triggers for each drum kit, and the map of the pads",
+	"icon": "trigger",
+	"keywords": ["change kit", "file", "triggers", "save as", "open", "two kits", "left-handed", "drum kit map"],
+	"steps": [
+		{"title": "Open the settings", "text": "The drum kit is chosen in the settings. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "One file for each kit", "text": "**Save As...** writes the triggers of this drum kit in a file of their own.", "target": {"object": "pushButtonSaveTriggersAs"}, "advance": "next"},
+		{"title": "Change the drum kit", "text": "**Open...** reads the file of the other drum kit. The slots stay the same.", "target": {"object": "pushButtonOpenTriggers"}, "advance": "next"},
+		{"title": "The map", "text": "Colors, output notes, and right-handed or left-handed: you rarely have to change this page.", "target": {"item": "Drum Kit Map", "in": "treeWidget"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "The songs, the results and the state of the pads are kept for each drum kit.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

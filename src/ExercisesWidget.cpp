@@ -734,6 +734,7 @@ void ExercisesWidget::createList(QVBoxLayout* pLayout)
 	connect(_pTree, &ExerciseTree::signalFilesDropped, this, [this](const QStringList& paths) {emit signalDropped(paths);}); // Not in the pack
 	connect(_pTreeScores, &ExerciseTree::signalFilesDropped, this, &ExercisesWidget::signalFilesDropped);
 	_pStack = new QStackedWidget(this);
+	_pStack->setObjectName("stackExercises");
 	_pStack->addWidget(_pTree);
 	_pStack->addWidget(_pTreeScores);
 	pLayout->addWidget(_pStack, 2);

@@ -1,0 +1,13 @@
+{
+	"title": "What did I miss in this song?",
+	"description": "The report of the last song, or of an older one",
+	"icon": "song",
+	"keywords": ["result", "report", "missed notes", "extra hits", "to work on", "stars", "timing", "sections", "replay", "full combo"],
+	"steps": [
+		{"title": "This song", "text": "The last song that you have played in YARG, until its end.", "target": {"object": "buttonThisSong"}, "advance": "click"},
+		{"title": "The numbers", "text": "Right notes, extra hits which break the combo, longest streak and regularity. The mark tells if it is your best result.", "target": {"panel": "song"}},
+		{"title": "To work on", "text": "The bars with the most errors. **Show Score** displays them, **Practice** makes exercises with them. If the bubble is in the corner, play a song first.", "target": {"object": "songAdvice"}, "advance": "next"},
+		{"title": "Early or late", "text": "This curve tells when you are late, at the top, or early, at the bottom, during the song.", "target": {"object": "songCurve"}, "advance": "next"},
+		{"title": "The other songs", "text": "The arrows at the top of the tab show the songs played before, and the list of the songs opens any of them.", "target": {"object": "buttonSongs"}, "advance": "next", "icon": "song"}
+	]
+}

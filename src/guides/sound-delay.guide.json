@@ -1,0 +1,12 @@
+{
+	"title": "The clicks are heard late",
+	"description": "Measure the delay of the sound card, once",
+	"icon": "sound",
+	"keywords": ["sound delay", "latency", "learn", "bluetooth", "headphones", "sound card", "calibration", "offset"],
+	"steps": [
+		{"title": "Why?", "text": "The sound card needs some time to play a click. If you follow what you hear, all your hits are then too late by the same time.", "icon": "sound"},
+		{"title": "Start first", "text": "This button must be green, with the headphones or the speakers that you use to play.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "Learn", "text": "Hit any pad exactly on each loud click, at two tempos. The assistant refuses a result which is not reliable.", "target": {"object": "pushButtonLearnDelay"}, "advance": "next"},
+		{"title": "The delay", "text": "The value is here. Do it once for each sound card, not after each exercise: it would hide your own delay.", "target": {"object": "spinBoxDelay"}, "advance": "next", "style": "warning"}
+	]
+}

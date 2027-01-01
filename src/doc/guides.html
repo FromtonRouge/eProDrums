@@ -11,14 +11,22 @@
 <p>A guide shows something in the windows of eProDrums: a <b>bubble</b> on a setting to answer "where is...", or a <b>series of bubbles</b>, step by step, to answer "how do I...". The rest of the window stays usable: you do what the bubble says, in the real window.</p>
 <p align="center"><img src="images/screen-guide.png" alt="A step of the guide of the flams: a frame around a line of Pad Settings, and a bubble which explains it" /></p>
 
-<h3><a name="use"></a>Follow a guide</h3>
-<p align="center"><img src="images/screen-guide-menu.png" alt="The menu ? with the guides provided with eProDrums" /></p>
+<h3><a name="find"></a>Find a guide</h3>
+<p>eProDrums has a guide for each of its features: connect the drum kit, remove the double hits, set the hi-hat, play an exercise, find a song, make a setlist, save a backup...</p>
+<p align="center"><img src="images/screen-guides.png" alt="The window of the guides: the words of the search, the guides found, and the steps of the selected one" /></p>
 <ul>
-<li>Menu <b>?</b> &gt; <b>Guides</b>: the guides provided with eProDrums, then the ones kept for you. <b>Recent Guides</b>: the last ones which were shown, also the ones of an assistant.</li>
+<li>Menu <b>?</b> &gt; <b>Guides</b> &gt; <b>Search a Guide...</b>: type one or several words. The search looks at the titles, the descriptions and the text of each step. When the words are only in one step, the line gives its number.</li>
+<li>The arrows choose a guide, <b>Enter</b> or a double click shows it. Its steps are listed below before you start.</li>
+<li>The same menu has all the guides by category, then <b>My guides</b>, the ones kept for you. <b>Recent Guides</b>: the last ones which were shown, also the ones of an assistant.</li>
+</ul>
+<p align="center"><img src="images/screen-guide-menu.png" alt="The menu ? with the categories of the guides" /></p>
+
+<h3><a name="use"></a>Follow a guide</h3>
+<ul>
 <li>Drop a file <code>.guide.json</code> on the window: the guide starts at once. The file is not copied.</li>
 <li>A step goes on when you <b>click on what it shows</b>, or with <b>Next</b>. Some steps have no Next: the tab or the window that they show must be open for the following one.</li>
 <li><b>Back</b> comes back to the step before, <b>Esc</b> or the cross closes the guide.</li>
-<li>What a step shows is not on the screen, for example in a window which is closed: the bubble waits in the bottom right corner of the window, and goes to its target when it appears.</li>
+<li>Some things are only there after a song or an exercise, as the bars to work on. When what a step shows is not on the screen: the bubble waits in the bottom right corner of the window, or beside a window that you must answer, and goes to its target when it appears.</li>
 </ul>
 
 <h3><a name="marks"></a>What a bubble can show</h3>
@@ -40,7 +48,8 @@
 <ul>
 <li>An assistant which is your drum teacher can talk to you there while you are at the drum kit: a remark on the notes that you have just missed, with a ring on each one in the score, or a question with choices. It reads your answer and goes on.</li>
 <li>It sees what it shows: it can list what the window contains, and take a picture of the window with the bubble.</li>
-<li>Ask it to <b>keep</b> a guide: it is then in the menu Guides, and it works without the assistant.</li>
+<li>It can also search in the guides of eProDrums, and show you the right one at the right step.</li>
+<li>Ask it to <b>keep</b> a guide: it is then in the menu Guides, in the search, and it works without the assistant.</li>
 </ul>
 
 <h3><a name="file"></a>The file of a guide</h3>
@@ -48,6 +57,7 @@
 <pre>{
   "title": "Where is the buffer?",
   "icon": "settings",
+  "keywords": ["latency", "delay"],
   "steps": [
     {"title": "The buffer", "text": "It is **here**, for all the slots.", "target": {"text": "Buffer"}},
     {"text": "Does your game need it?", "answers": [{"text": "Yes", "go_to": "set"}, {"text": "No", "go_to": "end"}]},
@@ -55,9 +65,10 @@
   ]
 }</pre>
 <ul>
-<li><code>target</code>, one of: <code>"text"</code> of a button, a tab or a label; <code>"item"</code>, a line of a list; <code>"panel"</code> (slots, pad_settings, metronome, timing, song, exercises, analysis, progress, undo, logs, center); <code>"menu"</code>, the texts to click on, as <code>["File", "Export Everything"]</code>; <code>"point"</code> <code>[x, y]</code> or <code>"area"</code> <code>[x, y, width, height]</code>, from 0 to 1 in the window; <code>"graph"</code> and <code>"score"</code>. Without target, the bubble is in the corner. <code>"in"</code>, a panel, tells where to look.</li>
+<li><code>target</code>, one of: <code>"text"</code> of a button, a tab or a label; <code>"item"</code>, a line of a list; <code>"panel"</code> (slots, pad_settings, metronome, mixer, timing, song, exercises, analysis, progress, undo, logs, center); <code>"menu"</code>, the texts to click on, as <code>["File", "Export Everything"]</code>; <code>"point"</code> <code>[x, y]</code> or <code>"area"</code> <code>[x, y, width, height]</code>, from 0 to 1 in the window; <code>"graph"</code> and <code>"score"</code>. Without target, the bubble is in the corner. <code>"in"</code>, a panel, tells where to look.</li>
 <li><code>text</code>: <code>**bold**</code>, <code>*italic*</code>, and lines which begin with <code>- </code> for a list.</li>
 <li><code>style</code>: info, success, warning or error. <code>icon</code>: one of the icons of eProDrums, as drum, metronome, score or settings. The <code>icon</code> of the guide itself is the one of its line in the menu, a signpost by default.</li>
+<li><code>keywords</code>: other words which find the guide in the search.</li>
 <li><code>answers</code>: the choices of a question, six at most, each one with its own text. <code>go_to</code>, in a choice or in a step: the <code>id</code> of the step to show, its number, or <code>"end"</code>.</li>
 <li><code>advance</code>: <code>"click"</code> if the step must wait for the click on its target, <code>"next"</code> if only the button Next goes on.</li>
 </ul>

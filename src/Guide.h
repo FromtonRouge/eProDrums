@@ -92,6 +92,8 @@ public:
 		QString				title;
 		QString				description;
 		QString				icon;		///< One of GuideBubble::getIconNames(), for the menus: empty for the icon of the guides
+		QStringList			keywords;	///< Other words that the user can look for
+		QString				category;	///< Of a guide provided with eProDrums, not written in its file
 		std::vector<Step>	steps;
 
 		QJsonObject toJson() const;
@@ -107,6 +109,13 @@ public:
 	};
 	typedef std::vector<Document> Documents;
 	typedef std::function<GuideTarget::Context()> ContextProvider;
+
+	/// A guide which has the words of a search
+	struct Found
+	{
+		int	index;	///< In the guides which were searched
+		int	step;	///< First step with these words, -1 when the title, the keywords and the description have all of them
+	};
 
 	static const int MAX_STEPS;
 	static const int MAX_RECENT;
@@ -137,12 +146,14 @@ public:
 	/// The window of the guide with its marks and its bubble, for an assistant. Null without a guide
 	QImage grab() const;
 
-	/// Guides provided with eProDrums
-	static Documents getProvided();
+	/// Guides provided with eProDrums, in the order of their categories
+	static const Documents& getProvided();
 	/// Guides kept by the user or by an assistant
 	static Documents getSaved();
 	/// Last guides which were shown, the most recent first
 	static Documents getRecent();
+	/// The guides which have all these words, or words which begin with them, without accents, plurals nor small words as "the". The nearest ones first
+	static std::vector<Found> search(const Documents& documents, const QString& text);
 	/// By the name of its file or by its title, in the saved guides, the provided ones then the last ones
 	static bool find(const QString& name, Document& rDocument);
 	/// In the folder of the user. Its name is made from its title if it has none

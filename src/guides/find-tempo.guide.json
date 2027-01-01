@@ -1,0 +1,12 @@
+{
+	"title": "Find the tempo of a song",
+	"description": "Tap it, take the one of the last song of YARG, or follow another device",
+	"icon": "metronome",
+	"keywords": ["tap", "bpm", "tempo", "midi clock", "sync", "sequencer", "song", "YARG"],
+	"steps": [
+		{"title": "Tap", "text": "Click here on each beat of the song. After the first click, any key of the keyboard or any pad works too.", "target": {"object": "pushButtonTap"}, "advance": "next"},
+		{"title": "Begin again", "text": "Wait a moment, or click on **Reset**. If you tap very slowly, choose a longer pause beside it.", "target": {"object": "pushButtonTap"}, "advance": "next"},
+		{"title": "A song of YARG", "text": "Its tempo and its time signature appear in this tab while you play it. **Use** gives them to the metronome.", "target": {"panel": "metronome"}, "icon": "game"},
+		{"title": "Another device", "text": "A sequencer or a drum module can give its tempo: choose it here. It must send its midi clock.", "target": {"object": "comboBoxClock"}, "advance": "next"}
+	]
+}

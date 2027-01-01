@@ -1,0 +1,18 @@
+{
+	"title": "Connect your drum kit",
+	"description": "The midi devices, the virtual cable for a game on the same computer, and the button Start",
+	"icon": "play",
+	"keywords": ["midi in", "midi out", "loopMIDI", "device", "port", "usb", "cable", "latency", "connect", "install", "no sound", "nothing appears"],
+	"steps": [
+		{"title": "What you need", "text": "Your drum module is connected with USB or with a midi adapter. For a game on **this** computer, you also need a virtual midi cable: the free program **loopMIDI**, started before eProDrums.", "icon": "drum"},
+		{"title": "Stop first", "text": "The devices can only be changed when eProDrums is stopped. If this button is green, click on it. Otherwise click on **Next**.", "target": {"object": "pushButtonRun"}, "advance": "next"},
+		{"title": "Midi in", "text": "Choose your drum kit in this list, at the top left. Do **not** choose loopMIDI here: eProDrums would receive its own notes.", "target": {"object": "comboBoxMidiIn"}, "advance": "next"},
+		{"title": "Midi out", "text": "Choose what the game listens to: the port of loopMIDI for a game on this computer, or your midi adapter for a console.", "target": {"object": "comboBoxMidiOut"}, "advance": "next"},
+		{"title": "Start", "text": "Click here. The button becomes green. Next time, eProDrums starts by itself with the same devices.", "target": {"object": "pushButtonRun"}, "advance": "next"},
+		{"title": "Hit a pad", "text": "Does it appear in the graph?", "target": {"panel": "center"}, "answers": [{"text": "Yes", "go_to": "yes"}, {"text": "Nothing appears", "go_to": "nothing"}, {"text": "Only some pads", "go_to": "some"}, {"text": "My device is not in the list", "go_to": "list"}]},
+		{"id": "yes", "title": "It works", "text": "If the hits are here but not in the game, look at the **midi out**, and at the device chosen in the game. In YARG, use only the port of loopMIDI as your drums.", "style": "success", "go_to": "end"},
+		{"id": "nothing", "title": "Nothing appears", "text": "Is the button green? Is the right device in **midi in**? \"Cannot open midi in\" means that another program already uses the drum kit: close it, then click on Start.", "target": {"object": "pushButtonRun"}, "advance": "next", "style": "warning", "go_to": "end"},
+		{"id": "some", "title": "Only some pads", "text": "eProDrums does not know the notes of the other ones yet: follow the guide **Teach the notes of your drum kit**.", "style": "warning", "go_to": "end"},
+		{"id": "list", "title": "The device is missing", "text": "The list is read when eProDrums starts. Connect the drum kit, start loopMIDI, then start eProDrums again.", "style": "warning", "go_to": "end"}
+	]
+}

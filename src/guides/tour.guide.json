@@ -1,12 +1,20 @@
 {
 	"title": "A tour of the window",
-	"description": "The main parts of eProDrums, in six bubbles",
+	"description": "The main parts of eProDrums, and what they are for",
+	"icon": "graph",
+	"keywords": ["start", "begin", "window", "panels", "overview", "discover"],
 	"steps": [
 		{"title": "The center", "text": "Each hit of the drum kit is drawn here, one lane for each pad. The buttons under it show the score of an exercise or your songs instead.", "target": {"panel": "center"}, "icon": "graph"},
+		{"title": "Start", "text": "This button makes eProDrums listen to your drum kit and send the notes to the game.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
 		{"title": "Slots", "text": "A slot is a set of settings, one for each game for example. The selected slot is the one which converts your hits.", "target": {"panel": "slots"}, "icon": "slots"},
 		{"title": "Pad Settings", "text": "Everything that changes what a pad sends is in this panel, for the selected slot: hi-hat, crashes, foot splash and flams.", "target": {"panel": "pad_settings"}, "icon": "pad_settings"},
+		{"title": "Metronome", "text": "Its tempo, its clicks and its sounds. It can also be silent during some measures.", "target": {"panel": "metronome"}, "icon": "metronome"},
+		{"title": "Mixer", "text": "The volume of each sound, and the drum plugin that your hits play.", "target": {"panel": "mixer"}, "icon": "mixer"},
 		{"title": "Exercises", "text": "Drum lessons with their scores: eProDrums listens to you and colors each note.", "target": {"panel": "exercises"}, "icon": "score"},
-		{"title": "Settings", "text": "The drum kit, its triggers and YARG are set in this window.", "target": {"text": "Settings"}, "advance": "next", "icon": "settings"},
-		{"title": "Guides", "text": "The other guides are in this menu, with the last ones that you have seen.", "target": {"menu": ["?"]}, "advance": "next", "icon": "help"}
+		{"title": "Song", "text": "After a song in YARG: what you missed, where, and how to practice it.", "target": {"panel": "song"}, "icon": "song"},
+		{"title": "Analysis", "text": "It looks at what you have just played, and proposes the settings to change.", "target": {"panel": "analysis"}, "icon": "analysis"},
+		{"title": "Progress", "text": "What you have done this week, this month or this year, with your objectives.", "target": {"panel": "progress"}, "icon": "progress"},
+		{"title": "Settings", "text": "The drum kit, its triggers, YARG and the players are set in this window.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "next", "icon": "settings"},
+		{"title": "Guides", "text": "There is a guide for each feature: in this menu, **Guides**, then **Search a Guide...**", "target": {"menu": ["?"]}, "advance": "next", "icon": "guide"}
 	]
 }

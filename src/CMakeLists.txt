@@ -253,6 +253,7 @@ set(EPRODRUMS_HEADERS
     TabShape.h
     Guide.h
     GuideBubble.h
+    GuideListDlg.h
     GuideMarker.h
     GuideTarget.h
     YargExercisesPage.h
@@ -477,6 +478,7 @@ set(EPRODRUMS_SOURCES
     ApplicationGuideTools.cpp
     Guide.cpp
     GuideBubble.cpp
+    GuideListDlg.cpp
     GuideMarker.cpp
     GuideTarget.cpp
     YargExercisesPage.cpp

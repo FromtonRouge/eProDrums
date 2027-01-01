@@ -1,0 +1,11 @@
+{
+	"title": "Let the tempo rise by itself",
+	"description": "You play, eProDrums chooses the next tempo and starts again",
+	"icon": "metronome",
+	"keywords": ["tempo ladder", "faster", "slower", "automatic", "speed up", "goal"],
+	"steps": [
+		{"title": "Raise tempo", "text": "Turn on this button. An exercise that you have never played begins at 70 % of the tempo of its goal.", "target": {"object": "buttonTempoLadder"}, "advance": "next"},
+		{"title": "Play", "text": "A right result: the next attempt is faster. Far from it: slower. Between the two: once more at the same tempo.", "target": {"object": "buttonPlayExercise"}, "icon": "play"},
+		{"title": "It stops by itself", "text": "When the goal is reached, when you play nothing, or with **Stop**. It also works with some bars only.", "style": "success"}
+	]
+}

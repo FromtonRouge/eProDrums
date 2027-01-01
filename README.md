@@ -99,7 +99,7 @@ Claude, ChatGPT, Gemini... can use all the features of eProDrums, with the MCP p
 
 ### And also
 
-- **Guides** in the menu **?**: a tour of the window, the flams, an exercise for YARG. A guide file dropped on the window starts at once.
+- **A guide for each feature**, in the menu **?**, with a search: bubbles in the window show you what to do, step by step.
 - **Light and dark themes**, or the same as your system.
 - **One file per drum kit**, if you have several.
 - **Backups**: your statistics are copied each day, and a copy can be restored.

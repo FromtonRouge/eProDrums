@@ -1,0 +1,14 @@
+{
+	"title": "Prepare an evening with a setlist",
+	"description": "Choose the songs, let eProDrums choose them, then follow the list or send it to YARG",
+	"icon": "song",
+	"keywords": ["playlist", "setlist", "evening", "session", "20 minutes", "order", "send to YARG", "follow"],
+	"steps": [
+		{"title": "Open your songs", "text": "Click here.", "target": {"object": "buttonSongs"}, "advance": "click"},
+		{"title": "The tab Setlists", "text": "Click on it.", "target": {"text": "Setlists", "in": "songsWidget"}, "advance": "click"},
+		{"title": "New Setlist", "text": "Empty, or filled by eProDrums: songs to work on, a session of 20 or 40 minutes, songs with a technique...", "target": {"object": "buttonProposeSetlist"}, "advance": "next"},
+		{"title": "Add songs", "text": "Type some letters, then **Enter**. Drag the songs to change their order.", "target": {"object": "editSetlistSearch"}, "advance": "next"},
+		{"title": "Follow in eProDrums", "text": "The next song is written in large letters, and each song played in YARG is ticked with its result.", "target": {"object": "buttonStartSetlist"}, "advance": "next", "icon": "play"},
+		{"title": "Or send it to YARG", "text": "It becomes a playlist of the game. YARG reads it when it starts: close it and start it again.", "target": {"object": "buttonSendSetlist"}, "advance": "next", "icon": "game"}
+	]
+}

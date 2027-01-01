@@ -1,0 +1,13 @@
+{
+	"title": "Let eProDrums find what to change",
+	"description": "The tab Analysis looks at what you have played, and proposes settings that it has tried",
+	"icon": "analysis",
+	"keywords": ["analyze", "suggestions", "settings", "double hits", "hi-hat state", "freeze", "pad wear", "apply", "improve"],
+	"steps": [
+		{"title": "Play first", "text": "Some songs or some exercises: a few minutes are enough.", "icon": "drum"},
+		{"title": "The tab Analysis", "text": "It looks at everything since the previous analysis. **Analyze Whole Session** begins again from the first hit.", "target": {"object": "buttonAnalyze"}},
+		{"title": "The cards", "text": "Each card says what was seen, then the setting with its new value. It was tried with **the same hits**: a value which removes real notes is not proposed.", "target": {"panel": "analysis"}},
+		{"title": "Apply, Show, Ignore", "text": "**Apply** changes the setting, **Revert** puts it back. **Show** displays one of the hits in the graph. Play again, then analyze again: eProDrums says if the problem is gone.", "target": {"panel": "analysis"}, "style": "success"},
+		{"title": "From one session to the next", "text": "At the bottom, the pads which have changed: a pad which wears out or a cable which moves is seen here, from the third recorded session.", "target": {"panel": "analysis"}, "icon": "trigger"}
+	]
+}

@@ -17,9 +17,66 @@
     <file>doc/software-installation.html</file>
     <file>doc/songs.html</file>
     <file>doc/triggers.html</file>
+    <file>guides/analysis.guide.json</file>
+    <file>guides/assistant.guide.json</file>
+    <file>guides/backups.guide.json</file>
+    <file>guides/beat-offset.guide.json</file>
+    <file>guides/click-pattern.guide.json</file>
+    <file>guides/compare-attempts.guide.json</file>
+    <file>guides/configuration.guide.json</file>
+    <file>guides/crashes.guide.json</file>
+    <file>guides/double-hits.guide.json</file>
+    <file>guides/drum-notes.guide.json</file>
+    <file>guides/drum-plugin.guide.json</file>
+    <file>guides/drum-zones.guide.json</file>
+    <file>guides/exercise-options.guide.json</file>
+    <file>guides/exercise-packs.guide.json</file>
+    <file>guides/exercise-report.guide.json</file>
+    <file>guides/exercise-statistics.guide.json</file>
+    <file>guides/exercise.guide.json</file>
+    <file>guides/export.guide.json</file>
+    <file>guides/find-tempo.guide.json</file>
+    <file>guides/first-slot.guide.json</file>
+    <file>guides/first-start.guide.json</file>
     <file>guides/flams.guide.json</file>
+    <file>guides/follow-score.guide.json</file>
+    <file>guides/foot-splash.guide.json</file>
+    <file>guides/full-screen.guide.json</file>
+    <file>guides/graph.guide.json</file>
+    <file>guides/guides.guide.json</file>
+    <file>guides/hear-drums.guide.json</file>
+    <file>guides/hi-hat-settings.guide.json</file>
+    <file>guides/ignored-hits.guide.json</file>
+    <file>guides/learn-hi-hat.guide.json</file>
+    <file>guides/metronome.guide.json</file>
+    <file>guides/mixer.guide.json</file>
+    <file>guides/my-scores.guide.json</file>
+    <file>guides/new-songs.guide.json</file>
+    <file>guides/objectives.guide.json</file>
+    <file>guides/passage.guide.json</file>
+    <file>guides/patterns.guide.json</file>
+    <file>guides/players.guide.json</file>
+    <file>guides/practice-song.guide.json</file>
+    <file>guides/print-score.guide.json</file>
+    <file>guides/progress.guide.json</file>
+    <file>guides/raise-tempo.guide.json</file>
+    <file>guides/ranking.guide.json</file>
+    <file>guides/replay.guide.json</file>
+    <file>guides/setlists.guide.json</file>
+    <file>guides/several-kits.guide.json</file>
+    <file>guides/silent-measures.guide.json</file>
+    <file>guides/slot-while-playing.guide.json</file>
+    <file>guides/song-report.guide.json</file>
+    <file>guides/songs.guide.json</file>
+    <file>guides/sound-card.guide.json</file>
+    <file>guides/sound-delay.guide.json</file>
+    <file>guides/timing.guide.json</file>
     <file>guides/tour.guide.json</file>
+    <file>guides/weak-hits.guide.json</file>
+    <file>guides/window.guide.json</file>
     <file>guides/yarg-exercise.guide.json</file>
+    <file>guides/yarg.guide.json</file>
+    <file>guides/index.json</file>
     <file>lilypond/eprodrums.ily</file>
     <file>lilypond/assistants/accents-sn.svg</file>
     <file>lilypond/assistants/double-strokes-bd.svg</file>

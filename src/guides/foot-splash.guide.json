@@ -1,0 +1,13 @@
+{
+	"title": "False hits of the hi-hat foot",
+	"description": "The cymbal sends a hit when you close the pedal quickly",
+	"icon": "foot_splash",
+	"keywords": ["cancel", "pedal", "hi-hat", "splash", "false hits", "foot", "closing"],
+	"steps": [
+		{"title": "The tab Foot splash", "text": "These corrections belong to the selected slot. Click on this tab.", "target": {"text": "Foot splash", "in": "pad_settings"}, "advance": "click"},
+		{"title": "From the speed of the pedal", "text": "When the pedal closes quickly, the weak hits of the hi-hat are ignored for a short time.", "target": {"item": "Cancel from the pedal speed", "in": "pad_settings"}, "advance": "next"},
+		{"title": "After a pedal hit", "text": "The same thing, but it begins with the note of the pedal. Use it if your pedal sends one.", "target": {"item": "Cancel after a pedal hit", "in": "pad_settings"}, "advance": "next"},
+		{"title": "While open", "text": "Ignores the weak hits when the pedal is above a position.", "target": {"item": "Cancel while open", "in": "pad_settings"}, "advance": "next"},
+		{"title": "Check", "text": "Play, close the pedal quickly, and right-click on the graph to show the **Ignored hits**: each one tells which setting removed it.", "target": {"panel": "center"}}
+	]
+}

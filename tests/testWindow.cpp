@@ -13542,32 +13542,52 @@ TEST(guide, "what a step shows")
 	CHECK_EQUAL(reason.toStdString(), std::string("stopped"));
 
 	// The guides provided with eProDrums are right, and they are in the menu
-	const Guide::Documents provided = Guide::getProvided();
-	CHECK_EQUAL(int(provided.size()), 3);
+	const Guide::Documents& provided = Guide::getProvided();
+	CHECK(int(provided.size())>50);
 	QMenu* pGuides = bench.pWindow->findChild<QMenu*>("menuGuides");
 	emit pGuides->aboutToShow();
-	CHECK_EQUAL(int(pGuides->actions().size()), 3);
+	emit pGuides->aboutToShow(); // The categories are not added twice
+	const QList<QMenu*> categories = pGuides->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly);
+	CHECK(pGuides->actions()[0]->text()=="Search a Guide..." && pGuides->actions()[1]->isSeparator() && pGuides->actions().size()==categories.size()+2);
+	QStringList inMenu;
+	for (const QMenu* pCategory : categories)
+	{
+		CHECK(!pCategory->title().isEmpty() && !pCategory->icon().isNull() && !pCategory->actions().isEmpty());
+		for (const QAction* pAction : pCategory->actions())
+		{
+			inMenu << pAction->text();
+			CHECK(!pAction->icon().isNull());
+		}
+	}
+	CHECK_EQUAL(int(inMenu.size()), int(provided.size()));
 
 	// Each guide has an icon in the menu: its own one, or the one of the guides
 	const auto draw = [](const QIcon& icon) {return icon.pixmap(32, 32).toImage();};
 	const QImage signpost = draw(Icons::get(Icons::GUIDE));
-	Guide::Document tour;
 	Guide::Document flams;
-	CHECK(Guide::find("tour", tour) && tour.icon.isEmpty() && draw(tour.getIcon())==signpost);
+	CHECK(draw(Guide::Document().getIcon())==signpost);
 	CHECK(Guide::find("flams", flams) && flams.icon=="pad_settings" && draw(flams.getIcon())==draw(Icons::get(Icons::PAD_SETTINGS)));
-	for (const QAction* pAction : pGuides->actions())
-	{
-		const bool bOwn = pAction->text()==flams.title || pAction->text().contains("YARG");
-		CHECK(!pAction->icon().isNull() && (draw(pAction->icon())==signpost)==!bOwn);
-	}
 	Guide::Document read;
-	const QJsonObject withIcon{{"title", "Mine"}, {"icon", "drum"}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}})}};
-	CHECK(Guide::Document::fromJson(withIcon, read).isEmpty() && read.toJson()["icon"].toString()=="drum");
+	const QJsonObject withIcon{{"title", "Mine"}, {"icon", "drum"}, {"keywords", QJsonArray({"ride", "bell"})}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}})}};
+	CHECK(Guide::Document::fromJson(withIcon, read).isEmpty() && read.toJson()["icon"].toString()=="drum" && read.keywords.size()==2 && read.toJson()["keywords"]==withIcon["keywords"]);
 	CHECK(Guide::Document::fromJson(QJsonObject{{"title", "Mine"}, {"icon", "unknown"}, {"steps", withIcon["steps"]}}, read).contains("icon"));
 
 	for (const Guide::Document& one : provided)
 	{
-		CHECK(!one.name.isEmpty() && !one.description.isEmpty());
+		CHECK(!one.name.isEmpty() && !one.description.isEmpty() && !one.icon.isEmpty() && !one.keywords.isEmpty());
+		CHECK(!one.category.isEmpty()); // Listed in index.json
+		for (const Guide::Step& step : one.steps)
+		{
+			// The other guides which are named in the text
+			static const QRegularExpression named("guide \\*\\*(.+?)\\*\\*");
+			for (const QRegularExpressionMatch& match : named.globalMatch(step.text))
+			{
+				CHECK(std::any_of(provided.begin(), provided.end(), [&match](const Guide::Document& other) {return other.title==match.captured(1);}));
+			}
+			// What opens a menu or is changed by the user must not take the bubble away
+			CHECK(!step.isAdvancedByClick() || !step.text.startsWith("**Right-click**") || one.name=="first-slot");
+		}
+		CHECK_EQUAL(int(std::count_if(provided.begin(), provided.end(), [&one](const Guide::Document& other) {return other.title==one.title;})), 1);
 		Guide::Document found;
 		CHECK(Guide::find(one.name, found) && found.title==one.title && Guide::find(one.title, found));
 	}
@@ -13720,7 +13740,29 @@ TEST(guide, "menus and windows that the user must answer")
 		bench.wait(700);
 		CHECK(!pGuide->getPlace().isFound() && pBubble->getSide()==GuideBubble::CORNER);
 		const QRect window(pDialog->mapToGlobal(QPoint(0, 0)), pDialog->size());
-		CHECK(window.contains(pBubble->frameGeometry().center())); // In the corner of the window which is used
+		const auto getBox = [pBubble]() {return pBubble->geometry().adjusted(16, 16, -16, -16);}; // Without the shadow
+		CHECK(!window.intersects(getBox())); // Beside the window which is used: its buttons are in the corner
+		for (const QRect& room : {QRect(window.topLeft()-QPoint(600, 20), window.bottomRight()+QPoint(20, 20)), QRect(window.topLeft()-QPoint(20, 20), window.bottomRight()+QPoint(200, 500)), QRect(window.topLeft()-QPoint(20, 500), window.bottomRight()+QPoint(200, 20))})
+		{
+			GuideBubble::setScreen(room);
+			pGuide->refresh();
+			bench.wait(700);
+			CHECK(!window.intersects(getBox()) && room.contains(getBox()));
+		}
+		GuideBubble::setScreen(window.adjusted(-20, -20, 20, 20)); // No room: at its top, not on its buttons
+		bench.wait(200);
+		CHECK(window.contains(getBox().center()) && getBox().bottom()<window.center().y());
+		GuideBubble::setScreen(QRect(0, 0, 1920, 1080));
+
+		// A file window of the system is not where Qt believes: no bubble over it, and it comes back after it
+		QDialog system(pDialog);
+		system.setAttribute(Qt::WA_DontShowOnScreen);
+		system.open();
+		bench.wait(200);
+		CHECK(QApplication::activeModalWidget()==&system && !pBubble->isVisible() && pGuide->isRunning());
+		system.reject();
+		bench.wait(200);
+		CHECK(pBubble->isVisible());
 
 		// Esc closes the guide and leaves the window
 		pressEscape(pDialog);
@@ -13862,13 +13904,18 @@ TEST(guide, "tools of the assistant, saved guides and dropped files")
 
 	// What exists, and what is refused
 	const QJsonObject list = bench.use("list_guides");
-	CHECK_EQUAL(list["provided"].toArray().size(), 3);
+	CHECK_EQUAL(int(list["provided"].toArray().size()), int(Guide::getProvided().size()));
+	CHECK_EQUAL(list["provided"][0]["category"].toString().toStdString(), std::string("First steps"));
+	const QJsonArray searched = bench.use("list_guides", QJsonObject{{"search", "double hits"}})["found"].toArray();
+	CHECK(!searched.isEmpty() && searched[0]["name"].toString()=="double-hits" && !searched[0].toObject().contains("found_in_step"));
+	CHECK(bench.use("list_guides", QJsonObject{{"search", "nothinglikethis"}})["found"].toArray().isEmpty());
 	CHECK(list["saved"].toArray().isEmpty() && list["recent"].toArray().isEmpty() && !list.contains("displayed"));
-	CHECK_EQUAL(bench.use("list_guides", QJsonObject{{"guide", "tour"}})["steps"].toArray().size(), 6);
+	const int tourSteps = int(bench.use("list_guides", QJsonObject{{"guide", "tour"}})["steps"].toArray().size());
+	CHECK(tourSteps>6);
 	CHECK(bench.refuse("list_guides", QJsonObject{{"guide", "unknown"}}).contains("no guide"));
 	CHECK(bench.refuse("show_guide", QJsonObject{{"guide", "unknown"}}).contains("list_guides"));
 	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "A"}}).contains("1 to 40 steps"));
-	CHECK(bench.refuse("show_guide", QJsonObject{{"guide", "tour"}, {"step", 7}}).contains("6 steps"));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"guide", "tour"}, {"step", tourSteps+1}}).contains(QString("%1 steps").arg(tourSteps)));
 	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "A"}, {"steps", QJsonArray({QJsonObject{{"text", "a"}, {"target", QJsonObject{{"unknown", 1}}}}})}}).startsWith("Step 1: "));
 	CHECK(bench.refuse("take_screenshot", QJsonObject{{"part", "guide"}}).contains("show_guide"));
 	CHECK(bench.refuse("list_guide_targets", QJsonObject{{"in", "unknown"}}).contains("not a panel"));
@@ -13880,7 +13927,7 @@ TEST(guide, "tools of the assistant, saved guides and dropped files")
 	// A provided guide, from one of its steps
 	const QJsonObject tour = bench.use("show_guide", QJsonObject{{"guide", "tour"}, {"step", 2}});
 	CHECK_EQUAL(tour["guide"].toString().toStdString(), std::string("A tour of the window"));
-	CHECK(tour["step"].toInt()==2 && tour["steps"].toInt()==6 && tour["target_displayed"].toBool() && !tour.contains("problem"));
+	CHECK(tour["step"].toInt()==2 && tour["steps"].toInt()==tourSteps && tour["target_displayed"].toBool() && !tour.contains("problem"));
 	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "guide"}})["width"].toInt()>0);
 	CHECK_EQUAL(bench.use("get_state")["guide"]["step"].toInt(), 2);
 	CHECK_EQUAL(bench.use("list_guides")["displayed"]["guide"].toString().toStdString(), std::string("A tour of the window"));
@@ -13950,7 +13997,6 @@ TEST(guide, "tools of the assistant, saved guides and dropped files")
 	QMenu* pGuides = bench.pWindow->findChild<QMenu*>("menuGuides");
 	emit pGuides->aboutToShow();
 	CHECK_EQUAL(pGuides->actions().last()->text().toStdString(), std::string("My Kit: the Ride!"));
-	CHECK_EQUAL(int(pGuides->actions().size()), 5); // With the title of the section
 	CHECK_EQUAL(int(Guide::getRecent().size()), 4);
 
 	// While the user must answer a window, a guide is shown but nothing is saved
@@ -17163,4 +17209,417 @@ TEST(columnswindow, "a guide finds each pad setting, in any column")
 		CHECK(narrow.isEmpty() || narrow==items);
 		narrow = items;
 	}
+}
+
+TEST(guide, "the search in the guides, and their window")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	const Guide::Documents& provided = Guide::getProvided();
+	const auto getNames = [&provided](const QString& text)
+	{
+		QStringList names;
+		for (const Guide::Found& found : Guide::search(provided, text))
+		{
+			names << provided[size_t(found.index)].name;
+		}
+		return names;
+	};
+
+	// What a drummer types, and the guide which answers
+	const std::vector<std::pair<const char*, const char*>> questions =
+	{
+		{"double hits", "double-hits"}, {"DOUBLE  hit", "double-hits"}, {"hihat learn", "learn-hi-hat"}, {"hi-hat learn", "learn-hi-hat"}, {"Hi Hat half open", "hi-hat-settings"}, {"chameleon", "crashes"}, {"buffer", "crashes"},
+		{"loopmidi", "first-start"}, {"bluetooth", "sound-delay"}, {"vst", "drum-plugin"}, {"asio", "sound-card"}, {"pdf", "print-score"}, {"full screen", "full-screen"}, {"acoustic", "follow-score"}, {"playlist", "setlists"},
+		{"family", "players"}, {"backup", "backups"}, {"mcp", "assistant"}, {"dark", "window"}, {"undo", "configuration"}, {"flam", "flams"}, {"cross stick", "drum-zones"}, {"tap", "find-tempo"}, {"mute", "silent-measures"},
+		{"cymbals", "drum-zones"}, {"how to save", "configuration"}, {"remove the double hits", "double-hits"}, {"metronomes", "metronome"}, {"objectives", "objectives"},
+		{"solo", "mixer"}, {"ghost notes", "exercise-options"}, {"udp", "yarg"}, {"full combo", "objectives"}, {"statistics", "exercise-statistics"}, {"podium", "ranking"}, {"highway", "yarg-exercise"}
+	};
+	for (const auto& question : questions)
+	{
+		const QStringList names = getNames(question.first);
+		const int rank = int(names.indexOf(question.second));
+		if (rank<0 || rank>2)
+		{
+			std::cerr << "  " << question.first << ": " << names.mid(0, 4).join(", ").toStdString() << std::endl;
+		}
+		CHECK(rank>=0 && rank<=2);
+	}
+	CHECK(!getNames("toms").isEmpty() && !getNames("how to").isEmpty() && !getNames("bass").isEmpty());
+	CHECK(getNames("").isEmpty() && getNames(" - ").isEmpty() && getNames("double nothinglikethis").isEmpty());
+	CHECK(!getNames("at").contains("learn-hi-hat")); // The beginning of a word, not the middle of "hat"
+
+	Guide::Documents accents(1);
+	accents[0].title = QString::fromUtf8("R\xc3\xa9gler la caisse");
+	accents[0].steps.resize(3);
+	accents[0].steps[0].text = "Open the tab";
+	accents[0].steps[1].text = "Nothing";
+	accents[0].steps[2].title = "The snare";
+	accents[0].steps[2].text = "**Hit** it";
+	CHECK(Guide::search(accents, "regler").size()==1 && Guide::search(accents, QString::fromUtf8("R\xc3\x89GLER"))[0].step==-1);
+	CHECK(Guide::search(accents, "snare hit")[0].step==2 && Guide::search(accents, "regler snare")[0].step==2);
+
+	// The window: by category, then only what is searched
+	Guide::Document mine = accents[0];
+	CHECK(Guide::save(mine).isEmpty());
+	bool bChecked = false;
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		CHECK_EQUAL(pDialog->objectName().toStdString(), std::string("dialogGuides"));
+		QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeGuides");
+		QLineEdit* pEdit = pDialog->findChild<QLineEdit*>("editGuideSearch");
+		QPushButton* pStart = pDialog->findChild<QPushButton*>("buttonStartGuide");
+		QLabel* pDetails = pDialog->findChild<QLabel*>("labelGuideDetails");
+		CHECK(pEdit->hasFocus());
+		int count = 0;
+		for (int i=0; i<pTree->topLevelItemCount(); ++i)
+		{
+			CHECK(pTree->topLevelItem(i)->isExpanded() && !(pTree->topLevelItem(i)->flags() & Qt::ItemIsSelectable));
+			count += pTree->topLevelItem(i)->childCount();
+		}
+		CHECK_EQUAL(count, int(provided.size())+1);
+		CHECK_EQUAL(pTree->topLevelItem(pTree->topLevelItemCount()-1)->text(0).toStdString(), std::string("My guides"));
+		CHECK(pDialog->findChild<QLabel*>("labelGuideCount")->text()==QString("%1 guides").arg(count));
+		CHECK(pTree->currentItem() && pStart->isEnabled() && pDetails->text().contains(provided[0].title));
+
+		// The arrows go from one guide to the next one, never on a category
+		for (QWidget* pFocus : {static_cast<QWidget*>(pEdit), static_cast<QWidget*>(pTree)})
+		{
+			for (int key : {Qt::Key_Down, Qt::Key_Up})
+			{
+				int moves = 0;
+				for (QTreeWidgetItem* pBefore = nullptr; pBefore!=pTree->currentItem() && moves<200; ++moves)
+				{
+					pBefore = pTree->currentItem();
+					QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+					QApplication::sendEvent(pFocus, &event);
+					CHECK(pStart->isEnabled());
+				}
+				CHECK_EQUAL(moves, count);
+			}
+			CHECK(pDetails->text().contains(provided[0].title));
+			for (int key : {Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp})
+			{
+				QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+				QApplication::sendEvent(pFocus, &event);
+				CHECK(pStart->isEnabled());
+			}
+			CHECK(pDetails->text().contains(provided[0].title));
+		}
+
+		pEdit->setText("double hits");
+		CHECK(pTree->topLevelItemCount()<count && pTree->currentItem()==pTree->topLevelItem(0) && pTree->topLevelItem(0)->text(0)=="Remove the double hits");
+		pEdit->setText("loud click late"); // Only in the text of a step
+		CHECK(pTree->topLevelItemCount()>0);
+		pEdit->setText("nothinglikethis");
+		CHECK(pTree->topLevelItemCount()==0 && !pStart->isEnabled() && pDetails->text().contains("help") && pDialog->findChild<QLabel*>("labelGuideCount")->text().startsWith("No guide"));
+		pStart->click();
+		CHECK(pDialog->isVisible());
+
+		// The arrows choose a guide while the focus stays in the search, and Enter starts it
+		pEdit->setText("metronome");
+		CHECK(pTree->topLevelItemCount()>2);
+		QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+		QApplication::sendEvent(pEdit, &down);
+		CHECK(pTree->currentItem()==pTree->topLevelItem(1));
+		const QString title = pTree->currentItem()->text(0);
+		QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(pEdit, &enter);
+		CHECK(!pDialog->isVisible());
+		bChecked = true;
+		QTimer::singleShot(0, qApp, [&, title]() {CHECK(pGuide->isRunning() && pGuide->getDocument().title==title);});
+	});
+	emit bench.pWindow->findChild<QMenu*>("menuGuides")->aboutToShow();
+	bench.pWindow->findChild<QAction*>("actionSearchGuide")->trigger();
+	bench.wait(50);
+	CHECK(bChecked && pGuide->isRunning());
+	pGuide->stop();
+
+	// Closed without a choice: no guide
+	onNextWindow([](QWidget*) {});
+	bench.pWindow->findChild<QAction*>("actionSearchGuide")->trigger();
+	CHECK(!pGuide->isRunning());
+	Test::isDialogExpected() = false;
+}
+
+namespace
+{
+	/// Follows a guide as a user: clicks on what each step shows, answers its questions, closes the windows at the end
+	class GuideWalker
+	{
+	public:
+		GuideWalker(WindowBench& rBench): _rBench(rBench), _pGuide(rBench.pWindow->getGuide()) {}
+
+		/// @return Steps whose target was never on the screen: "guide step: target"
+		QStringList walk(const Guide::Document& document, int step=0)
+		{
+			_missing.clear();
+			_step = -1;
+			++_run;
+			CHECK(_pGuide->start(document, step).isEmpty());
+			tick(_run);
+			QElapsedTimer clock;
+			clock.start();
+			while ((_pGuide->isRunning() || QApplication::activeModalWidget() || QApplication::activePopupWidget()) && clock.elapsed()<20000)
+			{
+				_rBench.wait(5);
+			}
+			CHECK(!_pGuide->isRunning() && !QApplication::activeModalWidget());
+			_pGuide->stop();
+			return _missing;
+		}
+
+		int getAssistantCount() const {return _assistants;}
+
+	private:
+		void closePopups()
+		{
+			while (QWidget* pPopup = QApplication::activePopupWidget())
+			{
+				pPopup->close();
+			}
+		}
+
+		/// A window opened by a click keeps the caller busy until it is closed: the next tick is asked first
+		void tick(int run)
+		{
+			QTimer::singleShot(15, qApp, [this, run]()
+			{
+				if (run!=_run)
+				{
+					return;
+				}
+				if (!_pGuide->isRunning())
+				{
+					closePopups();
+					if (QDialog* pDialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+					{
+						tick(run);
+						pDialog->reject();
+					}
+					return;
+				}
+				tick(run);
+				follow();
+			});
+		}
+
+		/// The assistant that a step shows is opened: the bubble, which waits for its target, must not be on its buttons
+		void openAssistant(const GuideTarget::Place& place)
+		{
+			_bAssistant = true;
+			QWidget* pBefore = QApplication::activeModalWidget();
+			QTimer::singleShot(800, qApp, [this, pBefore]()
+			{
+				QDialog* pDialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+				CHECK(pDialog && pDialog!=pBefore);
+				if (pDialog && pDialog!=pBefore)
+				{
+					const GuideBubble* pBubble = _pGuide->getBubble();
+					CHECK(pBubble->isVisible());
+					const QRect box = pBubble->geometry().adjusted(16, 16, -16, -16);
+					for (const QAbstractButton* pButton : pDialog->findChildren<QAbstractButton*>())
+					{
+						CHECK(!pButton->isVisible() || !box.intersects(QRect(pButton->mapToGlobal(QPoint(0, 0)), pButton->size())));
+					}
+					++_assistants;
+					pDialog->reject();
+				}
+				_bAssistant = false;
+			});
+			clickInGuide(place.pHost, place.getBounds().center());
+		}
+
+		void follow()
+		{
+			if (_bAssistant)
+			{
+				return;
+			}
+			const int index = _pGuide->getStep();
+			const Guide::Step step = _pGuide->getDocument().steps[size_t(index)];
+			if (index!=_step)
+			{
+				_step = index;
+				_waits = 0;
+				_clicks = 0;
+				if (!step.target.contains("menu"))
+				{
+					closePopups();
+				}
+			}
+			_pGuide->refresh();
+			const GuideTarget::Place place = _pGuide->getPlace();
+			if (!place.isFound() && !step.target.isEmpty() && ++_waits<12)
+			{
+				return;
+			}
+			if (!step.target.isEmpty() && !place.isFound())
+			{
+				_missing << QString("%1 %2: %3").arg(_pGuide->getDocument().name).arg(index+1).arg(QString(QJsonDocument(step.target).toJson(QJsonDocument::Compact)));
+				_pGuide->next();
+			}
+			else if (step.target["object"].toString().startsWith("pushButtonLearn") && !_clicks++)
+			{
+				openAssistant(place);
+			}
+			else if (!step.answers.empty())
+			{
+				findGuideAnswer(_pGuide, step.answers[0].text)->click();
+			}
+			else if (step.text.contains("**Right-click**", Qt::CaseInsensitive) && !_clicks++)
+			{
+				QWidget* pHost = place.pHost;
+				const QPoint position = place.getBounds().center().toPoint();
+				QWidget* pChild = pHost->childAt(position);
+				pChild = pChild ? pChild : pHost;
+				QContextMenuEvent event(QContextMenuEvent::Mouse, pChild->mapFrom(pHost, position), pHost->mapToGlobal(position));
+				QApplication::sendEvent(pChild, &event);
+			}
+			else if (step.isAdvancedByClick() && _clicks++<4)
+			{
+				if (QMenu* pMenu = qobject_cast<QMenu*>(place.pHost))
+				{
+					// The mouse has not moved since the menu is open: Qt would ignore the click
+					const QPointF position(10, place.getBounds().center().y()); // The screen of the tests is narrower than a menu
+					QAction* pAction = pMenu->actionAt(position.toPoint());
+					CHECK(pAction!=nullptr);
+					if (place.bOnTheWay)
+					{
+						pMenu->setActiveAction(pAction);
+						return;
+					}
+					QMouseEvent event(QEvent::MouseButtonPress, position, pMenu->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+					QApplication::sendEvent(pMenu, &event);
+					closePopups();
+					pAction->trigger();
+					return;
+				}
+				clickInGuide(place.pHost, place.getBounds().center());
+			}
+			else
+			{
+				_pGuide->next();
+			}
+		}
+
+		WindowBench&	_rBench;
+		Guide*			_pGuide;
+		QStringList		_missing;
+		int				_run = 0;
+		int				_step = -1;
+		int				_waits = 0;
+		int				_clicks = 0;
+		int				_assistants = 0;
+		bool			_bAssistant = false;
+	};
+}
+
+/**
+ * The guides speak about the real buttons: each one is followed until its end, and everything that it shows must be on the screen.
+ */
+TEST(guidesteps, "each provided guide can be followed in the window")
+{
+	GuideSandbox sandbox;
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	{
+#ifdef SOUND_PROGRAM
+		const MixerSettings settings;
+		RealSoundProgram program; // The plugin and the sound card are in the mixer
+#endif
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		for (int i=0; i<500 && !(rSongs.getHistory().isRead() && !rSongs.getHistory().isReading()); ++i)
+		{
+			bench.wait(10);
+		}
+		FakeHistory history;
+		history.today = QDate::currentDate();
+		for (int song=0; song<6; ++song)
+		{
+			const QString title = QString("Song %1").arg(song+1);
+			history.addSong(title, song<4 ? "Rock" : "Metal", 3, 100+20*song);
+			for (int day : {20, 10, 2})
+			{
+				SongHistory::Play& rPlay = history.addPlay(title, day+song, song==5 ? 99.6 : 80+song*3);
+				history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+				if (song<4)
+				{
+					history.addRow(rPlay, "0.0 0.5 24.5 36.0", SongBeats::MEDIUM, 25, {0.1, 0.05, 0.05, 0.7});
+				}
+			}
+		}
+		rSongs.getHistory().setData(history.data);
+		selectExercise(bench, 0);
+		bench.send(0x99, inputNote(Pad::SNARE), 100); // A session to replay
+		bench.wait(100);
+
+		// What is only there after a song, or with two players: the guide says it, and these widgets exist
+		const QStringList later = {"songAdvice", "songCurve", "comboBoxSongCompare", "songHardSpots", "buttonSongScore", "buttonPlayer", "buttonRanking"};
+#ifdef SOUND_PROGRAM
+		const QStringList mixer;
+#else
+		const QStringList mixer = {"comboBoxPlugin", "buttonOpenPlugin", "buttonPluginSettings", "sliderMixerKit", "buttonSoundCard", "radioWindows", "radioAsio", "tableOutputs", "Close"};
+#endif
+		for (const QString& name : later)
+		{
+			CHECK(bench.pWindow->findChild<QWidget*>(name)!=nullptr);
+		}
+		Test::isDialogExpected() = true;
+		GuideWalker walker(bench);
+		for (const Guide::Document& document : Guide::getProvided())
+		{
+			bench.pWindow->findChild<QTabBar*>("tabsLists")->setCurrentIndex(0); // My Scores is empty here
+			const bool bStopped = document.name=="first-start"; // The devices are only there when eProDrums is stopped, as the guide says
+			if (bStopped)
+			{
+				bench.clickOnRun("Running");
+			}
+			if (document.name=="exercise-report") // It tells to play an exercise first
+			{
+				selectExercise(bench, 0);
+				bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->setValue(290);
+				bench.pWindow->findChild<QPushButton*>("buttonPlayExercise")->click();
+				playExercise(bench);
+			}
+			QStringList missing = walker.walk(document);
+			for (size_t i=0; i<document.steps.size(); ++i)
+			{
+				// The other answers of the questions
+				if (!document.steps[i].id.isEmpty())
+				{
+					missing << walker.walk(document, int(i));
+				}
+			}
+			// As the next guide expects the window: no exercise which plays, and the drum kit is started
+			bench.pWindow->findChild<Exercises*>()->stop();
+			if (!bench.pWindow->findChild<QWidget*>("scoreWindow")->isHidden())
+			{
+				bench.pWindow->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+			}
+			if (bench.pWindow->findChild<QPushButton*>("pushButtonRun")->text()=="Start")
+			{
+				bench.clickOnRun("Start");
+			}
+			missing.removeDuplicates();
+			for (const QString& step : missing)
+			{
+				const QString name = step.section("\"", 3, 3);
+				const bool bLater = later.contains(name) || mixer.contains(name);
+				if (!bLater)
+				{
+					std::cerr << "  not displayed: " << step.toStdString() << std::endl;
+				}
+				CHECK(bLater);
+			}
+		}
+		CHECK(walker.getAssistantCount()>=5); // Double hits, min velocity, hi-hat in two guides, sound delay
+		Test::isDialogExpected() = false;
+	}
+	YargListener::defaultDirectory = yargBefore;
 }

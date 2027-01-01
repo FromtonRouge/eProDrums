@@ -1,0 +1,15 @@
+{
+	"title": "Connect eProDrums to YARG",
+	"description": "The beats in the graph, the names of the songs and the results",
+	"icon": "game",
+	"keywords": ["UDP", "data stream", "experimental", "beats", "folder", "currentSong", "Elite Drums", "setup", "game", "other computer", "network"],
+	"steps": [
+		{"title": "In YARG", "text": "In the settings of YARG, page **Experimental**, check **Enable UDP data stream**.", "icon": "game"},
+		{"title": "The beats in the graph", "text": "**Right-click** on the graph, then check **Songs and beats (YARG)**. Accept if Windows asks to allow eProDrums on the network.", "target": {"object": "buttonLanes"}, "advance": "next", "icon": "graph"},
+		{"title": "Open the settings", "text": "The folder of YARG is in the settings. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page YARG", "text": "Click on this page.", "target": {"item": "YARG", "in": "treeWidget"}, "advance": "click"},
+		{"title": "The folder of YARG", "text": "On the same computer, there is nothing to do: eProDrums says if it finds YARG. On another computer, share this folder, then enter its path here.", "target": {"object": "lineEditYargDir"}, "advance": "next"},
+		{"title": "At the end of a song", "text": "The tab **Song** comes in front of the others with your report. Uncheck it to keep the tab that you were looking at.", "target": {"object": "checkBoxSongTab"}, "advance": "next", "icon": "song"},
+		{"title": "Keep the changes", "text": "Play a song: its beats, its name and its result appear in the graph.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

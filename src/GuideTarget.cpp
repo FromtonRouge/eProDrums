@@ -450,7 +450,9 @@ namespace
 				{
 					if (pAction->isVisible() && !pAction->isSeparator() && simplify(pAction->text())==wanted)
 					{
-						return toPlace(pMenu, pMenu->actionGeometry(pAction), FRAME);
+						Place place = toPlace(pMenu, pMenu->actionGeometry(pAction), FRAME);
+						place.bOnTheWay = i+1<path.size();
+						return place;
 					}
 				}
 			}
@@ -463,7 +465,9 @@ namespace
 				{
 					if (isShown(pBar) && pAction->isVisible() && simplify(pAction->text())==simplify(path[0]))
 					{
-						return toPlace(pBar, pBar->actionGeometry(pAction), FRAME);
+						Place place = toPlace(pBar, pBar->actionGeometry(pAction), FRAME);
+						place.bOnTheWay = path.size()>1;
+						return place;
 					}
 				}
 			}

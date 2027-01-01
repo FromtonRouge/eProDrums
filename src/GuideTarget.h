@@ -60,6 +60,7 @@ namespace GuideTarget
 		Shape				shape = NONE;
 		std::vector<QRectF>	rects;				///< In the host: one rectangle, or one for each ring or each frame
 		bool				bPaper = false;		///< On the white page of a score: the mark is dark
+		bool				bOnTheWay = false;	///< A menu to open before the action which is asked
 		QString				error;				///< Why nothing is found
 
 		bool isFound() const {return pHost && shape!=NONE && !rects.empty();}

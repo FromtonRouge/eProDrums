@@ -1,0 +1,12 @@
+{
+	"title": "Why was my hit not sent?",
+	"description": "Show the hits which were removed, with the setting which removed them",
+	"icon": "graph",
+	"keywords": ["ignored hits", "red cross", "missing note", "lost note", "mask time", "retrig", "foot splash"],
+	"steps": [
+		{"title": "Show the graph", "text": "Click on **Lanes**.", "target": {"object": "buttonLanes"}, "advance": "click"},
+		{"title": "Ignored hits", "text": "**Right-click** on the graph, then check **Ignored hits**, at the end of the menu.", "target": {"panel": "center"}},
+		{"title": "A red cross", "text": "It is a hit that the game did not receive. Keep the mouse on it to know why, and **click on it** to open the setting which removed it.", "target": {"panel": "center"}, "style": "error"},
+		{"title": "Nothing at this place?", "text": "Then the hit never arrived: look at the sensitivity of this pad on the drum module.", "style": "info"}
+	]
+}

@@ -1,0 +1,12 @@
+{
+	"title": "Choose what is checked in an exercise",
+	"description": "Accents, ghost notes, a stricter timing, and the colors while you play",
+	"icon": "settings",
+	"keywords": ["accents", "ghost notes", "velocity", "force", "precise timing", "options", "precision", "colors", "learn"],
+	"steps": [
+		{"title": "Options", "text": "Click on this button to open them.", "target": {"object": "buttonExerciseOptions"}, "advance": "next"},
+		{"title": "Accents and ghost notes", "text": "An accent must be louder than your hits around it, a ghost note must be soft. **Learn...** finds the two limits while you play. Uncheck it to check nothing.", "target": {"object": "buttonExerciseOptions"}, "advance": "next", "icon": "drum"},
+		{"title": "Precise timing", "text": "The Precision profile of YARG instead of 70 ms before or after the note.", "target": {"object": "buttonExerciseOptions"}, "advance": "next", "icon": "timing"},
+		{"title": "Colors while playing", "text": "If they disturb you, they are only displayed at the end.", "target": {"object": "buttonExerciseOptions"}, "advance": "next", "icon": "edit"}
+	]
+}

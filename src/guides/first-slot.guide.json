@@ -1,0 +1,13 @@
+{
+	"title": "One slot for each game",
+	"description": "Add a slot from a template, rename it and save it",
+	"icon": "slots",
+	"keywords": ["template", "Rock Band", "YARG Elite", "add", "rename", "copy", "game", "notes"],
+	"steps": [
+		{"title": "What is a slot?", "text": "Games do not want the same notes. A slot keeps the settings of one game: hi-hat, crashes and flams. The triggers of your drum kit are the same for all of them.", "target": {"panel": "slots"}, "icon": "slots"},
+		{"title": "Add a slot", "text": "**Right-click** on the list, then open **Add From Template**.", "target": {"object": "listViewSlots"}},
+		{"title": "Which template?", "text": "**Rock Band**: for Rock Band, or a standard drums chart in YARG.\n**YARG Elite**: for an Elite Drums chart in YARG.", "target": {"menu": ["Add From Template", "YARG Elite"]}},
+		{"title": "The selected slot", "text": "Click on a slot to use it: it is used at once, and **Pad Settings** shows its settings. A double click renames it.", "target": {"object": "listViewSlots"}, "advance": "next"},
+		{"title": "Save", "text": "The slots are in your configuration: **Save** keeps them for the next time.", "target": {"menu": ["File", "Save"]}, "advance": "next", "icon": "save"}
+	]
+}

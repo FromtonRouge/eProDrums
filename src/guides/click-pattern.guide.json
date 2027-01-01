@@ -1,0 +1,12 @@
+{
+	"title": "Choose the clicks and their sounds",
+	"description": "Accents, silent beats, subdivisions, and your own sounds",
+	"icon": "metronome",
+	"keywords": ["pattern", "accent", "subdivision", "eighth notes", "triplets", "cowbell", "sounds", "wav", "grid", "silent"],
+	"steps": [
+		{"title": "The grid", "text": "One column for each beat, one row for each sound. Click in a row to choose the sound of a beat, and on its dot to make it silent. **+** divides a beat.", "target": {"object": "clickPattern"}, "advance": "next"},
+		{"title": "All the beats at once", "text": "**Beats x2** gives the eighth notes in 4/4, **Beats x3** the triplets.", "target": {"object": "comboBoxDivision"}, "advance": "next"},
+		{"title": "The same thing as a text", "text": "A letter for each beat, a dot for a silent one, brackets for a divided one: **AB(BC)**. Each time signature keeps its own pattern.", "target": {"object": "lineEditPattern"}, "advance": "next"},
+		{"title": "The sounds", "text": "The frequency and the volume of each letter, or your own file: a cowbell for example.", "target": {"object": "pushButtonSounds"}, "advance": "next", "icon": "sound"}
+	]
+}

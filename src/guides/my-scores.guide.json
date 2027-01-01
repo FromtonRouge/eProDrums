@@ -1,0 +1,12 @@
+{
+	"title": "Use your own scores",
+	"description": "LilyPond files, dropped on the window or added to a list",
+	"icon": "score",
+	"keywords": ["LilyPond", "ly", "add", "drop", "my scores", "import", "write a score", "own exercise"],
+	"steps": [
+		{"title": "The tab My Scores", "text": "Yours: it stays when you open another pack. The bars of your songs and the exercises of your patterns are here too. Click on this tab.", "target": {"text": "My Scores", "in": "exercises"}, "advance": "click"},
+		{"title": "Add a score", "text": "**Add Scores...** opens LilyPond files (.ly). You can also drop them on the window.", "target": {"object": "buttonAddExercise"}, "advance": "next"},
+		{"title": "Write one", "text": "The notes alone are enough, for example **hhc8 hhc hhc hhc**: eProDrums adds the rest. The names of the pads are in the help, page Exercises.", "target": {"menu": ["?", "Help"]}, "advance": "next", "icon": "help"},
+		{"title": "Or ask an assistant", "text": "A connected assistant writes the exercise that you describe, and puts it here.", "icon": "assistant"}
+	]
+}

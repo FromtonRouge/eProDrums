@@ -1,0 +1,16 @@
+{
+	"title": "Two crashes together",
+	"description": "A crash which changes its color when another cymbal is hit with it, and the buffer",
+	"icon": "crashes",
+	"keywords": ["chameleon", "buffer", "yellow green", "Rock Band", "left crash", "right crash", "latency", "combo", "same time"],
+	"steps": [
+		{"title": "Why?", "text": "In Rock Band, two crashes hit together are written yellow + green. With your two crashes both green, a note is missed. A **chameleon crash** changes its color at that moment.", "icon": "crashes"},
+		{"title": "Open the settings", "text": "First, choose which cymbal it is. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "The left crash", "text": "In the column **Pad**, choose **Left Chameleon Crash** for the trigger of your left crash.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Close the settings", "text": "Click on **OK**. Alone, this cymbal is still an ordinary crash.", "target": {"text": "OK"}, "advance": "click"},
+		{"title": "The tab Crashes", "text": "What the crash becomes is in the slot. Click on this tab.", "target": {"text": "Crashes", "in": "pad_settings"}, "advance": "click"},
+		{"title": "Left Chameleon Crash", "text": "Its switch must be on: it already is in the template Rock Band. It becomes yellow when one of the checked pads is hit with it.", "target": {"item": "Left Chameleon Crash", "in": "pad_settings"}, "advance": "next"},
+		{"title": "The buffer", "text": "eProDrums can wait a little to see both hits. It is useless for two crashes: keep **0**. For a crash with the ride or a tom, try 20 or 30 ms, then calibrate your game again: everything is later by this time.", "target": {"object": "spinBoxInputBuffer"}, "advance": "next", "style": "warning"}
+	]
+}

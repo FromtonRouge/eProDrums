@@ -40,6 +40,7 @@
 #include "FlamLearnDlg.h"
 #include "Guide.h"
 #include "GuideBubble.h"
+#include "GuideListDlg.h"
 #include "GuideMarker.h"
 #include "ForceLearnDlg.h"
 #include "SoundDelayLearnDlg.h"
@@ -1263,7 +1264,16 @@ namespace
 		const QPoint corner = window.menuBar()->actionGeometry(pHelp->menuAction()).bottomLeft();
 		const QImage menu = grabMenu(&window, [&]() {pHelp->exec(window.menuBar()->mapToGlobal(corner));}, "Guides", QString());
 		const QPoint origin = window.menuBar()->mapTo(&window, corner);
-		writer.save("screen-guide-menu.png", menu.copy(QRect(origin.x()-30, 0, 430, origin.y()+150) & menu.rect()));
+		writer.save("screen-guide-menu.png", menu.copy(QRect(origin.x()-30, 0, 620, origin.y()+270) & menu.rect()));
+
+		// The search in all the guides
+		writer.check(useDialog<GuideListDlg>([&]() {window.findChild<QAction*>("actionSearchGuide")->trigger();}, [&writer](GuideListDlg& dialog)
+		{
+			dialog.resize(800, 460);
+			dialog.setSearch("hi-hat");
+			wait(100);
+			writer.save("screen-guides.png", dialog.grab().toImage());
+		}), "window of the guides");
 		Guide::setDirectory(QString());
 		GuideMarker::setAnimated(true);
 		GuideBubble::setScreen(QRect());

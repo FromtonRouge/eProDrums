@@ -1,0 +1,15 @@
+{
+	"title": "All my hits are beside the beats",
+	"description": "Move the beats of YARG, when its audio calibration makes them early",
+	"icon": "timing",
+	"keywords": ["beat offset", "calibration", "late", "early", "use my average", "YARG", "lines"],
+	"steps": [
+		{"title": "Why?", "text": "With an audio calibration, YARG sends its beats too early: all your hits are late by the same time in the graph. Your score in the game does not suffer from it.", "icon": "game"},
+		{"title": "Play a song first", "text": "As well as you can: eProDrums needs your average.", "target": {"panel": "timing"}, "icon": "timing"},
+		{"title": "Open the settings", "text": "Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page YARG", "text": "Click on this page.", "target": {"item": "YARG", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Use my average", "text": "Your average becomes 0, and the lines move at once.", "target": {"object": "pushButtonBeatOffset"}, "advance": "next"},
+		{"title": "Only once", "text": "And again if you change the calibration of YARG. After each song, it would hide your own delay.", "target": {"object": "spinBoxBeatOffset"}, "advance": "next", "style": "warning"},
+		{"title": "Keep the changes", "text": "Nothing changes in the game.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}
