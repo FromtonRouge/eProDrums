@@ -21,8 +21,10 @@
 #include "WeekWidget.h"
 #include "RankingWidget.h"
 #include "ChartView.h"
+#include "ColumnFlow.h"
 #include "ExerciseStatsWidget.h"
 #include "Icons.h"
+#include "WrapLayout.h"
 
 #include <QtCore/QLocale>
 #include <QtGui/QPainter>
@@ -121,6 +123,8 @@ namespace
 WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	WrapLayout* pTop = new WrapLayout; // Only one line if the tab is wide
+	pLayout->addLayout(pTop);
 
 	// The user or all the players
 	_pModes = new QWidget(this);
@@ -140,9 +144,8 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 		pLayoutModes->addWidget(pButton);
 	}
 	pButtonOwn->setChecked(true);
-	pLayoutModes->addStretch(1);
 	_pModes->hide();
-	pLayout->addWidget(_pModes);
+	pTop->addWidget(_pModes);
 	connect(pModes, &QButtonGroup::buttonToggled, this, [this](QAbstractButton* pButton, bool bChecked)
 	{
 		if (pButton==_pButtonRanking)
@@ -168,8 +171,7 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 		_pPeriods->addButton(pButton, period);
 		pLayoutPeriods->addWidget(pButton);
 	}
-	pLayoutPeriods->addStretch(1);
-	pLayout->addLayout(pLayoutPeriods);
+	pTop->addItem(pLayoutPeriods);
 	connect(_pPeriods, &QButtonGroup::idClicked, this, [this](int period) {request(period, 0);});
 
 	_pButtonPrevious = new QToolButton(this);
@@ -187,6 +189,7 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	_pLabelPeriod = new QLabel(this);
 	_pLabelPeriod->setObjectName("labelWeekPeriod");
 	_pLabelPeriod->setAlignment(Qt::AlignCenter);
+	_pLabelPeriod->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 	QFont bold = _pLabelPeriod->font();
 	bold.setBold(true);
 	_pLabelPeriod->setFont(bold);
@@ -194,15 +197,16 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	pLayoutPeriod->addWidget(_pButtonPrevious);
 	pLayoutPeriod->addWidget(_pLabelPeriod, 1);
 	pLayoutPeriod->addWidget(_pButtonNext);
-	pLayout->addLayout(pLayoutPeriod);
+	pTop->addItem(pLayoutPeriod);
 
 	_pComboKit = new QComboBox(this);
 	_pComboKit->setObjectName("comboBoxWeekKit");
 	_pComboKit->setToolTip(tr("Only what was played with this drum kit. The songs played while eProDrums was closed have no drum kit"));
 	connect(_pComboKit, &QComboBox::activated, this, [this]() {request(_report.period, _report.ago);});
 	_pBody = new QWidget(this);
-	QVBoxLayout* pBody = new QVBoxLayout(_pBody);
-	pBody->setContentsMargins(0, 0, 0, 0);
+	ColumnFlow* pFlow = new ColumnFlow(_pBody);
+	_pBody->layout()->setContentsMargins(0, 0, 0, 0);
+	QVBoxLayout* pBody = pFlow->getLayout();
 	pLayout->addWidget(_pBody);
 	_pRanking = new RankingWidget(players, this);
 	_pRanking->hide();
@@ -248,6 +252,7 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 
 	// What the user wants to reach
 	_pLabelObjectives = createTitle(tr("Your objectives"), "labelWeekObjectives", this);
+	pFlow->addBreak();
 	pBody->addWidget(_pLabelObjectives);
 	_pObjectives = new PadBarsView(this);
 	_pObjectives->setObjectName("barsWeekObjectives");
@@ -265,6 +270,7 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	// The charts
 	_pChartTime = new ChartView(this);
 	_pChartTime->setObjectName("chartWeekTime");
+	pFlow->addBreak();
 	pBody->addWidget(_pChartTime);
 	_pResults = new QWidget(this);
 	QHBoxLayout* pLayoutResults = new QHBoxLayout(_pResults);
@@ -277,13 +283,16 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	pLayoutResults->addWidget(_pChartResult, 1);
 	pLayoutResults->addWidget(_pChartDifficulty, 1);
 	_pResults->setToolTip(tr("Read them together: the same result with harder songs is a progress"));
+	pFlow->addBreak();
 	pBody->addWidget(_pResults);
 	_pChartPatterns = new ChartView(this);
 	_pChartPatterns->setObjectName("chartWeekPatterns");
+	pFlow->addBreak();
 	pBody->addWidget(_pChartPatterns);
 
 	// How fast each technique is played
 	_pLabelSpeeds = createTitle(tr("Fastest tempo of each technique"), "labelWeekSpeeds", this);
+	pFlow->addBreak();
 	pBody->addWidget(_pLabelSpeeds);
 	_pLabelSpeedsHelp = createText("labelWeekSpeedsHelp", this);
 	pBody->addWidget(_pLabelSpeedsHelp);
@@ -292,10 +301,12 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	pBody->addWidget(_pSpeeds);
 	_pChartSpeeds = new ChartView(this);
 	_pChartSpeeds->setObjectName("chartWeekSpeeds");
+	pFlow->addBreak();
 	pBody->addWidget(_pChartSpeeds);
 	_pLabelSpeedSongs = createText("labelWeekSpeedSongs", this);
 	_pLabelSpeedSongs->setTextFormat(Qt::RichText);
 	connectSongs(_pLabelSpeedSongs);
+	pFlow->addBreak();
 	pBody->addWidget(_pLabelSpeedSongs);
 
 	_pLabelLists = new QLabel(this);
@@ -303,6 +314,7 @@ WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent
 	_pLabelLists->setWordWrap(true);
 	_pLabelLists->setTextFormat(Qt::RichText);
 	connectSongs(_pLabelLists);
+	pFlow->addBreak();
 	pBody->addWidget(_pLabelLists);
 	pLayout->addStretch(1);
 	setReport(WeekReport(), QStringList(), false);

@@ -249,6 +249,8 @@ set(EPRODRUMS_HEADERS
     DockIcons.h
     GroupFrame.h
     WrapLayout.h
+    ColumnFlow.h
+    TabShape.h
     Guide.h
     GuideBubble.h
     GuideMarker.h
@@ -470,6 +472,8 @@ set(EPRODRUMS_SOURCES
     DockIcons.cpp
     GroupFrame.cpp
     WrapLayout.cpp
+    ColumnFlow.cpp
+    TabShape.cpp
     ApplicationGuideTools.cpp
     Guide.cpp
     GuideBubble.cpp

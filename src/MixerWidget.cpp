@@ -26,6 +26,7 @@
 #include "PluginDlg.h"
 #include "SoundCardDlg.h"
 #include "SoundProgram.h"
+#include "TabShape.h"
 #include "VolumeField.h"
 
 #include <QtCore/QEvent>
@@ -57,7 +58,6 @@ namespace
 	const int METER_CHECK = 30;			// In ticks: painted from time to time, to know if the meters are still seen
 
 	const int ICON_SIZE = 16;
-	const int MIN_WIDE_TAB = 700;		// In pixels: in a smaller tab, the strips would not all be visible
 	const int STRIP_WIDTH = 62;
 	const int BODY_SPACING = 12;
 	const int MIN_SLIDER = 36;
@@ -768,7 +768,7 @@ bool MixerWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 {
 	if (pObject==_pArea)
 	{
-		const bool bVertical = _pArea->width()>=MIN_WIDE_TAB && _pArea->width()>_pArea->height();
+		const bool bVertical = TabShape::isWide(_pArea);
 		if (pEvent->type()==QEvent::Resize && bVertical!=_bVertical)
 		{
 			_pArea->setHorizontalScrollBarPolicy(bVertical ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff); // All the groups can be open

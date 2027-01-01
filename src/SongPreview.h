@@ -24,6 +24,7 @@
 #include <QtCore/QString>
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class QLabel;
 class QVBoxLayout;
 class Songs;
@@ -54,5 +55,5 @@ private:
 	QLabel*			_pLabelInfo;
 	QLabel*			_pLabelEstimate;
 	QWidget*		_pContent;	///< Replaced each time
-	QVBoxLayout*	_pLayout;
+	ColumnFlow*		_pFlow;
 };

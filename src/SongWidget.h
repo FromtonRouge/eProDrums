@@ -27,6 +27,7 @@
 
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class MidiMessage;
 class SongBarStrip;
 class QComboBox;
@@ -211,6 +212,7 @@ private:
 	QString				_hardSpotsKey;	///< Report for which the older attempts were asked
 	bool				_bHardSpots;	///< The older attempts are being read
 
+	ColumnFlow*			_pFlow;
 	QVBoxLayout*		_pLayout;
 	QLabel*				_pLabelCover;
 	QLabel*				_pLabelSong;

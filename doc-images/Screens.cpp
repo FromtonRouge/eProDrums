@@ -1377,12 +1377,12 @@ namespace
 			bench.pWindow->findChild<QPushButton*>("buttonAnalyze")->click();
 			wait(200);
 			QWidget* pWidget = bench.pWindow->findChild<AnalysisWidget*>();
-			const QWidget* pCards = pWidget->findChild<QWidget*>("analysisCards");
+			const QWidget* pPads = pWidget->findChild<QWidget*>("labelPadHistoryTitle");
 			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "two suggestions in the analysis");
-			const auto grab = [pWidget, pCards]()
+			const auto grab = [pWidget, pPads]()
 			{
 				const QImage image = pWidget->grab().toImage();
-				return image.copy(0, 0, image.width(), std::min(image.height(), int((pCards->geometry().bottom()+10)*image.devicePixelRatio())));
+				return image.copy(0, 0, image.width(), std::min(image.height(), int(pPads->mapTo(pWidget, QPoint()).y()*image.devicePixelRatio())));
 			};
 			writer.save("screen-analysis.png", grab());
 			writer.saveDark("readme-analysis.png", grab);
@@ -3189,6 +3189,16 @@ namespace
 		play();
 		writer.save("screen-mixer-wide.png", pWidget->grab().toImage());
 		pDock->setFloating(false);
+
+		// Another tab at the bottom of the window
+		QDockWidget* pPadSettings = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+		pPadSettings->findChild<QTabBar*>("tabBarPadSettings")->setCurrentIndex(ParamItemProxyModel::TYPE_HIHAT);
+		pPadSettings->setFloating(true);
+		pPadSettings->resize(1180, 290);
+		wait(300);
+		writer.check(pPadSettings->findChild<QWidget*>("treeViewPadSettings3")->isVisible(), "The wide pad settings");
+		writer.save("screen-pad-settings-wide.png", pPadSettings->widget()->grab().toImage());
+		pPadSettings->setFloating(false);
 		pDock->raise();
 		wait(300);
 		pMixer->setSolo(SoundMixer::GUITAR, true);

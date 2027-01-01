@@ -23,7 +23,7 @@ function(eprodrums_add_program NAME)
     set_target_properties(${NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 
     if(MSVC)
-        target_compile_options(${NAME} PRIVATE /MP /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+        target_compile_options(${NAME} PRIVATE /MP /bigobj /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
         set_source_files_properties("${CMAKE_SOURCE_DIR}/src/Settings.cpp" PROPERTIES COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
         target_compile_definitions(${NAME} PRIVATE _SCL_SECURE_NO_WARNINGS)
     else()
@@ -73,6 +73,7 @@ eprodrums_add_program(eProDrumsTests
     testAnalysis.cpp
     testTraining.cpp
     testChameleon.cpp
+    testColumns.cpp
     testDoubleHitLearner.cpp
     testMinimumVelocityLearner.cpp
     testExercise.cpp
@@ -112,7 +113,7 @@ if(TARGET eProDrumsSound)
     set_tests_properties(soundprogram PROPERTIES TIMEOUT 90)
 endif()
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
+foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

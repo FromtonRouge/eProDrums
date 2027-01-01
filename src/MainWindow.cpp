@@ -57,6 +57,7 @@
 #include "SongsWidget.h"
 #include "SongWidget.h"
 #include "SoundProgram.h"
+#include "TabShape.h"
 #include "TimingWidget.h"
 #include "TriggerConfig.h"
 #include "Exercises.h"
@@ -157,6 +158,21 @@ MainWindow::MainWindow():
 	connect(pushButtonLearnHiHat, &QPushButton::clicked, this, &MainWindow::learnHiHat);
 	tabBarPadSettings->setDrawBase(false);
 	tabBarPadSettings->setExpanding(false);
+	QHBoxLayout* pLayoutPadSettings = new QHBoxLayout;
+	pLayoutPadSettings->addWidget(treeViewPadSettings);
+	for (TreeViewParameters* pColumn : treeViewPadSettings->createColumns(2))
+	{
+		pLayoutPadSettings->addWidget(pColumn);
+	}
+	gridLayout_4->addLayout(pLayoutPadSettings, 2, 0, 1, 2);
+	gridLayout_4->addWidget(pushButtonLearnHiHat, 1, 0, 1, 2);
+	new TabShape(dockWidgetPadSettings->widget(), 3, [this](int columns)
+	{
+		// The button is on the line of the tabs: one more setting is visible
+		gridLayout_4->addWidget(pushButtonLearnHiHat, columns>1 ? 0 : 1, columns>1 ? 1 : 0, 1, columns>1 ? 1 : 2);
+		gridLayout_4->setColumnStretch(0, columns>1 ? 1 : 0);
+		treeViewPadSettings->setColumnCount(columns);
+	});
 	{
 		// Same order as ParamItemProxyModel::PadSettingsType
 		const QSignalBlocker blocker(tabBarPadSettings);
@@ -544,7 +560,7 @@ MainWindow::MainWindow():
 	connect(_pMetronome, &Metronome::signalRunning, this, &MainWindow::updateMetronomeButtons);
 	connect(_pMetronome, &Metronome::signalTempo, this, &MainWindow::updateMetronomeButtons);
 	updateMetronomeButtons();
-	connect(static_cast<ParamItemDelegate*>(treeViewPadSettings->itemDelegate()), &ParamItemDelegate::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
+	connect(treeViewPadSettings, &TreeViewParameters::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
 	{
 		// The editor can be deleted while the dialog is opened, for example if the slot changes
 		QTimer::singleShot(0, this, [this, pProperty]() {learnFlams(pProperty);});
@@ -1637,7 +1653,6 @@ void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pPr
 	dockWidgetPadSettings->raise();
 	tabBarPadSettings->setCurrentIndex(padSettingsType);
 	treeViewPadSettings->selectProperty(pProperty);
-	treeViewPadSettings->setFocus();
 }
 
 /// @return false if the property is not in this model

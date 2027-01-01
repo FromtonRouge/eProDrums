@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "SongPreview.h"
+#include "ColumnFlow.h"
 #include "PatternView.h"
 #include "SongCards.h"
 #include "Songs.h"
@@ -42,8 +43,9 @@ SongPreview::SongPreview(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pSongs(pSongs),
 	_pContent(nullptr)
 {
-	_pLayout = new QVBoxLayout(this);
-	_pLayout->setContentsMargins(0, 0, 0, 0);
+	_pFlow = new ColumnFlow(this);
+	layout()->setContentsMargins(0, 0, 0, 0);
+	QVBoxLayout* pLayoutSong = _pFlow->getLayout();
 	QHBoxLayout* pLayoutTop = new QHBoxLayout();
 	const auto createLabel = [this](const char* szName, QBoxLayout* pLayout)
 	{
@@ -71,9 +73,9 @@ SongPreview::SongPreview(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	pLayoutTexts->addWidget(pButtonScore, 0, Qt::AlignLeft);
 	pLayoutTexts->addStretch(1);
 	pLayoutTop->addLayout(pLayoutTexts, 1);
-	_pLayout->addLayout(pLayoutTop);
-	_pLabelEstimate = createLabel("labelPreviewEstimate", _pLayout);
-	_pLayout->addStretch(1);
+	pLayoutSong->addLayout(pLayoutTop);
+	_pLabelEstimate = createLabel("labelPreviewEstimate", pLayoutSong);
+	pLayoutSong->addStretch(1);
 	connect(&_pSongs->getCovers(), &SongCovers::signalLoaded, this, &SongPreview::updateCover);
 	connect(_pSongs, &Songs::signalChanged, this, &SongPreview::updateSong);
 }
@@ -96,8 +98,10 @@ void SongPreview::updateCover()
 
 void SongPreview::updateSong()
 {
+	_pFlow->reset();
 	if (_pContent)
 	{
+		_pFlow->getLayout()->removeWidget(_pContent);
 		_pContent->hide();
 		_pContent->deleteLater();
 		_pContent = nullptr;
@@ -184,6 +188,10 @@ void SongPreview::updateSong()
 		pLayout->addWidget(pButton);
 		pLayoutContent->addWidget(pRow);
 	}
-	_pLayout->insertWidget(_pLayout->count()-1, _pContent);
+	QVBoxLayout* pLayoutSong = _pFlow->getLayout();
+	delete pLayoutSong->takeAt(pLayoutSong->count()-1); // The stretch stays at the end
+	_pFlow->addBreak();
+	pLayoutSong->addWidget(_pContent);
+	pLayoutSong->addStretch(1);
 	_pContent->show();
 }

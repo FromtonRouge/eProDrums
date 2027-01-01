@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "SongWidget.h"
+#include "ColumnFlow.h"
 #include "EProPlot.h"
 #include "MidiMessage.h"
 #include "SongBarStrip.h"
@@ -507,7 +508,8 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_bRequested(false),
 	_bComparing(false),
 	_bHardSpots(false),
-	_pLayout(new QVBoxLayout(this))
+	_pFlow(new ColumnFlow(this)),
+	_pLayout(_pFlow->getLayout())
 {
 	const auto setFont = [](QLabel* pLabel, double size, bool bBold)
 	{
@@ -622,6 +624,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLabelAdvice->setWordWrap(true);
 	_pLabelAdvice->setTextFormat(Qt::PlainText);
 	pLayoutAdvice->addWidget(_pLabelAdvice);
+	_pFlow->addBreak();
 	_pLayout->addWidget(_pAdvice);
 
 	_pTitleCurve = addTitle(tr("Early or late, from the beginning to the end"));
@@ -663,6 +666,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLayoutHardSpots = new QGridLayout();
 	_pLayoutHardSpots->setColumnStretch(0, 1);
 	pLayoutHardSpots->addLayout(_pLayoutHardSpots);
+	_pFlow->addBreak();
 	_pLayout->addWidget(_pHardSpots);
 
 	// Comparison with an older attempt
@@ -674,6 +678,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	QHBoxLayout* pLayoutCompare = new QHBoxLayout();
 	pLayoutCompare->addWidget(_pLabelCompare);
 	pLayoutCompare->addWidget(_pComboCompare, 1);
+	_pFlow->addBreak();
 	_pLayout->addLayout(pLayoutCompare);
 	_pComparison = new ComparisonFrame(this);
 	_pComparison->setObjectName("songComparison");
@@ -713,6 +718,7 @@ QLabel* SongWidget::addTitle(const QString& text)
 	pLabel->setFont(font);
 	pLabel->setWordWrap(true);
 	pLabel->setContentsMargins(0, 6, 0, 0);
+	_pFlow->addBreak(true);
 	_pLayout->addWidget(pLabel);
 	return pLabel;
 }

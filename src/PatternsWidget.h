@@ -25,6 +25,7 @@
 
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -77,6 +78,7 @@ private:
 	QLabel*			_pLabelCount;
 	QLabel*			_pLabelMessage;
 	QWidget*		_pContent;		///< Replaced each time
+	ColumnFlow*		_pFlow;
 	QVBoxLayout*	_pLayoutContent;
 };
 

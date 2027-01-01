@@ -20,6 +20,7 @@
 // ============================================================ 
 
 #include "PatternsWidget.h"
+#include "ColumnFlow.h"
 #include "Icons.h"
 #include "PatternView.h"
 #include "SongPreview.h"
@@ -127,6 +128,7 @@ PatternsWidget::PatternsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent)
 	_scope(Songs::SCOPE_ALL),
 	_bUpdating(false),
 	_pContent(nullptr),
+	_pFlow(nullptr),
 	_pLayoutContent(nullptr)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
@@ -209,12 +211,14 @@ QLabel* PatternsWidget::addTitle(const QString& text)
 {
 	QLabel* pLabel = createBold("labelPatternTitle", text, _pContent);
 	pLabel->setContentsMargins(0, 8, 0, 0);
+	_pFlow->addBreak(true);
 	_pLayoutContent->addWidget(pLabel);
 	return pLabel;
 }
 
 void PatternsWidget::addText(const QString& name, const QString& text)
 {
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(createLabel(name.toLatin1().constData(), text, false, _pContent));
 }
 
@@ -249,6 +253,7 @@ void PatternsWidget::addTask(const Songs::Task& task)
 	pLayoutTexts->addWidget(createLabel("labelTaskReason", task.reason, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
 	pLayout->addWidget(createPracticeButton(task.family, pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -296,6 +301,7 @@ void PatternsWidget::addPattern(const SongAnalysis::WeakPattern& pattern)
 	pLayoutTexts->addWidget(createLabel("labelPatternCause", cause, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
 	pLayout->addWidget(createPracticeButton(pattern.family, pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -375,6 +381,7 @@ void PatternsWidget::addYargExercise()
 	pLayoutButtons->addWidget(pButtonManager);
 	pLayoutButtons->addStretch(1);
 	pLayout->addLayout(pLayoutButtons);
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -399,6 +406,7 @@ void PatternsWidget::addPractice(const SongHistory::Practice& practice)
 	pLayoutTexts->addWidget(createLabel("labelPracticeState", texts.join(", ")+".\n"+songs, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
 	pLayout->addWidget(createPracticeButton(practice.family, pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -428,8 +436,9 @@ void PatternsWidget::updatePatterns()
 		_pContent->deleteLater(); // The button can be the one which was clicked
 	}
 	_pContent = new QWidget(this);
-	_pLayoutContent = new QVBoxLayout(_pContent);
-	_pLayoutContent->setContentsMargins(0, 0, 0, 0);
+	_pFlow = new ColumnFlow(_pContent);
+	_pContent->layout()->setContentsMargins(0, 0, 0, 0);
+	_pLayoutContent = _pFlow->getLayout();
 	QVBoxLayout* pLayout = static_cast<QVBoxLayout*>(layout());
 	pLayout->insertWidget(pLayout->count()-1, _pContent);
 

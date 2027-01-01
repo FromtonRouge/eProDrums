@@ -96,6 +96,7 @@
 #include "PadHistory.h"
 #include "SongBarStrip.h"
 #include "SongWidget.h"
+#include "TabShape.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
 #include "Lilypond.h"
@@ -110,6 +111,7 @@
 #include "SlotListView.h"
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
+#include "Parameter.h"
 #include "TreeViewParameters.h"
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
@@ -16507,3 +16509,400 @@ TEST(mixerwindow, "the plugin and the sound card are chosen in the tab, or by an
 	QSettings().setValue("TrainingSongs/Sounds", sounds);
 }
 #endif
+
+/**
+ * The tabs which are wider than high, for example at the bottom of the window.
+ */
+namespace
+{
+	/// The platform of the tests draws each character as a square: smaller ones have the usual width
+	struct SmallFont
+	{
+		explicit SmallFont(int size=7): old(QApplication::font())
+		{
+			QFont font = old;
+			font.setPixelSize(size);
+			QApplication::setFont(font);
+		}
+
+		~SmallFont() {QApplication::setFont(old);}
+
+		const QFont old;
+	};
+
+	struct WideTab
+	{
+		WideTab(WindowBench& rBench, const char* pName):
+			rBench(rBench),
+			pDock(rBench.pWindow->findChild<QDockWidget*>(pName))
+		{
+			pDock->show();
+			pDock->raise();
+			pDock->setFloating(true);
+		}
+
+		~WideTab() {pDock->setFloating(false);}
+
+		void resize(int width, int height)
+		{
+			pDock->resize(width, height);
+			rBench.wait(60);
+			if (const QScrollArea* pArea = qobject_cast<QScrollArea*>(pDock->widget()))
+			{
+				CHECK(pArea->widget()->width()<=pArea->viewport()->width()); // Nothing is cut on the right
+			}
+		}
+
+		QRect getPlace(const QWidget* pWidget) const
+		{
+			CHECK(pWidget && pWidget->isVisible());
+			return pWidget ? QRect(pWidget->mapTo(pDock->widget(), QPoint()), pWidget->size()) : QRect();
+		}
+
+		QRect getPlace(const char* pName) const {return getPlace(pDock->findChild<QWidget*>(pName));}
+
+		WindowBench&	rBench;
+		QDockWidget*	pDock;
+	};
+}
+
+TEST(columnswindow, "the groups of the metronome are side by side in a wide tab")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetMetronome");
+	const auto isStacked = [&tab]()
+	{
+		const QRect play = tab.getPlace("frameMetronomePlay"), rhythm = tab.getPlace("frameMetronomeRhythm"), sound = tab.getPlace("frameMetronomeSound");
+		return rhythm.top()>play.bottom() && sound.top()>rhythm.bottom() && play.left()==rhythm.left() && play.left()==sound.left();
+	};
+	tab.resize(420, 800);
+	CHECK(isStacked());
+	tab.resize(1250, 320);
+	const QRect play = tab.getPlace("frameMetronomePlay"), rhythm = tab.getPlace("frameMetronomeRhythm"), sound = tab.getPlace("frameMetronomeSound");
+	CHECK(rhythm.left()>play.right() && sound.left()>rhythm.right() && play.top()==rhythm.top() && play.top()==sound.top());
+	tab.resize(720, 320);
+	tab.resize(420, 800);
+	CHECK(isStacked());
+}
+
+TEST(columnswindow, "in a wide tab, the player of the exercises is beside the list")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetExercises");
+	selectExercise(bench, 0);
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("framePlay").top()>tab.getPlace("frameList").bottom());
+	for (const QSize& size : {QSize(1250, 320), QSize(820, 380), QSize(720, 340)})
+	{
+		tab.resize(size.width(), size.height());
+		const QRect list = tab.getPlace("frameList"), play = tab.getPlace("framePlay");
+		CHECK(play.left()>list.right() && play.top()==list.top() && list.width()>play.width());
+		CHECK(tab.getPlace("frameList").contains(tab.getPlace("treeExercises")));
+		CHECK(tab.pDock->widget()->rect().contains(tab.getPlace("buttonPlayExercise")));
+	}
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("framePlay").top()>tab.getPlace("frameList").bottom() && tab.getPlace("frameList").width()==tab.getPlace("framePlay").width());
+}
+
+TEST(columnswindow, "in a wide tab, the table of the timing is beside the distribution")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetTiming");
+	const auto getDistribution = [&tab]() {return tab.getPlace(tab.pDock->findChild<TimingDistribution*>());};
+	tab.resize(420, 800);
+	const QRect before = tab.getPlace("treeTiming");
+	CHECK(before.top()>getDistribution().bottom() && getDistribution().height()==100);
+	tab.resize(1250, 320);
+	const QRect tree = tab.getPlace("treeTiming");
+	CHECK(tree.left()>getDistribution().right() && tree.top()<getDistribution().top() && getDistribution().height()>100);
+	CHECK(tree.left()>tab.getPlace("pushButtonTimingClear").right() && tab.getPlace("pushButtonTimingClear").top()>getDistribution().bottom());
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("treeTiming")==before && getDistribution().height()==100);
+}
+
+TEST(columnswindow, "in a wide tab, the button of the hi-hat is on the line of its tabs")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetPadSettings");
+	tab.resize(420, 800);
+	const QRect before = tab.getPlace("treeViewPadSettings");
+	CHECK(tab.getPlace("pushButtonLearnHiHat").top()>tab.getPlace("tabBarPadSettings").bottom() && tab.getPlace("pushButtonLearnHiHat").width()==before.width());
+	tab.resize(1250, 320);
+	const QRect button = tab.getPlace("pushButtonLearnHiHat");
+	CHECK(button.left()>tab.getPlace("tabBarPadSettings").left() && button.top()<tab.getPlace("tabBarPadSettings").bottom());
+
+	// The groups are in three trees, each one in only one of them, with its editors
+	const std::vector<const char*> names = {"treeViewPadSettings", "treeViewPadSettings2", "treeViewPadSettings3"};
+	const auto checkGroups = [&](int columns)
+	{
+		const QAbstractItemModel* pModel = tab.pDock->findChild<TreeViewParameters*>(names[0])->model();
+		int last = 0;
+		for (int i=0; i<pModel->rowCount(); ++i)
+		{
+			int column = -1;
+			for (int j=0; j<3; ++j)
+			{
+				const TreeViewParameters* pTree = tab.pDock->findChild<TreeViewParameters*>(names[size_t(j)]);
+				CHECK_EQUAL(pTree->isVisible(), j<columns);
+				if (pTree->isVisible() && !pTree->isRowHidden(i, QModelIndex()))
+				{
+					CHECK(column<0);
+					column = j;
+					const QModelIndex& group = pModel->index(i, 0);
+					CHECK(pModel->rowCount(group)==0 || pTree->indexWidget(pModel->index(0, 1, group)));
+				}
+			}
+			CHECK(column>=last);
+			last = column;
+		}
+		CHECK_EQUAL(last, columns-1);
+	};
+	checkGroups(3);
+	CHECK(tab.getPlace(names[0]).top()<before.top() && tab.getPlace(names[1]).left()>tab.getPlace(names[0]).right() && tab.getPlace(names[2]).left()>tab.getPlace(names[1]).right());
+	CHECK(std::abs(tab.getPlace(names[2]).width()-tab.getPlace(names[0]).width())<=1);
+
+	// A setting of the last tree is changed there, and a hit which is ignored because of it finds it
+	TreeViewParameters* pLast = tab.pDock->findChild<TreeViewParameters*>(names[2]);
+	const QAbstractItemModel* pModel = pLast->model();
+	const int lastRow = pModel->rowCount()-1;
+	const auto getProperty = [&]() {return pModel->index(lastRow, 1).data(Qt::EditRole).value<Parameter>().getProperty();};
+	TreeViewParameters* pFirst = tab.pDock->findChild<TreeViewParameters*>(names[0]);
+	CHECK(pFirst->selectProperty(getProperty()));
+	CHECK(pFirst->currentIndex().row()==lastRow && pLast->currentIndex().row()==lastRow && pLast->selectionModel()->isSelected(pLast->currentIndex()));
+	QCheckBox* pSwitch = pLast->indexWidget(pModel->index(lastRow, 1))->findChild<QCheckBox*>();
+	CHECK(pSwitch);
+	const bool bBefore = pLast->isExpanded(pModel->index(lastRow, 0));
+	pSwitch->click();
+	bench.wait(60);
+	CHECK(pLast->isExpanded(pModel->index(lastRow, 0))!=bBefore);
+	pLast->indexWidget(pModel->index(lastRow, 1))->findChild<QCheckBox*>()->click();
+	bench.wait(60);
+
+	// Each tab, without the button of the hi-hat in the other ones
+	QTabBar* pTabs = tab.pDock->findChild<QTabBar*>("tabBarPadSettings");
+	for (int i=1; i<pTabs->count(); ++i)
+	{
+		pTabs->setCurrentIndex(i);
+		bench.wait(60);
+		CHECK(!tab.pDock->findChild<QPushButton*>("pushButtonLearnHiHat")->isVisible());
+		checkGroups(3);
+	}
+	tab.resize(720, 340);
+	checkGroups(2);
+	tab.resize(420, 800);
+	checkGroups(1);
+	pTabs->setCurrentIndex(0);
+	bench.wait(60);
+	checkGroups(1);
+	CHECK(tab.getPlace(names[0])==before);
+}
+
+TEST(columnswindow, "the suggestions of the analysis are side by side in a wide tab")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetAnalysis");
+	AnalysisWidget* pWidget = tab.pDock->findChild<AnalysisWidget*>();
+	SessionAnalysis analysis;
+	analysis.number = 1;
+	for (int i=0; i<5; ++i)
+	{
+		SessionAdvisor::Suggestion suggestion;
+		suggestion.id = QString::number(i);
+		suggestion.title = QString("Suggestion %1").arg(i);
+		suggestion.evidence = QString("Some hits are not as they should be. ").repeated(3);
+		suggestion.group = i<3 ? SessionAdvisor::SETTINGS : SessionAdvisor::PLAYING;
+		suggestion.bIgnored = i==4;
+		analysis.result.suggestions.push_back(suggestion);
+	}
+	analysis.result.hitCount = 100;
+	const auto getCards = [&]()
+	{
+		std::vector<QRect> places;
+		for (int i=0; i<5; ++i)
+		{
+			for (const QFrame* pCard : pWidget->findChildren<QFrame*>("analysisCard"))
+			{
+				if (pCard->property("suggestion").toString()==QString::number(i) && !pCard->isHidden())
+				{
+					places.push_back(tab.getPlace(pCard));
+				}
+			}
+		}
+		CHECK_EQUAL(int(places.size()), 5);
+		places.push_back(tab.getPlace("labelPadHistoryTitle")); // Always after the cards
+		return places;
+	};
+	const auto check = [&](bool bWide)
+	{
+		const std::vector<QRect>& places = getCards();
+		int columns = 1;
+		for (size_t i=1; i<places.size(); ++i)
+		{
+			const bool bNext = places[i].left()>places[i-1].right();
+			columns += bNext;
+			CHECK(bNext || places[i].top()>places[i-1].bottom());
+		}
+		CHECK(bWide ? columns==3 : columns==1);
+	};
+	tab.resize(440, 800);
+	pWidget->setAnalyses({analysis}, 0);
+	bench.wait(60);
+	check(false);
+	tab.resize(1250, 320);
+	check(true);
+
+	// Another analysis while there are several columns: the cards are replaced
+	analysis.result.suggestions[1].title = "Something else";
+	pWidget->setAnalyses({analysis, analysis}, 1);
+	bench.wait(60);
+	check(true);
+	CHECK(pWidget->findChild<QComboBox*>("comboAnalyses")->isVisible());
+	tab.resize(440, 800);
+	check(false);
+	pWidget->setAnalyses({}, -1);
+	tab.resize(1250, 320);
+	for (const QFrame* pCard : pWidget->findChildren<QFrame*>("analysisCard")) {CHECK(pCard->isHidden());} // Deleted later
+	CHECK(tab.getPlace("labelAnalysisMessage").top()>tab.getPlace("buttonAnalyze").bottom());
+}
+
+TEST(columnswindow, "the progress and the report of a song are in several columns in a wide tab")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	const SmallFont font;
+	WindowBench bench;
+	{
+		WideTab tab(bench, "dockWidgetWeek");
+		tab.resize(420, 800);
+		CHECK(tab.getPlace("buttonWeekPrevious").top()>tab.getPlace("buttonPeriodWeek").bottom());
+		CHECK(tab.getPlace("labelWeekObjectives").left()==tab.getPlace(tab.pDock->findChild<QLabel*>("labelWeekSongs")->parentWidget()).left());
+		tab.resize(1250, 320);
+		CHECK(tab.getPlace("buttonWeekPrevious").left()>tab.getPlace("buttonPeriodAll").right() && tab.getPlace("buttonWeekPrevious").top()<tab.getPlace("buttonPeriodAll").bottom());
+		CHECK(tab.getPlace("labelWeekObjectivesHelp").left()==tab.getPlace("labelWeekObjectives").left());
+		CHECK(tab.getPlace("labelWeekObjectives").left()>tab.getPlace("labelWeekExercises").right());
+		tab.resize(720, 340);
+		tab.resize(420, 800);
+		CHECK(tab.getPlace("labelWeekObjectives").top()>tab.getPlace("labelWeekRecords").bottom());
+	}
+	{
+		WideTab tab(bench, "dockWidgetSong");
+		SongReport report;
+		report.result.song = "A Song";
+		report.result.noteCount = 100;
+		SongResult::Attempt attempt{};
+		attempt.key = "first";
+		for (int i=0; i<3; ++i)
+		{
+			report.result.attempts.push_back(attempt);
+		}
+		bench.pWindow->findChild<SongWidget*>()->setReport(report, -1);
+		for (const QSize& size : {QSize(420, 800), QSize(1250, 320), QSize(820, 380), QSize(720, 340), QSize(1900, 300), QSize(420, 800)})
+		{
+			tab.resize(size.width(), size.height());
+			CHECK(tab.getPlace("buttonThisSong").bottom()<tab.getPlace("labelSongName").top());
+		}
+		bench.pWindow->findChild<QPushButton*>("buttonAllSongs")->click();
+		for (const QSize& size : {QSize(420, 800), QSize(1250, 320), QSize(820, 380), QSize(420, 800)})
+		{
+			tab.resize(size.width(), size.height());
+		}
+	}
+}
+
+TEST(columnswindow, "with large characters, nothing is cut in a wide tab")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	for (int size : {12, 20})
+	{
+		const SmallFont font(size);
+		WindowBench bench;
+		for (const char* pName : {"dockWidgetExercises", "dockWidgetMetronome", "dockWidgetWeek", "dockWidgetAnalysis"})
+		{
+			WideTab tab(bench, pName);
+			bench.wait(60); // Its content can be written when it is displayed
+			const QWidget* pContent = qobject_cast<QScrollArea*>(tab.pDock->widget())->widget();
+			const int minimum = pContent->minimumSizeHint().width()+50; // One thing below the other
+			for (int width : {1250, 760, 1900, 820})
+			{
+				if (width>minimum)
+				{
+					tab.resize(width, 340);
+				}
+			}
+		}
+	}
+}
+
+TEST(columnswindow, "a tab which is moved to the bottom of the window, then back to the left")
+{
+	const SmallFont font;
+	WindowBench bench;
+	bench.pWindow->resize(1400, 900);
+	for (const char* pName : {"dockWidgetMetronome", "dockWidgetExercises", "dockWidgetPadSettings", "dockWidgetWeek", "dockWidgetTiming"})
+	{
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>(pName);
+		const auto move = [&](Qt::DockWidgetArea area, const QSize& size)
+		{
+			bench.pWindow->addDockWidget(area, pDock);
+			pDock->show();
+			pDock->raise();
+			bench.pWindow->resizeDocks({pDock}, {size.width()}, Qt::Horizontal);
+			bench.pWindow->resizeDocks({pDock}, {size.height()}, Qt::Vertical);
+			bench.wait(80);
+			return TabShape::isWide(pDock->widget());
+		};
+		CHECK(move(Qt::BottomDockWidgetArea, QSize(1400, 300)));
+		CHECK(pDock->height()<400); // The content does not push the other ones
+		if (pDock->findChild<QWidget*>("framePlay"))
+		{
+			CHECK(pDock->findChild<QWidget*>("framePlay")->y()==pDock->findChild<QWidget*>("frameList")->y());
+		}
+		if (pDock->findChild<QWidget*>("treeViewPadSettings2"))
+		{
+			CHECK(pDock->findChild<QWidget*>("treeViewPadSettings2")->isVisible());
+		}
+		CHECK(!move(Qt::LeftDockWidgetArea, QSize(400, 800)));
+		if (pDock->findChild<QWidget*>("framePlay"))
+		{
+			CHECK(pDock->findChild<QWidget*>("framePlay")->y()>pDock->findChild<QWidget*>("frameList")->y());
+		}
+		if (pDock->findChild<QWidget*>("treeViewPadSettings2"))
+		{
+			CHECK(!pDock->findChild<QWidget*>("treeViewPadSettings2")->isVisible());
+		}
+	}
+}
+
+TEST(columnswindow, "a guide finds each pad setting, in any column")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetPadSettings");
+	GuideTarget::Context context;
+	context.pWindow = bench.pWindow.get();
+	context.panels["pad_settings"] = tab.pDock;
+	QStringList narrow;
+	for (const QSize& size : {QSize(400, 800), QSize(1250, 320)})
+	{
+		tab.resize(size.width(), size.height());
+		for (const char* pItem : {"Open becomes", "Open by speed", "Maximum position"})
+		{
+			CHECK_EQUAL(GuideTarget::find(context, QJsonObject{{"item", pItem}, {"in", "pad_settings"}}, true).error.toStdString(), std::string());
+		}
+		// Each setting is listed once
+		QStringList items;
+		for (const QJsonValue& object : GuideTarget::list(context, "pad_settings")["objects"].toArray())
+		{
+			for (const QJsonValue& item : object["items"].toArray()) {items << item.toString();}
+		}
+		CHECK(items.size()>10);
+		CHECK(narrow.isEmpty() || narrow==items);
+		narrow = items;
+	}
+}

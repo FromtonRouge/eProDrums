@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "RankingWidget.h"
+#include "ColumnFlow.h"
 #include "Icons.h"
 #include "Players.h"
 
@@ -202,6 +203,7 @@ namespace
 RankingWidget::RankingWidget(const Players& players, QWidget* pParent):QWidget(pParent),
 	_players(players),
 	_pContent(nullptr),
+	_pFlow(nullptr),
 	_pLayoutContent(nullptr)
 {
 	setObjectName("widgetRanking");
@@ -218,7 +220,8 @@ void RankingWidget::addTitle(const QString& title, const QString& detail)
 {
 	QLabel* pLabel = new QLabel(toBold(title)+" "+detail.toHtmlEscaped(), _pContent);
 	pLabel->setWordWrap(true);
-	_pLayoutContent->addSpacing(6);
+	pLabel->setContentsMargins(0, 6, 0, 0);
+	_pFlow->addBreak(true);
 	_pLayoutContent->addWidget(pLabel);
 }
 
@@ -240,8 +243,9 @@ void RankingWidget::setRanking(const Ranking& ranking)
 	delete _pContent;
 	_pContent = new QWidget(this);
 	layout()->addWidget(_pContent);
-	_pLayoutContent = new QVBoxLayout(_pContent);
-	_pLayoutContent->setContentsMargins(0, 0, 0, 0);
+	_pFlow = new ColumnFlow(_pContent);
+	_pContent->layout()->setContentsMargins(0, 0, 0, 0);
+	_pLayoutContent = _pFlow->getLayout();
 	_pLayoutContent->setSpacing(6);
 	if (_ranking.isEmpty())
 	{
@@ -259,6 +263,7 @@ void RankingWidget::setRanking(const Ranking& ranking)
 	_pLayoutContent->addWidget(pLabelRule);
 
 	// The table
+	_pFlow->addBreak();
 	QGridLayout* pGrid = new QGridLayout;
 	pGrid->setHorizontalSpacing(10);
 	pGrid->setVerticalSpacing(4);

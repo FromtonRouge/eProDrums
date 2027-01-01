@@ -32,6 +32,7 @@
 #include <map>
 #include <vector>
 
+class ColumnFlow;
 class QComboBox;
 class QFrame;
 class QLabel;
@@ -104,6 +105,7 @@ private:
 	QFrame* createCard(const SessionAnalysis& analysis, const SessionAdvisor::Suggestion& suggestion);
 	void addTitle(const QString& text, QWidget* pButton=nullptr);
 	void clearCards();
+	void placeCards();
 
 private:
 	QPushButton*	_pButtonAnalyze;
@@ -114,7 +116,9 @@ private:
 	QLabel*			_pLabelResults;
 	QLabel*			_pLabelMessage;
 	QWidget*		_pCards;
-	QVBoxLayout*	_pCardsLayout;
+	ColumnFlow*		_pFlow;		///< Of the cards, and of the pads
+	std::vector<std::pair<QWidget*, bool>> _cards;	///< True for a title
+	QWidget*		_pPads;
 	QLabel*			_pTitlePads;
 	QLabel*			_pLabelPads;
 	QWidget*		_pPadCharts;		///< One curve for each pad which has changed

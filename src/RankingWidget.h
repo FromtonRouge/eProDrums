@@ -24,6 +24,7 @@
 
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class Players;
 class QLabel;
 class QVBoxLayout;
@@ -57,5 +58,6 @@ private:
 	const Players&	_players;
 	Ranking			_ranking;
 	QWidget*		_pContent;	///< Replaced each time
+	ColumnFlow*		_pFlow;
 	QVBoxLayout*	_pLayoutContent;
 };

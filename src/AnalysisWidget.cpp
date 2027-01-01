@@ -22,6 +22,7 @@
 
 #include "BorderFrame.h"
 #include "ChartView.h"
+#include "ColumnFlow.h"
 #include "Icons.h"
 
 #include <QtCore/QLocale>
@@ -127,18 +128,18 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pCombo->setFocusPolicy(Qt::StrongFocus); // The wheel changes it only after a click
 	_pLabelRange = createLabel(QString(), this);
 	_pLabelRange->setObjectName("labelAnalysisRange");
-	_pFrameResults = new BorderFrame(this, QColor(), QColor(DONE_COLOR));
+	_pCards = new QWidget(this);
+	_pCards->setObjectName("analysisCards");
+	_pFlow = new ColumnFlow(_pCards);
+	_pCards->layout()->setContentsMargins(0, 0, 0, 0);
+	_pFrameResults = new BorderFrame(_pCards, QColor(), QColor(DONE_COLOR));
 	QVBoxLayout* pLayoutResults = new QVBoxLayout(_pFrameResults);
 	pLayoutResults->setContentsMargins(6, 6, 6, 6);
 	_pLabelResults = createLabel(QString(), _pFrameResults);
 	_pLabelResults->setObjectName("labelAnalysisResults");
 	pLayoutResults->addWidget(_pLabelResults);
-	_pLabelMessage = createLabel(QString(), this);
+	_pLabelMessage = createLabel(QString(), _pCards);
 	_pLabelMessage->setObjectName("labelAnalysisMessage");
-	_pCards = new QWidget(this);
-	_pCards->setObjectName("analysisCards");
-	_pCardsLayout = new QVBoxLayout(_pCards);
-	_pCardsLayout->setContentsMargins(0, 0, 0, 0);
 
 	QHBoxLayout* pButtons = new QHBoxLayout;
 	pButtons->addWidget(_pButtonAnalyze);
@@ -148,26 +149,26 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->addLayout(pButtons);
 	pLayout->addWidget(_pLabelRange);
-	pLayout->addWidget(_pFrameResults);
-	pLayout->addWidget(_pLabelMessage);
 	pLayout->addWidget(_pCards);
-	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), this);
+	_pPads = new QWidget(_pCards);
+	QVBoxLayout* pLayoutPads = new QVBoxLayout(_pPads);
+	pLayoutPads->setContentsMargins(0, 0, 0, 0);
+	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), _pPads);
 	_pTitlePads->setObjectName("labelPadHistoryTitle");
 	_pTitlePads->setContentsMargins(0, 8, 0, 0);
-	_pLabelPads = createLabel(QString(), this);
+	_pLabelPads = createLabel(QString(), _pPads);
 	_pLabelPads->setObjectName("labelPadHistory");
 	_pLabelPads->setToolTip(tr("Counted each time a session is recorded, with the settings of that moment. A pad, a cable or a setting of the drum module which gets worse is seen here"));
-	_pPadCharts = new QWidget(this);
+	_pPadCharts = new QWidget(_pPads);
 	QGridLayout* pLayoutCharts = new QGridLayout(_pPadCharts);
 	pLayoutCharts->setContentsMargins(0, 4, 0, 0);
 	pLayoutCharts->setHorizontalSpacing(12);
-	_pLabelPadTable = createLabel(QString(), this);
+	_pLabelPadTable = createLabel(QString(), _pCards);
 	_pLabelPadTable->setObjectName("labelPadHistoryTable");
 	_pLabelPadTable->setToolTip(tr("In parentheses: what the same count of hits usually gives with this drum kit"));
-	pLayout->addWidget(_pTitlePads);
-	pLayout->addWidget(_pLabelPads);
-	pLayout->addWidget(_pPadCharts);
-	pLayout->addWidget(_pLabelPadTable);
+	pLayoutPads->addWidget(_pTitlePads);
+	pLayoutPads->addWidget(_pLabelPads);
+	pLayoutPads->addWidget(_pPadCharts);
 	pLayout->addStretch();
 
 	connect(_pButtonAnalyze, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(false);});
@@ -257,15 +258,37 @@ void AnalysisWidget::setPadHistory(const PadHistory::State& state)
 
 void AnalysisWidget::clearCards()
 {
-	while (QLayoutItem* pItem = _pCardsLayout->takeAt(0))
+	for (const auto& card : _cards)
 	{
-		if (pItem->widget())
-		{
-			pItem->widget()->hide(); // Deleted later: a click on one of its buttons can be the reason
-			pItem->widget()->deleteLater();
-		}
-		delete pItem;
+		card.first->hide(); // Deleted later: a click on one of its buttons can be the reason
+		card.first->deleteLater();
 	}
+	_cards.clear();
+	placeCards();
+}
+
+/// The cards, then what does not depend on the analysis
+void AnalysisWidget::placeCards()
+{
+	_pFlow->reset();
+	QVBoxLayout* pLayout = _pFlow->getLayout();
+	while (QLayoutItem* pItem = pLayout->takeAt(0))
+	{
+		delete pItem; // Not its widget
+	}
+	const auto add = [&](QWidget* pWidget, bool bTitle)
+	{
+		_pFlow->addBreak(bTitle);
+		pLayout->addWidget(pWidget);
+	};
+	add(_pFrameResults, false);
+	add(_pLabelMessage, false);
+	for (const auto& card : _cards)
+	{
+		add(card.first, card.second);
+	}
+	add(_pPads, false);
+	add(_pLabelPadTable, false);
 }
 
 void AnalysisWidget::setMessage(const QString& text)
@@ -292,7 +315,7 @@ void AnalysisWidget::addTitle(const QString& text, QWidget* pButton)
 		pButton->setParent(pRow);
 		pLayout->addWidget(pButton);
 	}
-	_pCardsLayout->addWidget(pRow);
+	_cards.emplace_back(pRow, true);
 }
 
 QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const SessionAdvisor::Suggestion& suggestion)
@@ -479,7 +502,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 				addTitle(tr(TITLES[group]), pButtonAll);
 				bTitle = true;
 			}
-			_pCardsLayout->addWidget(createCard(analysis, suggestion));
+			_cards.emplace_back(createCard(analysis, suggestion), false);
 			++count;
 		}
 	}
@@ -492,7 +515,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 		QLabel* pLabel = createLabel(analysis.comparisons.join("<br>"), pFrame);
 		pLabel->setObjectName("labelAnalysisComparisons");
 		pLayoutFrame->addWidget(pLabel);
-		_pCardsLayout->addWidget(pFrame);
+		_cards.emplace_back(pFrame, false);
 	}
 	bool bIgnored = false;
 	for (const SessionAdvisor::Suggestion& suggestion : result.suggestions)
@@ -504,9 +527,10 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 				addTitle(tr("Ignored"));
 				bIgnored = true;
 			}
-			_pCardsLayout->addWidget(createCard(analysis, suggestion));
+			_cards.emplace_back(createCard(analysis, suggestion), false);
 		}
 	}
+	placeCards();
 	setMessage(count>0 ? QString() : result.hitCount==0 ? tr("No hit in this part of the session.")
 			: tr("Nothing to change: no double hit, no false weak hit, and the hits are not all early or all late."));
 }

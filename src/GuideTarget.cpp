@@ -277,6 +277,20 @@ namespace
 		return false;
 	}
 
+	/// The groups of a tree can be shared between several ones, as in Pad Settings in a wide tab: each one hides the lines of the other ones
+	bool isLineHidden(const QAbstractItemView* pView, const QModelIndex& index)
+	{
+		const QTreeView* pTree = qobject_cast<const QTreeView*>(pView);
+		for (QModelIndex line = index; pTree && line.isValid(); line = line.parent())
+		{
+			if (pTree->isRowHidden(line.row(), line.parent()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/// The whole line, in the viewport
 	QRect getItemRect(const QAbstractItemView* pView, const QModelIndex& index)
 	{
@@ -368,12 +382,19 @@ namespace
 				}
 			}
 		}
+		const QString notVisible = QString("The line \"%1\" is not on the screen.").arg(text);
+		bool bHidden = false;
 		int budget = MAX_ITEMS;
 		for (QAbstractItemView* pView : views)
 		{
 			QModelIndex index;
 			if (!findIn(pView, budget, index))
 			{
+				continue;
+			}
+			if (isLineHidden(pView, index))
+			{
+				bHidden = true;
 				continue;
 			}
 			knownItem = {wanted, in, pView, index, QElapsedTimer()};
@@ -397,9 +418,13 @@ namespace
 			{
 				return toPlace(pView->viewport(), rect, FRAME);
 			}
-			return fail(QString("The line \"%1\" is not on the screen.").arg(text));
+			return fail(notVisible);
 		}
 		knownItem = {wanted, in, nullptr, QPersistentModelIndex(), QElapsedTimer()};
+		if (bHidden)
+		{
+			return fail(notVisible);
+		}
 		knownItem.clock.start();
 		return fail(missing);
 	}
@@ -648,6 +673,10 @@ namespace
 		for (int row=0; pModel && row<pModel->rowCount(parent) && rItems.size()<MAX_LISTED_ITEMS; ++row)
 		{
 			const QModelIndex index = pModel->index(row, 0, parent);
+			if (isLineHidden(pView, index))
+			{
+				continue;
+			}
 			const QString text = index.data().toString().simplified();
 			if (!text.isEmpty())
 			{

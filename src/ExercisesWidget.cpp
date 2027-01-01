@@ -26,6 +26,7 @@
 #include "MarkdownView.h"
 #include "Pad.h"
 #include "ScoreView.h"
+#include "TabShape.h"
 #include "WrapLayout.h"
 
 #include <QtCore/QDir>
@@ -173,11 +174,13 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 
 	// The list has all the height which is left
 	createList(GroupFrame::add(pLayout, "frameList", QString(), 1));
+	QVBoxLayout* pSide = new QVBoxLayout;
+	pLayout->addLayout(pSide);
 	_pLabelProgress = new QLabel(this);
 	_pLabelProgress->setObjectName("labelProgress");
 	_pLabelProgress->setWordWrap(true);
 	_pLabelProgress->hide();
-	pLayout->addWidget(_pLabelProgress);
+	pSide->addWidget(_pLabelProgress);
 
 	_pDrawing = new QWidget(this);
 	_pDrawing->setObjectName("widgetDrawing");
@@ -199,12 +202,22 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	pDrawing->addWidget(_pButtonDrawing, 0, 1, 2, 1, Qt::AlignBottom);
 	pDrawing->setColumnStretch(0, 1);
 	_pDrawing->hide();
-	pLayout->addWidget(_pDrawing);
+	pSide->addWidget(_pDrawing);
 	_timerDrawing.setSingleShot(true);
 	_timerDrawing.setInterval(RESULT_DELAY);
 	connect(&_timerDrawing, &QTimer::timeout, this, &ExercisesWidget::hideDrawing);
 
-	createPlayer(GroupFrame::add(pLayout, "framePlay"));
+	createPlayer(GroupFrame::add(pSide, "framePlay"));
+	pSide->addSpacerItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Minimum));
+	new TabShape(this, 2, [pLayout, pSide](int columns)
+	{
+		const bool bWide = columns>1;
+		// In a low tab, both are visible only if they are side by side
+		pLayout->setDirection(bWide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+		pLayout->setStretch(0, bWide ? 3 : 1);
+		pLayout->setStretch(1, bWide ? 2 : 0);
+		pSide->setStretch(pSide->count()-1, bWide ? 1 : 0);
+	});
 
 	connect(pPlayer, &ExercisePlayer::signalScoreChanged, this, &ExercisesWidget::onScoreChanged);
 	connect(pPlayer, &ExercisePlayer::signalStateChanged, this, &ExercisesWidget::onStateChanged);

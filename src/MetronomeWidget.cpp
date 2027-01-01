@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "MetronomeWidget.h"
 #include "ClickPatternWidget.h"
+#include "ColumnFlow.h"
 #include "GroupFrame.h"
 #include "Icons.h"
 #include "Metronome.h"
@@ -69,13 +70,16 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	const Rhythm& rhythm = pMetronome->getUserRhythm();
 
 	// What is used together is in the same frame: to play, what is played, how it sounds
-	QVBoxLayout* pFrames = new QVBoxLayout(this);
-	pFrames->setContentsMargins(4, 4, 4, 4); // The frames have their own margins
+	ColumnFlow* pFlow = new ColumnFlow(this, 6); // Side by side in a wide tab
+	layout()->setContentsMargins(4, 4, 4, 4); // The frames have their own margins
+	QVBoxLayout* pFrames = pFlow->getLayout();
 	QGridLayout* pPlay = new QGridLayout;
 	GroupFrame::add(pFrames, "frameMetronomePlay")->addLayout(pPlay);
 	QGridLayout* pRhythm = new QGridLayout;
+	pFlow->addBreak();
 	GroupFrame::add(pFrames, "frameMetronomeRhythm", tr("Rhythm"))->addLayout(pRhythm);
 	QGridLayout* pSound = new QGridLayout;
+	pFlow->addBreak();
 	GroupFrame::add(pFrames, "frameMetronomeSound", tr("Sound"))->addLayout(pSound);
 	pFrames->addStretch(1);
 
