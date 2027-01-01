@@ -1142,6 +1142,13 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 		menu.addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw the Scores of This Folder"), this, [this, folder]() {emit signalDrawFolder(folder);})->setObjectName("actionDrawFolder");
 	}
 	menu.addAction(Icons::get(Icons::SESSION_REPLAY), tr("Draw All the Scores"), this, [this, root]() {emit signalDrawFolder(root);})->setObjectName("actionDrawAll");
+	if ((!pItem || ExerciseTree::isFolder(pItem)) && hasFullScores && hasFullScores(folder))
+	{
+		QAction* pUpdate = menu.addAction(Icons::get(Icons::SONG), folder==root ? tr("Write All the Full Scores Again from the Songs") : tr("Write the Full Scores of This Folder Again from the Songs"), this,
+			[this, folder]() {emit signalUpdateScores(folder);});
+		pUpdate->setObjectName("actionUpdateScores");
+		pUpdate->setEnabled(!_pPlayer->isPlaying());
+	}
 	if (pItem)
 	{
 		const std::vector<int> ids = pTree->getSelectedIds();

@@ -6379,7 +6379,7 @@ TEST(window, "the music of a song is known at the start, and an old full score f
 	pNode->oldTake.score = texts;
 	CHECK(Score::Song::readId(pNode->score.source).isEmpty());
 	emit rExercises.getWidget()->signalUpdateScore(pNode->id);
-	emit rExercises.getWidget()->signalUpdateScore(pNode->id); // Two clicks: it is written once
+	emit rExercises.getWidget()->signalUpdateScores(ExerciseList::SCORES); // Only the last click counts: the whole folder, when the songs are read
 	waitFor(bench, [&]() {return !Score::Song::readId(findScore(rExercises)->score.source).isEmpty();});
 	bench.wait(300);
 	CHECK(pTree->hasSound(findScore(rExercises)->id));
@@ -6628,6 +6628,107 @@ TEST(window, "report of the songs in the tab Song")
 		CHECK(bench.refuse("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", practiceId}}).contains("full score"));
 		bench.wait(300);
 		CHECK_EQUAL(getCount(), practiceCount+1);
+	}
+
+	// All the full scores of a folder
+	{
+		const auto update = [&bench](int folder)
+		{
+			QJsonObject arguments{{"action", "update_scores"}};
+			if (folder!=ExerciseList::SCORES) {arguments["folder"] = folder;} // The default one
+			bench.use("edit_exercise_pack", arguments);
+			for (int i=0; i<500 && !bench.rExercises.getState().contains("full_scores_written_again"); ++i) {bench.wait(10);} // The songs are read before the first time
+			return bench.rExercises.getState()["full_scores_written_again"].toObject();
+		};
+		const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelDrawing");
+		ExerciseList::Node* pFull = bench.rExercises.getList().find(scoreId);
+		const int songFolder = pFull->pParent->id;
+		CHECK(bench.rExercises.hasFullScores(songFolder) && !bench.rExercises.hasFullScores(ExerciseList::ROOT) && !bench.rExercises.hasFullScores(scoreId));
+		CHECK(bench.refuse("edit_exercise_pack", QJsonObject{{"action", "update_scores"}, {"folder", ExerciseList::ROOT}}).contains("no full score"));
+		QJsonObject result = update(songFolder);
+		CHECK_EQUAL(result["already_up_to_date"].toInt(), 1);
+		CHECK_EQUAL(result["written_again"].toInt(), 0);
+		CHECK_EQUAL(pLabel->text().toStdString(), std::string("Full scores written again: 0. Already up to date: 1."));
+
+		const QString now = pFull->score.source;
+		const auto makeOld = [&]()
+		{
+			pFull = bench.rExercises.getList().find(scoreId);
+			Score texts;
+			texts.source = QString(now).replace("%% song-tempo: ", "%% song-tempo: 9");
+			texts.readTexts();
+			pFull->score = texts;
+			return texts.source;
+		};
+		const QString old = makeOld();
+		CHECK(old!=now);
+		result = update(ExerciseList::SCORES);
+		CHECK_EQUAL(result["written_again"].toInt(), 1);
+		pFull = bench.rExercises.getList().find(scoreId);
+		CHECK(pFull->score.source==now);
+		for (int i=0; i<400 && bench.rExercises.getState().contains("scores_being_drawn"); ++i) {bench.wait(10);}
+		CHECK(pLabel->text().startsWith("Full scores written again: 1."));
+
+		// A result on the notes of a score is never lost
+		makeOld();
+		ExerciseTake& rTake = pFull->take;
+		rTake.score = pFull->score;
+		rTake.tempo = 70;
+		rTake.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!rTake.isEmpty());
+		result = update(ExerciseList::SCORES);
+		CHECK_EQUAL(int(result["not_changed_result_shown"].toArray().size()), 1);
+		CHECK(pFull->score.source==old && pLabel->text().contains("Reset the Result") && pLabel->text().contains("Mine"));
+		pFull->take = ExerciseTake();
+		CHECK_EQUAL(update(ExerciseList::SCORES)["written_again"].toInt(), 1);
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==now);
+
+		// From the menu of the folder My Songs, and it waits while the user plays
+		makeOld();
+		ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+		const int mySongs = pFull->pParent->pParent->id;
+		QStringList actions;
+		for (int id : {scoreId, mySongs})
+		{
+			QTimer::singleShot(50, pTree, [&actions]()
+			{
+				QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+				CHECK(pMenu);
+				for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+				{
+					actions << (pAction->objectName().startsWith("actionUpdateScore") ? pAction->objectName()+(pAction->isEnabled() ? "" : " disabled") : QString());
+				}
+				if (pMenu) {pMenu->close();}
+			});
+			pTree->scrollToItem(pTree->findItem(id));
+			pTree->setCurrentItem(pTree->findItem(id));
+			emit pTree->customContextMenuRequested(pTree->visualItemRect(pTree->findItem(id)).center());
+		}
+		actions.removeAll(QString());
+		CHECK_EQUAL(actions.join(',').toStdString(), std::string("actionUpdateScore,actionUpdateScores"));
+		bench.use("open_exercise", QJsonObject{{"id", practiceId}});
+		bench.use("play_exercise");
+		CHECK(bench.rExercises.getPlayer().isPlaying());
+		emit bench.rExercises.getWidget()->signalUpdateScores(mySongs);
+		bench.wait(100);
+		CHECK(pLabel->text().contains("finished to play") && bench.rExercises.getState().contains("full_scores_being_written_again"));
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==old);
+		bench.use("stop_exercise");
+		bench.wait(200);
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==now);
+		CHECK_EQUAL(bench.rExercises.getCurrent(), practiceId); // The user keeps his exercise
+
+		// Cancelled before the first one: nothing changes
+		makeOld();
+		const int current = bench.rExercises.getCurrent();
+		CHECK(bench.rExercises.updateScores(ExerciseList::SCORES).isEmpty());
+		CHECK(!bench.rExercises.updateScores(ExerciseList::SCORES).isEmpty() || !bench.rExercises.getState().contains("full_scores_being_written_again"));
+		bench.rExercises.cancelDrawing();
+		bench.wait(50);
+		CHECK(!bench.rExercises.getState().contains("full_scores_being_written_again"));
+		CHECK_EQUAL(bench.rExercises.getCurrent(), current);
+		bench.rExercises.getList().find(scoreId)->score.source = now;
+		bench.wait(300);
 	}
 
 	// Written before the music of the songs: the same bars are not there twice. They learn where they are in the song, also when they were played

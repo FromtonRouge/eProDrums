@@ -75,6 +75,9 @@ signals:
 	/// The user wants the full score of a song to be written again, see updateScore()
 	void signalUpdateScore(int id);
 
+	/// The same for all the ones of a folder, see updateScores()
+	void signalUpdateScores(int folder);
+
 	/// The user must answer in the banner
 	void signalProposed();
 
@@ -217,6 +220,11 @@ public:
 	QString addProvided(const QString& title);
 	/// The same full score, written by this version of eProDrums with the files of the song as they are now. Its results stay if its notes are the same
 	QString updateScore(int id, const SongPassage::Exercise& exercise, const Callback& callback);
+	/// Writes a full score again, from the files of its song: set by the main window. @return The error
+	std::function<QString(int id, SongPassage::Exercise& rExercise)> writeFullScore;
+	/// The same for all the full scores of a folder, one after the other. Nothing is written while the user plays. The ones which change are drawn in the background
+	QString updateScores(int folder);
+	bool hasFullScores(int folder) const;
 	bool isSameMusic(int id, const SongPassage::Exercise& exercise) const;
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
 	QString drawFolder(int id);								///< In the background, with a progress bar: the scores which are not drawn yet, ExerciseList::ROOT for the whole list
@@ -765,6 +773,25 @@ private:
 	std::unique_ptr<Export>	_pExport;
 	QJsonObject			_lastExport;			///< Result of the last documents, for an assistant which has not waited
 	QStringList			_notDrawn;
+
+	/// Full scores to write again, see updateScores()
+	struct Update
+	{
+		std::vector<int>	ids;
+		size_t				index;		///< Of the next one
+		std::vector<int>	changed;
+		int					sameCount;	///< They are already as this version writes them
+		QStringList			played;		///< Songs: their last result is shown on their notes
+		QJsonObject			errors;		///< Of the other songs
+	};
+	std::unique_ptr<Update>	_pUpdate;
+	QString				_updateText;		///< What was done, shown until the end of the drawings
+	bool				_bUpdateRight;		///< All of them
+	QJsonObject			_lastUpdate;		///< For an assistant
+	QString rewriteScore(int id, const SongPassage::Exercise& exercise, bool* pChanged=nullptr);
+	void updateNext();
+	void finishUpdate();
+
 	bool				_bSkipped;				///< The current one of these scores is cancelled
 	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
 	ExercisePlayer		_player;

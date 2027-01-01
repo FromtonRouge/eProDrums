@@ -210,6 +210,9 @@ private:
 	void		showSongs();			///< List of the songs played, in the center
 	bool		isSongsVisible() const;
 	QString		updateSongScore(int id, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>()); ///< Full score of the list
+	QString		updateSongScores(int folder); ///< All the full scores of this folder, when the songs of YARG are read
+	QString		createSongScore(int id, SongPassage::Exercise& rExercise); ///< Full score of the list, written by this version
+	void		useSongs(const std::function<void()>& action); ///< As soon as the songs of YARG are read. Only the last action
 	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	QString		showSongBars(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>());
 	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);

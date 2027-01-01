@@ -646,28 +646,23 @@ MainWindow::MainWindow():
 				QMessageBox::information(this, tr("Exercises"), error);
 			}
 		};
-		delete _pScoreRequest; // Only the last one
 		const ExerciseList::Node* pNode = _pExercises->getList().find(id);
 		if (!pNode || !pNode->pParent || _pSongs->getHistory().isRead() || !_pSongs->findReports(Score::Song::readId(pNode->score.source), pNode->pParent->name).empty())
 		{
+			delete _pScoreRequest;
 			update();
 			return;
 		}
-		// An old score only has the name of its song: it is found when the songs of YARG are read
-		statusbar->showMessage(tr("The songs of YARG are being read..."));
-		QObject* pWaiting = new QObject(this);
-		_pScoreRequest = pWaiting;
-		connect(_pSongs, &Songs::signalChanged, pWaiting, [this, pWaiting, update]()
+		useSongs(update); // An old score only has the name of its song: it is found when the songs of YARG are read
+	});
+	_pExercises->writeFullScore = [this](int id, SongPassage::Exercise& rExercise) {return createSongScore(id, rExercise);};
+	connect(_pExercises, &Exercises::signalUpdateScores, this, [this](int folder)
+	{
+		const QString& error = updateSongScores(folder);
+		if (!error.isEmpty())
 		{
-			if (_pSongs->getHistory().isRead())
-			{
-				_pSongs->disconnect(pWaiting);
-				pWaiting->deleteLater();
-				statusbar->clearMessage();
-				QTimer::singleShot(0, this, update);
-			}
-		});
-		_pSongs->use();
+			QMessageBox::information(this, tr("Exercises"), error);
+		}
 	});
 	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
 	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
@@ -1831,8 +1826,55 @@ QString MainWindow::showSongScore(const SongReport& report, const std::function<
 	return _pExercises->addSong(report.result.song, QString(), exercises, callback, pIds);
 }
 
+void MainWindow::useSongs(const std::function<void()>& action)
+{
+	delete _pScoreRequest;
+	statusbar->showMessage(tr("The songs of YARG are being read..."));
+	QObject* pWaiting = new QObject(this);
+	_pScoreRequest = pWaiting;
+	connect(_pSongs, &Songs::signalChanged, pWaiting, [this, pWaiting, action]()
+	{
+		if (_pSongs->getHistory().isRead())
+		{
+			_pSongs->disconnect(pWaiting);
+			pWaiting->deleteLater();
+			statusbar->clearMessage();
+			QTimer::singleShot(0, this, action);
+		}
+	});
+	_pSongs->use();
+}
+
+QString MainWindow::updateSongScores(int folder)
+{
+	if (!_pExercises->hasFullScores(folder))
+	{
+		return tr("There is no full score of a song in this folder.");
+	}
+	if (_pSongs->getHistory().isRead())
+	{
+		return _pExercises->updateScores(folder);
+	}
+	useSongs([this, folder]()
+	{
+		const QString& error = _pExercises->updateScores(folder);
+		if (!error.isEmpty()) // Nobody waits for the answer anymore
+		{
+			statusbar->showMessage(error);
+		}
+	});
+	return QString();
+}
+
 /// The score of the list can be older than the accents, the album... which eProDrums writes now
 QString MainWindow::updateSongScore(int id, const std::function<void(const QString&)>& callback)
+{
+	SongPassage::Exercise exercise;
+	const QString& error = createSongScore(id, exercise);
+	return error.isEmpty() ? _pExercises->updateScore(id, exercise, callback) : error;
+}
+
+QString MainWindow::createSongScore(int id, SongPassage::Exercise& rExercise)
 {
 	const ExerciseList::Node* pNode = _pExercises->getList().find(id);
 	if (!pNode || !_pExercises->isFullScore(id))
@@ -1881,7 +1923,8 @@ QString MainWindow::updateSongScore(int id, const std::function<void(const QStri
 		if (!exercises.empty() && (reports.size()==1 || _pExercises->isSameMusic(id, exercises[0])))
 		{
 			_pSongs->rememberSongPath(rReport);
-			return _pExercises->updateScore(id, exercises[0], callback);
+			rExercise = exercises[0];
+			return QString();
 		}
 	}
 	return reports.size()==1 ? error : tr("Several songs of YARG have the name \"%1\", and none of them has exactly these notes. Choose the right one in the tab Songs, then click on Full Score.").arg(pNode->pParent->name);
