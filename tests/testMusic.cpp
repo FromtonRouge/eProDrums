@@ -928,6 +928,43 @@ TEST(music, "the notes of a score are heard with their sounds, on the clicks")
 	CHECK_EQUAL(int(hits.size()), 2+8);
 	CHECK(isNear(hits[0].time, -0.035, 1e-9) && hits[0].gain<hits[1].gain && hits[1].time==0);
 	CHECK(isNear(hits[2].time, 0.5, 1e-9) && hits[9].time<1 && hits[9].time>0.9);
+
+	// Sixteenth notes on the snare then on a tom: the beats are louder, the other hits are never twice the same. The accent of the author stays
+	{
+		QString written;
+		QString drawn;
+		for (int i=0; i<16; ++i)
+		{
+			written += QString("written %1 %2 0.0 0 %3%4\n").arg(i/16.).arg(i+1).arg(i<8 ? "snare" : "lowtom", i==6 ? " accent" : "");
+			drawn += QString("note %1 %2\n").arg(i+1).arg(i/16.);
+		}
+		Score fill;
+		CHECK_EQUAL(fill.load("<svg/>", ("music\n"+written+"length 1.0\nscore\nsignature 0.0 4 4\ntempo 0.0 120.0\n"+drawn).toUtf8()).toStdString(), "");
+		const std::vector<ScoreDrums::Hit> strokes = ScoreDrums::createPlan(fill, 120, 1, 0, 1).hits;
+		CHECK_EQUAL(int(strokes.size()), 16);
+		for (int i=0; i<int(strokes.size()); ++i)
+		{
+			const ScoreDrums::Hit& hit = strokes[size_t(i)];
+			CHECK(isNear(hit.time, i*0.125, i%4==0 ? 1e-9 : 0.0031));
+			CHECK_EQUAL(hit.bLight, i%4!=0 && i!=6);
+			CHECK_EQUAL(int(hit.strength), int(i==6 ? DrumSamples::ACCENT : DrumSamples::NORMAL));
+			CHECK(i==0 || hit.gain!=strokes[size_t(i-1)].gain);
+		}
+		const std::vector<ScoreDrums::Hit> slow = ScoreDrums::createPlan(fill, 50, 1, 0, 1).hits; // 0.3 s between them
+		CHECK(std::none_of(slow.begin(), slow.end(), [](const ScoreDrums::Hit& hit) {return hit.bLight;}) && slow[1].gain==slow[0].gain);
+		const DrumSamples kit;
+		CHECK(getPeak(kit.getLight(SongChart::RED, 0), 0, 10)<getPeak(kit.get(SongChart::RED, DrumSamples::NORMAL, 0), 0, 10));
+		CHECK(kit.getLight(SongChart::RED, 0)!=kit.getLight(SongChart::RED, 1));
+	}
+
+	// The accent of a crash alone is heard, the force of the player is not checked
+	Score crashes;
+	CHECK_EQUAL(crashes.load("<svg/>", "music\nwritten 0.0 1 0.0 0 crashcymbal strong\nwritten 0.25 2 0.0 0 crashcymbal\nlength 0.5\n"
+		"score\nsignature 0.0 2 4\ntempo 0.0 120.0\nnote 1 0.0\nnote 2 0.25\n").toStdString(), "");
+	const std::vector<ScoreDrums::Hit> loud = ScoreDrums::createPlan(crashes, 120, 1, 0, 1).hits;
+	CHECK_EQUAL(int(loud.size()), 2);
+	CHECK(loud[0].strength==DrumSamples::ACCENT && loud[1].strength==DrumSamples::NORMAL && loud[0].gain>loud[1].gain);
+	CHECK(crashes.getNotes()[0].force==Score::FORCE_ANY);
 }
 
 TEST(music, "a score which is only followed has its cursor and its drums, but no result")

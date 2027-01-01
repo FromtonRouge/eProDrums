@@ -6309,6 +6309,94 @@ TEST(window, "the report of a song of the list, and another folder of YARG")
 	CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), rSongs.getHistory().getData().plays[2].songId.toStdString());
 }
 
+TEST(window, "the music of a song is known at the start, and an old full score finds its song")
+{
+	const QTemporaryDir dir;
+	const QString song = dir.filePath("song");
+	CHECK(QDir().mkpath(song));
+	for (const QFileInfo& file : QDir(QString(TEST_SONGS_DIR)+"/chart").entryInfoList({"notes.*", "song.ini"}, QDir::Files)) {CHECK(QFile::copy(file.filePath(), song+"/"+file.fileName()));}
+	QFile sound(song+"/song.ogg");
+	CHECK(sound.open(QIODevice::WriteOnly) && sound.write("ogg")==3);
+	sound.close();
+	Scores scores(dir.filePath("yarg/release"), true);
+	scores.addSong(QDateTime::currentDateTime().addDays(-1), "Mine", song, "", "21, 4, 500, 5, 90, 10, 0, 0, 0.9");
+	QFile settings(dir.filePath("yarg/release/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{song, dir.filePath("other")}}}).toJson());
+	settings.close();
+
+	// The same song, written by somebody else
+	QFile ini(dir.filePath("other/song.ini"));
+	CHECK(QDir().mkpath(dir.filePath("other")) && ini.open(QIODevice::WriteOnly) && ini.write("[song]\nname = Mine\nartist = Band\n")>0);
+	ini.close();
+	QFile notes(song+"/notes.chart");
+	QFile otherNotes(dir.filePath("other/notes.chart"));
+	CHECK(notes.open(QIODevice::ReadOnly) && otherNotes.open(QIODevice::WriteOnly));
+	otherNotes.write(notes.readAll().replace("= N 2 0", "= N 3 0"));
+	otherNotes.close();
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	const auto findScore = [](Exercises& rExercises)
+	{
+		ExerciseList::Node* pFound = nullptr;
+		for (ExerciseList::Node* pNode : rExercises.getList().getExercises()) {pFound = pNode->name.startsWith("Full score") ? pNode : pFound;}
+		CHECK(pFound);
+		return pFound;
+	};
+	const auto waitFor = [](WindowBench& rBench, const std::function<bool()>& condition)
+	{
+		for (int i=0; i<500 && !condition(); ++i) {rBench.wait(10);}
+		CHECK(condition());
+	};
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		rSongs.use();
+		waitFor(bench, [&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading() && !rSongs.getHistory().getData().plays.empty();});
+		emit rSongs.signalScore(rSongs.getHistory().getData().plays[0].songId);
+		bench.wait(300);
+		const ExerciseList::Node* pFull = findScore(bench.rExercises);
+		CHECK(pFull && bench.pWindow->findChild<ExerciseTree*>("treeScores")->hasSound(pFull->id));
+	}
+	WindowBench bench(QKeySequence(), false, false, true); // Next start
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	const ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+	ExerciseList::Node* pNode = findScore(rExercises);
+	CHECK(!rSongs.getHistory().isRead()); // The user has not opened the songs
+	CHECK(pNode && pTree->hasSound(pNode->id));
+	if (!pNode)
+	{
+		return;
+	}
+
+	// A score of an older version only has the name of its song. The user has changed its own name, and its last result was reset
+	const QString songId = Score::Song::readId(pNode->score.source);
+	Score texts;
+	texts.source = Score::Song::remove(pNode->score.source);
+	texts.readTexts();
+	pNode->score = texts;
+	pNode->name = "Full score to learn";
+	pNode->oldTake.score = texts;
+	CHECK(Score::Song::readId(pNode->score.source).isEmpty());
+	emit rExercises.getWidget()->signalUpdateScore(pNode->id);
+	emit rExercises.getWidget()->signalUpdateScore(pNode->id); // Two clicks: it is written once
+	waitFor(bench, [&]() {return !Score::Song::readId(findScore(rExercises)->score.source).isEmpty();});
+	bench.wait(300);
+	CHECK(pTree->hasSound(findScore(rExercises)->id));
+	CHECK_EQUAL(int(rSongs.findReports(QString(), ExerciseList::toName(rSongs.createReport(songId).result.song)).size()), 2);
+	CHECK_EQUAL(Score::Song::readId(pNode->score.source).toStdString(), songId.toStdString()); // Not the other song with this name
+	CHECK(pNode->oldTake.score.source.isEmpty() && pNode->score.instructions==texts.instructions && pNode->name=="Full score to learn");
+
+	// None of them has these notes: the score of the user stays
+	texts.source.replace("sn", "tomh");
+	texts.readTexts();
+	pNode->score = texts;
+	CHECK(rExercises.getServer().start(0).isEmpty());
+	McpClient client(rExercises.getServer().getAddress());
+	CHECK(client.useTool("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", pNode->id}}, true)["error"].toString().contains("Several songs"));
+	CHECK(pNode->score.source==texts.source);
+}
+
 /**
  * Two songs are in the scores of YARG: the last one has all its files, YARG has not saved the replay of the other one.
  */
@@ -6518,6 +6606,29 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.refuse("practice_song", QJsonObject{{"full_score", true}, {"first_bar", 2}}).contains("whole song"));
+
+	// Written again from the list: an old score gets its accents and its music
+	{
+		ExerciseList::Node* pOld = bench.rExercises.getList().find(scoreId);
+		const QString now = pOld->score.source;
+		Score texts;
+		texts.source = QString(now).replace("%% instructions: ", "%% instructions: Old. ").replace("%% song-tempo: ", "%% song-tempo: 9");
+		texts.readTexts();
+		pOld->score = texts;
+		const QString key = pOld->getKey();
+		const ExercisesWidget* pExercises = bench.rExercises.getWidget();
+		CHECK(pExercises->isFullScore(scoreId) && !pExercises->isFullScore(practiceId));
+		emit bench.rExercises.getWidget()->signalUpdateScore(scoreId);
+		pOld = bench.rExercises.getList().find(scoreId);
+		CHECK(now.contains("%% song-tempo: ") && !pOld->score.source.contains("%% song-tempo: 9") && pOld->score.source.contains("Old. "));
+		CHECK_EQUAL(pOld->getKey().toStdString(), key.toStdString()); // Its statistics stay
+		CHECK(pOld->name.startsWith("Full score (Pro Drums Expert+"));
+		bench.wait(300);
+		bench.use("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", scoreId}});
+		CHECK(bench.refuse("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", practiceId}}).contains("full score"));
+		bench.wait(300);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+	}
 
 	// Written before the music of the songs: the same bars are not there twice. They learn where they are in the song, also when they were played
 	{

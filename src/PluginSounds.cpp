@@ -101,6 +101,26 @@ namespace
 		}
 	}
 
+	/**
+	 * The open hi-hat of many kits is the note of the closed one with another position of the pedal, and some plugins always play this note closed.
+	 * The others are the one of General MIDI, as the kit sends it then as it is.
+	 */
+	QJsonArray getOpenNotes(const SoundProgram& program)
+	{
+		const int GENERAL_MIDI = 46;
+		KitNotes kit;
+		kit.set(program.getNoteMode(), program.getTriggers(), program.getCustomNotes());
+		QJsonArray notes;
+		for (int note : {getNote(program, SongChart::YELLOW_CYMBAL, true), kit.convert(0x99, GENERAL_MIDI, 100), GENERAL_MIDI})
+		{
+			if (!notes.contains(note))
+			{
+				notes.append(note);
+			}
+		}
+		return notes;
+	}
+
 	QJsonArray getHits(const SoundProgram& program)
 	{
 		const char* const STRENGTHS[DrumSamples::STRENGTH_COUNT] = {" soft", "", " accent"};
@@ -113,7 +133,7 @@ namespace
 				for (int turn=0; turn<TURN_COUNT; ++turn)
 				{
 					hits.append(QJsonObject{{"name", QString("%1%2%3 %4").arg(DrumSamples::getFileName(pad), bOpen ? " open" : "", STRENGTHS[strength]).arg(turn+1)}, {"note", getNote(program, pad, bOpen)},
-						{"velocity", VELOCITIES[strength]+2*(turn-1)}, {"pedal", bOpen ? PEDAL_OPEN : PEDAL_CLOSED}});
+						{"velocity", VELOCITIES[strength]+2*(turn-1)}, {"pedal", bOpen ? PEDAL_OPEN : PEDAL_CLOSED}, {"open", bOpen}});
 				}
 			}
 		};
@@ -122,6 +142,17 @@ namespace
 			add(pad, false);
 		}
 		add(SongChart::YELLOW_CYMBAL, true);
+
+		// Between the beats of a roll: softer, and never the same hit
+		const int LIGHT[] = {74, 62, 70, 58, 77, 66};
+		for (int pad : {int(SongChart::RED), int(SongChart::YELLOW), int(SongChart::BLUE), int(SongChart::GREEN)})
+		{
+			for (size_t i=0; i<std::size(LIGHT)/(pad==SongChart::RED ? 1 : 2); ++i)
+			{
+				hits.append(QJsonObject{{"name", QString("%1 light %2").arg(DrumSamples::getFileName(pad)).arg(i+1)}, {"note", getNote(program, pad, false)},
+					{"velocity", LIGHT[i]}, {"pedal", PEDAL_CLOSED}, {"open", false}});
+			}
+		}
 		return hits;
 	}
 
@@ -172,6 +203,8 @@ namespace
 	}
 }
 
+int PluginSounds::loadingTime = 6000;
+
 PluginSounds PluginSounds::get(const SoundProgram& program)
 {
 	PluginSounds sounds;
@@ -182,7 +215,8 @@ PluginSounds PluginSounds::get(const SoundProgram& program)
 	}
 	const QString state = SoundProgram::getStatePath(plugin);
 	const auto getTime = [](const QString& path) {return QFileInfo(path).lastModified().toString(Qt::ISODateWithMs);};
-	const QJsonObject job{{"plugin", plugin.path}, {"id", plugin.id}, {"state", state}, {"rate", int(OpusFile::RATE)}, {"hits", getHits(program)}};
+	const QJsonObject job{{"plugin", plugin.path}, {"id", plugin.id}, {"state", state}, {"rate", int(OpusFile::RATE)}, {"hits", getHits(program)},
+		{"closedHiHat", getNote(program, SongChart::YELLOW_CYMBAL, false)}, {"openHiHat", getOpenNotes(program)}, {"loadingTime", loadingTime}};
 	QCryptographicHash hash(QCryptographicHash::Sha1);
 	hash.addData(QJsonDocument(job).toJson(QJsonDocument::Compact));
 	hash.addData((getTime(state)+getTime(plugin.path)).toUtf8());

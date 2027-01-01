@@ -411,7 +411,7 @@ QString Score::load(const QByteArray& svg, const QByteArray& text)
 				const int padType = getPadType(written.drum);
 				_notes.push_back(Note{_length+written.moment-segment.begin, written.moment, written.index, padType,
 						padType==Pad::HIHAT ? getHiHat(written.drum, written.articulations) : HIHAT_ANY, written.bGrace, written.articulations.contains("second-hit"),
-						getForce(written.articulations), getRoll(written.articulations), getSound(written.drum, written.articulations)});
+						getForce(written.articulations), getRoll(written.articulations), getSound(written.drum, written.articulations), written.articulations.contains("strong")});
 			}
 		}
 		_length += segment.end-segment.begin;

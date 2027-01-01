@@ -70,7 +70,7 @@ SongScore::SongScore(const SongChart& chart, const SongChart::Track& track, int 
 	std::map<QString, int> keys;
 	for (Bar& rBar : _bars)
 	{
-		const QString text = QString("%1/%2 %3 %4 | %5").arg(rBar.written.beatCount).arg(rBar.written.beatUnit).arg(rBar.tempo).arg(rBar.written.hands, rBar.written.feet);
+		const QString text = QString("%1/%2 %3 %4 | %5").arg(rBar.written.beatCount).arg(rBar.written.beatUnit).arg(rBar.tempo).arg(SongPassage::removeMarks(rBar.written.hands), rBar.written.feet); // The accent of a crash depends on the bars around it
 		rBar.key = keys.insert({text, int(keys.size())}).first->second;
 	}
 	findRepeats();

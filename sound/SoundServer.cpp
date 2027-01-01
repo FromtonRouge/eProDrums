@@ -161,7 +161,7 @@ void SoundServer::execute(const QJsonObject& order)
 	else if (name=="save")
 	{
 		saveState();
-		send("saved");
+		send("saved", QJsonObject{{"window", _pPlugin && _pPlugin->isWindowOpen()}});
 	}
 	else if (name=="quit")
 	{

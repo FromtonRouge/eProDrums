@@ -65,6 +65,7 @@ public:
 		Force	force;
 		double	roll;		///< Length of a roll: the user chooses the number of hits. 0 for the other notes
 		DrumSound::Type sound = DrumSound::NORMAL; ///< Written in the score: rimshot, bell, China...
+		bool	bStrong = false; ///< Accent added by eProDrums, see SongPassage: it is heard, but never checked
 	};
 
 	/// Part of the drawing played without a jump

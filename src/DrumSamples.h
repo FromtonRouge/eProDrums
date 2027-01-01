@@ -49,7 +49,7 @@ public:
 
 	/**
 	 * @param path One of these:
-	 * - a folder with the names of YARG (vel1pad0smp0) or with simple names (kick, snare, tom1, tom2, tom3, hihat, hihat open, ride, crash, with "soft" or "accent" and a number at the end)
+	 * - a folder with the names of YARG (vel1pad0smp0) or with simple names (kick, snare, tom1, tom2, tom3, hihat, hihat open, ride, crash, with "soft", "light" or "accent" and a number at the end)
 	 * - one long sound with a hit every 4 seconds: 3 strengths for each pad, in the order of the simple names
 	 * The computed sounds are kept for the pads which are not found.
 	 * @return Error message, empty if a sound is found
@@ -61,6 +61,9 @@ public:
 
 	/// The games have only one hi-hat. Made from the hi-hat and from the crash if the user has no sound for it ("hihat open")
 	const Sound& getOpenHiHat(Strength strength, int turn) const;
+
+	/// A hit between the beats of a roll, on the snare or on a tom: softer and darker than a normal one. Made from the normal ones if there is no "light" sound
+	const Sound& getLight(int pad, int turn) const;
 
 	/// Pads whose sound was not found
 	QStringList getMissing() const;
@@ -92,9 +95,11 @@ private:
 
 	bool loadLongSound(const QString& path);
 	void createOpenHiHat();
+	void createLight(int pad);
 
 	std::array<PadSounds, 8>	_sounds;
 	std::array<bool, 8>			_loaded;
+	std::array<std::vector<Sound>, 8>	_light;	///< Empty for the other pads
 	PadSounds					_openHiHat;
 	bool						_bOpenHiHat;	///< It was found in a file
 	int							_fileCount;		///< Of the last sounds loaded

@@ -571,6 +571,8 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	connect(_pWidget, &ExercisesWidget::signalCancelDrawing, this, &Exercises::cancelDrawing);
 	connect(_pWidget, &ExercisesWidget::signalExport, this, [this](const std::vector<int>& ids, bool bPdf) {exportDialog(ids, bPdf ? PDF_FORMAT : LILYPOND_FORMAT);});
 	connect(_pWidget, &ExercisesWidget::signalPlayInYarg, this, &Exercises::signalPlayInYarg);
+	_pWidget->isFullScore = [this](int id) {return isFullScore(id);};
+	connect(_pWidget, &ExercisesWidget::signalUpdateScore, this, &Exercises::signalUpdateScore);
 	_pWidget->canPlayInYarg = [this](const std::vector<int>& ids) {return !getListedExercises(ids).empty();};
 	connect(_pWidget, &ExercisesWidget::signalNewList, this, [this, TITLE]()
 	{
@@ -864,6 +866,14 @@ void Exercises::createDrums()
 }
 
 /// Also with a solo of the mixer
+void Exercises::onPluginSaved()
+{
+	if (isDrumsHeard())
+	{
+		_pMenuSounds->load(); // Nothing is read if the plugin is the same
+	}
+}
+
 bool Exercises::isDrumsHeard() const
 {
 	return _pWidget->isDrums() || (_pMixer && _pMixer->isForced(SoundMixer::SCORE));
@@ -2735,6 +2745,56 @@ void Exercises::openNext()
 		_bOpening = false;
 		openNext();
 	});
+}
+
+QString Exercises::updateScore(int id, const SongPassage::Exercise& exercise, const Callback& callback)
+{
+	ExerciseList::Node* pNode = _list.find(id);
+	if (!isFullScore(id))
+	{
+		return tr("This is not the full score of a song.");
+	}
+	if (_player.isPlaying() || isDrawing())
+	{
+		return tr("Another exercise is being played or drawn.");
+	}
+	pNode->load();
+	if (!pNode->take.isEmpty())
+	{
+		return tr("The last result of this score is shown on its notes: use \"Reset the Result\" before.");
+	}
+	Score score = createNode(exercise)->score;
+	if (getMusic(score.source)==getMusic(pNode->score.source))
+	{
+		// The statistics know a score by its text: the same notes keep the same title and the same instructions
+		for (const char* pName : {"title", "instructions"})
+		{
+			const QRegularExpression line(QString("^%+\\s*%1:.*$").arg(pName), QRegularExpression::MultilineOption);
+			const QRegularExpressionMatch oldLine = line.match(pNode->score.source);
+			const QRegularExpressionMatch newLine = line.match(score.source);
+			if (oldLine.hasMatch() && newLine.hasMatch())
+			{
+				score.source.replace(newLine.capturedStart(), newLine.capturedLength(), oldLine.captured());
+			}
+		}
+		score.readTexts();
+	}
+	keepResult(pNode->oldTake, _takesPlayer, pNode->oldAttemptId); // Ctrl+Z would show it, on the old score
+	pNode->oldTake = ExerciseTake();
+	pNode->score = score;
+	if (pNode->name.startsWith(SongScore::tr("Full score")+" (")) // The song can have a track for the Elite Drums now
+	{
+		pNode->name = ExerciseList::toName(exercise.name);
+	}
+	setModified(*pNode);
+	updateList();
+	return select(id, callback);
+}
+
+bool Exercises::isSameMusic(int id, const SongPassage::Exercise& exercise) const
+{
+	const ExerciseList::Node* pNode = _list.find(id);
+	return pNode && getMusic(pNode->score.source)==getMusic(exercise.text);
 }
 
 QString Exercises::drawAgain(int id)

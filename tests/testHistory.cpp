@@ -360,7 +360,7 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(!chart.getScoreTrack(SongChart::PRO, SongChart::HARD).bElite);
 	const QString text = SongPassage(chart, track, 0, 3, {{0.5, SongChart::YELLOW_CYMBAL}, {1.5, SongChart::YELLOW}, {2.5, SongChart::YELLOW}}).getText("", "", 100);
 	const QString orange = "\\tweak color \"#f07800\" ";
-	CHECK(text.contains("hhc8 hhc8 <"+orange+"hhc \\ghost sn>8 hhc8 hhc8 hhc8 <"+orange+"hho sn>8-> hho8 |"));
+	CHECK(text.contains("hhc8 hhc8 <"+orange+"hhc \\ghost sn>8 hhc8 hhc8 hhc8 <"+orange+"hho \\strong sn>8-> hho8 |"));
 	CHECK(text.contains("cymca4 \\acciaccatura sn8 "+orange+"sn4 tomh16 tomml16 tomfl16 tomfl16 <cymr cymc>8 hh8 |"));
 	CHECK(text.contains("sn16 sn16 sn16 sn16"));
 	CHECK(text.contains("hho8 hhc16"));
@@ -483,7 +483,7 @@ TEST(song, "score of the four lanes: the cymbals and the flams are read in the m
 	const QString orange = "\\tweak color \"#f07800\" ";
 	CHECK(text.contains("hhc8 hho8 cymr8 cymca8 cymc8 cymr8 <cymca cymc>8 cymr8 |"));
 	CHECK(text.contains("\\acciaccatura sn8 "+orange+"sn4-> <sn tomh>4 \\acciaccatura tomml8 tomml4 <tomml tomfl>4 |"));
-	CHECK(text.contains("r4 \\acciaccatura sn8 sn4 <hhc cymc>4 r4 |"));
+	CHECK(text.contains("r4 \\acciaccatura sn8 sn4 <hhc \\strong cymc>4 r4 |"));
 	CHECK(text.contains("tomh4 <sn tomh>4 tomh4 r4 |"));
 	CHECK_EQUAL(SongTechniques::compute(chart).get(SongTechniques::FLAMS), 2); // On the snare only
 

@@ -632,6 +632,43 @@ MainWindow::MainWindow():
 	connect(dockWidgetExercises, &QDockWidget::visibilityChanged, _pExercises, &Exercises::setTabVisible); // Also if another tab is in front of it
 	createAnalysisTab();
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
+	connect(_pExercises, &Exercises::signalUpdateScore, this, [this](int id)
+	{
+		const auto update = [this, id]()
+		{
+			const QString& error = updateSongScore(id);
+			if (!error.isEmpty() && _pExercises->getPlayer().isPlaying()) // The songs were read during an exercise
+			{
+				statusbar->showMessage(error);
+			}
+			else if (!error.isEmpty())
+			{
+				QMessageBox::information(this, tr("Exercises"), error);
+			}
+		};
+		delete _pScoreRequest; // Only the last one
+		const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+		if (!pNode || !pNode->pParent || _pSongs->getHistory().isRead() || !_pSongs->findReports(Score::Song::readId(pNode->score.source), pNode->pParent->name).empty())
+		{
+			update();
+			return;
+		}
+		// An old score only has the name of its song: it is found when the songs of YARG are read
+		statusbar->showMessage(tr("The songs of YARG are being read..."));
+		QObject* pWaiting = new QObject(this);
+		_pScoreRequest = pWaiting;
+		connect(_pSongs, &Songs::signalChanged, pWaiting, [this, pWaiting, update]()
+		{
+			if (_pSongs->getHistory().isRead())
+			{
+				_pSongs->disconnect(pWaiting);
+				pWaiting->deleteLater();
+				statusbar->clearMessage();
+				QTimer::singleShot(0, this, update);
+			}
+		});
+		_pSongs->use();
+	});
 	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
 	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
 	{
@@ -685,6 +722,7 @@ MainWindow::MainWindow():
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
 	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateSongs); // The songs are read after the exercises: the sound files are found now
+	_pExercises->updateSongs(); // The songs of the last time are already known, and the other ones are only read when they are needed
 	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
 	{
 		const QString& error = showSongScore(_pSongs->createReport(songId));
@@ -1791,6 +1829,62 @@ QString MainWindow::showSongScore(const SongReport& report, const std::function<
 	dockWidgetExercises->raise();
 	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, QString(), exercises, callback, pIds);
+}
+
+/// The score of the list can be older than the accents, the album... which eProDrums writes now
+QString MainWindow::updateSongScore(int id, const std::function<void(const QString&)>& callback)
+{
+	const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+	if (!pNode || !_pExercises->isFullScore(id))
+	{
+		return tr("This is not the full score of a song.");
+	}
+	std::vector<SongReport> reports = _pSongs->findReports(Score::Song::readId(pNode->score.source), pNode->pParent->name);
+	if (reports.empty())
+	{
+		if (!_pSongs->getHistory().isRead())
+		{
+			_pSongs->use();
+			return tr("The songs of YARG are still being read. Try again in a moment.");
+		}
+		return tr("The song \"%1\" is not found in the folders of YARG.").arg(pNode->pParent->name);
+	}
+	// The instrument and the difficulty of this score: in its name, or in its instructions if the user has changed its name
+	const QString name = pNode->name.section('(', 1).section(')', 0, 0);
+	QString mode;
+	int modeInstrument = 0;
+	int modeDifficulty = 0;
+	for (int instrument=SongResult::FOUR_LANE_DRUMS; instrument<=SongResult::ELITE_DRUMS; ++instrument)
+	{
+		for (int difficulty=SongChart::EASY; difficulty<=SongChart::EXPERT_PLUS; ++difficulty)
+		{
+			SongResult result = reports[0].result;
+			result.instrument = instrument;
+			result.difficulty = difficulty;
+			const QString text = result.getModeText();
+			const bool bFound = text==name || (mode!=name && text.size()>mode.size() && pNode->score.instructions.contains(text+".")); // "Drums Expert" is also in "Pro Drums Expert"
+			mode = bFound ? text : mode;
+			modeInstrument = bFound ? instrument : modeInstrument;
+			modeDifficulty = bFound ? difficulty : modeDifficulty;
+		}
+	}
+	QString error;
+	for (SongReport& rReport : reports)
+	{
+		if (!mode.isEmpty())
+		{
+			rReport.result.instrument = modeInstrument;
+			rReport.result.difficulty = modeDifficulty;
+			rReport.mode = modeInstrument==SongResult::FIVE_LANE_DRUMS ? SongChart::FIVE_LANES : SongChart::PRO;
+		}
+		const std::vector<SongPassage::Exercise>& exercises = SongScore::createExercises(rReport, &error);
+		if (!exercises.empty() && (reports.size()==1 || _pExercises->isSameMusic(id, exercises[0])))
+		{
+			_pSongs->rememberSongPath(rReport);
+			return _pExercises->updateScore(id, exercises[0], callback);
+		}
+	}
+	return reports.size()==1 ? error : tr("Several songs of YARG have the name \"%1\", and none of them has exactly these notes. Choose the right one in the tab Songs, then click on Full Score.").arg(pNode->pParent->name);
 }
 
 void MainWindow::showScore(bool state)

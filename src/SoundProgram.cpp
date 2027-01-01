@@ -597,6 +597,12 @@ void SoundProgram::onReadyRead()
 			emit signalDevicesChanged();
 			continue;
 		}
+		else if (event=="saved")
+		{
+			_bPluginShown = message["window"].toBool();
+			emit signalPluginSaved();
+			continue;
+		}
 		emit signalChanged();
 	}
 }
@@ -636,7 +642,16 @@ void SoundProgram::showPluginWindow()
 		AllowSetForegroundWindow(DWORD(_pProcess->processId())); // Otherwise its window stays behind this one
 	}
 #endif
+	_bPluginShown = true;
 	order("window");
+}
+
+void SoundProgram::savePlugin()
+{
+	if (_bPluginShown && _state.bPluginReady)
+	{
+		order("save");
+	}
 }
 
 void SoundProgram::showCardPanel()

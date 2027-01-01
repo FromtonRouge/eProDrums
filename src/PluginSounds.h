@@ -39,4 +39,6 @@ struct PluginSounds
 
 	/// What is chosen now
 	static PluginSounds get(const SoundProgram& program);
+
+	static int loadingTime;	///< In ms: how long a plugin has at least to read its drum kit, shorter in the tests
 };

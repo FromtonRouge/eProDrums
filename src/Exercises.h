@@ -72,6 +72,9 @@ signals:
 	/// The score must be visible
 	void signalShown();
 
+	/// The user wants the full score of a song to be written again, see updateScore()
+	void signalUpdateScore(int id);
+
 	/// The user must answer in the banner
 	void signalProposed();
 
@@ -109,6 +112,7 @@ public:
 
 	/// The volumes of the music are also in the mixer
 	void setMixer(SoundMixer* pMixer);
+	void onPluginSaved(); ///< The user has perhaps chosen another drum kit in it
 	bool isScreenAwake() const {return _screen.isActive();}
 
 	ExercisesWidget* getWidget() const {return _pWidget;}
@@ -211,6 +215,9 @@ public:
 	QString undo();
 	QString redo();
 	QString addProvided(const QString& title);
+	/// The same full score, written by this version of eProDrums with the files of the song as they are now. Its results stay if its notes are the same
+	QString updateScore(int id, const SongPassage::Exercise& exercise, const Callback& callback);
+	bool isSameMusic(int id, const SongPassage::Exercise& exercise) const;
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
 	QString drawFolder(int id);								///< In the background, with a progress bar: the scores which are not drawn yet, ExerciseList::ROOT for the whole list
 	QString openList(const QString& path);					///< The current list is lost if it is not saved

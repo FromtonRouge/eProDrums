@@ -809,6 +809,14 @@ TEST(soundprogram, "what the user changes in the plugin is found again")
 	QThread::msleep(500);
 	const float after = bench.hit(38, 127);
 	CHECK(after>0);
+
+	// It is the one of the exercises as soon as the user leaves its window, which is still open
+	const QString key = PluginSounds::get(*bench.pProgram).key;
+	int savedCount = 0;
+	QObject::connect(bench.pProgram.get(), &SoundProgram::signalPluginSaved, [&savedCount]() {++savedCount;});
+	bench.pProgram->savePlugin();
+	CHECK(waitUntil([&]() {return savedCount==1;}));
+	CHECK(PluginSounds::get(*bench.pProgram).key!=key);
 	bench.create();
 	CHECK(QFile::exists(SoundProgram::getStatePath(ProgramBench::getPlugin())));
 	CHECK(waitUntil([&]() {return bench.isReady();}));
@@ -818,6 +826,7 @@ TEST(soundprogram, "what the user changes in the plugin is found again")
 TEST(soundprogram, "each pad of the plugin is recorded for the exercises")
 {
 	ProgramBench bench;
+	PluginSounds::loadingTime = 0;
 	CHECK(PluginSounds::get(*bench.pProgram).name.isEmpty());
 	bench.pProgram->setPlugin(ProgramBench::getPlugin());
 	PluginSounds sounds = PluginSounds::get(*bench.pProgram);
@@ -831,7 +840,15 @@ TEST(soundprogram, "each pad of the plugin is recorded for the exercises")
 	DrumSamples samples;
 	CHECK_EQUAL(sounds.load(samples).toStdString(), std::string());
 	CHECK(samples.getMissing().isEmpty());
-	CHECK_EQUAL(samples.getFileCount(), 9*3*3); // The open hi-hat too
+	CHECK_EQUAL(samples.getFileCount(), 9*3*3+6+3*3); // The open hi-hat too, and the hits of a roll
+	{
+		const auto getPeak = [](const DrumSamples::Sound& sound) {return *std::max_element(sound.begin(), sound.end());};
+		for (int pad : {int(SongChart::RED), int(SongChart::GREEN)})
+		{
+			const float normal = getPeak(samples.get(pad, DrumSamples::NORMAL, 0));
+			CHECK(getPeak(samples.getLight(pad, 0))<normal && getPeak(samples.getLight(pad, 1))<getPeak(samples.getLight(pad, 0)) && getPeak(samples.getLight(pad, 1))>normal/2);
+		}
+	}
 	for (int pad : DrumSamples::getPads())
 	{
 		const float soft = getPeak(samples.get(pad, DrumSamples::SOFT, 0), 0);
@@ -840,7 +857,9 @@ TEST(soundprogram, "each pad of the plugin is recorded for the exercises")
 		CHECK(soft>0.1f && soft<normal/2 && normal<accent && accent>0.85f && accent<0.95f); // As loud as possible
 		CHECK(samples.get(pad, DrumSamples::ACCENT, 0).size()<size_t(48000)); // Not the silence after it
 	}
-	CHECK_EQUAL(getPeak(samples.getOpenHiHat(DrumSamples::NORMAL, 0), 1), 0.f); // This plugin only plays its right side with the pedal closed
+	// The note of the closed hi-hat stays closed in this plugin, with any position of the pedal: the open one is another note. Its right side is the pedal
+	CHECK_EQUAL(getPeak(samples.getOpenHiHat(DrumSamples::NORMAL, 0), 1), 0.f);
+	CHECK(samples.getOpenHiHat(DrumSamples::NORMAL, 0).size()>2*samples.get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0).size());
 	CHECK(getPeak(samples.get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0), 1)>0.3f);
 
 	// Only once

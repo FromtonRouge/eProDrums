@@ -92,6 +92,7 @@ public:
 	/// Shows the window of the plugin. @return false if it has none
 	bool showWindow();
 	void closeWindow();
+	bool isWindowOpen() const {return _pWindow;}
 
 	/// The plugin is not used any more, its files stay loaded
 	void destroy();

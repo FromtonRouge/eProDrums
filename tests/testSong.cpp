@@ -1021,9 +1021,24 @@ TEST(song, "rhythms of the exercises")
 	// Instruments, soft and loud notes. The signature is only written when it changes
 	const SongChart& chart = write("  0 = TS 4\n  768 = TS 3\n", "  0 = N 0 0\n  0 = N 2 0\n  0 = N 66 0\n  0 = N 4 0\n  0 = N 68 0\n  192 = N 3 0\n  384 = N 3 0\n  384 = N 67 0\n  576 = N 1 0\n  576 = N 40 0\n  768 = N 1 0\n  768 = N 34 0\n");
 	const QString text = SongPassage(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), 0, 1, {{0, SongChart::YELLOW_CYMBAL}, {0.5, SongChart::GREEN}}).getText("", "", 100);
-	CHECK(text.contains("<\\tweak color \"#f07800\" hhc cymc>4 tomml4 cymr4 \\ghost sn4 |"));
+	CHECK(text.contains("<\\tweak color \"#f07800\" hhc \\strong cymc>4 tomml4 cymr4 \\ghost sn4 |"));
 	CHECK(text.contains("\\time 3/4 sn4-> r4 r4 |"));
 	CHECK_EQUAL(int(text.count("\\time")), 2);
+
+	// A crash alone has an accent. Not the ones which follow each other, even in the next bar
+	const auto getCrashes = [&](const std::vector<int>& ticks)
+	{
+		QString notes;
+		for (int tick : ticks)
+		{
+			notes += QString("  %1 = N 4 0\n  %1 = N 68 0\n").arg(tick);
+		}
+		const SongChart& crashes = write("  0 = TS 4\n", notes);
+		QString result = SongPassage(crashes, crashes.getTrack(SongChart::PRO, SongChart::EXPERT), 0, 1).getText("", "", 100, SongPassage::PART_HANDS).section("\\tempo 4 = 100", 1);
+		return result.section("\\bar", 0, 0).remove('|').simplified().toStdString();
+	};
+	CHECK_EQUAL(getCrashes({0, 768}), std::string("\\strong cymc4 r4 r2 \\strong cymc4 r4 r2"));
+	CHECK_EQUAL(getCrashes({0, 96, 192, 576, 768}), std::string("cymc8 cymc8 cymc4 r4 cymc4 cymc4 r4 r2"));
 
 	// A bar cut by the next signature: the signature is a little early, a little late, then in the middle of a thirty-second note
 	const auto getScore = [&](const QString& signatures, const std::vector<int>& ticks)
@@ -1103,6 +1118,22 @@ TEST(song, "the score of a whole song has repeats, endings and a coda")
 
 	// Nothing is repeated
 	CHECK_EQUAL(getScore("ABAC", {}).getWrittenCount(), 4);
+
+	// The first crash is alone and has an accent, the other ones follow the crash which ends the bar before: it is still the same bar
+	{
+		QString notes;
+		for (int tick : {0, 768+576, 2*768, 3*768+576, 4*768, 5*768+576}) {notes += QString("  %1 = N 4 0\n  %1 = N 68 0\n").arg(tick);}
+		QFile file(dir.filePath("notes.chart"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		const QString text = QString(SIMPLE_CHART).arg(notes);
+		file.write((text.section("[Events]", 0, 0)+(text.contains("[Events]") ? text.section("[Events]", 1).section("}\n", 1) : QString())).toUtf8()); // Without its parts
+		file.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		const SongScore crashes(chart, chart.getTrack(SongChart::PRO, SongChart::EXPERT), 6);
+		CHECK_EQUAL(crashes.getWrittenCount(), 2);
+		CHECK(getHands(crashes).find("\\strong")!=std::string::npos);
+	}
 
 	// The number is written from three times. The rests are together
 	CHECK_EQUAL(getHands(getScore("--AAAAB", {})), BEGIN+"\\oneVoice R4*8 \\voiceOne | \\repeat volta 4 { "+A+"} \\textEndMark \\markup \\bold \"\xC3\x97""4\" "+B.substr(0, B.size()-1));

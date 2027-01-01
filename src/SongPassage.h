@@ -92,7 +92,7 @@ public:
 	/// "Bars 20 to 23 (Chorus 1)", the name of the part is only known for the hardest bars of the report
 	static QString getBarsText(const SongReport& report, int firstBar, int lastBar);
 
-	/// Without the color of the missed notes: they are not the same ones each time that the song is played
+	/// Without the color of the missed notes, which are not the same ones each time that the song is played, and without the accents which the author did not write
 	static QString removeMarks(const QString& text);
 
 	static const int MAX_BARS = 16;
@@ -147,6 +147,7 @@ private:
 		QStringList	drums;			///< For LilyPond
 		QStringList	graces;			///< Drums of a flam: a small note before this one
 		bool		bAccent;
+		QStringList	accents;		///< Drums which are louder than the others of this chord
 
 		QString write(const QString& length) const;
 	};
@@ -167,6 +168,7 @@ private:
 	};
 
 	Hits quantize(const Hits& hits, const Bar& bar);
+	void addCrashAccents();
 	static QString write(const Bar& bar, const Hits& hits, char rest);
 
 	std::vector<Bar>	_bars;

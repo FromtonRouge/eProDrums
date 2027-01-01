@@ -8,7 +8,7 @@
 %% The moments are in whole notes, as they are drawn: the repeats are written once.
 %%   music                     beginning of the notes of a score, then its "written" lines
 %%   written <moment> <index> <0, or the length since the drawing of a percent repeat> <1 for a grace note> <drum> <articulations>...
-%%                             "ghost", "second-hit" and "roll=<length>" are written like articulations
+%%                             "ghost", "strong", "second-hit" and "roll=<length>" are written like articulations
 %%   length <moment>
 %%   score                     beginning of the drawing of a score, then the other lines
 %%   signature <moment> <beat count> <beat unit>
@@ -68,6 +68,21 @@ rimshot = #(define-music-function (music) (ly:music?)
     (lambda (m) (if (and (music-is-of-type? m 'note-event) (epd-snare? m)) (epd-rimshot-snare! m) m))
     music))
 
+%% \strong cymc: the accent of a crash alone, which eProDrums adds in the score of a song. It is drawn and heard, but it is not checked: its author did not
+%% write it. It can be in a chord: only the crash is louder
+#(set-object-property! 'epd-strong 'music-type? boolean?)
+#(set-object-property! 'epd-strong 'music-doc "Accent added by eProDrums")
+strong = #(define-music-function (music) (ly:music?)
+   (music-map
+    (lambda (m)
+      (if (music-is-of-type? m 'note-event)
+          (begin
+            (ly:music-set-property! m 'epd-strong #t)
+            (ly:music-set-property! m 'articulations
+                                    (append (ly:music-property m 'articulations '()) (list (make-music 'ArticulationEvent 'articulation-type 'accent))))))
+      m)
+    music))
+
 %% Signs of the Guide to Standardized Drumset Notation (Norman Weinberg): a rimshot has a bar, a cross-stick is in a circle.
 %% The size of the head does not change for LilyPond: the stem stays on it. The notes of the legend and the grace notes are smaller,
 %% their sign a little less: it must be seen
@@ -100,8 +115,9 @@ rimshot = #(define-music-function (music) (ly:music?)
 #(define (epd-length music) (ly:moment-main (ly:music-length music)))
 
 #(define (epd-articulations note)
-   (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
-        (ly:music-property note 'articulations '())))
+   (let ((names (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
+                     (ly:music-property note 'articulations '()))))
+     (if (ly:music-property note 'epd-strong #f) (cons 'strong (delete 'accent names)) names)))
 
 %% One slash on the stem: the same hand plays two hits. With more of them it is a roll, played freely: only one note.
 %% A chord is played once: the slash is often for only one of its instruments
@@ -133,7 +149,7 @@ rimshot = #(define-music-function (music) (ly:music?)
            (if (ly:music-property music 'epd-rimshot #f) '(rimshot) '())
            (if roll (list (format #f "roll=~a" (exact->inexact roll))) '())
            (if second
-               (cons 'second-hit (delete 'accent (delete 'marcato (epd-articulations music)))) ; Only the first hit is accented
+               (cons 'second-hit (delete 'strong (delete 'accent (delete 'marcato (epd-articulations music))))) ; Only the first hit is accented
                (epd-articulations music)))))
 
 %% @param shift Between the drawing and the first drawing of the note: the percent repeats are not drawn again
@@ -190,9 +206,21 @@ rimshot = #(define-music-function (music) (ly:music?)
 #(define (epd-read-music music)
    (if epd-legend? music (epd-read-score music)))
 
+%% In a chord the sign of \strong belongs to the whole chord, otherwise LilyPond does not draw it
+#(define (epd-draw-strong music)
+   (music-map
+    (lambda (m)
+      (if (and (music-is-of-type? m 'event-chord)
+               (any (lambda (e) (ly:music-property e 'epd-strong #f)) (ly:music-property m 'elements))
+               (not (any (lambda (e) (eq? (ly:music-property e 'articulation-type #f) 'accent)) (ly:music-property m 'elements))))
+          (ly:music-set-property! m 'elements
+                                  (append (ly:music-property m 'elements) (list (make-music 'ArticulationEvent 'articulation-type 'accent)))))
+      m)
+    music))
+
 #(define (epd-read-score music)
    (set! epd-score-count (1+ epd-score-count))
-   (let ((music (epd-unfold (ly:music-deep-copy music)))) ; The same variable can be used several times
+   (let ((music (epd-draw-strong (epd-unfold (ly:music-deep-copy music))))) ; The same variable can be used several times
      (for-some-music
       (lambda (m)
         (if (music-is-of-type? m 'note-event)

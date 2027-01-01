@@ -39,6 +39,7 @@ namespace
 
 	const double SAME_TIME = 1e-4;		// s
 	const char* const MISSED_MARK = "\\tweak color \"#f07800\" ";
+	const char* const STRONG_MARK = "\\strong "; // See eprodrums.ily
 	const double START_TEMPO = 0.6;		// Of the song
 	const int TEMPO_STEP = 5;
 	const int MIN_TEMPO = 40;
@@ -277,6 +278,10 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 					const QString drum = track.bElite ? getEliteDrum(note) : getDrum(note, track.bFiveLanes);
 					Hit& rHit = bFoot ? foot : hand;
 					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && !bFoot ? "\\ghost " : "")+drum;
+					if (note.bAccent)
+					{
+						rHit.accents << rHit.drums.back();
+					}
 					rHit.bAccent = rHit.bAccent || note.bAccent;
 					if (note.bFlam && (!bFoot || note.pad==SongChart::KICK)) // On the bass drum: the two pedals
 					{
@@ -303,6 +308,10 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 		const double length = double(measure.end-measure.start)/chart.getResolution();
 		quarters += length;
 		minutes += length/chart.getTempo(measure.start);
+	}
+	if (!track.bElite) // Its author has written the accents of a real kit
+	{
+		addCrashAccents();
 	}
 	_tempo = minutes>0 ? quarters/minutes : 120;
 	if (!_bars.empty())
@@ -363,6 +372,40 @@ SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
 		bar.hands = quantize(toHits(hands), bar);
 		bar.feet = quantize(toHits(feet), bar);
 		_bars.push_back(bar);
+	}
+	addCrashAccents();
+}
+
+/// A crash alone is an accent of the music, and its author rarely writes it. Several ones, one after the other, are a rhythm: they do not have it
+void SongPassage::addCrashAccents()
+{
+	struct Crash
+	{
+		double	position;
+		Hit*	pHit;
+	};
+	const auto isCrash = [](const QString& drum) {return drum.endsWith("cymc") || drum.endsWith("cymca");};
+	std::vector<Crash> crashes;
+	double start = 0;
+	for (Bar& rBar : _bars)
+	{
+		for (Hit& rHit : rBar.hands)
+		{
+			if (std::any_of(rHit.drums.begin(), rHit.drums.end(), isCrash))
+			{
+				crashes.push_back(Crash{start+rHit.position, &rHit});
+			}
+		}
+		start += rBar.length;
+	}
+	for (size_t i=0; i<crashes.size(); ++i)
+	{
+		const bool bAlone = (i==0 || crashes[i].position-crashes[i-1].position>QUARTER) && (i+1==crashes.size() || crashes[i+1].position-crashes[i].position>QUARTER);
+		if (bAlone)
+		{
+			const QStringList& drums = crashes[i].pHit->drums;
+			std::copy_if(drums.begin(), drums.end(), std::back_inserter(crashes[i].pHit->accents), [&isCrash](const QString& drum) {return isCrash(drum) && !drum.contains("\\ghost");});
+		}
 	}
 }
 
@@ -433,6 +476,7 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 					rHit.drums << drum;
 				}
 			}
+			rHit.accents << hit.accents;
 			for (const QString& drum : hit.graces)
 			{
 				if (!rHit.graces.contains(drum))
@@ -454,9 +498,18 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 
 QString SongPassage::Hit::write(const QString& length) const
 {
+	// The sign of an accent belongs to the whole chord: the drums which are louder are marked. A drum alone with an accent of the author only has the sign
+	QStringList written = drums;
+	for (QString& rDrum : written)
+	{
+		if (accents.contains(rDrum) && (drums.size()>1 || !bAccent))
+		{
+			rDrum.prepend(STRONG_MARK);
+		}
+	}
 	// The length is written after the name of the drum, before a sign
 	const auto join = [](const QStringList& names) {return names.size()>1 || names.join(' ').endsWith("open") ? "<"+names.join(' ')+">" : names.join(' ');};
-	return (graces.isEmpty() ? QString() : "\\acciaccatura "+join(graces)+"8 ")+join(drums)+length+(bAccent ? "->" : "")+" ";
+	return (graces.isEmpty() ? QString() : "\\acciaccatura "+join(graces)+"8 ")+join(written)+length+(bAccent ? "->" : "")+" ";
 }
 
 QString SongPassage::write(const Bar& bar, const Hits& hits, char rest)
@@ -584,7 +637,7 @@ std::vector<SongPassage::WrittenBar> SongPassage::getWrittenBars() const
 
 QString SongPassage::removeMarks(const QString& text)
 {
-	return QString(text).remove(MISSED_MARK);
+	return QString(text).remove(MISSED_MARK).remove(STRONG_MARK);
 }
 
 int SongPassage::getBarCount(const SongChart& chart, const SongChart::Track& track)

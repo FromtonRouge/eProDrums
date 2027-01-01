@@ -60,6 +60,9 @@ signals:
 	void signalPluginsChanged();
 	void signalDevicesChanged();
 
+	/// See savePlugin()
+	void signalPluginSaved();
+
 public:
 	struct Plugin
 	{
@@ -157,6 +160,9 @@ public:
 	float takePeak();
 
 	void showPluginWindow();
+
+	/// The user comes back from the window of the plugin, which can stay open: the drum kit chosen there is the one of the exercises
+	void savePlugin();
 	void showCardPanel();
 	void playTest(int pair);
 
@@ -204,6 +210,7 @@ private:
 	Plugin							_plugin;
 	Card							_card;
 	State							_state;
+	bool							_bPluginShown = false;	///< Its window was opened since the last savePlugin(), or it is still open
 	QString							_pluginError;	///< Shown until the plugin is ready, even if the sound card is opened again
 	KitNotes						_notes;
 	KitNotes::Mode					_noteMode;

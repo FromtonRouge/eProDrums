@@ -34,6 +34,7 @@
 #include "YargListener.h"
 
 #include <QtCore/QTimer>
+#include <QtGui/QGuiApplication>
 #include <QtWidgets/QScrollArea>
 
 #include <algorithm>
@@ -101,6 +102,16 @@ void MainWindow::createMixerTab()
 	connect(_pYargListener, &YargListener::signalSong, _pSoundProgram, [pSongTimer, updateSituation]() {updateSituation(); pSongTimer->start();});
 	connect(_pYargListener, &YargListener::signalSongFinished, _pSoundProgram, updateSituation);
 	connect(&_pExercises->getPlayer(), &ExercisePlayer::signalStateChanged, _pSoundProgram, updateSituation);
+
+	// A drum kit chosen in the window of the plugin
+	connect(qApp, &QGuiApplication::applicationStateChanged, _pSoundProgram, [this](Qt::ApplicationState state)
+	{
+		if (state==Qt::ApplicationActive)
+		{
+			_pSoundProgram->savePlugin();
+		}
+	});
+	connect(_pSoundProgram, &SoundProgram::signalPluginSaved, _pExercises, &Exercises::onPluginSaved);
 
 	if (!ExportVisit::isActive())
 	{

@@ -143,8 +143,38 @@ DrumSamples::DrumSamples()
 		{
 			_sounds[size_t(pad)][size_t(strength)] = {compute(pad, GAINS[strength])};
 		}
+		createLight(pad);
 	}
 	createOpenHiHat();
+}
+
+/// A soft hit has less high sounds. Several ones, never exactly the same, even if the user has only one sound
+void DrumSamples::createLight(int pad)
+{
+	const double CUTOFFS[] = {5200, 3900, 6500, 4500}; // In Hz
+	const float GAIN = 0.75f;
+	std::vector<Sound>& rLight = _light[size_t(pad)];
+	rLight.clear();
+	if (pad!=SongChart::RED && !SongPattern::isTom(pad))
+	{
+		return;
+	}
+	const std::vector<Sound>& normals = _sounds[size_t(pad)][NORMAL];
+	for (size_t i=0; i<std::max(normals.size(), std::size(CUTOFFS)); ++i)
+	{
+		Sound sound = normals[i%normals.size()];
+		const float ratio = float(1-std::exp(-2*PI*CUTOFFS[i%std::size(CUTOFFS)]/RATE));
+		for (size_t channel=0; channel<size_t(CHANNELS); ++channel)
+		{
+			float filtered = 0;
+			for (size_t j=channel; j<sound.size(); j+=CHANNELS)
+			{
+				filtered += ratio*(sound[j]-filtered);
+				sound[j] = GAIN*filtered;
+			}
+		}
+		rLight.push_back(sound);
+	}
 }
 
 /// The two cymbals of an open hi-hat ring as a small crash, without its low sound and shorter
@@ -213,6 +243,7 @@ QString DrumSamples::load(const QString& path)
 	const int YARG_PADS[] = {SongChart::RED, SongChart::YELLOW, SongChart::BLUE, SongChart::GREEN, SongChart::YELLOW_CYMBAL, SongChart::BLUE_CYMBAL, SongChart::GREEN_CYMBAL, SongChart::KICK};
 	std::array<PadSounds, 8> sounds;
 	PadSounds openHiHat;
+	std::array<std::vector<Sound>, 8> light;
 	QDir dir(path);
 	const QFileInfoList files = dir.entryInfoList({"*.opus", "*.wav", "*.flac", "*.mp3"}, QDir::Files, QDir::Name);
 	for (const QFileInfo& file : files)
@@ -221,6 +252,7 @@ QString DrumSamples::load(const QString& path)
 		int pad = -1;
 		int strength = NORMAL;
 		bool bOpen = false;
+		bool bLight = false;
 		const QRegularExpressionMatch match = YARG_NAME.match(name);
 		if (match.hasMatch())
 		{
@@ -235,12 +267,13 @@ QString DrumSamples::load(const QString& path)
 			}
 			bOpen = name.startsWith("openhihat") || (pad==SongChart::YELLOW_CYMBAL && name.contains("open"));
 			pad = bOpen ? int(SongChart::YELLOW_CYMBAL) : pad;
+			bLight = name.contains("light") && (pad==SongChart::RED || SongPattern::isTom(pad));
 			strength = name.contains("soft") || name.contains("ghost") ? SOFT : name.contains("accent") || name.contains("hard") ? ACCENT : NORMAL;
 		}
 		Sound sound;
 		if (pad>=0 && readSound(file.filePath(), MAX_LENGTH, sound))
 		{
-			(bOpen ? openHiHat : sounds[size_t(pad)])[size_t(strength)].push_back(sound);
+			(bLight ? light[size_t(pad)] : (bOpen ? openHiHat : sounds[size_t(pad)])[size_t(strength)]).push_back(sound);
 			++_fileCount;
 		}
 	}
@@ -285,11 +318,17 @@ QString DrumSamples::load(const QString& path)
 	bool bFound = false;
 	for (int pad : getPads())
 	{
+		if (std::all_of(sounds[size_t(pad)].begin(), sounds[size_t(pad)].end(), [](const std::vector<Sound>& turns) {return turns.empty();}))
+		{
+			sounds[size_t(pad)][NORMAL] = light[size_t(pad)]; // The only ones of this pad
+		}
 		if (complete(sounds[size_t(pad)]))
 		{
 			bFound = true;
 			_loaded[size_t(pad)] = true;
 			_sounds[size_t(pad)] = sounds[size_t(pad)];
+			createLight(pad);
+			_light[size_t(pad)] = light[size_t(pad)].empty() ? _light[size_t(pad)] : light[size_t(pad)];
 		}
 	}
 	if (complete(openHiHat))
@@ -326,6 +365,7 @@ bool DrumSamples::loadLongSound(const QString& path)
 		_sounds[size_t(getPads()[i/STRENGTH_COUNT])][i%STRENGTH_COUNT] = {Sound(begin, end)};
 		_loaded[size_t(getPads()[i/STRENGTH_COUNT])] = true;
 	}
+	for (int pad : getPads()) {createLight(pad);}
 	++_fileCount;
 	_bOpenHiHat = false;
 	createOpenHiHat();
@@ -336,6 +376,12 @@ const DrumSamples::Sound& DrumSamples::get(int pad, Strength strength, int turn)
 {
 	const std::vector<Sound>& turns = _sounds[size_t(pad)][size_t(strength)];
 	return turns[size_t(turn)%turns.size()];
+}
+
+const DrumSamples::Sound& DrumSamples::getLight(int pad, int turn) const
+{
+	const std::vector<Sound>& turns = _light[size_t(pad)];
+	return turns.empty() ? get(pad, NORMAL, turn) : turns[size_t(turn)%turns.size()];
 }
 
 const DrumSamples::Sound& DrumSamples::getOpenHiHat(Strength strength, int turn) const

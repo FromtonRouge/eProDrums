@@ -40,6 +40,7 @@
 
 #include <QtWidgets/QMainWindow>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
 #include <QtCore/QProcess>
 
 #include <boost/iostreams/stream_buffer.hpp>
@@ -208,6 +209,7 @@ private:
 	void		showScore(bool state);	///< Or the graph
 	void		showSongs();			///< List of the songs played, in the center
 	bool		isSongsVisible() const;
+	QString		updateSongScore(int id, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>()); ///< Full score of the list
 	QString		showSongScore(const SongReport& report, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	QString		showSongBars(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>());
 	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
@@ -309,6 +311,7 @@ private:
 	TimingWidget*			_pTimingWidget;
 	SongWidget*				_pSongWidget;
 	Songs*					_pSongs;
+	QPointer<QObject>		_pScoreRequest;		///< A full score is written again when the songs of YARG are read
 	Exercises*				_pExercises;
 	ScoreWindow*			_pScoreWindow;
 	ApplicationTools*		_pTools;			///< For an assistant

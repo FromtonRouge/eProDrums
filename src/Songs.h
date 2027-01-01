@@ -156,6 +156,10 @@ public:
 	/// Folder of a song, or its file in a package, for the music of its exercises. Empty if it is not known
 	QString findSongPath(const QString& songId) const;
 
+	/// @param name Name of the song, for the scores which do not have its id: several songs can have the same one
+	/// @return Empty if the files are not known
+	std::vector<SongReport> findReports(const QString& songId, const QString& name) const;
+
 	/// Where the song of a report is, for findSongPath(): it is not always in the folders of YARG
 	void rememberSongPath(const SongReport& report);
 

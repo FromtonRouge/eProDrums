@@ -23,12 +23,14 @@
 #include "Score.h"
 #include "ScoreMatcher.h"
 #include "SongChart.h"
+#include "SongPattern.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <random>
 
 namespace
 {
@@ -47,8 +49,8 @@ namespace
 	/// @return false if nothing is heard
 	bool findSound(const Score::Note& note, ScoreDrums::Hit& rHit)
 	{
-		rHit.strength = note.force==Score::FORCE_ACCENT ? DrumSamples::ACCENT : note.force==Score::FORCE_GHOST ? DrumSamples::SOFT : DrumSamples::NORMAL;
-		rHit.gain = note.force==Score::FORCE_ANY ? 0.9f : 1.f;
+		rHit.strength = note.force==Score::FORCE_ACCENT || note.bStrong ? DrumSamples::ACCENT : note.force==Score::FORCE_GHOST ? DrumSamples::SOFT : DrumSamples::NORMAL;
+		rHit.gain = note.force==Score::FORCE_ANY && !note.bStrong ? 0.9f : 1.f;
 		rHit.bOpen = false;
 		switch (note.padType)
 		{
@@ -105,7 +107,62 @@ namespace
 
 	const DrumSamples::Sound& getSound(const DrumSamples& samples, const ScoreDrums::Hit& hit, int turn)
 	{
-		return hit.bOpen ? samples.getOpenHiHat(hit.strength, turn) : samples.get(hit.pad, hit.strength, turn);
+		return hit.bOpen ? samples.getOpenHiHat(hit.strength, turn) : hit.bLight ? samples.getLight(hit.pad, turn) : samples.get(hit.pad, hit.strength, turn);
+	}
+
+	/// Hit on the snare or on a tom
+	struct Stroke
+	{
+		size_t	hit;	///< In the plan
+		double	time;
+		bool	bBeat;
+		bool	bFree;	///< Without an accent or a ghost note of the author
+	};
+
+	bool isSkin(int pad) {return pad==SongChart::RED || SongPattern::isTom(pad);}
+
+	/**
+	 * Nobody plays several fast hits with the same force: otherwise they sound like a machine. The hits on the beat are the loudest, then one hand is a bit softer
+	 * than the other one, and their times are not perfect. Always the same way: nothing changes when the exercise is played again.
+	 */
+	void playWithHands(std::vector<ScoreDrums::Hit>& rHits, std::vector<Stroke>& rStrokes)
+	{
+		const double MAX_GAP = 0.2;			// In s, between two fast hits
+		const double SAME_TIME = 0.001;
+		const int MIN_COUNT = 3;
+		const double MAX_SHIFT = 0.003;		// In s: nobody hears that it is early or late
+		const float HANDS[] = {1.f, 0.82f};
+		const float VARIATION = 0.07f;
+		std::mt19937 random(1);
+		const auto getRandom = [&random]() {return 2*double(random())/double(std::mt19937::max())-1;};
+		std::stable_sort(rStrokes.begin(), rStrokes.end(), [](const Stroke& a, const Stroke& b) {return a.time<b.time;});
+		for (size_t begin=0, end=0; begin<rStrokes.size(); begin=end)
+		{
+			std::vector<int> steps(1, 0); // Two drums at the same time are only one
+			for (end=begin+1; end<rStrokes.size() && rStrokes[end].time-rStrokes[end-1].time<=MAX_GAP; ++end)
+			{
+				steps.push_back(steps.back()+(rStrokes[end].time-rStrokes[end-1].time>SAME_TIME ? 1 : 0));
+			}
+			double shift = 0;
+			float gain = 1;
+			for (size_t i=begin; i<end && steps.back()+1>=MIN_COUNT; ++i)
+			{
+				const Stroke& stroke = rStrokes[i];
+				const int step = steps[i-begin];
+				if (i==begin || step!=steps[i-begin-1])
+				{
+					shift = stroke.bBeat ? 0 : MAX_SHIFT*getRandom();
+					gain = (stroke.bBeat ? 1 : HANDS[step%2])*float(1+VARIATION*getRandom());
+				}
+				if (stroke.bFree)
+				{
+					ScoreDrums::Hit& rHit = rHits[stroke.hit];
+					rHit.time += shift;
+					rHit.gain *= gain;
+					rHit.bLight = !stroke.bBeat;
+				}
+			}
+		}
 	}
 
 	/// The sounds of a plugin are recorded with the room needed by its loudest accent: its other hits are soft, much more than the ones of YARG
@@ -143,6 +200,14 @@ ScoreDrums::Plan ScoreDrums::createPlan(const Score& score, double tempo, int pa
 		const Score::Measure& measure = score.getMeasures()[size_t(firstMeasure+index)];
 		return times[size_t(index)]+(moment-measure.begin)/measure.length*(times[size_t(index)+1]-times[size_t(index)]);
 	};
+	const auto isOnBeat = [&score](double moment)
+	{
+		const Score::Measure& measure = score.getMeasures()[size_t(score.findMeasure(moment))];
+		const bool bCompound = measure.beatUnit==8 && measure.beatCount%3==0 && measure.beatCount>3;
+		const double beats = (moment-measure.begin)*measure.beatUnit/(bCompound ? 3 : 1);
+		return std::abs(beats-std::round(beats))<0.01;
+	};
+	std::vector<Stroke> strokes;
 	for (const Score::Note& note : score.getNotes())
 	{
 		const int measure = score.findMeasure(note.moment);
@@ -157,20 +222,30 @@ ScoreDrums::Plan ScoreDrums::createPlan(const Score& score, double tempo, int pa
 			hit.time -= ScoreMatcher::GRACE_TIME/1000.;
 			hit.gain *= 0.5f;
 		}
+		const bool bFree = isSkin(hit.pad) && !note.bGrace && hit.strength==DrumSamples::NORMAL;
+		if (isSkin(hit.pad) && !note.bGrace)
+		{
+			strokes.push_back(Stroke{plan.hits.size(), hit.time, isOnBeat(note.moment), bFree});
+		}
 		plan.hits.push_back(hit);
 		if (note.roll>0)
 		{
 			const double length = std::min(getTime(note.moment+note.roll), plan.passDuration)-hit.time;
 			const int count = int(std::lround(length/ROLL_STEP));
 			Hit next = hit;
-			next.gain *= 0.7f;
+			next.gain *= bFree ? 0.9f : 0.7f; // The sounds between the beats are already softer
 			for (int i=1; i<count; ++i)
 			{
 				next.time = hit.time+i*length/count;
+				if (bFree)
+				{
+					strokes.push_back(Stroke{plan.hits.size(), next.time, false, true});
+				}
 				plan.hits.push_back(next);
 			}
 		}
 	}
+	playWithHands(plan.hits, strokes);
 	std::stable_sort(plan.hits.begin(), plan.hits.end(), [](const Hit& a, const Hit& b) {return a.time<b.time;});
 	return plan;
 }
@@ -192,7 +267,7 @@ ScoreDrums::ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples
 		{
 			hiHats.push_back(_sounds.size());
 		}
-		_sounds.push_back(Sound{std::llround(hit.time*RATE), NO_STOP, false, turns[{hit.pad+(hit.bOpen ? int(SongChart::PAD_COUNT) : 0), hit.strength}]++, hit});
+		_sounds.push_back(Sound{std::llround(hit.time*RATE), NO_STOP, false, turns[{hit.pad+(hit.bOpen ? int(SongChart::PAD_COUNT) : 0), hit.bLight ? int(DrumSamples::STRENGTH_COUNT) : int(hit.strength)}]++, hit});
 	}
 	for (size_t i=0; i<hiHats.size(); ++i)
 	{

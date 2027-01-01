@@ -307,6 +307,41 @@ SongReport Songs::createReport(const QString& songId) const
 	return report;
 }
 
+std::vector<SongReport> Songs::findReports(const QString& songId, const QString& name) const
+{
+	std::vector<SongReport> reports;
+	if (songId.isEmpty())
+	{
+		for (const auto& item : _history.getData().songs)
+		{
+			if (!item.second.path.isEmpty() && ExerciseList::toName(item.second.getName())==name)
+			{
+				reports.push_back(createReport(item.first));
+			}
+		}
+		return reports;
+	}
+	SongReport report = createReport(songId);
+	if (report.bDetailed)
+	{
+		return {report};
+	}
+	const QString path = findSongPath(songId);
+	if (!path.isEmpty()) // The songs of YARG are not read yet, but this one is known
+	{
+		const QByteArray checksum = QByteArray::fromHex(songId.toLatin1());
+		report.result.checksum = QString::fromLatin1(checksum.toHex())==songId ? checksum : QByteArray();
+		report.result.song = report.result.checksum.isEmpty() ? songId : name;
+		report.result.instrument = 21; // Pro Drums
+		report.result.difficulty = SongChart::EXPERT;
+		report.songPath = path;
+		report.info = SongInfo::read(path, false);
+		report.bDetailed = true;
+		reports.push_back(report);
+	}
+	return reports;
+}
+
 QString Songs::findSongPath(const QString& songId) const
 {
 	const auto it = _songPaths.find(songId);

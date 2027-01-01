@@ -3206,14 +3206,14 @@ void ApplicationTools::addPlayTools()
 				{"tree", tree}, {"exercise_count", count}, {"done_count", doneCount}, {"title", list.title}, {"description", list.description}, {"provided_packs", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
 		});
 
-	add("edit_exercise_pack", "Changes the exercise pack, or My Scores in the same way (only the changes of the pack are to save in its file). add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed) "
+	add("edit_exercise_pack", "Changes the exercise pack, or My Scores in the same way (only the changes of the pack are to save in its file). add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed), update_score (writes a full score of My Songs again with the files of its song: for the ones made by an older version of eProDrums, or without the music of the song) "
 		"and add_shown (adds the score of show_score) are done at once. mark_done makes an exercise or a folder green without playing it, for what the user already knows; remove_mark cancels it. undo and redo work on all these changes, as Ctrl+Z in the list. "
 		"draw_folder draws in advance the scores of a folder, or of the whole pack by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
 		"remove, reset_result (the exercises are shown as not played), and describe when it replaces a text, always wait for the agreement of the user. The file of the pack does not change: see exercise_pack_file.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "draw_folder", "cancel_drawing"})},
-			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result and draw_again")},
+			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "update_score", "draw_folder", "cancel_drawing"})},
+			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result, draw_again and update_score")},
 			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level of the pack, which is the default; 1 for the first level of My Scores")},
 			{"position", integer("From 1 in this folder, at the end by default")},
 			{"name", text("For add_folder, rename and add_provided")},
@@ -3714,7 +3714,7 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	{
 		error = "A score is being drawn: try again in a few seconds.";
 	}
-	else if (QStringList({"rename", "move", "remove", "mark_done", "remove_mark", "reset_result", "draw_again"}).contains(action) && !pNode)
+	else if (QStringList({"rename", "move", "remove", "mark_done", "remove_mark", "reset_result", "draw_again", "update_score"}).contains(action) && !pNode)
 	{
 		error = "This exercise or folder does not exist: see list_exercises.";
 	}
@@ -3794,6 +3794,15 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 		{
 			later(0, [this, id]() {_pExercises->drawAgain(id);});
 			reply(QJsonObject{{"state", "drawing"}, {"next", "A score takes a few seconds. Then use open_exercise with this id."}}, QString());
+			return;
+		}
+	}
+	else if (action=="update_score")
+	{
+		error = _pWindow->updateSongScore(id);
+		if (error.isEmpty())
+		{
+			reply(QJsonObject{{"state", "drawing"}, {"next", "A full score takes about 20 seconds. Then use open_exercise with this id."}}, QString());
 			return;
 		}
 	}

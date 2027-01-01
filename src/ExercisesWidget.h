@@ -99,6 +99,7 @@ signals:
 	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
 	void signalPrintExercise(int id);
+	void signalUpdateScore(int id);
 	void signalExerciseStatistics(int id);
 	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
@@ -135,6 +136,7 @@ public:
 
 	/// @return true if these exercises and folders of the list have something to write for YARG: the full score of a song is already there
 	std::function<bool(const std::vector<int>&)> canPlayInYarg;
+	std::function<bool(int id)> isFullScore;	///< Full score of a song: it can be written again
 
 	void setDescriptionFolded(bool bFolded);
 

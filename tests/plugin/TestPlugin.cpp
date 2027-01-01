@@ -126,6 +126,7 @@ public:
 					_bLoading = event.noteOn.pitch==126;
 					_level = event.noteOn.velocity*_volume;
 					_right = event.noteOn.pitch==46 ? _pedal : 1;
+					_decay = (event.noteOn.pitch==46 || event.noteOn.pitch==22) && _pedal<0.5f ? 0.9998f : 0.98f; // The open hi-hat rings. The note 42 is always closed
 				}
 				else if (event.type==Event::kPolyPressureEvent)
 				{
@@ -134,7 +135,7 @@ public:
 			}
 			ppSamples[0][i] = _level;
 			ppSamples[1][i] = _level*_right;
-			_level = _level>1e-4f ? _level*0.98f : 0;
+			_level = _level>1e-4f ? _level*_decay : 0;
 		}
 		return kResultOk;
 	}
@@ -147,6 +148,7 @@ private:
 	float	_pedal = 0;
 	float	_level = 0;
 	float	_right = 1;
+	float	_decay = 0.98f;
 	bool	_bLoading = false;
 };
 

@@ -1170,6 +1170,10 @@ void ExercisesWidget::showListMenu(const QPoint& position)
 		const bool bOne = ids.size()==1 && !ExerciseTree::isFolder(pItem);
 		addAction(Icons::get(Icons::GRAPH), tr("Statistics..."), "actionExerciseStatistics", bOne, [this, ids]() {emit signalExerciseStatistics(ids[0]);});
 		menu.addSeparator();
+		if (bOne && isFullScore && isFullScore(ids[0]))
+		{
+			addAction(Icons::get(Icons::SONG), tr("Write This Score Again from the Song"), "actionUpdateScore", !_pPlayer->isPlaying(), [this, ids]() {emit signalUpdateScore(ids[0]);});
+		}
 		addAction(Icons::get(Icons::TEMPLATE), tr("Print..."), "actionPrintExercise", bOne, [this, ids]() {emit signalPrintExercise(ids[0]);});
 		QMenu* pExport = menu.addMenu(Icons::get(Icons::SAVE_AS), selection.count>1 ? tr("Export the %1 Scores").arg(selection.count) : tr("Export the Score"));
 		pExport->setObjectName("menuExportScores");

@@ -46,6 +46,8 @@ namespace
 	const int LOADING_TIME = 90000;		// In ms: a big drum kit is read from the disk after the start of the plugin
 	const int MIN_LOADING_TIME = 1500;
 	const int STABLE_COUNT = 3;
+	const int TRY_COUNT = 3;
+	const int TRY_TIME = 45000;			// In ms: no other try after it, eProDrums does not wait for ever
 
 	float getPeak(const std::vector<float>& sound, size_t begin=0)
 	{
@@ -84,9 +86,11 @@ namespace
 	}
 }
 
-KitRecorder::KitRecorder(Vst3Plugin& rPlugin, int rate):
+KitRecorder::KitRecorder(Vst3Plugin& rPlugin, int rate, int loadingTime):
 	_rPlugin(rPlugin),
-	_rate(rate)
+	_rate(rate),
+	_loadingTime(std::max(MIN_LOADING_TIME, loadingTime)), // A plugin can still play its first drum kit while it reads the one of the user
+	_pedal(-1)
 {
 }
 
@@ -96,7 +100,12 @@ bool KitRecorder::record(const QJsonObject& job)
 	std::vector<Hit> hits;
 	for (const QJsonValue& value : job["hits"].toArray())
 	{
-		hits.push_back(Hit{value["name"].toString(), value["note"].toInt(), value["velocity"].toInt(), value["pedal"].toInt()});
+		hits.push_back(Hit{value["name"].toString(), value["note"].toInt(), value["velocity"].toInt(), value["pedal"].toInt(), value["open"].toBool()});
+	}
+	std::vector<int> openNotes;
+	for (const QJsonValue& note : job["openHiHat"].toArray())
+	{
+		openNotes.push_back(note.toInt());
 	}
 	const int rate = job["rate"].toInt();
 	int count = 0;
@@ -111,25 +120,54 @@ bool KitRecorder::record(const QJsonObject& job)
 		}
 		if (pPlugin->start(rate, true, error))
 		{
-			error = KitRecorder(*pPlugin, rate).run(hits, directory, count);
+			error = KitRecorder(*pPlugin, rate, job["loadingTime"].toInt()).run(hits, job["closedHiHat"].toInt(), openNotes, directory, count);
 		}
 	}
 	QFile file(directory+"/result.json");
 	return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(QJsonObject{{"error", error}, {"key", job["key"]}, {"count", count}}).toJson(QJsonDocument::Compact))>0;
 }
 
-QString KitRecorder::run(const std::vector<Hit>& hits, const QString& directory, int& rCount)
+QString KitRecorder::run(std::vector<Hit> hits, int closedNote, const std::vector<int>& openNotes, const QString& directory, int& rCount)
 {
 	if (!waitForSounds(hits))
 	{
 		return QCoreApplication::translate("KitRecorder", "The plugin plays nothing: open its window in the Mixer tab and choose a drum kit.");
 	}
+	const auto itOpen = std::find_if(hits.begin(), hits.end(), [](const Hit& hit) {return hit.bOpen;});
+	if (itOpen!=hits.end())
+	{
+		const int note = findOpenHiHat(*itOpen, closedNote, openNotes);
+		if (note<0) // eProDrums makes it with the closed hi-hat and the crash
+		{
+			hits.erase(std::remove_if(hits.begin(), hits.end(), [](const Hit& hit) {return hit.bOpen;}), hits.end());
+		}
+		for (Hit& rHit : hits)
+		{
+			rHit.note = rHit.bOpen ? note : rHit.note;
+		}
+	}
 	std::vector<Sound> sounds;
 	float peak = 0;
-	for (const Hit& hit : hits)
+	Peaks before = getPeaks(hits);
+	waitForSilence();
+	QElapsedTimer timer;
+	timer.start();
+	for (int i=0; i<TRY_COUNT && (i==0 || timer.elapsed()<TRY_TIME); ++i)
 	{
-		sounds.push_back(getSound(hit));
-		peak = std::max(peak, getPeak(sounds.back()));
+		sounds.clear();
+		peak = 0;
+		for (const Hit& hit : hits)
+		{
+			sounds.push_back(getSound(hit));
+			peak = std::max(peak, getPeak(sounds.back()));
+		}
+		const Peaks after = getPeaks(hits);
+		waitForSilence();
+		if (isSame(before, after))
+		{
+			break;
+		}
+		before = after; // The drum kit was still being read
 	}
 	for (size_t i=0; i<hits.size(); ++i) // The same volume for all of them: the kit keeps its balance
 	{
@@ -165,6 +203,11 @@ void KitRecorder::play(int frameCount, Sound* pSound)
 void KitRecorder::hit(const Hit& hit)
 {
 	_rPlugin.send(0, 0xB9, 4, hit.pedal);
+	if (hit.pedal!=_pedal) // The pedal moves before the hit, and its own sound is not the one of the hit
+	{
+		_pedal = hit.pedal;
+		waitForSilence();
+	}
 	_rPlugin.send(0, 0x99, hit.note, hit.velocity);
 }
 
@@ -186,38 +229,49 @@ void KitRecorder::waitForSilence()
 	}
 }
 
+/// Each note is played once
+KitRecorder::Peaks KitRecorder::getPeaks(const std::vector<Hit>& hits)
+{
+	Peaks peaks;
+	for (const Hit& one : hits)
+	{
+		const std::pair<int, int> key(one.note, one.pedal);
+		if (peaks.count(key)==0)
+		{
+			Hit loud = one;
+			loud.velocity = 110;
+			Sound sound;
+			hit(loud);
+			play(int(HIT_LENGTH*_rate), &sound);
+			release(loud);
+			play(int(HIT_LENGTH*_rate), &sound);
+			peaks[key] = getPeak(sound);
+		}
+	}
+	return peaks;
+}
+
+bool KitRecorder::isSame(const Peaks& first, const Peaks& second)
+{
+	return first.size()==second.size() && std::equal(first.begin(), first.end(), second.begin(), [](const auto& a, const auto& b)
+	{
+		return (a.second>SILENCE)==(b.second>SILENCE) && a.second<=3*b.second+SILENCE && b.second<=3*a.second+SILENCE;
+	});
+}
+
 /// @return false if no pad is heard
 bool KitRecorder::waitForSounds(const std::vector<Hit>& hits)
 {
-	std::map<std::pair<int, int>, float> previous;
+	Peaks previous;
 	int stableCount = 0;
 	QElapsedTimer timer;
 	timer.start();
 	while (timer.elapsed()<LOADING_TIME)
 	{
-		std::map<std::pair<int, int>, float> peaks;
-		for (const Hit& one : hits)
-		{
-			const std::pair<int, int> key(one.note, one.pedal);
-			if (peaks.count(key)==0)
-			{
-				Hit loud = one;
-				loud.velocity = 110;
-				Sound sound;
-				hit(loud);
-				play(int(HIT_LENGTH*_rate), &sound);
-				release(loud);
-				play(int(HIT_LENGTH*_rate), &sound);
-				peaks[key] = getPeak(sound);
-			}
-		}
+		const Peaks peaks = getPeaks(hits);
 		const bool bHeard = std::any_of(peaks.begin(), peaks.end(), [](const auto& peak) {return peak.second>SILENCE;});
-		const bool bSame = peaks.size()==previous.size() && std::equal(peaks.begin(), peaks.end(), previous.begin(), [](const auto& a, const auto& b)
-		{
-			return (a.second>SILENCE)==(b.second>SILENCE) && a.second<=3*b.second+SILENCE && b.second<=3*a.second+SILENCE;
-		});
-		stableCount = bHeard && bSame ? stableCount+1 : 0;
-		if (stableCount>=STABLE_COUNT && timer.elapsed()>=MIN_LOADING_TIME)
+		stableCount = bHeard && isSame(peaks, previous) ? stableCount+1 : 0;
+		if (stableCount>=STABLE_COUNT && timer.elapsed()>=_loadingTime)
 		{
 			break;
 		}
@@ -230,6 +284,41 @@ bool KitRecorder::waitForSounds(const std::vector<Hit>& hits)
 	}
 	waitForSilence();
 	return std::any_of(previous.begin(), previous.end(), [](const auto& peak) {return peak.second>SILENCE;});
+}
+
+/// @return What is still heard just after the hit, compared with the hit: an open hi-hat rings
+double KitRecorder::getRing(const Hit& one)
+{
+	const double BEGIN = 0.15; // In s
+	const double END = 0.5;
+	const Sound sound = getSound(one);
+	const float peak = getPeak(sound);
+	double sum = 0;
+	const size_t begin = size_t(BEGIN*_rate)*2;
+	const size_t end = size_t(END*_rate)*2;
+	for (size_t i=begin; i<std::min(end, sound.size()); ++i)
+	{
+		sum += double(sound[i])*sound[i];
+	}
+	return peak>SILENCE ? std::sqrt(sum/double(end-begin))/peak : 0;
+}
+
+/// @return First note which rings much longer than the closed hi-hat, -1 if there is none
+int KitRecorder::findOpenHiHat(const Hit& open, int closedNote, const std::vector<int>& openNotes)
+{
+	const double MIN_RATIO = 3;
+	const double MIN_RING = 0.003; // 50 dB under the hit: nobody hears it
+	const int CLOSED = 127;
+	const int VELOCITY = 100;
+	const double closed = getRing(Hit{QString(), closedNote, VELOCITY, CLOSED, false});
+	for (int note : openNotes)
+	{
+		if (getRing(Hit{QString(), note, VELOCITY, open.pedal, true})>std::max(MIN_RING, MIN_RATIO*closed))
+		{
+			return note;
+		}
+	}
+	return -1;
 }
 
 /// @return Empty if nothing is heard

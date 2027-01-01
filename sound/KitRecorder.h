@@ -23,6 +23,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 
+#include <map>
 #include <vector>
 
 class Vst3Plugin;
@@ -33,7 +34,8 @@ class Vst3Plugin;
 class KitRecorder
 {
 public:
-	/// @param job plugin, id, state, rate, directory, key, and hits with name, note, velocity, pedal. The result is in the file result.json of the directory
+	/// @param job plugin, id, state, rate, directory, key, hits with name, note, velocity, pedal, open. "openHiHat" has the notes
+	/// which can be the open hi-hat, the best one first: see findOpenHiHat(). The result is in the file result.json of the directory
 	static bool record(const QJsonObject& job);
 
 private:
@@ -43,19 +45,27 @@ private:
 		int		note;
 		int		velocity;
 		int		pedal;
+		bool	bOpen;	///< Open hi-hat
 	};
 	typedef std::vector<float> Sound; ///< Stereo
 
-	KitRecorder(Vst3Plugin& rPlugin, int rate);
-	QString run(const std::vector<Hit>& hits, const QString& directory, int& rCount);
+	KitRecorder(Vst3Plugin& rPlugin, int rate, int loadingTime);
+	QString run(std::vector<Hit> hits, int closedNote, const std::vector<int>& openNotes, const QString& directory, int& rCount);
 
 	void play(int frameCount, Sound* pSound);
 	void hit(const Hit& hit);
 	void release(const Hit& hit);
 	void waitForSilence();
+	typedef std::map<std::pair<int, int>, float> Peaks; ///< By note and position of the pedal
+	Peaks getPeaks(const std::vector<Hit>& hits);
+	static bool isSame(const Peaks& first, const Peaks& second);
 	bool waitForSounds(const std::vector<Hit>& hits);
 	Sound getSound(const Hit& hit);
+	double getRing(const Hit& hit);
+	int findOpenHiHat(const Hit& open, int closedNote, const std::vector<int>& openNotes);
 
 	Vst3Plugin&	_rPlugin;
 	int			_rate;
+	int			_loadingTime; ///< In ms
+	int			_pedal;	///< Last position sent, -1 before the first one
 };

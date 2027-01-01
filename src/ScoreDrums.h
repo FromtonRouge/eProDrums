@@ -43,6 +43,7 @@ public:
 		bool					bOpen;		///< Open hi-hat
 		DrumSamples::Strength	strength;
 		float					gain;		///< From 0 to 1
+		bool					bLight = false; ///< Between the beats of a roll, see DrumSamples::getLight()
 	};
 
 	/// What is played. The times are in s
