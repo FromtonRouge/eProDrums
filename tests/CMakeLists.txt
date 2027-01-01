@@ -105,4 +105,4 @@ foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exercisef
 endforeach()
 set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90 PROCESSORS 2) # Several attempts of an exercise, played in real time: a busy computer makes a note late
 set_tests_properties(playerschange playersimport playersresults playerswindow PROPERTIES TIMEOUT 60) # Several windows, one after the other
-set_tests_properties(yargexercise PROPERTIES TIMEOUT 90) # The sounds of several exercises are written
+set_tests_properties(yargexercise music PROPERTIES TIMEOUT 90) # The sounds of several exercises are written, several exercises are played

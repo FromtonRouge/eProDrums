@@ -136,11 +136,61 @@ DrumSamples::DrumSamples()
 	const double GAINS[] = {0.35, 0.7, 1};
 	_loaded.fill(false);
 	_fileCount = 0;
+	_bOpenHiHat = false;
 	for (int pad : getPads())
 	{
 		for (int strength=0; strength<STRENGTH_COUNT; ++strength)
 		{
 			_sounds[size_t(pad)][size_t(strength)] = {compute(pad, GAINS[strength])};
+		}
+	}
+	createOpenHiHat();
+}
+
+/// The two cymbals of an open hi-hat ring as a small crash, without its low sound and shorter
+void DrumSamples::createOpenHiHat()
+{
+	const double MAX_TIME = 1.2;	// In s
+	const double DECAY = 0.28;
+	const double HIGH_PASS = 0.75;	// Of the previous sample: about 2 kHz
+	const float RING_LEVEL = 0.7f;	// Compared with the hit
+	const float LAST_PART = 0.1f;	// It fades to nothing at its end
+	const auto getPeak = [](const Sound& sound)
+	{
+		float peak = 0;
+		for (const float sample : sound) {peak = std::max(peak, std::abs(sample));}
+		return peak;
+	};
+	for (size_t strength=0; strength<STRENGTH_COUNT; ++strength)
+	{
+		const std::vector<Sound>& hits = _sounds[SongChart::YELLOW_CYMBAL][strength];
+		const std::vector<Sound>& crashes = _sounds[SongChart::GREEN_CYMBAL][strength];
+		_openHiHat[strength].clear();
+		for (size_t turn=0; turn<hits.size(); ++turn)
+		{
+			const Sound& hit = hits[turn];
+			const Sound& crash = crashes[turn%crashes.size()];
+			Sound ring(std::min(crash.size(), size_t(MAX_TIME*RATE)*CHANNELS));
+			for (size_t channel=0; channel<size_t(CHANNELS); ++channel)
+			{
+				double previous = 0;
+				double filtered = 0;
+				for (size_t i=channel; i<ring.size(); i+=CHANNELS)
+				{
+					filtered = HIGH_PASS*(filtered+crash[i]-previous);
+					previous = crash[i];
+					const float left = float(ring.size()-i)/(LAST_PART*float(ring.size()));
+					ring[i] = float(filtered*std::exp(-double(i/CHANNELS)/RATE/DECAY))*std::min(1.f, left);
+				}
+			}
+			const float peak = getPeak(ring);
+			const float gain = peak>0 ? RING_LEVEL*getPeak(hit)/peak : 0;
+			Sound sound(std::max(hit.size(), ring.size()));
+			for (size_t i=0; i<sound.size(); ++i)
+			{
+				sound[i] = (i<hit.size() ? hit[i] : 0)+(i<ring.size() ? gain*ring[i] : 0);
+			}
+			_openHiHat[strength].push_back(sound);
 		}
 	}
 }
@@ -162,6 +212,7 @@ QString DrumSamples::load(const QString& path)
 	static const QRegularExpression YARG_NAME("^vel([0-2])pad([0-7])smp(\\d)$");
 	const int YARG_PADS[] = {SongChart::RED, SongChart::YELLOW, SongChart::BLUE, SongChart::GREEN, SongChart::YELLOW_CYMBAL, SongChart::BLUE_CYMBAL, SongChart::GREEN_CYMBAL, SongChart::KICK};
 	std::array<PadSounds, 8> sounds;
+	PadSounds openHiHat;
 	QDir dir(path);
 	const QFileInfoList files = dir.entryInfoList({"*.opus", "*.wav", "*.flac", "*.mp3"}, QDir::Files, QDir::Name);
 	for (const QFileInfo& file : files)
@@ -169,6 +220,7 @@ QString DrumSamples::load(const QString& path)
 		const QString name = file.completeBaseName().toLower().remove(' ').remove('_').remove('-');
 		int pad = -1;
 		int strength = NORMAL;
+		bool bOpen = false;
 		const QRegularExpressionMatch match = YARG_NAME.match(name);
 		if (match.hasMatch())
 		{
@@ -181,27 +233,33 @@ QString DrumSamples::load(const QString& path)
 			{
 				pad = name.startsWith(getFileName(other)) ? other : pad;
 			}
+			bOpen = name.startsWith("openhihat") || (pad==SongChart::YELLOW_CYMBAL && name.contains("open"));
+			pad = bOpen ? int(SongChart::YELLOW_CYMBAL) : pad;
 			strength = name.contains("soft") || name.contains("ghost") ? SOFT : name.contains("accent") || name.contains("hard") ? ACCENT : NORMAL;
 		}
 		Sound sound;
 		if (pad>=0 && readSound(file.filePath(), MAX_LENGTH, sound))
 		{
-			sounds[size_t(pad)][size_t(strength)].push_back(sound);
+			(bOpen ? openHiHat : sounds[size_t(pad)])[size_t(strength)].push_back(sound);
 			++_fileCount;
 		}
 	}
 
-	bool bFound = false;
-	for (int pad : getPads())
+	// The only hi-hat of this folder, unless the one of YARG was read before
+	PadSounds& rHiHat = sounds[SongChart::YELLOW_CYMBAL];
+	if (!_loaded[SongChart::YELLOW_CYMBAL] && std::all_of(rHiHat.begin(), rHiHat.end(), [](const std::vector<Sound>& turns) {return turns.empty();}))
 	{
-		PadSounds& rSounds = sounds[size_t(pad)];
+		rHiHat = openHiHat;
+	}
+
+	// @return false if there is no sound
+	const auto complete = [](PadSounds& rSounds)
+	{
 		const auto it = std::find_if(rSounds.begin(), rSounds.end(), [](const std::vector<Sound>& turns) {return !turns.empty();});
 		if (it==rSounds.end())
 		{
-			continue;
+			return false;
 		}
-		bFound = true;
-		_loaded[size_t(pad)] = true;
 		// The missing strengths are the nearest ones, softer or louder
 		const float RATIOS[STRENGTH_COUNT] = {0.35f, 0.75f, 1.f};
 		const PadSounds found = rSounds;
@@ -222,7 +280,27 @@ QString DrumSamples::load(const QString& path)
 				}
 			}
 		}
-		_sounds[size_t(pad)] = rSounds;
+		return true;
+	};
+	bool bFound = false;
+	for (int pad : getPads())
+	{
+		if (complete(sounds[size_t(pad)]))
+		{
+			bFound = true;
+			_loaded[size_t(pad)] = true;
+			_sounds[size_t(pad)] = sounds[size_t(pad)];
+		}
+	}
+	if (complete(openHiHat))
+	{
+		bFound = true;
+		_openHiHat = openHiHat;
+		_bOpenHiHat = true;
+	}
+	else if (!_bOpenHiHat)
+	{
+		createOpenHiHat();
 	}
 	return bFound ? QString() : tr("There is no drum sound in this folder. The names must be like kick.wav, snare.wav, tom1.wav, tom2.wav, tom3.wav, hihat.wav, ride.wav, crash.wav.");
 }
@@ -249,12 +327,20 @@ bool DrumSamples::loadLongSound(const QString& path)
 		_loaded[size_t(getPads()[i/STRENGTH_COUNT])] = true;
 	}
 	++_fileCount;
+	_bOpenHiHat = false;
+	createOpenHiHat();
 	return true;
 }
 
 const DrumSamples::Sound& DrumSamples::get(int pad, Strength strength, int turn) const
 {
 	const std::vector<Sound>& turns = _sounds[size_t(pad)][size_t(strength)];
+	return turns[size_t(turn)%turns.size()];
+}
+
+const DrumSamples::Sound& DrumSamples::getOpenHiHat(Strength strength, int turn) const
+{
+	const std::vector<Sound>& turns = _openHiHat[size_t(strength)];
 	return turns[size_t(turn)%turns.size()];
 }
 

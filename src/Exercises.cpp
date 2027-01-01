@@ -26,6 +26,7 @@
 #include "ExerciseReportView.h"
 #include "ExerciseStatsWidget.h"
 #include "DrumKitMidiMap.h"
+#include "DrumSoundsMenu.h"
 #include "ExercisesWidget.h"
 #include "ExportVisit.h"
 #include "TechniqueSpeed.h"
@@ -97,6 +98,10 @@ namespace
 	/// The middle of a slider is far less loud than its end
 	double toGain(int percent) {return std::pow(std::clamp(percent, 0, 100)/100., 2);}
 	const char* const KEY_LADDER("ExerciseTempoLadder");
+	const char* const KEY_FOLLOWING("ExerciseFollowing");
+	const char* const KEY_DRUMS("ExerciseDrums");
+	const char* const KEY_DRUMS_VOLUME("ExerciseDrumsVolume");
+	const int DRUMS_VOLUME(80);			// In percent
 	const char* const KEY_STATS_GEOMETRY("ExerciseStatisticsGeometry");
 	const int LADDER_STEP(5);			// bpm, slower after two attempts at the same tempo which are not right
 	const int LADDER_MAX_STUCK(2);
@@ -603,7 +608,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		}));
 	});
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
-	connect(_pWidget, &ExercisesWidget::signalPlay, this, &Exercises::play);
+	connect(_pWidget, &ExercisesWidget::signalPlay, this, [this](int tempo, int repeatCount) {play(tempo, repeatCount, _pWidget->isFollowing());});
 	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
 	_timerLadder.setSingleShot(true);
 	connect(&_timerLadder, &QTimer::timeout, this, &Exercises::playLadderStep);
@@ -730,6 +735,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		_environment.pSettings->setValue(KEY_SONG_DRUMS_VOLUME, percent);
 		_player.setSongDrumsVolume(toGain(percent));
 	});
+	createDrums();
 	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateMusic);
 	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateKitLimits);
 	_pWidget->setDrumCommands(_environment.pSettings->value(KEY_COMMANDS, true).toBool());
@@ -741,6 +747,51 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	});
 
 	addTools();
+}
+
+/// The notes of the score heard with their sounds, and the button which only follows the score
+void Exercises::createDrums()
+{
+	_pMenuSounds = new DrumSoundsMenu(_environment.getSongs, _pWidget);
+	_pWidget->setSoundsMenu(_pMenuSounds);
+	_pWidget->setDrums(_environment.pSettings->value(KEY_DRUMS, false).toBool());
+	_pWidget->setDrumsVolume(_environment.pSettings->value(KEY_DRUMS_VOLUME, DRUMS_VOLUME).toInt());
+	updateDrums();
+	connect(_pMenuSounds, &DrumSoundsMenu::signalLoaded, this, [this]()
+	{
+		_player.setDrumSamples(_pMenuSounds->getSounds().pSamples);
+		_pWidget->setDrumsWarning(_pMenuSounds->getWarning());
+	});
+	connect(_pWidget, &ExercisesWidget::signalDrums, this, [this](bool state)
+	{
+		_environment.pSettings->setValue(KEY_DRUMS, state);
+		updateDrums();
+		if (state)
+		{
+			_pMenuSounds->load(); // The user knows at once if the sounds are found
+		}
+	});
+	connect(_pWidget, &ExercisesWidget::signalDrumsVolume, this, [this](int percent)
+	{
+		_environment.pSettings->setValue(KEY_DRUMS_VOLUME, percent);
+		updateDrums();
+	});
+
+	_pWidget->setFollowing(_environment.pSettings->value(KEY_FOLLOWING, false).toBool());
+	connect(_pWidget, &ExercisesWidget::signalFollowing, this, [this](bool state)
+	{
+		_environment.pSettings->setValue(KEY_FOLLOWING, state);
+		if (!state)
+		{
+			showLadderTempo();
+		}
+		updateReport(false);
+	});
+}
+
+void Exercises::updateDrums()
+{
+	_player.setDrumsVolume(_pWidget->isDrums() ? toGain(_pWidget->getDrumsVolume()) : 0);
 }
 
 void Exercises::onForceCheck()
@@ -1289,6 +1340,7 @@ QString Exercises::select(int id, const Callback& callback)
 /// Its score, with its last result
 void Exercises::display(const ExerciseList::Node& node)
 {
+	_followedResult = Result(); // Maybe erased, or of another exercise
 	closePlayerChoice();
 	_recordedId = node.take.isEmpty() ? 0 : node.attemptId;
 	if (node.take.isEmpty())
@@ -2152,6 +2204,10 @@ void Exercises::refresh(bool bRecordBetter)
 	{
 		const ExerciseTake take = _player.getTake();
 		_player.setTake(take, take.play(_environment.getKit(), *pSlot, _environment.getBuffer()));
+	}
+	else if (isResultKept() && pSlot)
+	{
+		_followedResult.hits = _followedResult.take.play(_environment.getKit(), *pSlot, _environment.getBuffer()); // See restoreResult()
 	}
 }
 
@@ -3069,7 +3125,7 @@ QStringList Exercises::getNames() const
 	return names;
 }
 
-void Exercises::play(int tempo, int repeatCount)
+void Exercises::play(int tempo, int repeatCount, bool bFollow)
 {
 	if (ExerciseList::Node* pNode = getNode())
 	{
@@ -3078,18 +3134,18 @@ void Exercises::play(int tempo, int repeatCount)
 	const std::pair<int, int> measures = getSelectedMeasures();
 	if (measures.first>=0)
 	{
-		practice(measures.first, measures.second, tempo, repeatCount);
+		practice(measures.first, measures.second, tempo, repeatCount, bFollow);
 		return;
 	}
-	_bLadderRunning = _bLadder && repeatCount>0;
+	_bLadderRunning = _bLadder && repeatCount>0 && !bFollow;
 	_ladderStuck = 0;
-	start(tempo, repeatCount, 0, -1);
+	start(tempo, repeatCount, 0, -1, bFollow);
 }
 
 /// @param lastMeasure -1 for the whole exercise
-void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeasure)
+void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeasure, bool bFollow)
 {
-	if (isPlayerQuestionNeeded())
+	if (!bFollow && isPlayerQuestionNeeded()) // Nothing is kept when a score is only followed
 	{
 		const qint64 previous = _pPlayers->getCurrent();
 		const bool bLadder = _bLadder;
@@ -3103,7 +3159,15 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 		return;
 	}
 	closePlayerChoice();
-	_lastPlayed = getNow();
+	if (!bFollow)
+	{
+		_followedResult = Result();
+	}
+	else if (_player.getState()==ExercisePlayer::FINISHED)
+	{
+		_followedResult = Result{_current, _pPlayers->getCurrent(), _recordedId, _player.getTake(), _player.getHits(), _bCommands};
+	}
+	_lastPlayed = bFollow ? _lastPlayed : getNow();
 	_recordedId = 0;
 	_timerLadder.stop();
 	_pWidget->setChaining(false);
@@ -3111,12 +3175,38 @@ void Exercises::start(int tempo, int repeatCount, int firstMeasure, int lastMeas
 	removeHiHatProposal();
 	_player.setMetronomeDelay(_environment.getMetronomeDelay());
 	updateKit();
+	if (_pWidget->isDrums())
+	{
+		_pMenuSounds->load(); // They are heard as soon as they are read
+	}
+	_player.setFollowing(bFollow);
 	_player.start(tempo, repeatCount, firstMeasure, lastMeasure);
 	if (!_player.isPlaying())
 	{
 		stopLadder(); // The metronome has no sound
+		restoreResult();
 	}
 	emit signalShown();
+}
+
+/// The score was only followed: the result which was displayed before is still the last one
+void Exercises::restoreResult()
+{
+	if (_player.isPlaying() || _followedResult.take.isEmpty())
+	{
+		return;
+	}
+	const Result result = _followedResult;
+	_followedResult = Result();
+	if (result.exercise==_current && result.player==_pPlayers->getCurrent() && getNode() && result.take.score.getSvg()==_player.getScore().getSvg())
+	{
+		_recordedId = result.recordedId;
+		_player.setTake(result.take, result.hits);
+		if (result.bCommands)
+		{
+			setDrumCommands(true);
+		}
+	}
 }
 
 int Exercises::ladderPause = 1500;
@@ -3478,10 +3568,17 @@ int Exercises::getLadderTempo(const ExerciseList::Node& node) const
 	return ExerciseReport::getNextTempo(goal.bWritten || goal.tempo>0 ? goal : last.goal, last.played);
 }
 
+int Exercises::getPlayTempo() const
+{
+	const ExerciseList::Node* pNode = getNode();
+	const int tempo = _bLadder && _pWidget->isFollowing() && pNode ? getLadderTempo(*pNode) : 0;
+	return tempo>0 ? tempo : _pWidget->getTempo();
+}
+
 void Exercises::showLadderTempo()
 {
 	const ExerciseList::Node* pNode = getNode();
-	const int tempo = _bLadder && pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? getLadderTempo(*pNode) : 0;
+	const int tempo = _bLadder && !_pWidget->isFollowing() && pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? getLadderTempo(*pNode) : 0;
 	if (tempo>0)
 	{
 		_pWidget->setTempo(tempo);
@@ -3584,22 +3681,24 @@ void Exercises::updateSelection()
 	const int first = _pView->getFirstBar();
 	const int last = _pView->getLastBar();
 	QString text;
+	QString followText;
 	if (first>=0)
 	{
 		const Score& score = _player.getScore();
 		const int number = ExerciseReport::getBarNumber(score, first);
+		followText = last<0 ? tr("Follow from Bar %1").arg(number) : last==first ? tr("Follow Bar %1").arg(number) : tr("Follow Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
 		text = last<0 ? tr("Play from Bar %1").arg(number) : last==first ? tr("Play Bar %1").arg(number) : tr("Play Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
 	}
 	_pView->getReportView()->setPlayText(text);
-	_pWidget->setPlayText(text);
+	_pWidget->setPlayText(text, followText);
 	updateCommands();
 }
 
-void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount)
+void Exercises::practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount, bool bFollow)
 {
-	_bLadderRunning = _bLadder && repeatCount>0;
+	_bLadderRunning = _bLadder && repeatCount>0 && !bFollow;
 	_ladderStuck = 0;
-	start(tempo, repeatCount, firstMeasure, lastMeasure);
+	start(tempo, repeatCount, firstMeasure, lastMeasure, bFollow);
 }
 
 void Exercises::openStatistics()
@@ -4263,7 +4362,7 @@ void Exercises::updateReport(bool bScroll)
 	const ExerciseList::Node* pNode = getNode();
 	const bool bLadder = isLadderWaiting(); // The next attempt starts by itself: the report would only flash
 	const bool bFinished = _player.getState()==ExercisePlayer::FINISHED && pNode && !bLadder;
-	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode;
+	const bool bReady = (_bReady || _pView->isFullScreen()) && _player.getState()==ExercisePlayer::READY && pNode && !_pWidget->isFollowing(); // It would hide a part of the score
 	const bool bTab = isTabVisible();
 	_pWidget->setGoal(pNode && !_player.isPlaying() && _player.getState()!=ExercisePlayer::EMPTY ? tr("Goal: %1").arg(getGoal(*pNode).toText()) : QString());
 	pReport->setTab(bTab, _pWidget->getTempo());
@@ -4417,7 +4516,8 @@ void Exercises::setDrumCommands(bool state, int wait)
 
 bool Exercises::isDrumCommandsUsable() const
 {
-	return _bCommands && !_bCommandsSuspended && !_pPlayerChoice && _player.isEngineRunning() && (_player.getState()==ExercisePlayer::FINISHED || _player.getState()==ExercisePlayer::READY);
+	return _bCommands && !_bCommandsSuspended && !_pPlayerChoice && _player.isEngineRunning() && 
+		(_player.getState()==ExercisePlayer::FINISHED || (_player.getState()==ExercisePlayer::READY && !_pWidget->isFollowing()));
 }
 
 ReportActions::Commands Exercises::getDrumCommands() const
@@ -4461,7 +4561,7 @@ void Exercises::updateCommands()
 
 	const bool bResult = _pView->isReportVisible() && isTabVisible() && _player.getState()==ExercisePlayer::FINISHED;
 	const ExerciseReport::Next next = pReport->getReport().next;
-	_pWidget->setBest(bResult && !pReport->isAgainVisible() && next==ExerciseReport::NEXT_AGAIN, bResult && !bUsable && next==ExerciseReport::NEXT_EXERCISE);
+	_pWidget->setBest(bResult && !pReport->isAgainVisible() && next==ExerciseReport::NEXT_AGAIN && !_pWidget->isFollowing(), bResult && !bUsable && next==ExerciseReport::NEXT_EXERCISE);
 }
 
 void Exercises::onDrumHit(const MidiMessage& message)
@@ -4581,6 +4681,7 @@ void Exercises::onStateChanged()
 	updateProposal();
 	const bool bFinished = _bPlaying && !_player.isPlaying();
 	_bPlaying = _player.isPlaying();
+	_screen.setActive(_bPlaying);
 	if (_bPlaying)
 	{
 		setDrumCommands(false);
@@ -4619,7 +4720,7 @@ void Exercises::onStateChanged()
 		stopLadder(); // Stopped in the count, or without the drum kit
 	}
 	updatePracticeButton();
-	const bool bStoppedInCount = bFinished && _player.getState()==ExercisePlayer::READY && _player.isEngineRunning();
+	const bool bStoppedInCount = bFinished && _player.getState()==ExercisePlayer::READY && _player.isEngineRunning() && !_player.isFollowed();
 	_bReady = (_bReady || bStoppedInCount) && !_bPlaying; // It can still be started from the drum kit
 	updateReport();
 	if ((bStoppedInCount || (bFinished && _player.getState()==ExercisePlayer::FINISHED)) && !isLadderWaiting())
@@ -4630,7 +4731,7 @@ void Exercises::onStateChanged()
 	{
 		QMetaObject::invokeMethod(this, &Exercises::drawNext, Qt::QueuedConnection);
 		const bool bHits = _player.getState()==ExercisePlayer::FINISHED;
-		QJsonObject data{{"exercise", _player.getScore().title}, {"hits_compared", bHits}};
+		QJsonObject data{{"exercise", _player.getScore().title}, {"hits_compared", bHits}, {"followed", _player.isFollowed()}};
 		if (bHits)
 		{
 			const ScoreMatcher::Report& report = _player.getReport();
@@ -4643,6 +4744,10 @@ void Exercises::onStateChanged()
 			data["tempo_ladder"] = QJsonObject{{"next_tempo", _ladderStep.tempo}, {"help", "The same thing starts again by itself at this tempo: wait for the next exercise_finished. stop_exercise ends it."}};
 		}
 		_server.emitEvent("exercise_finished", data);
+		if (_player.isFollowed())
+		{
+			QMetaObject::invokeMethod(this, &Exercises::restoreResult, Qt::QueuedConnection); // The player still sends its signals
+		}
 	}
 }
 
@@ -4893,6 +4998,10 @@ QJsonObject Exercises::getState() const
 	static const char* const STATES[] = {"no exercise", "ready, not played", "playing", "playing", "finished"};
 	QJsonObject object;
 	object["exercise_state"] = STATES[_player.getState()];
+	if (_player.isPlaying() && _player.isFollowed())
+	{
+		object["exercise_state"] = "followed, nothing is checked";
+	}
 	if (_player.getState()==ExercisePlayer::EMPTY && _current!=ExerciseList::ROOT)
 	{
 		object["exercise_state"] = isCurrentDrawn() ? "being drawn" : "not drawn";

@@ -1699,6 +1699,19 @@ namespace
 		writer.check(rPlayer.getReport().all.right>80, "hits of the exercise");
 		writer.save("screen-exercises.png", window.grab().toImage());
 
+		// The menu beside the button to play, and the line of the drums
+		{
+			QWidget* pPanel = window.findChild<ExercisesWidget*>();
+			QPushButton* pPlay = window.findChild<QPushButton*>("buttonPlayExercise");
+			const QWidget* pDrums = window.findChild<QWidget*>("checkBoxDrums");
+			QMenu* pMenu = window.findChild<QMenu*>("menuPlay");
+			const QImage& image = grabMenu(pPanel, [&]() {pMenu->exec(pPlay->mapToGlobal(QPoint(0, pPlay->height())));}, QString(), window.findChild<QAction*>("actionFollowScore")->text());
+			const int top = std::max(0, pPlay->mapTo(pPanel, QPoint()).y()-60);
+			const int bottom = std::max(pDrums->mapTo(pPanel, QPoint(0, pDrums->height())).y()+12, pPlay->mapTo(pPanel, QPoint(0, pPlay->height())).y()+pMenu->sizeHint().height()+8);
+			writer.check(!image.isNull(), "menu to follow the score");
+			writer.save("screen-exercise-follow.png", image.copy(0, top, pPanel->width(), std::min(bottom, pPanel->height())-top));
+		}
+
 		// Folders of the first list
 		for (const ExerciseList::Node::Ptr& pNode : rExercises.getList().getRoot().children)
 		{

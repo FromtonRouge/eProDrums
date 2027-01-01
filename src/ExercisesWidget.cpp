@@ -75,6 +75,7 @@ namespace
 
 ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWidget(pParent),
 	_pPlayer(pPlayer),
+	_bFollowing(false),
 	_bPlayBest(false),
 	_bNextBest(false),
 	_current(ExerciseList::ROOT),
@@ -127,18 +128,25 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	connect(_pSpinBoxTempo, &QSpinBox::valueChanged, this, &ExercisesWidget::signalTempoChanged);
 	_pButtonPlayMenu = new QPushButton(this);
 	_pButtonPlayMenu->setObjectName("buttonPlayMenu");
-	_pButtonPlayMenu->setToolTip(tr("Play it here or in YARG"));
-	_pButtonPlayMenu->setAccessibleName(tr("Play it here or in YARG"));
+	_pButtonPlayMenu->setToolTip(tr("Play it here, only follow the score, or play it in YARG"));
+	_pButtonPlayMenu->setAccessibleName(_pButtonPlayMenu->toolTip());
 	QMenu* pMenuPlay = new QMenu(_pButtonPlayMenu);
 	pMenuPlay->setObjectName("menuPlay");
-	QAction* pActionPlay = pMenuPlay->addAction(Icons::get(Icons::PLAY), QString(), this, &ExercisesWidget::togglePlay);
+	QAction* pActionPlay = pMenuPlay->addAction(Icons::get(Icons::PLAY), QString(), this, [this]() {playAs(false);});
 	pActionPlay->setObjectName("actionPlayHere");
+	QAction* pActionFollow = pMenuPlay->addAction(Icons::get(Icons::SESSION_REPLAY), QString(), this, [this]() {playAs(true);});
+	pActionFollow->setObjectName("actionFollowScore");
+	pMenuPlay->setToolTipsVisible(true);
+	pActionFollow->setToolTip(tr("The cursor and the clicks, but nothing is checked and there is no result:\nto read a score, or to play it on an acoustic drum kit"));
 	QAction* pActionYarg = pMenuPlay->addAction(Icons::get(Icons::GAME), tr("Play in YARG..."), this, [this]() {emit signalPlayInYarg({_current});});
 	pActionYarg->setObjectName("actionPlayCurrentInYarg");
-	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pActionPlay, pActionYarg]()
+	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pMenuPlay, pActionPlay, pActionFollow, pActionYarg]()
 	{
-		pActionPlay->setText(getPlayText());
+		pActionPlay->setText(getPlayText(false));
+		pActionFollow->setText(getPlayText(true)+"\t"+tr("nothing is checked"));
+		pMenuPlay->setDefaultAction(_bFollowing ? pActionFollow : pActionPlay); // The one of the button
 		pActionPlay->setEnabled(_pButtonPlay->isEnabled());
+		pActionFollow->setEnabled(_pButtonPlay->isEnabled());
 		pActionYarg->setEnabled(_current!=ExerciseList::ROOT && canPlayInYarg && canPlayInYarg({_current})); // Not a score which is only shown, and not the whole pack
 	});
 	_pButtonPlayMenu->setMenu(pMenuPlay);
@@ -203,6 +211,37 @@ ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWi
 	connect(_pSliderSongDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalSongDrumsVolume);
 	_pMusic->hide();
 	pPlayLayout->addWidget(_pMusic);
+
+	// The drums of the score
+	pPlayLayout->addWidget(new GroupLine(this));
+	QHBoxLayout* pDrums = new QHBoxLayout;
+	_pCheckBoxDrums = new QCheckBox(tr("Hear the drums"), this);
+	_pCheckBoxDrums->setObjectName("checkBoxDrums");
+	_pCheckBoxDrums->setToolTip(tr("eProDrums plays the notes of the score, with the clicks of the metronome: to know how it sounds before you play it.\nIt is only heard, nothing is sent to the game"));
+	_pSliderDrums = new QSlider(Qt::Horizontal, this);
+	_pSliderDrums->setObjectName("sliderDrumsVolume");
+	_pSliderDrums->setRange(0, 100);
+	_pSliderDrums->setToolTip(tr("Volume of the drums"));
+	_pButtonSounds = new QPushButton(tr("Sounds"), this);
+	_pButtonSounds->setObjectName("buttonDrumSounds");
+	_pButtonSounds->setToolTip(tr("Sounds of the drums. They are also used in the exercises for YARG"));
+	pDrums->addWidget(_pCheckBoxDrums);
+	pDrums->addWidget(_pSliderDrums, 1);
+	pDrums->addWidget(_pButtonSounds);
+	pPlayLayout->addLayout(pDrums);
+	_pLabelDrums = new QLabel(this);
+	_pLabelDrums->setObjectName("labelDrumsWarning");
+	_pLabelDrums->setTextFormat(Qt::PlainText);
+	_pLabelDrums->setWordWrap(true);
+	_pLabelDrums->hide();
+	pPlayLayout->addWidget(_pLabelDrums);
+	connect(_pCheckBoxDrums, &QCheckBox::toggled, this, [this](bool state)
+	{
+		updateDrums();
+		emit signalDrums(state);
+	});
+	connect(_pSliderDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalDrumsVolume);
+	updateDrums();
 
 	_pLabelProgress = new QLabel(this);
 	_pLabelProgress->setObjectName("labelProgress");
@@ -721,16 +760,58 @@ void ExercisesWidget::setNeighbors(const QString& previous, const QString& next)
 	updateNeighbors();
 }
 
-void ExercisesWidget::setPlayText(const QString& text)
+void ExercisesWidget::setPlayText(const QString& text, const QString& followText)
 {
 	_playText = text;
+	_followText = followText;
 	updatePlay();
 	emit signalPlayTextChanged();
 }
 
 QString ExercisesWidget::getPlayText() const
 {
-	return _playText.isEmpty() ? tr("Play the Exercise") : _playText;
+	return getPlayText(_bFollowing);
+}
+
+QString ExercisesWidget::getPlayText(bool bFollowing) const
+{
+	return bFollowing ? (_followText.isEmpty() ? tr("Follow the Score") : _followText) : _playText.isEmpty() ? tr("Play the Exercise") : _playText;
+}
+
+void ExercisesWidget::setFollowing(bool state)
+{
+	if (state!=_bFollowing)
+	{
+		_bFollowing = state;
+		updatePlay();
+		emit signalFollowing(state);
+		emit signalPlayTextChanged();
+	}
+}
+
+/// The button to play does the same thing the next times
+void ExercisesWidget::playAs(bool bFollowing)
+{
+	setFollowing(bFollowing);
+	togglePlay();
+}
+
+void ExercisesWidget::setDrums(bool state) {_pCheckBoxDrums->setChecked(state);}
+bool ExercisesWidget::isDrums() const {return _pCheckBoxDrums->isChecked();}
+void ExercisesWidget::setDrumsVolume(int percent) {_pSliderDrums->setValue(percent);}
+int ExercisesWidget::getDrumsVolume() const {return _pSliderDrums->value();}
+void ExercisesWidget::setSoundsMenu(QMenu* pMenu) {_pButtonSounds->setMenu(pMenu);}
+
+void ExercisesWidget::setDrumsWarning(const QString& text)
+{
+	_pLabelDrums->setText(text);
+	updateDrums();
+}
+
+void ExercisesWidget::updateDrums()
+{
+	_pSliderDrums->setEnabled(_pCheckBoxDrums->isChecked());
+	_pLabelDrums->setVisible(_pCheckBoxDrums->isChecked() && !_pLabelDrums->text().isEmpty());
 }
 
 void ExercisesWidget::setBest(bool bPlay, bool bNext)
@@ -757,6 +838,7 @@ void ExercisesWidget::updatePlay()
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY && !_bBusy);
 	setButton(_pButtonNext, tr("Next"), _bNextBest && !bPlaying);
+	_pCheckBoxLadder->setEnabled(!_bFollowing); // There is no result to change the tempo
 }
 
 void ExercisesWidget::setGoal(const QString& text)
@@ -1256,7 +1338,8 @@ void ExercisesWidget::updateReport()
 	const ScoreMatcher::Report& report = _pPlayer->getReport();
 	if (report.all.count==0)
 	{
-		_resultText = _pPlayer->isPlaying() && !_pPlayer->isCompared() ? tr("Click on Start to compare your hits with the score.") : QString();
+		_resultText = _pPlayer->isPlaying() && _pPlayer->isFollowed() ? tr("You follow the score: nothing is checked, and nothing is kept in your statistics.")
+			: _pPlayer->isPlaying() && !_pPlayer->isCompared() ? tr("Click on Start to compare your hits with the score.") : QString();
 	}
 	else
 	{

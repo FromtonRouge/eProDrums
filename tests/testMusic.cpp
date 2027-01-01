@@ -20,14 +20,20 @@
 // ============================================================
 
 #include "Test.h"
+#include "Bench.h"
+#include "DrumSamples.h"
 #include "FakeAudioOutput.h"
 #include "ExercisePlayer.h"
 #include "Metronome.h"
 #include "MidiEngine.h"
 #include "OpusFile.h"
+#include "Pad.h"
+#include "PortMidiLibrary.h"
 #include "Score.h"
+#include "ScoreDrums.h"
 #include "SngWriter.h"
 #include "SongAudio.h"
+#include "SongChart.h"
 #include "SongMusic.h"
 
 #include <QtCore/QCoreApplication>
@@ -648,4 +654,222 @@ TEST(music, "the music of the song is played with its exercise, on the clicks")
 	CHECK(player.isPlaying() && !player.isMusicPlaying());
 	CHECK_EQUAL(getPeak(play(1), 0, 1), 0.f);
 	player.stop();
+}
+
+namespace
+{
+	/// Short sounds for each pad with their own loudness, and an open hi-hat which rings
+	std::shared_ptr<const DrumSamples> createDrumSamples()
+	{
+		const QTemporaryDir dir;
+		writeFile(dir.filePath("kick.wav"), toWav(createNotes(0.05, {{0, 0.5f}})));
+		writeFile(dir.filePath("snare.wav"), toWav(createNotes(0.05, {{0, 0.25f}})));
+		writeFile(dir.filePath("snare soft.wav"), toWav(createNotes(0.05, {{0, 0.05f}})));
+		writeFile(dir.filePath("snare accent.wav"), toWav(createNotes(0.05, {{0, 1.f}})));
+		writeFile(dir.filePath("hihat.wav"), toWav(createNotes(0.05, {{0, 0.1f}})));
+		std::vector<float> ring(size_t(RATE*3)*2);
+		for (size_t i=0; i<ring.size(); ++i) {ring[i] = i/2%2==0 ? 0.125f : -0.125f;}
+		writeFile(dir.filePath("Hihat Open.wav"), toWav(ring));
+		const std::shared_ptr<DrumSamples> pSamples = std::make_shared<DrumSamples>();
+		CHECK_EQUAL(pSamples->load(dir.path()).toStdString(), std::string());
+		return pSamples;
+	}
+
+	/// Two bars of one second at 120 bpm
+	Score createGroove()
+	{
+		Score score;
+		CHECK_EQUAL(score.load("<svg/>", "music\nwritten 0.0 1 0.0 0 bassdrum\nwritten 0.125 2 0.0 0 snare accent\nwritten 0.25 3 0.0 0 openhihat\nwritten 0.375 4 0.0 0 closedhihat\n"
+			"written 0.5 5 0.0 0 snare ghost\nwritten 0.75 6 0.0 0 openhihat\nwritten 0.875 7 0.0 0 cowbell\nlength 1.0\n"
+			"score\nsignature 0.0 2 4\ntempo 0.0 120.0\nnote 1 0.0\nnote 2 0.125\nnote 3 0.25\nnote 4 0.375\nnote 5 0.5\nnote 6 0.75\nnote 7 0.875\n").toStdString(), "");
+		return score;
+	}
+
+	std::vector<float> renderDrums(const ScoreDrums& drums, double begin, double duration, int block)
+	{
+		const int count = int(std::llround(duration*RATE));
+		std::vector<float> samples(size_t(count)*2);
+		for (int done=0; done<count; done+=block)
+		{
+			drums.render(samples.data()+size_t(done)*2, std::min(block, count-done), std::llround(begin*RATE)+done);
+		}
+		return samples;
+	}
+}
+
+TEST(music, "an open hi-hat has its sound, made from the other cymbals if the user has none")
+{
+	const auto getLength = [](const DrumSamples::Sound& sound) // Until it is 20 times softer than its peak
+	{
+		const float peak = getPeak(sound, 0, 10);
+		size_t last = 0;
+		for (size_t i=0; i<sound.size()/2; ++i) {last = std::abs(sound[i*2])>peak/20 ? i : last;}
+		return double(last)/RATE;
+	};
+	const DrumSamples simple;
+	for (int strength=0; strength<DrumSamples::STRENGTH_COUNT; ++strength)
+	{
+		const DrumSamples::Strength level = DrumSamples::Strength(strength);
+		const DrumSamples::Sound& closed = simple.get(SongChart::YELLOW_CYMBAL, level, 0);
+		const DrumSamples::Sound& open = simple.getOpenHiHat(level, 5);
+		CHECK(getLength(open)>3*getLength(closed));
+		CHECK(getPeak(open, 0, 10)<2*getPeak(closed, 0, 10));
+		CHECK(std::abs(open.back())<1e-3f); // No click at the end
+	}
+
+	// A folder which has it, then a folder which does not have it: made from the new sounds
+	const std::shared_ptr<const DrumSamples> pSamples = createDrumSamples();
+	CHECK_EQUAL(pSamples->getOpenHiHat(DrumSamples::NORMAL, 0).size(), size_t(RATE*3)*2);
+	CHECK_EQUAL(pSamples->get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0).size(), size_t(RATE/20)*2); // Not one of the closed ones
+	CHECK_EQUAL(pSamples->get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 1).size(), size_t(RATE/20)*2);
+	CHECK(!pSamples->getMissing().contains("hihat"));
+	const QTemporaryDir dir;
+	writeFile(dir.filePath("hihat.wav"), toWav(createNotes(0.05, {{0, 0.02f}})));
+	DrumSamples other;
+	CHECK_EQUAL(other.load(dir.path()).toStdString(), std::string());
+	CHECK(getPeak(other.getOpenHiHat(DrumSamples::NORMAL, 0), 0, 10)<0.04f);
+
+	// The only hi-hat of a folder is an open one: it is used everywhere
+	CHECK(QFile::rename(dir.filePath("hihat.wav"), dir.filePath("hihat open.wav")));
+	DrumSamples open;
+	CHECK_EQUAL(open.load(dir.path()).toStdString(), std::string());
+	CHECK(!open.getMissing().contains("hihat"));
+	CHECK_EQUAL(open.get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0).size(), open.getOpenHiHat(DrumSamples::NORMAL, 0).size());
+
+	// But not if the closed one was read before, in the folder of YARG
+	const QTemporaryDir yarg;
+	writeFile(yarg.filePath("vel1pad4smp0.wav"), toWav(createNotes(0.1, {{0, 0.02f}})));
+	DrumSamples filled;
+	CHECK_EQUAL(filled.load(yarg.path()).toStdString(), std::string());
+	const size_t closed = filled.get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0).size();
+	CHECK_EQUAL(filled.load(dir.path()).toStdString(), std::string());
+	CHECK_EQUAL(filled.get(SongChart::YELLOW_CYMBAL, DrumSamples::NORMAL, 0).size(), closed);
+	CHECK_EQUAL(filled.getOpenHiHat(DrumSamples::NORMAL, 0).size(), open.getOpenHiHat(DrumSamples::NORMAL, 0).size());
+}
+
+TEST(music, "the notes of a score are heard with their sounds, on the clicks")
+{
+	const Score score = createGroove();
+	const ScoreDrums::Plan plan = ScoreDrums::createPlan(score, 120, 2, 0, 2);
+	CHECK(isNear(plan.count, 1, 1e-9) && isNear(plan.passDuration, 2, 1e-9));
+	CHECK_EQUAL(int(plan.hits.size()), 6); // Without the cowbell
+	CHECK(isNear(plan.hits[3].time, 0.75, 1e-9) && !plan.hits[3].bOpen && plan.hits[2].bOpen);
+
+	ScoreDrums drums(plan, createDrumSamples());
+	CHECK_EQUAL(getPeak(renderDrums(drums, 0, 6, 4800), 0, 6), 0.f); // No volume
+	drums.setVolume(1);
+	const std::vector<float> sound = renderDrums(drums, 0, 6, 480);
+	CHECK_EQUAL(getPeak(sound, 0, 1), 0.f); // The count
+	const std::vector<double> times = findNotes(sound, 0.01f);
+	CHECK_EQUAL(int(times.size()), 7); // The notes under an open hi-hat which rings are not apart: the closed one, and the first ones of the second pass
+	CHECK(isNear(times[0], 1, 1./RATE) && isNear(times[1], 1.25, 1./RATE) && isNear(times[2], 1.5, 1./RATE));
+	const float accent = getPeak(sound, 1.25, 1.26);
+	const float ghost = getPeak(sound, 2, 2.01);
+	CHECK(accent>10*ghost && ghost>0);
+
+	// An open hi-hat rings until the next hit on the hi-hat
+	const float ring = getPeak(sound, 1.70, 1.74);
+	CHECK(ring>0.03f);
+	CHECK_EQUAL(getPeak(sound, 1.82, 1.99), 0.f);
+	// In the next pass too. The last one only stops with the exercise
+	CHECK(getPeak(sound, 3.3, 3.49)>0.03f && getPeak(sound, 3.51, 3.74)>0.03f);
+	CHECK(getPeak(sound, 4.7, 4.88)>0.03f);
+	CHECK_EQUAL(getPeak(sound, 4.94, 6), 0.f);
+
+	// The same samples whatever the size of the blocks is, and from any position
+	CHECK(sound==renderDrums(drums, 0, 6, 48000*6));
+	CHECK(sound==renderDrums(drums, 0, 6, 777));
+	const std::vector<float> part = renderDrums(drums, 3.6, 0.4, 480);
+	CHECK(std::equal(part.begin(), part.end(), sound.begin()+std::llround(3.6*RATE)*2));
+
+	// The loudest hit of the simple sounds is not distorted, even at the highest volume
+	ScoreDrums simple(plan, std::make_shared<DrumSamples>());
+	simple.setVolume(1);
+	CHECK(getPeak(renderDrums(simple, 0, 6, 480), 0, 6)<1.f);
+
+	// The stick and the pedal at the same time: none of them stops the other one
+	{
+		Score together;
+		CHECK_EQUAL(together.load("<svg/>", "music\nwritten 0.0 1 0.0 0 openhihat\nwritten 0.0 2 0.0 0 pedalhihat\nwritten 0.25 3 0.0 0 closedhihat\nlength 0.5\n"
+			"score\nsignature 0.0 2 4\ntempo 0.0 120.0\nnote 1 0.0\nnote 2 0.0\nnote 3 0.25\n").toStdString(), "");
+		const ScoreDrums::Plan togetherPlan = ScoreDrums::createPlan(together, 120, 1, 0, 1);
+		CHECK_EQUAL(int(togetherPlan.hits.size()), 3);
+		ScoreDrums both(togetherPlan, createDrumSamples());
+		both.setVolume(1);
+		const std::vector<float> bothSound = renderDrums(both, 0, 2, 480);
+		CHECK(getPeak(bothSound, 1.3, 1.49)>0.03f); // The open one rings until the next one
+		CHECK_EQUAL(getPeak(bothSound, 1.6, 2), 0.f);
+	}
+
+	// Until Stop, and some bars at another tempo
+	ScoreDrums endless(ScoreDrums::createPlan(score, 120, 0, 0, 2), createDrumSamples());
+	endless.setVolume(1);
+	CHECK(getPeak(renderDrums(endless, 2001, 0.01, 480), 0, 0.01)>0.1f);
+	const ScoreDrums::Plan bar = ScoreDrums::createPlan(score, 60, 1, 1, 1);
+	CHECK(isNear(bar.passDuration, 2, 1e-9) && isNear(bar.count, 2, 1e-9));
+	CHECK_EQUAL(int(bar.hits.size()), 2);
+	CHECK(isNear(bar.hits[0].time, 0, 1e-9) && isNear(bar.hits[1].time, 1, 1e-9));
+
+	// The two hits of a flam, and a free roll until the next note
+	Score rolls;
+	CHECK_EQUAL(rolls.load("<svg/>", "music\nwritten 0.0 1 0.0 1 snare\nwritten 0.0 2 0.0 0 snare\nwritten 0.25 3 0.0 0 snare roll=0.25 TremoloEvent\nlength 0.5\n"
+		"score\nsignature 0.0 2 4\ntempo 0.0 120.0\nnote 1 0.0\nnote 2 0.0\nnote 3 0.25\n").toStdString(), "");
+	const std::vector<ScoreDrums::Hit> hits = ScoreDrums::createPlan(rolls, 120, 1, 0, 1).hits;
+	CHECK_EQUAL(int(hits.size()), 2+8);
+	CHECK(isNear(hits[0].time, -0.035, 1e-9) && hits[0].gain<hits[1].gain && hits[1].time==0);
+	CHECK(isNear(hits[2].time, 0.5, 1e-9) && hits[9].time<1 && hits[9].time>0.9);
+}
+
+TEST(music, "a score which is only followed has its cursor and its drums, but no result")
+{
+	FakeAudioOutput::Installer installer;
+	Metronome metronome;
+	MidiEngine engine;
+	DrumKitMidiMap kit = createKit();
+	engine.onDrumKitLoaded(&kit, "");
+	engine.onSlotChanged(createSlot());
+	engine.start("in", "out", 0, 1);
+	CHECK(engine.isRunning());
+	ExercisePlayer player(&metronome, &engine);
+	player.setScore(createGroove());
+
+	// The drums, also when their sounds are read after the beginning. Their volume changes at once
+	player.start(120, 0);
+	CHECK(player.isCompared() && !player.isFollowed());
+	CHECK_EQUAL(getPeak(play(2), 0, 2), 0.f);
+	player.stop();
+	player.start(120, 0);
+	player.setDrumsVolume(1);
+	player.setDrumSamples(createDrumSamples());
+	const std::vector<float> sound = play(2);
+	CHECK(getPeak(sound, 0, 0.99)==0 && getPeak(sound, 1, 1.01)>0.1f);
+	player.setDrumsVolume(0);
+	const std::vector<float> silence = play(1);
+	CHECK_EQUAL(getPeak(std::vector<float>(silence.end()-RATE, silence.end()), 0, 0.5), 0.f);
+	player.stop();
+
+	// The drum kit is started, but nothing is compared
+	player.setFollowing(true);
+	player.start(120, 1);
+	CHECK(player.isPlaying() && player.isFollowed() && !player.isCompared());
+	FakeAudioOutput::pInstance.load()->play(RATE*8/5, PortMidiLibrary::now()-1500000000LL); // The count is 1 s
+	QCoreApplication::processEvents();
+	const ExercisePlayer::Position position = player.getPosition();
+	CHECK_EQUAL(position.count, 0);
+	CHECK(isNear(position.moment, 0.25, 0.05));
+	engine.stop(); // It has its own clock
+	CHECK(player.isPlaying());
+	QElapsedTimer timer;
+	timer.start();
+	while (player.isPlaying() && timer.elapsed()<5000) {QCoreApplication::processEvents(QEventLoop::AllEvents, 10);}
+	CHECK(player.getState()==ExercisePlayer::READY && !player.isStopped() && !metronome.isRunning());
+	CHECK(player.getTake().isEmpty() && player.getReport().all.count==0 && player.getLastResults().empty());
+
+	// The next one is played as usual
+	engine.start("in", "out", 0, 1);
+	player.setFollowing(false);
+	player.start(120, 1);
+	CHECK(player.isCompared() && !player.isFollowed());
+	engine.stop();
+	CHECK(!player.isPlaying());
 }

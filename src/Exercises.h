@@ -27,6 +27,7 @@
 #include "Lilypond.h"
 #include "ExerciseList.h"
 #include "McpServer.h"
+#include "ScreenAwake.h"
 #include "SettingsProposal.h"
 #include "SongPassage.h"
 #include "Statistics.h"
@@ -44,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+class DrumSoundsMenu;
 class ExerciseStatsWidget;
 class PlayerChoice;
 class Players;
@@ -52,6 +54,7 @@ class ProposalBanner;
 class ScoreView;
 class QDialog;
 class QSettings;
+class Songs;
 
 /**
  * The exercises: provided ones, scores of the user and the ones of an assistant (see McpServer).
@@ -92,6 +95,7 @@ public:
 		ExercisePlayer::PatternFunction							getPattern;		///< Clicks of the metronome
 		std::function<QString()>								getKitName;		///< For the statistics
 		std::function<QString(const QString&)>					findSongPath;	///< Folder of a song from its id, for the music of its exercises. Can be empty
+		std::function<Songs*()>									getSongs;		///< For the sounds of the drums. Can be empty, or return null
 		std::function<bool()>									isActive;		///< The user looks at eProDrums, not at the game
 		std::function<void(const Slot::Ptr&, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>&)> applySettings; ///< With an undo
 	};
@@ -100,6 +104,11 @@ public:
 	virtual ~Exercises();
 
 	ExercisePlayer& getPlayer() {return _player;}
+	DrumSoundsMenu* getSoundsMenu() const {return _pMenuSounds;}
+	bool isScreenAwake() const {return _screen.isActive();}
+
+	/// The score is only followed: the result which was displayed before comes back after it
+	bool isResultKept() const {return !_followedResult.take.isEmpty();}
 	ExercisesWidget* getWidget() const {return _pWidget;}
 	ScoreView* getView() const {return _pView;}
 	ProposalBanner* getBanner() const {return _pBanner;}
@@ -234,10 +243,11 @@ public:
 	bool isSourceChanged() const;
 
 	/// Only from the bar chosen by the user if there is one, see ScoreView::setSelection()
-	void play(int tempo, int repeatCount);
+	/// @param bFollow The score is only followed, see ExercisePlayer::setFollowing()
+	void play(int tempo, int repeatCount, bool bFollow=false);
 
 	/// Only some measures of the performance, several times
-	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
+	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT, bool bFollow=false);
 
 	static const int PRACTICE_COUNT = 4;
 
@@ -262,6 +272,9 @@ public:
 
 	/// @return Tempo where the tempo ladder begins this exercise: ExerciseReport::getLadderStart() the first time, then the step after its last attempt. 0 if it is not known
 	int getLadderTempo(const ExerciseList::Node& node) const;
+
+	/// Tempo of the exercise if it is played now: the one of the field is not the one of the tempo ladder when the button follows the score
+	int getPlayTempo() const;
 
 	/// Next and previous exercises of the list, without the ones which are hidden by the search
 	/// @return ExerciseList::ROOT if there is none
@@ -615,7 +628,10 @@ private:
 	void work();
 	void playAgain();
 	void playFaster();	///< The exercise is too easy at this tempo
-	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure);
+	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure, bool bFollow=false);
+	void createDrums();
+	void updateDrums();
+	void restoreResult();
 	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
 	void playLadderStep();
 	void stopLadder();
@@ -811,6 +827,20 @@ private:
 		int	firstMeasure;
 		int	lastMeasure;	///< -1 for the whole exercise
 	};
+	DrumSoundsMenu*		_pMenuSounds = nullptr;	///< Sounds of the drums of the score
+	ScreenAwake			_screen;
+
+	/// What was displayed before the score was followed
+	struct Result
+	{
+		int									exercise = 0;
+		qint64								player = 0;
+		qint64								recordedId = 0;
+		ExerciseTake						take;	///< Empty if there is nothing to display again
+		std::vector<ScoreMatcher::Hit>		hits;
+		bool								bCommands = false;	///< The pads chose the buttons of the report
+	};
+	Result				_followedResult;
 	bool				_bLadder;			///< Choice of the user
 	bool				_bLadderRunning;
 	int					_ladderStuck;		///< Attempts in a row at the same tempo which are not right

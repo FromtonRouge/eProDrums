@@ -189,6 +189,7 @@ private:
 	void		scheduleReplay();
 	QString		updateSlotShortcut(int id);
 	void		updateMetronomeClock();
+	void		onEngineClock();
 	void		updateMetronomeButtons();
 	void		resetLayout();
 	void		restoreLayout();
@@ -299,6 +300,8 @@ private:
 	QWidget*				_pWidgetOtherKit;	///< The session was played on another drum kit
 	QLabel*					_pLabelOtherKit;
 	QToolButton*			_pButtonAssistant;	///< Visible if an assistant can connect
+	QMetaObject::Connection	_followedClock;		///< See onEngineClock()
+	bool					_bMetronomeToStop = false;	///< The drum kit was stopped while a score was followed
 	QTimer*					_pTimerReplay;
 	bool					_bOnlySession = false;	///< The next replay is not for the exercise: see applyPlayerSettings()
 	TimeBar*				_pTimeBar;

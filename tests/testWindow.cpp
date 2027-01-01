@@ -44,6 +44,8 @@
 #include "ObjectiveDlg.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
+#include "DrumSoundsMenu.h"
+#include "OpusFile.h"
 #include "FakeAudioOutput.h"
 #include "FakeLilypond.h"
 #include "GlobalShortcuts.h"
@@ -10081,7 +10083,7 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	history.data.songs["A"].beats = faster;
 	history.data.songs["A"].beats.rows[0].tempo = 120;
 	{
-		SongHistory::Play& rPlay = history.addPlay("A", 3, 96);
+		SongHistory::Play& rPlay = history.addPlay("A", 0, 96); // Not some days ago: it can be another month, which makes a curve
 		history.addRow(rPlay, "0.1 12.1 24.1 36.1", SongBeats::FAST, 30, {0, 0, 0, 0});
 		history.addRow(rPlay, "0.1 8.1 16.1 24.1 32.1 40.1", SongBeats::VERY_FAST, 20, {0.5, 0.5, 0.5, 0.5, 0.5, 0.5});
 	}
@@ -13876,6 +13878,272 @@ TEST(guide, "a double click, Esc before the shortcuts and a line far in a long l
 }
 
 /**
+ * The button which only shows where to play, and the drums of the score.
+ */
+TEST(music, "a score can be followed without a result, and its drums are heard")
+{
+	const auto clean = []()
+	{
+		for (const char* pKey : {"ExerciseFollowing", "ExerciseDrums", "ExerciseDrumsVolume", "ExerciseTempoLadder", "TrainingSongs/Sounds"}) {QSettings().remove(pKey);}
+	};
+	clean();
+	{
+		ToolBench bench;
+		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+		QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+		QCheckBox* pDrums = bench.pWindow->findChild<QCheckBox*>("checkBoxDrums");
+		QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderDrumsVolume");
+		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		const QLabel* pWarning = bench.pWindow->findChild<QLabel*>("labelDrumsWarning");
+		const QLabel* pResult = bench.pWindow->findChild<QLabel*>("labelResult");
+		CHECK(pPlay && pMenuPlay && pDrums && pVolume && pLadder && pWarning && pResult);
+		CHECK(!bench.getValue("exercises.follow_score").toBool() && !bench.getValue("exercises.hear_drums").toBool());
+		CHECK_EQUAL(bench.getValue("exercises.drums_volume").toInt(), 80);
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("yarg"));
+		const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+		bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+		const std::string follow = "Follow the Score";
+		CHECK_EQUAL(pPlay->text().toStdString(), std::string("Play the Exercise"));
+
+		// The sounds of YARG are not on this computer: the simple ones are heard, and the user is told
+		CHECK(!rPlayer.hasDrumSamples() && !pVolume->isEnabled());
+		pDrums->click();
+		for (int i=0; i<200 && !rPlayer.hasDrumSamples(); ++i) {bench.wait(20);}
+		CHECK(rPlayer.hasDrumSamples() && pVolume->isEnabled());
+		CHECK(!pWarning->isHidden() && pWarning->text().contains("YARG are not found") && pWarning->text().contains("simple sounds"));
+		CHECK(std::abs(rPlayer.getDrumsVolume()-0.64)<1e-6);
+		QMenu* pSounds = bench.pWindow->findChild<QMenu*>("menuDrumSounds");
+		CHECK(pSounds && bench.pWindow->findChild<QPushButton*>("buttonDrumSounds")->menu()==pSounds);
+		CHECK(pSounds->findChild<QAction*>("actionSoundsYarg")->isChecked() && pSounds->findChild<QAction*>("actionSoundsShowYarg")->isVisible());
+		{
+			// A file is added to the folder of the user, which is chosen again or not
+			const QTemporaryDir dir;
+			DrumSoundsMenu& rMenu = *bench.rExercises.getSoundsMenu();
+			const auto addSound = [&dir](const QString& name)
+			{
+				QFile file(dir.filePath(name));
+				CHECK(file.open(QIODevice::WriteOnly));
+				file.write(OpusFile::write(std::vector<float>(9600, 0.1f), 64000, ""));
+			};
+			const auto waitCount = [&](int count)
+			{
+				for (int i=0; i<200 && rMenu.getSounds().fileCount!=count; ++i) {bench.wait(20);}
+				CHECK_EQUAL(rMenu.getSounds().fileCount, count);
+			};
+			addSound("kick.opus");
+			rMenu.setSounds(dir.path());
+			waitCount(1);
+			addSound("snare.opus");
+			rMenu.setSounds(dir.path());
+			waitCount(2);
+			addSound("hihat open.opus");
+			rMenu.load();
+			waitCount(3);
+		}
+		pSounds->findChild<QAction*>("actionSoundsSimple")->trigger();
+		for (int i=0; i<200 && rPlayer.hasDrumSamples() && bench.rExercises.getSoundsMenu()->getSounds().source!=Songs::ExerciseSounds::SIMPLE; ++i) {bench.wait(20);}
+		CHECK(pWarning->isHidden());
+		CHECK(pSounds->findChild<QAction*>("actionSoundsSimple")->isChecked() && !pSounds->findChild<QAction*>("actionSoundsShowYarg")->isVisible());
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("simple"));
+		CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drum_sounds", "user"}}}, {"reason", "Test"}})["display_and_metronome"].toString().contains("Only the user"));
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("simple"));
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drum_sounds", "other"}}}, {"reason", "Test"}}).isEmpty());
+
+		// The menu beside the button starts it, and the button keeps it. The drum kit is already started
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drums_volume", 50}}}, {"reason", "Test"}});
+		CHECK_EQUAL(pVolume->value(), 50);
+		CHECK(rPlayer.isEngineRunning());
+		emit pMenuPlay->aboutToShow();
+		CHECK(pMenuPlay->defaultAction()==pMenuPlay->findChild<QAction*>("actionPlayHere"));
+		QAction* pFollow = pMenuPlay->findChild<QAction*>("actionFollowScore");
+		CHECK(pFollow->text().startsWith(QString::fromStdString(follow)) && pFollow->isEnabled());
+		CHECK(!bench.rExercises.isScreenAwake());
+		pFollow->trigger();
+		CHECK(rPlayer.isPlaying() && rPlayer.isFollowed() && !rPlayer.isCompared());
+		CHECK(bench.rExercises.isScreenAwake());
+		CHECK(pResult->text().contains("nothing is checked"));
+		CHECK(bench.use("get_state")["exercise_state"].toString().contains("followed"));
+		pPlay->click();
+		CHECK(!rPlayer.isPlaying() && !bench.rExercises.isScreenAwake());
+		CHECK_EQUAL(pPlay->text().toStdString(), follow);
+		CHECK(!pLadder->isEnabled());
+		CHECK(!bench.pWindow->findChild<ScoreView*>()->isReportVisible());
+		CHECK(bench.getValue("exercises.follow_score").toBool());
+		emit pMenuPlay->aboutToShow();
+		CHECK(pMenuPlay->defaultAction()==pFollow);
+
+		// Until its end: no result, no report, nothing in the statistics, and the tempo does not rise
+		bench.rExercises.setTempoLadder(true);
+		const int attempts = bench.use("get_statistics")["days"].toArray().size();
+		QJsonObject played = bench.use("play_exercise", QJsonObject{{"tempo", 300}, {"times", 1}, {"first_bar", 1}});
+		CHECK(played["playing"].toBool() && played["followed"].toBool() && !played["hits_compared"].toBool() && !played["tempo_ladder"].toBool());
+		FakeAudioOutput::pInstance.load()->play(48000, PortMidiLibrary::now()-2000000LL);
+		bench.send(0x99, 38, 100);
+		for (int i=0; i<200 && rPlayer.isPlaying(); ++i) {bench.wait(20);}
+		CHECK(!rPlayer.isPlaying() && rPlayer.getState()==ExercisePlayer::READY);
+		const QJsonObject event = bench.use("wait_for", QJsonObject{{"events", QJsonArray{"exercise_finished"}}, {"after", played["last_event"]}, {"timeout_s", 5}})["events"][0].toObject();
+		CHECK(event["followed"].toBool() && !event["hits_compared"].toBool(true));
+		CHECK(!bench.rExercises.isLadderWaiting() && !bench.pWindow->findChild<ScoreView*>()->isReportVisible());
+		CHECK_EQUAL(int(bench.use("get_statistics")["days"].toArray().size()), attempts);
+		bench.rExercises.setTempoLadder(false);
+
+		// Some bars, and the full screen: no panel hides the score between two times
+		bench.pWindow->findChild<ScoreView*>()->setSelection(1, -1);
+		CHECK_EQUAL(pPlay->text().toStdString(), std::string("Follow from Bar 2"));
+		bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+		QPushButton* pFullPlay = pFull->findChild<QPushButton*>("buttonPlayFullScreen");
+		CHECK(!pFull->findChild<ScoreView*>()->isReportVisible() && !pFullPlay->isHidden());
+		CHECK_EQUAL(pFullPlay->text().toStdString(), std::string("Follow from Bar 2"));
+		pFullPlay->click();
+		CHECK(rPlayer.isPlaying() && rPlayer.isFollowed());
+		pFullPlay->click();
+		CHECK(!rPlayer.isPlaying() && !pFull->findChild<ScoreView*>()->isReportVisible());
+		pFull->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		bench.pWindow->findChild<ScoreView*>()->setSelection(-1, -1);
+
+		// The drum kit stops and starts: the clicks do not begin again, also when the metronome follows the midi clock of this drum kit. 48000 samples are one second
+		for (const QString& clock : {QString::fromStdString(bench.pWindow->findChild<MidiDevicesWidget*>()->getMidiInString()), QString()})
+		{
+			bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.midi_clock", clock}}}, {"reason", "Test"}});
+			CHECK(bench.getValue("metronome.midi_clock").toString()==clock);
+			bench.use("play_exercise", QJsonObject{{"tempo", 60}, {"times", 1}});
+			FakeAudioOutput* pOutput = FakeAudioOutput::pInstance.load();
+			const int countLength = int(48000*rPlayer.getScore().getDuration(0, 60));
+			pOutput->play(countLength+9600, PortMidiLibrary::now()-(long long)(countLength+9600)*1000000000LL/48000); // The first beat is at 0.1 s
+			bench.wait(300); // Its beats are received
+			CHECK_EQUAL(rPlayer.getPosition().count, 0);
+			QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+			pRun->click();
+			CHECK(!rPlayer.isEngineRunning() && rPlayer.isPlaying());
+			int beats = 0;
+			const QMetaObject::Connection connection = QObject::connect(bench.pWindow->findChild<Metronome*>(), &Metronome::signalBeat, [&beats]() {++beats;});
+			pOutput->play(24000, PortMidiLibrary::now()-500000000LL); // No beat here: the next one is at 1 s
+			bench.wait(200);
+			CHECK_EQUAL(beats, 0);
+			pRun->click();
+			CHECK(rPlayer.isEngineRunning() && rPlayer.isPlaying());
+			pOutput->play(9600, PortMidiLibrary::now()-200000000LL);
+			bench.wait(200);
+			CHECK_EQUAL(beats, 0);
+			pOutput->play(19200, PortMidiLibrary::now()-400000000LL);
+			bench.wait(200);
+			CHECK_EQUAL(beats, 1); // On time
+			QObject::disconnect(connection);
+			bench.use("stop_exercise");
+			bench.wait(50);
+			CHECK_EQUAL(bench.pWindow->findChild<Metronome*>()->isClockMode(), !clock.isEmpty());
+		}
+
+		// The result which was displayed comes back after the score was followed, also the one of some bars
+		for (const bool bBars : {false, true})
+		{
+			QJsonObject arguments{{"tempo", 300}, {"times", 1}, {"follow", false}};
+			if (bBars)
+			{
+				arguments["first_bar"] = 1;
+			}
+			bench.use("play_exercise", arguments);
+			playExercise(bench);
+			CHECK(rPlayer.getState()==ExercisePlayer::FINISHED && rPlayer.getReport().all.right>0);
+			const int right = rPlayer.getReport().all.right;
+			const qint64 attempt = bench.rExercises.getRecordedId();
+			const int attemptCount = bench.use("get_statistics")["days"][0]["attempts"].toInt();
+			for (int i=0; i<2; ++i)
+			{
+				pPlay->click();
+				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying() && rPlayer.getReport().all.count==0);
+				pPlay->click();
+				bench.wait(50);
+				CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
+				CHECK_EQUAL(rPlayer.getReport().all.right, right);
+				CHECK_EQUAL(rPlayer.isPractice(), bBars);
+			}
+			CHECK_EQUAL(bench.rExercises.getRecordedId(), attempt);
+			CHECK_EQUAL(bench.use("get_statistics")["days"][0]["attempts"].toInt(), attemptCount); // Not counted again
+			CHECK(bench.pWindow->findChild<ScoreView*>()->isReportVisible());
+			const ReportActions* pActions = bench.pWindow->findChild<ScoreView*>()->getReportView()->getActions();
+			CHECK(pActions->getCommands().state!=ReportActions::Commands::OFF); // The pads choose its buttons, as before
+
+			// The settings are changed while the score is followed: the result which comes back has the new ones
+			const Slot::Ptr pSlot = bench.pSlots->selectionModel()->selectedIndexes().front().data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+			const Pad::List pads = pSlot->getPads();
+			std::vector<Pad::Type> types;
+			for (const Pad::Ptr& pPad : pads) {types.push_back(pPad->type->get());}
+			const int buffer = bench.getValue("buffer_ms").toInt();
+			for (const bool bOther : {true, false})
+			{
+				pPlay->click();
+				for (size_t i=0; i<types.size(); ++i) {pads[i]->type->set(bOther ? Pad::TOM3 : types[i]);}
+				for (QSpinBox* pSpinBox : bench.pWindow->findChildren<QSpinBox*>())
+				{
+					if (pSpinBox->toolTip().startsWith("Midi input buffer"))
+					{
+						pSpinBox->setValue(buffer+(bOther ? 1 : 0));
+					}
+				}
+				bench.wait(250);
+				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying());
+				pPlay->click();
+				bench.wait(50);
+				CHECK(rPlayer.getState()==ExercisePlayer::FINISHED);
+				CHECK_EQUAL(rPlayer.getReport().all.right<right, bOther);
+			}
+		}
+
+		// The drum kit is stopped: the metronome of the user does not come back alone
+		{
+			Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+			QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+			for (const bool bStopped : {false, true})
+			{
+				pMetronome->setRunning(true);
+				pPlay->click();
+				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying());
+				if (bStopped)
+				{
+					pRun->click();
+				}
+				bench.rExercises.stop();
+				bench.wait(50);
+				CHECK_EQUAL(pMetronome->isRunning(), !bStopped);
+				pMetronome->setRunning(false);
+			}
+			pRun->click();
+			CHECK(rPlayer.isEngineRunning());
+		}
+
+		// The ladder needs a result, and begins at its own tempo
+		{
+			QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+			pTempo->setValue(222);
+			played = bench.use("play_exercise", QJsonObject{{"tempo_ladder", true}});
+			CHECK(!played["followed"].toBool() && played["tempo_ladder"].toBool());
+			CHECK(pTempo->value()!=222);
+			bench.use("stop_exercise");
+			bench.rExercises.setTempoLadder(false);
+			CHECK_EQUAL(pPlay->text().toStdString(), follow);
+		}
+
+		// An assistant can choose for one time, the button does not change
+		played = bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"follow", false}});
+		CHECK(played["hits_compared"].toBool() && !played["followed"].toBool());
+		bench.use("stop_exercise");
+		CHECK_EQUAL(pPlay->text().toStdString(), follow);
+	}
+	{
+		// The choices are kept
+		WindowBench bench(QKeySequence(), false, false, true);
+		CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderDrumsVolume")->value(), 50);
+		CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxDrums")->isChecked());
+		CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("buttonPlayExercise")->text().toStdString(), std::string("Follow the Score"));
+		CHECK(!bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder")->isEnabled());
+	}
+	clean();
+}
+
+/**
  * The music of a song behind its exercises: the option, the two volumes, and what an assistant sees.
  */
 TEST(music, "the music of a song is an option of its exercises, with the volume of its drums")
@@ -15292,11 +15560,18 @@ TEST(playerswindow, "who plays is asked before an exercise, after a pause")
 		bench.rExercises.stop();
 	}
 
+	// Nothing is kept when a score is only followed: no question, and the next exercise still asks it
+	Exercises::getNow = [later]() {return later.addSecs(6000);};
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}, {"follow", true}})["playing"].toBool());
+	rPlayer.stop();
+	bench.wait(20);
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayer.isPlaying() && bench.rExercises.isPlayerAsked());
+
 	// An assistant knows who plays, and the user can refuse the question
-	Exercises::getNow = [later]() {return later.addSecs(3600);};
 	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}})["playing"].toBool());
 	rPlayer.stop();
-	Exercises::getNow = [later]() {return later.addSecs(7200);};
+	Exercises::getNow = [later]() {return later.addSecs(9000);};
 	rPlayers.setAsk(false);
 	bench.rExercises.play(300, 1);
 	CHECK(rPlayer.isPlaying());

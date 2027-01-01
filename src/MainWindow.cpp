@@ -573,9 +573,9 @@ MainWindow::MainWindow():
 		_pSettings->setMetronomeClock(deviceName);
 		updateMetronomeClock();
 	});
-	connect(&_midiEngine, &MidiEngine::signalStarted, this, &MainWindow::updateMetronomeClock);
-	connect(&_midiEngine, &MidiEngine::signalStartFailed, this, &MainWindow::updateMetronomeClock);
-	connect(&_midiEngine, &MidiEngine::signalStopped, this, &MainWindow::updateMetronomeClock);
+	connect(&_midiEngine, &MidiEngine::signalStarted, this, &MainWindow::onEngineClock);
+	connect(&_midiEngine, &MidiEngine::signalStartFailed, this, &MainWindow::onEngineClock);
+	connect(&_midiEngine, &MidiEngine::signalStopped, this, &MainWindow::onEngineClock);
 
 	// A dialog can be opened: the graph must have finished to process the click
 	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
@@ -594,6 +594,7 @@ MainWindow::MainWindow():
 	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
 	environment.getPattern = [this](int beatCount, int beatUnit) {return _pMetronomeWidget->getPattern(beatCount, beatUnit);};
 	environment.getKitName = [this]() {return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();};
+	environment.getSongs = [this]() {return _pSongs;};
 	environment.isActive = []() {return QGuiApplication::applicationState()==Qt::ApplicationActive;};
 	environment.findSongPath = [this](const QString& songId) {return _pSongs ? _pSongs->findSongPath(songId) : QString();};
 	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
@@ -867,9 +868,15 @@ void MainWindow::onMidiEngineStarted()
 void MainWindow::onMidiEngineStopped()
 {
 	saveRecording();
+	const ExercisePlayer& player = _pExercises->getPlayer();
+	const bool bFollowed = player.isPlaying() && player.isFollowed(); // It does not need the drum kit
 	if (_pSettings->isMetronomeStopped() && _pMetronome->isRunning())
 	{
-		_pMetronome->setRunning(false);
+		_bMetronomeToStop = bFollowed; // The one of the user comes back after the score, see onEngineClock()
+		if (!bFollowed)
+		{
+			_pMetronome->setRunning(false);
+		}
 	}
 }
 
@@ -1399,7 +1406,7 @@ void MainWindow::onSlotRequested(int offset)
 void MainWindow::scheduleReplay()
 {
 	_bOnlySession = false;
-	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
+	if (!_szSessionName.isEmpty() || (_pExercises && (_pExercises->getPlayer().getState()==ExercisePlayer::FINISHED || _pExercises->isResultKept())))
 	{
 		_pTimerReplay->start();
 	}
@@ -2048,6 +2055,33 @@ int MainWindow::getSelectedSlotRow() const
 Slot::Ptr MainWindow::getSelectedSlot() const
 {
 	return _pSlotItemModel->index(getSelectedSlotRow(), 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+}
+
+/// The drum kit starts or stops
+void MainWindow::onEngineClock()
+{
+	const ExercisePlayer& player = _pExercises->getPlayer();
+	if (!player.isPlaying() || !player.isFollowed())
+	{
+		updateMetronomeClock();
+		return;
+	}
+
+	// A score which is only followed goes on without the drum kit: its clicks must not begin again. The clock is read after its end
+	disconnect(_followedClock);
+	_followedClock = connect(&player, &ExercisePlayer::signalStateChanged, this, [this]()
+	{
+		if (!_pExercises->getPlayer().isPlaying())
+		{
+			disconnect(_followedClock);
+			updateMetronomeClock();
+			if (_bMetronomeToStop && !_midiEngine.isRunning() && _pMetronome->isRunning())
+			{
+				_pMetronome->setRunning(false);
+			}
+			_bMetronomeToStop = false;
+		}
+	}, Qt::QueuedConnection);
 }
 
 /**

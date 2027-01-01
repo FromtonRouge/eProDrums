@@ -49,7 +49,7 @@ public:
 
 	/**
 	 * @param path One of these:
-	 * - a folder with the names of YARG (vel1pad0smp0) or with simple names (kick, snare, tom1, tom2, tom3, hihat, ride, crash, with "soft" or "accent" and a number at the end)
+	 * - a folder with the names of YARG (vel1pad0smp0) or with simple names (kick, snare, tom1, tom2, tom3, hihat, hihat open, ride, crash, with "soft" or "accent" and a number at the end)
 	 * - one long sound with a hit every 4 seconds: 3 strengths for each pad, in the order of the simple names
 	 * The computed sounds are kept for the pads which are not found.
 	 * @return Error message, empty if a sound is found
@@ -58,6 +58,9 @@ public:
 
 	/// @param pad See SongChart::Pad. @param turn The hits of a drummer are never twice the same: number of the hit
 	const Sound& get(int pad, Strength strength, int turn) const;
+
+	/// The games have only one hi-hat. Made from the hi-hat and from the crash if the user has no sound for it ("hihat open")
+	const Sound& getOpenHiHat(Strength strength, int turn) const;
 
 	/// Pads whose sound was not found
 	QStringList getMissing() const;
@@ -88,8 +91,11 @@ private:
 	typedef std::array<std::vector<Sound>, STRENGTH_COUNT> PadSounds;
 
 	bool loadLongSound(const QString& path);
+	void createOpenHiHat();
 
 	std::array<PadSounds, 8>	_sounds;
 	std::array<bool, 8>			_loaded;
+	PadSounds					_openHiHat;
+	bool						_bOpenHiHat;	///< It was found in a file
 	int							_fileCount;		///< Of the last sounds loaded
 };

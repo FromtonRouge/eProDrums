@@ -158,6 +158,9 @@ set(EPRODRUMS_HEADERS
     SngFile.h
     SongAudio.h
     SongMusic.h
+    ScoreDrums.h
+    DrumSoundsMenu.h
+    ScreenAwake.h
     SongCards.h
     SongChart.h
     SongComparison.h
@@ -396,6 +399,9 @@ set(EPRODRUMS_SOURCES
     SngFile.cpp
     SongAudio.cpp
     SongMusic.cpp
+    ScoreDrums.cpp
+    DrumSoundsMenu.cpp
+    ScreenAwake.cpp
     SongCards.cpp
     SongChart.cpp
     SongComparison.cpp

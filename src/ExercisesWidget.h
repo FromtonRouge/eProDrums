@@ -111,6 +111,9 @@ signals:
 	void signalMusic(bool);
 	void signalMusicVolume(int percent);
 	void signalSongDrumsVolume(int percent);
+	void signalFollowing(bool);
+	void signalDrums(bool);
+	void signalDrumsVolume(int percent);
 	void signalMusicStateChanged();		///< See getMusicState()
 	void signalDrumCommands(bool);
 	void signalCommandPads();
@@ -140,9 +143,28 @@ public:
 	const QString& getPreviousName() const {return _previousName;}
 	const QString& getNextName() const {return _nextName;}
 
-	/// @param text When the user has chosen some bars, empty for the whole exercise
-	void setPlayText(const QString& text);
+	/// When the user has chosen some bars, empty for the whole exercise
+	/// @param followText When the score is only followed
+	void setPlayText(const QString& text, const QString& followText);
+
+	/// @return Text of the button to play, see setFollowing()
 	QString getPlayText() const;
+
+	/// The button to play only shows where to play, nothing is checked: for an acoustic drum kit, or to read a score
+	void setFollowing(bool state);
+	bool isFollowing() const {return _bFollowing;}
+
+	/// eProDrums plays the notes of the score. The volume is in percent
+	void setDrums(bool state);
+	bool isDrums() const;
+	void setDrumsVolume(int percent);
+	int getDrumsVolume() const;
+
+	/// @param pMenu To choose the sounds of the drums
+	void setSoundsMenu(QMenu* pMenu);
+
+	/// @param text Empty if the sounds of the drums are the ones that the user has chosen
+	void setDrumsWarning(const QString& text);
 
 	/// Best thing to do now
 	void setBest(bool bPlay, bool bNext);
@@ -271,6 +293,9 @@ public slots:
 	void togglePlay();
 
 private:
+	QString getPlayText(bool bFollowing) const;
+	void playAs(bool bFollowing);
+	void updateDrums();
 	void createList(QVBoxLayout* pLayout);
 	ExerciseTree* createTree(const char* pName);
 	ExerciseTree* getTree() const;		///< The one which is displayed
@@ -321,6 +346,8 @@ private:
 	QString			_previousName;
 	QString			_nextName;
 	QString			_playText;
+	QString			_followText;
+	bool			_bFollowing;
 	bool			_bPlayBest;
 	bool			_bNextBest;
 	QString			_goal;
@@ -350,6 +377,10 @@ private:
 	QSlider*		_pSliderSongDrums;
 	bool			_bMusicFound;
 	bool			_bSongDrums;
+	QCheckBox*		_pCheckBoxDrums;	///< The notes of the score are heard
+	QSlider*		_pSliderDrums;
+	QPushButton*	_pButtonSounds;
+	QLabel*			_pLabelDrums;		///< See setDrumsWarning()
 	QLabel*			_pLabelKitLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;

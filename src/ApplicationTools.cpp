@@ -20,6 +20,7 @@
 // ============================================================ 
 #include "ApplicationTools.h"
 #include "ArchiveFile.h"
+#include "DrumSoundsMenu.h"
 #include "Guide.h"
 #include "EProPlot.h"
 #include "Exercises.h"
@@ -865,6 +866,30 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->getMusicVolume();}, [this](int value) {_pExercises->getWidget()->setMusicVolume(value);});
 	addNumber("exercises.song_drums_volume", "Volume of the drums of the song, in percent. 0: the user plays without them. More: they hear what the drummer plays", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getSongDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setSongDrumsVolume(value);});
+	addSwitch("exercises.follow_score", "The button to play the exercise is Follow the Score: the cursor and the clicks, but the hits of the user are not checked and there is no result. "
+			"To read a score, or to play it on an acoustic drum kit, which eProDrums does not hear", true,
+		[this]() {return _pExercises->getWidget()->isFollowing();}, [this](bool value) {_pExercises->getWidget()->setFollowing(value);});
+	addSwitch("exercises.hear_drums", "eProDrums plays the notes of the score with its drum sounds while the exercise is played: the user hears how it sounds", true,
+		[this]() {return _pExercises->getWidget()->isDrums();}, [this](bool value) {_pExercises->getWidget()->setDrums(value);});
+	addNumber("exercises.drums_volume", "Volume of the drums of exercises.hear_drums, in percent", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setDrumsVolume(value);});
+	add("exercises.drum_sounds", "Sounds of exercises.hear_drums and of the exercises for YARG: \"yarg\", the ones of the game on this computer, or \"simple\", made by eProDrums. "
+			"\"user\": the own sounds of the user, that only they can choose, with the button Sounds of the Exercises tab. If the chosen ones are not found, the simple ones are heard", Parameter::CHOICE, 0, 0, {"yarg", "simple", "user"}, true,
+		[pWindow]()
+		{
+			const QString sounds = pWindow->_pSongs->getExerciseSounds();
+			return QJsonValue(sounds.isEmpty() ? QString("yarg") : sounds==Songs::SIMPLE_SOUNDS ? QString("simple") : QString("user"));
+		},
+		[this, pWindow](const QJsonValue& value)
+		{
+			const QString sounds = pWindow->_pSongs->getExerciseSounds();
+			if (value.toString()=="user")
+			{
+				return sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS ? QString("Only the user can choose their sounds: button Sounds of the Exercises tab.") : QString();
+			}
+			_pExercises->getSoundsMenu()->setSounds(value.toString()=="simple" ? QString(Songs::SIMPLE_SOUNDS) : QString());
+			return QString();
+		});
 	addSwitch("exercises.colors_while_playing", "Color of each note just after the hit", true, [this]() {return _pExercises->getWidget()->isLiveColors();}, [this](bool value) {_pExercises->getWidget()->setLiveColors(value);});
 	return list;
 }
@@ -875,7 +900,7 @@ void ApplicationTools::addEvents()
 	const QJsonObject number{{"type", "integer"}};
 	const QJsonObject string{{"type", "string"}};
 	rServer.addEventType("exercise_finished", "The user has finished an exercise or has stopped it: get_result explains the errors.",
-			QJsonObject{{"exercise", string}, {"hits_compared", QJsonObject{{"type", "boolean"}}}, {"right", number}, {"notes", number}});
+			QJsonObject{{"exercise", string}, {"hits_compared", QJsonObject{{"type", "boolean"}}}, {"followed", QJsonObject{{"type", "boolean"}}}, {"right", number}, {"notes", number}});
 	rServer.addEventType("change_answered", "The user has accepted or rejected a change asked by an assistant.", QJsonObject{{"change_id", number}, {"state", string}});
 	rServer.addEventType("session_recorded", "The drum kit is stopped, and everything that it sent is recorded: read_session reads this file.", QJsonObject{{"file", string}, {"hits", number}});
 	rServer.addEventType("song_finished", "A song of YARG is finished, stopped or starts again. read_session without a file gives the hits while the drum kit is started.", QJsonObject{{"name", string}});
@@ -3223,6 +3248,8 @@ void ApplicationTools::addPlayTools()
 			{"times", integer("How many times the score is played, 0: until Stop")},
 			{"first_bar", integer("To work on some bars only: number of the first one, as in the report of get_result. They are played 4 times by default, at the tempo of the exercise. This does not change the state of the exercise")},
 			{"last_bar", integer("Same bar as first_bar by default")},
+			{"follow", boolean("true: as the button Follow the Score, the hits of the user are not checked and there is no result: to read a score, to hear it (see exercises.hear_drums in list_settings), or to play it on an acoustic drum kit. "
+				"By default, what the user has chosen for the button: exercises.follow_score. false with tempo_ladder, which needs a result")},
 			{"tempo_ladder", boolean("The box \"Raise the tempo by itself\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
 				"5 bpm faster when it is right, slower when it is not, until the goal of the exercise. Without \"tempo\", it begins at 70 % of the tempo of the goal the first time, then after the last attempt. "
 				"Each attempt sends exercise_finished, with tempo_ladder.next_tempo while another one follows. It ends at the goal, with stop_exercise, or when the user plays nothing during one attempt")}
@@ -3234,7 +3261,8 @@ void ApplicationTools::addPlayTools()
 			{
 				_pExercises->setTempoLadder(arguments["tempo_ladder"].toBool()); // Before the tempo is read: it changes it
 			}
-			const int tempo = arguments["tempo"].toInt(rWidget.getTempo());
+			const bool bFollow = arguments["follow"].toBool(rWidget.isFollowing() && !arguments["tempo_ladder"].toBool()); // The ladder needs a result
+			const int tempo = arguments["tempo"].toInt(bFollow ? rWidget.getTempo() : _pExercises->getPlayTempo());
 			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar");
 			const int times = arguments["times"].toInt(bBars ? int(Exercises::PRACTICE_COUNT) : rWidget.getRepeatCount());
 			if (rPlayer.getState()==ExercisePlayer::EMPTY)
@@ -3247,7 +3275,10 @@ void ApplicationTools::addPlayTools()
 			}
 			else
 			{
-				_pExercises->skipPlayerQuestion(); // The assistant knows who plays
+				if (!bFollow) // Nothing is kept: the question is still for the next exercise
+				{
+					_pExercises->skipPlayerQuestion(); // The assistant knows who plays
+				}
 				if (bBars)
 				{
 					const Score& score = rPlayer.getScore();
@@ -3260,16 +3291,16 @@ void ApplicationTools::addPlayTools()
 						reply(QJsonObject(), "These bars are not in the score, or a repeat is between them: the numbers are in \"bars\", in the report of get_result.");
 						return;
 					}
-					_pExercises->practice(measures.first, measures.second, tempo, times);
+					_pExercises->practice(measures.first, measures.second, tempo, times, bFollow);
 				}
 				else
 				{
 					rWidget.setTempo(tempo);
 					rWidget.setRepeatCount(times);
-					_pExercises->play(tempo, times);
+					_pExercises->play(tempo, times, bFollow);
 				}
-				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isEngineRunning()}, {"tempo_ladder", _pExercises->isLadderRunning()},
-					{"last_event", _pExercises->getServer().getLastEvent()}, {"next", "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
+				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isPlaying() && rPlayer.isCompared()}, {"followed", rPlayer.isFollowed()}, {"tempo_ladder", _pExercises->isLadderRunning()},
+					{"last_event", _pExercises->getServer().getLastEvent()}, {"next", bFollow ? "Use wait_for with exercise_finished and this last_event. There is no result." : "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
 			}
 		});
 

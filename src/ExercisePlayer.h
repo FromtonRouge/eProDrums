@@ -41,6 +41,8 @@
 class DrumKitMidiMap;
 class MidiEngine;
 class MidiMessage;
+class DrumSamples;
+class ScoreDrums;
 class SongMusic;
 
 /**
@@ -179,6 +181,23 @@ public:
 	/// The music is played with the exercise which is started
 	bool isMusicPlaying() const {return _pMusic!=nullptr;}
 
+	/// Sounds of the drums of the score, see setDrumsVolume(). Null: nothing is heard. Used at once
+	void setDrumSamples(const std::shared_ptr<const DrumSamples>& pSamples);
+	bool hasDrumSamples() const {return _pSamples!=nullptr;}
+
+	/// eProDrums plays the notes of the score, from 0 to 1. Used at once
+	void setDrumsVolume(double volume);
+	double getDrumsVolume() const {return _drumsVolume;}
+
+	/**
+	 * The score is only followed: there is the cursor, but nothing is compared, even if the drum kit is started. There is no result at the end.
+	 * Used by the next start()
+	 */
+	void setFollowing(bool state) {_bFollowing = state;}
+
+	/// The current exercise, or the last one, is only followed
+	bool isFollowed() const {return _bFollowed;}
+
 	/// How the accents and the ghost notes are checked. The result is computed again
 	void setForceCheck(const ScoreMatcher::ForceCheck& check);
 	const ScoreMatcher::ForceCheck& getForceCheck() const {return _force;}
@@ -257,7 +276,9 @@ private:
 	void addPass();
 	void computeExpected(int pass);
 	void startMusic();
-	void stopMusic();
+	void startDrums();
+	void updateCompanion();
+	void stopSounds();
 	void finish();
 	void updateReport();
 	void setState(State state);
@@ -297,4 +318,9 @@ private:
 	double				_musicVolume;
 	double				_songDrumsVolume;
 	std::shared_ptr<SongMusic> _pMusic;	///< Null without music
+	std::shared_ptr<const DrumSamples> _pSamples;
+	std::shared_ptr<ScoreDrums> _pDrums;	///< Null if nothing is played, or without samples
+	double				_drumsVolume;
+	bool				_bFollowing;	///< For the next start()
+	bool				_bFollowed;
 };
