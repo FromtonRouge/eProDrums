@@ -145,6 +145,12 @@ void SoundMixer::notify(int channel)
 	emit signalChanged(channel);
 }
 
+void SoundMixer::setBand(const Band& band)
+{
+	_band = band;
+	updateLevels();
+}
+
 void SoundMixer::setSolo(int channel, bool state)
 {
 	if (_solos[size_t(channel)]!=state)
@@ -203,6 +209,10 @@ void SoundMixer::updateLevels()
 			const Line& band = _lines[BAND];
 			gain *= band.bMuted && !bSolo && !_solos[BAND] ? 0.f : toGain(band.volume);
 		}
+		if (_band.bActive && (_band.played.count(i)>0 || ((isDrumFile(i) || i==SCORE) && _band.played.count(DRUMS)>0)))
+		{
+			gain = 0;
+		}
 		_pLevels->gains[size_t(i)] = gain;
 		int channel = i;
 		while (_lines[size_t(channel)].pair==SAME)
@@ -211,7 +221,8 @@ void SoundMixer::updateLevels()
 		}
 		_pLevels->pairs[size_t(i)] = _lines[size_t(channel)].pair;
 	}
-	_pLevels->drumsVolume = isForced(DRUMS) ? toGain(getLine(DRUMS).volume) : NO_VOLUME;
+	const bool bBandDrums = _band.bActive && _band.played.count(DRUMS)==0 && getLine(DRUMS).bMuted; // Nobody plays them: they are heard
+	_pLevels->drumsVolume = bBandDrums || isForced(DRUMS) ? toGain(getLine(DRUMS).volume) : NO_VOLUME;
 }
 
 float SoundMixer::toGain(int volume)

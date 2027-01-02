@@ -32,6 +32,7 @@
 #include "Metronome.h"
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
+#include "MusicKey.h"
 #include "ParamItemModel.h"
 #include "PlayerDialogs.h"
 #include "Players.h"
@@ -43,9 +44,11 @@
 #include "SlotTemplate.h"
 #include "SongComparison.h"
 #include "SongHardSpots.h"
+#include "SongMusic.h"
 #include "SongReport.h"
 #include "SongResult.h"
 #include "Songs.h"
+#include "Rehearsal.h"
 #include "SongsWidget.h"
 #include "SongTempo.h"
 #include "SongWidget.h"
@@ -129,6 +132,7 @@ namespace
 		"If get_state has player, several persons use this drum kit: the results are the ones of this player, see get_players. "
 		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text: list_guides with search finds the ready ones, there is one for each feature. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
+		"A band which rehearses: edit_setlist with set_rehearsal (who plays, key for the singer, tempo, notes), then rehearse. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
 		"With hihat.half_open.enabled (made for Rock Band), a pedal which stays between the secured position and hihat.half_open.maximum gives half-open notes, sent as closed ones. "
@@ -474,7 +478,7 @@ QString ApplicationTools::getRefusal(const QString& name, bool bReadOnly) const
 	{
 		return QString("The window \"%1\" is open in eProDrums: ask the user to finish with it, then try again. Only the tools that change nothing can be used meanwhile.").arg(pDialog->windowTitle());
 	}
-	if ((_pExercises->getPlayer().isPlaying() || _pExercises->isLadderWaiting()) && name!="stop_exercise")
+	if ((_pExercises->getPlayer().isPlaying() || _pExercises->isLadderWaiting()) && name!="stop_exercise" && !(name=="rehearse" && _pWindow->_pRehearsal->isActive()))
 	{
 		return "The user is playing an exercise: wait until it is finished, or use stop_exercise.";
 	}
@@ -559,6 +563,16 @@ QJsonObject ApplicationTools::getState() const
 	}
 	state["center"] = w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : "graph";
 	state["full_screen"] = w.isFullScreenScore();
+	if (w._pRehearsal->isActive())
+	{
+		state["rehearsal"] = w._pRehearsal->toJson();
+	}
+	QJsonArray parts;
+	for (const SongSections::Section& section : _pExercises->getSections()) {parts.append(section.name);}
+	if (!parts.isEmpty())
+	{
+		state["song_parts"] = parts;
+	}
 	for (const SongHistory::Setlist& setlist : w._pSongs->getHistory().getSetlists())
 	{
 		if (setlist.bStarted && setlist.getNext()>=0)
@@ -869,6 +883,35 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 		[this]() {return _pExercises->getWidget()->getMusicVolume();}, [this](int value) {_pExercises->getWidget()->setMusicVolume(value);});
 	addNumber("exercises.song_drums_volume", "Volume of the drums of the song, in percent. 0: the user plays without them. More: they hear what the drummer plays", 0, 100, true,
 		[this]() {return _pExercises->getWidget()->getSongDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setSongDrumsVolume(value);});
+	add("exercises.music_key", "Key of the music of the song which is displayed, in semitones from the original one: -2 is one tone lower, for a singer. The speed, the score and the separate files of the drums do not change. It is kept for this song, or in the setlist during a rehearsal. 0 for an exercise which does not come from a song", Parameter::NUMBER, -SongMusic::MAX_KEY, SongMusic::MAX_KEY, {}, true,
+		[this]() {return QJsonValue(_pExercises->getWidget()->getMusicKey());},
+		[this](const QJsonValue& value)
+		{
+			if (_pExercises->getPlayer().getScore().getSong().isEmpty())
+			{
+				return QString("The exercise which is displayed does not come from a song.");
+			}
+			_pExercises->setMusicKey(value.toInt());
+			return QString();
+		});
+	add("exercises.song_key", "Key in which the song which is displayed is written, as the user has told it: \"E\", \"C#m\", \"Bb\", empty if it is not known. Only for the names: eProDrums then tells the key that a guitarist must play. Never guess it: ask the user, or tell them that it is your own knowledge",
+		Parameter::TEXT, 0, 0, {}, true, [this]() {return QJsonValue(MusicKey::toId(_pExercises->getWidget()->getSongKey()));},
+		[this](const QJsonValue& value)
+		{
+			const int key = MusicKey::find(value.toString());
+			if (key==MusicKey::UNKNOWN && !value.toString().trimmed().isEmpty())
+			{
+				return QString("This is not a key: write it as E, C#m or Bb.");
+			}
+			if (_pExercises->getPlayer().getScore().getSong().isEmpty())
+			{
+				return QString("The exercise which is displayed does not come from a song.");
+			}
+			_pExercises->setSongKey(_pExercises->getPlayer().getScore().getSong().id, key);
+			return QString();
+		});
+	addNumber("exercises.clicks_between", "Bars with only the clicks of the metronome between two repetitions of an exercise, or of some bars of it, to breathe and to begin again together. 0: no pause", 0, ExercisePlayer::MAX_GAP, true,
+		[this]() {return _pExercises->getWidget()->getGap();}, [this](int value) {_pExercises->getWidget()->setGap(value); emit _pExercises->getWidget()->signalGap(value);});
 	addSwitch("exercises.follow_score", "The button to play the exercise is Follow the Score: the cursor and the clicks, but the hits of the user are not checked and there is no result. "
 			"To read a score, or to play it on an acoustic drum kit, which eProDrums does not hear", true,
 		[this]() {return _pExercises->getWidget()->isFollowing();}, [this](bool value) {_pExercises->getWidget()->setFollowing(value);});
@@ -3406,6 +3449,7 @@ void ApplicationTools::addPlayTools()
 			{"times", integer("How many times the score is played, 0: until Stop")},
 			{"first_bar", integer("To work on some bars only: number of the first one, as in the report of get_result. They are played 4 times by default, at the tempo of the exercise. This does not change the state of the exercise")},
 			{"last_bar", integer("Same bar as first_bar by default")},
+			{"part", text("Score of a song: only this part, its name in song_parts of get_state (intro, chorus...). Instead of the bars. \"times\" 0 plays it in a loop, with the bars of clicks of the setting exercises.clicks_between")},
 			{"follow", boolean("true: as the button Follow the Score, the hits of the user are not checked and there is no result: to read a score, to hear it (see exercises.hear_drums in list_settings), or to play it on an acoustic drum kit. "
 				"By default, what the user has chosen for the button: exercises.follow_score. false with tempo_ladder, which needs a result")},
 			{"tempo_ladder", boolean("The button \"Raise tempo\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
@@ -3421,7 +3465,8 @@ void ApplicationTools::addPlayTools()
 			}
 			const bool bFollow = arguments["follow"].toBool(rWidget.isFollowing() && !arguments["tempo_ladder"].toBool()); // The ladder needs a result
 			const int tempo = arguments["tempo"].toInt(bFollow ? rWidget.getTempo() : _pExercises->getPlayTempo());
-			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar");
+			const QString part = arguments["part"].toString();
+			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar") || !part.isEmpty();
 			const int times = arguments["times"].toInt(bBars ? int(Exercises::PRACTICE_COUNT) : rWidget.getRepeatCount());
 			if (rPlayer.getState()==ExercisePlayer::EMPTY)
 			{
@@ -3437,7 +3482,18 @@ void ApplicationTools::addPlayTools()
 				{
 					_pExercises->skipPlayerQuestion(); // The assistant knows who plays
 				}
-				if (bBars)
+				if (!part.isEmpty())
+				{
+					const std::vector<SongSections::Section>& sections = _pExercises->getSections();
+					const auto it = std::find_if(sections.begin(), sections.end(), [&part](const SongSections::Section& section) {return section.name.compare(part, Qt::CaseInsensitive)==0;});
+					if (it==sections.end())
+					{
+						reply(QJsonObject(), "There is no such part: see song_parts in get_state.");
+						return;
+					}
+					_pExercises->practice(it->measure, it->end-1, tempo, times, bFollow);
+				}
+				else if (bBars)
 				{
 					const Score& score = rPlayer.getScore();
 					const int offset = ExerciseReport::getBarNumber(score, 0);

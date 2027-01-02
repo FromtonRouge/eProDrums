@@ -123,7 +123,7 @@ QString ExerciseReport::getGradeKey(Grade grade)
 }
 
 /// @param measure Of the performance
-static int getDrawnBar(const Score& score, int measure)
+int ExerciseReport::getDrawnBar(const Score& score, int measure)
 {
 	return ExerciseReport::getBar(score, score.getDrawnMoment(std::max(0., score.getMeasures()[measure].begin)+10*EPSILON));
 }

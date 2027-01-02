@@ -39,7 +39,7 @@ namespace RubberBand
 }
 
 /**
- * Music of a song played behind an exercise: some bars, repeated, slower or faster at the same pitch.
+ * Music of a song played behind an exercise: some bars, repeated, slower or faster at the same pitch, or in another key.
  * The drums of the song have their own volume: without them, or to hear what the drummer plays.
  * The files are read and stretched in another thread, a bit before they are heard. The thread of the sound only copies samples.
  */
@@ -47,6 +47,7 @@ class SongMusic
 {
 public:
 	static constexpr int RATE = SongAudio::RATE;
+	static constexpr int MAX_KEY = 12;
 
 	/// What is played. The times are in s
 	struct Plan
@@ -59,6 +60,8 @@ public:
 		double		speed = 1;		///< 1: as in the song, 0.5: twice slower
 		double		count = 0;		///< Time of the exercise before the first bar: the music before this bar is heard
 		int			passCount = 1;	///< Times the bars are played, 0: until the end
+		double		gap = 0;		///< Time of the exercise between two passes: there are only the clicks
+		int			key = 0;		///< In semitones, from -MAX_KEY to MAX_KEY. The files of the drums do not change
 
 		/// Time of the exercise for the bars
 		double getPassDuration() const {return (end-begin)/speed;}
@@ -94,13 +97,16 @@ public:
 		void readParts(const std::vector<float*>& parts, int frameCount);
 		const std::vector<Plan::Part>& getParts() const {return _parts;}
 
+		/// The next frame is this one, or one just after it. @return It
+		long long seek(long long frame);
+
 	private:
 		/// One part
 		struct Stream
 		{
 			Stream();
 			~Stream();
-			bool open(const QStringList& paths, double speed);
+			bool open(const Plan::Part& part, double speed, int key);
 			void start(double time);
 			void read(float* pSamples, int frameCount);
 
@@ -112,6 +118,7 @@ public:
 			std::vector<float>	channels[SongAudio::CHANNELS];
 		};
 
+		long long getPassBegin(int pass) const;	///< The count is in the first one
 		long long getPassEnd(int pass) const;
 		double getTime(int pass, long long frame) const;
 		void fillEnd(int frameCount, bool bLast);
@@ -122,7 +129,8 @@ public:
 		bool		_bOpen;
 		long long	_frame;		///< The next one
 		int			_pass;
-		bool		_bStarted;	///< The sound of the first pass
+		bool		_bStarted;	///< The sound of the current pass
+		long long	_soundBegin;	///< Frame where the sound comes after a silence
 		std::vector<std::vector<float>> _end;	///< Last frames of the current pass, for each part
 	};
 

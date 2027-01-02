@@ -25,6 +25,8 @@
 
 #include <QtWidgets/QWidget>
 
+#include <functional>
+
 class QComboBox;
 class QLabel;
 class QButtonGroup;
@@ -34,6 +36,8 @@ class QPushButton;
 class QTabWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QSpinBox;
+class KeyControl;
 class SongCards;
 class Songs;
 
@@ -70,6 +74,14 @@ class SongsWidget : public QWidget
 {
 	Q_OBJECT
 
+signals:
+	/// @param index First song
+	void signalRehearse(const QString& setlistId, int index);
+	void signalPrintRehearsal(const QString& setlistId);
+
+	/// See MusicKey
+	void signalSongKey(const QString& songId, int key);
+
 public:
 	SongsWidget(Songs* pSongs, QWidget* pParent);
 
@@ -88,8 +100,12 @@ public:
 		COLUMN_COUNT
 	};
 
+	/// Key of a song, see MusicKey
+	std::function<int(const QString& songId)> getSongKey;
+
 	/// @param id Empty for the list of the songs
 	void showSetlist(const QString& id);
+	void updateSetlists();
 
 	/// The list of the songs, with this one selected
 	void showInList(const QString& songId);
@@ -109,13 +125,20 @@ public:
 protected:
 	void showEvent(QShowEvent* pEvent) override;
 	bool eventFilter(QObject* pObject, QEvent* pEvent) override;
+	void changeEvent(QEvent* pEvent) override;
 
 private:
+	void updateColors();
 	QWidget* createSongsPage();
 	QWidget* createSetlistsPage();
 	void updateSongs();	///< Only when it is visible
 	void updateCombos();
-	void updateSetlists();
+	QWidget* createBand(QWidget* pParent);
+	void updateBand();
+	QWidget* createRehearsalSong(QWidget* pParent);
+	void updateRehearsalSong();
+	void changeSelectedItem(const std::function<void(SongHistory::Setlist::Item&)>& change);
+	void saveNote();
 	void updateNextCover();
 	void updateSuggestions();
 	void updateSearch();		///< Songs to add to the setlist
@@ -159,6 +182,16 @@ private:
 	SongGroupsView*	_pTempos;
 
 	QComboBox*		_pComboSetlist;
+	QPushButton*	_pButtonRehearse = nullptr;
+	QPushButton*	_pButtonSheet;
+	QWidget*		_pBand;
+	QWidget*		_pRehearsalSong = nullptr;	///< Settings of the selected song
+	KeyControl*		_pRehearsalKey;
+	QComboBox*		_pRehearsalSongKey;
+	QSpinBox*		_pRehearsalSpeed;
+	QLineEdit*		_pRehearsalNote;
+	QString			_rehearsalSetlistId;
+	QString			_rehearsalSongId;
 	QPushButton*	_pButtonStart;
 	QPushButton*	_pButtonSend;
 	QPushButton*	_pButtonRename;

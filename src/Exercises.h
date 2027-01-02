@@ -30,6 +30,7 @@
 #include "ScreenAwake.h"
 #include "SettingsProposal.h"
 #include "SongPassage.h"
+#include "SongSections.h"
 #include "Statistics.h"
 #include "Objective.h"
 
@@ -54,6 +55,7 @@ class ExercisesWidget;
 class ProposalBanner;
 class ScoreView;
 class QDialog;
+class QMenu;
 class QSettings;
 class Songs;
 
@@ -90,6 +92,9 @@ signals:
 	/// One was added or removed, see Objective
 	void signalObjectivesChanged();
 
+	/// Key of the music or key of the song, see MusicKey
+	void signalKeyChanged(const QString& songId);
+
 public:
 	/// What the exercises need from the application
 	struct Environment
@@ -115,6 +120,22 @@ public:
 
 	/// The volumes of the music are also in the mixer
 	void setMixer(SoundMixer* pMixer);
+
+	/// Key of the music of a song, in semitones from the original one
+	int getMusicKey(const QString& songId) const;
+	void setMusicKey(int semitones);	///< Of the song which is displayed
+
+	/// Key in which a song is written, as the user has told it. @return MusicKey::UNKNOWN if they have not
+	int getSongKey(const QString& songId) const;
+	void setSongKey(const QString& songId, int key);
+
+	/// The song of a rehearsal: its key is the one of the setlist
+	struct RehearsedSong
+	{
+		QString	songId;	///< Empty without a rehearsal
+		int		key = 0;
+	};
+	void setRehearsal(const RehearsedSong& song);
 	void onPluginSaved(); ///< The user has perhaps chosen another drum kit in it
 	bool isScreenAwake() const {return _screen.isActive();}
 
@@ -254,6 +275,23 @@ public:
 
 	/// The songs of the user are known, or have changed
 	void updateSongs();
+
+	/// Parts of the song which is displayed, empty if its chart is not found
+	const std::vector<SongSections::Section>& getSections() const;
+
+	/// All the commands to play use this part, until the user chooses other bars
+	/// @param index In getSections(), -1 for the whole song
+	void selectSection(int index);
+	int getSelectedSection() const {return _section;}
+
+	/// Of the performance, chosen on the score or with selectSection(). -1 if everything is played
+	std::pair<int, int> getSelectedMeasures() const;
+
+	/// Scores which are not in the list, drawn in the background: they are then displayed at once
+	void prepareScores(const std::vector<SongPassage::Exercise>& exercises);
+
+	/// Used in the place of the button to play during a rehearsal. @param bLoop Until Stop. @return true if it has done something
+	std::function<bool(bool bLoop)> playInstead;
 
 	/// @return true if this exercise comes from a song whose sound files are found
 	bool hasSound(const ExerciseList::Node& node) const;
@@ -650,10 +688,12 @@ private:
 	void updateResults();
 	void updateReport(bool bScroll=true);
 	void updateSelection();
+	void createMusicKeys();
+	void updateKey();
+	void fillSections(QMenu* pMenu);
 	void updateCommands();
 
 	bool isTabVisible() const;
-	std::pair<int, int> getSelectedMeasures() const;
 	void recordAttempt(const ExerciseReport& report, qint64 id);
 	void openStatistics();
 	void work();
@@ -746,6 +786,11 @@ private:
 
 private:
 	Environment			_environment;
+	RehearsedSong		_rehearsal;
+	mutable QString		_sectionsSource;	///< Score whose parts are known
+	mutable std::vector<SongSections::Section>	_sections;
+	int					_section;			///< See selectSection()
+	bool				_bSelectingSection;
 	Lilypond			_lilypond;
 	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
 	Lilypond			_requestLilypond;	///< Only for requestScore()

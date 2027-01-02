@@ -169,6 +169,7 @@ private:
 	void findPatterns(const QJsonObject& arguments, const Reply& reply);
 	void practicePattern(const QJsonObject& arguments, const Reply& reply);
 	void editSetlist(const QJsonObject& arguments, const Reply& reply);
+	void rehearse(const QJsonObject& arguments, const Reply& reply);
 	void addYargExerciseTools();
 	void prepareYargExercise(const QJsonObject& arguments, const Reply& reply);
 	/// @param bPrepared The proposal of eProDrums was already asked for this call

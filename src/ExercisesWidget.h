@@ -33,6 +33,7 @@
 #include <vector>
 
 class QAction;
+class KeyControl;
 class MarkdownView;
 class QCheckBox;
 class QComboBox;
@@ -105,6 +106,7 @@ signals:
 	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
+	void signalPlayLoop(int tempo);	///< Until Stop: the number of times of the exercise does not change
 	void signalStop();			///< While the next attempt of the tempo ladder is awaited, see setChaining()
 	void signalTempoLadder(bool);
 	void signalTempoChanged(int tempo);
@@ -116,6 +118,9 @@ signals:
 	void signalMusic(bool);
 	void signalMusicVolume(int percent);
 	void signalSongDrumsVolume(int percent);
+	void signalMusicKey(int semitones);		///< By the user
+	void signalSongKey(int key);			///< By the user, see MusicKey
+	void signalGap(int barCount);
 	void signalFollowing(bool);
 	void signalDrums(bool);
 	void signalDrumsVolume(int percent);
@@ -137,6 +142,12 @@ public:
 
 	/// @return true if these exercises and folders of the list have something to write for YARG: the full score of a song is already there
 	std::function<bool(const std::vector<int>&)> canPlayInYarg;
+
+	/// Parts of the song which is displayed
+	std::function<void(QMenu*)> fillSections;
+
+	/// All the ways to play, also on the full screen
+	QMenu* getPlayMenu() const;
 	std::function<bool(int id)> isFullScore;	///< Full score of a song: it can be written again
 	std::function<bool(int folder)> hasFullScores;
 
@@ -155,7 +166,8 @@ public:
 
 	/// When the user has chosen some bars, empty for the whole exercise
 	/// @param followText When the score is only followed
-	void setPlayText(const QString& text, const QString& followText);
+	/// @param loopText Same bars, see playLoop()
+	void setPlayText(const QString& text, const QString& followText, const QString& loopText);
 
 	/// @return Text of the button to play, see setFollowing()
 	QString getPlayText() const;
@@ -239,6 +251,18 @@ public:
 	void setSongDrumsVolume(int percent);
 	int getSongDrumsVolume() const;
 
+	/// Key of the music of this song, in semitones from the original one
+	void setMusicKey(int semitones);
+	int getMusicKey() const;
+
+	/// Key in which the song is written, MusicKey::UNKNOWN if the user has not told it
+	void setSongKey(int key);
+	int getSongKey() const;
+
+	/// Bars of clicks between two repetitions
+	void setGap(int barCount);
+	int getGap() const {return _gap;}
+
 	/**
 	 * What can be heard with the exercise which is shown. Nothing is shown about the music if it does not come from a song.
 	 * @param bSong The exercise comes from a song
@@ -305,6 +329,9 @@ public slots:
 	/// Starts or stops the exercise
 	void togglePlay();
 
+	/// The bars which are chosen on the score, or all of them, again and again until Stop
+	void playLoop();
+
 private:
 	QString getPlayText(bool bFollowing) const;
 	void playAs(bool bFollowing);
@@ -369,6 +396,7 @@ private:
 	QString			_nextName;
 	QString			_playText;
 	QString			_followText;
+	QString			_loopText = tr("Play in a Loop");
 	bool			_bFollowing;
 	bool			_bPlayBest;
 	bool			_bNextBest;
@@ -397,6 +425,9 @@ private:
 	QSlider*		_pSliderMusic;
 	QLabel*			_pLabelSongDrums;
 	QSlider*		_pSliderSongDrums;
+	KeyControl*		_pKey;
+	QComboBox*		_pComboBoxSongKey;
+	int				_gap;
 	bool			_bMusicFound;
 	bool			_bSongDrums;
 	QToolButton*	_pButtonDrums;		///< The notes of the score are heard

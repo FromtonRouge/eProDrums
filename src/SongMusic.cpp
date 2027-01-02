@@ -34,6 +34,7 @@ namespace
 {
 	const int BLOCK = 1024;				// Frames made at once
 	const long long FADE = 720;			// 15 ms: no click at the beginning and at the end of the bars
+	const long long LATE = SongMusic::RATE/2; // The music which is late by this time begins later
 	const double SAME_SPEED = 1e-6;
 	const int CHANNELS = SongAudio::CHANNELS;
 }
@@ -46,14 +47,16 @@ SongMusic::Generator::Stream::~Stream()
 {
 }
 
-bool SongMusic::Generator::Stream::open(const QStringList& paths, double speed)
+bool SongMusic::Generator::Stream::open(const Plan::Part& part, double speed, int key)
 {
-	bOpen = !paths.isEmpty() && audio.open(paths);
-	if (bOpen && std::abs(speed-1)>SAME_SPEED)
+	bOpen = !part.paths.isEmpty() && audio.open(part.paths);
+	key = SoundMixer::isDrumFile(part.channel) ? 0 : std::clamp(key, -MAX_KEY, MAX_KEY);
+	if (bOpen && (key!=0 || std::abs(speed-1)>SAME_SPEED))
 	{
 		using RubberBand::RubberBandStretcher;
-		const RubberBandStretcher::Options options = RubberBandStretcher::OptionProcessRealTime | RubberBandStretcher::OptionEngineFiner | RubberBandStretcher::OptionChannelsTogether;
-		pStretcher.reset(new RubberBandStretcher(size_t(RATE), size_t(CHANNELS), options, 1/speed, 1.));
+		const RubberBandStretcher::Options options = RubberBandStretcher::OptionProcessRealTime | RubberBandStretcher::OptionEngineFiner | RubberBandStretcher::OptionChannelsTogether
+				| (key!=0 && part.channel==SoundMixer::VOCALS ? RubberBandStretcher::OptionFormantPreserved : 0); // The voice of the same singer
+		pStretcher.reset(new RubberBandStretcher(size_t(RATE), size_t(CHANNELS), options, 1/speed, std::pow(2., key/12.)));
 	}
 	return bOpen;
 }
@@ -136,14 +139,15 @@ SongMusic::Generator::Generator(const Plan& plan):
 	_bOpen(false),
 	_frame(0),
 	_pass(0),
-	_bStarted(false)
+	_bStarted(false),
+	_soundBegin(0)
 {
 	if (_plan.speed>0 && _plan.end>_plan.begin)
 	{
 		for (const Plan::Part& part : plan.getParts())
 		{
 			std::unique_ptr<Stream> pStream(new Stream());
-			if (pStream->open(part.paths, _plan.speed))
+			if (pStream->open(part, _plan.speed, _plan.key))
 			{
 				_bOpen = _bOpen || !SoundMixer::isDrumFile(part.channel);
 			}
@@ -161,13 +165,32 @@ SongMusic::Generator::~Generator()
 /// Rounded once from the beginning: the passes never drift from the clicks
 long long SongMusic::Generator::getPassEnd(int pass) const
 {
-	return std::llround((_plan.count+(pass+1)*_plan.getPassDuration())*RATE);
+	return std::llround((_plan.count+(pass+1)*_plan.getPassDuration()+pass*_plan.gap)*RATE);
+}
+
+long long SongMusic::Generator::getPassBegin(int pass) const
+{
+	return pass==0 ? 0 : getPassEnd(pass-1)+std::llround(_plan.gap*RATE);
+}
+
+long long SongMusic::Generator::seek(long long frame)
+{
+	const double cycle = _plan.getPassDuration()+_plan.gap;
+	_pass = cycle>0 ? std::max(0, int((double(frame)/RATE-_plan.count)/cycle)-1) : 0;
+	while (cycle>0 && frame>=getPassEnd(_pass)-FADE) // The sound can't begin in the end of a pass
+	{
+		frame = std::max(frame, getPassEnd(_pass));
+		++_pass;
+	}
+	_frame = frame;
+	_bStarted = false;
+	return _frame;
 }
 
 /// In the sound files, for a frame of a pass
 double SongMusic::Generator::getTime(int pass, long long frame) const
 {
-	const long long begin = pass==0 ? 0 : getPassEnd(pass-1);
+	const long long begin = getPassBegin(pass);
 	return _plan.begin+_plan.delay-(pass==0 ? _plan.count*_plan.speed : 0)+double(frame-begin)/RATE*_plan.speed;
 }
 
@@ -244,20 +267,34 @@ void SongMusic::Generator::readParts(const std::vector<float*>& parts, int frame
 			_frame += frameCount;
 			return;
 		}
-		const long long begin = _pass==0 ? 0 : getPassEnd(_pass-1);
+		const long long begin = getPassBegin(_pass);
 		const long long end = getPassEnd(_pass);
 		if (_frame>=end)
 		{
-			++_pass; // Its sound is already started by the end of the pass before
+			++_pass;
+			_bStarted = _plan.gap<=0; // Its sound is already started by the end of the pass before
+			continue;
+		}
+		if (!_bStarted && _pass>0 && _frame<begin-FADE) // Between two passes
+		{
+			const int silence = int(std::min<long long>(frameCount, begin-FADE-_frame));
+			for (float* pSamples : parts)
+			{
+				std::fill(pSamples+offset, pSamples+offset+size_t(silence)*CHANNELS, 0.f);
+			}
+			offset += size_t(silence)*CHANNELS;
+			frameCount -= silence;
+			_frame += silence;
 			continue;
 		}
 		if (!_bStarted)
 		{
 			// The first pass begins with the music before the bars, during the count
 			_bStarted = true;
+			_soundBegin = _frame;
 			for (const std::unique_ptr<Stream>& pStream : _streams)
 			{
-				pStream->start(getTime(0, 0));
+				pStream->start(getTime(_pass, _frame));
 			}
 		}
 		const long long fade = std::max(begin, end-FADE);
@@ -269,9 +306,9 @@ void SongMusic::Generator::readParts(const std::vector<float*>& parts, int frame
 			{
 				float* pSamples = parts[part]+offset;
 				_streams[part]->read(pSamples, count);
-				for (int i=0; _frame+i<FADE && i<count; ++i) // No click when the sound comes
+				for (int i=0; _frame+i<_soundBegin+FADE && i<count; ++i) // No click when the sound comes
 				{
-					const float gain = float(_frame+i)/FADE;
+					const float gain = float(_frame+i-_soundBegin)/FADE;
 					pSamples[2*i] *= gain;
 					pSamples[2*i+1] *= gain;
 				}
@@ -281,7 +318,7 @@ void SongMusic::Generator::readParts(const std::vector<float*>& parts, int frame
 		{
 			if (_frame==fade)
 			{
-				fillEnd(int(end-fade), _plan.passCount>0 && _pass+1>=_plan.passCount);
+				fillEnd(int(end-fade), _plan.gap>0 || (_plan.passCount>0 && _pass+1>=_plan.passCount));
 			}
 			count = int(std::min<long long>(frameCount, end-_frame));
 			const size_t first = size_t(_frame-fade)*CHANNELS;
@@ -361,6 +398,20 @@ void SongMusic::run()
 	long long written = 0;
 	while (!_bStop)
 	{
+		// Started in the middle of the exercise: the samples of the past are not made, it would take too long in another key
+		const long long consumed = _consumed;
+		if (written+LATE<consumed)
+		{
+			const long long next = generator.seek(consumed+LATE);
+			for (long long frame=consumed; frame<std::min(next, consumed+CAPACITY); ++frame)
+			{
+				std::fill_n(_ring.data()+size_t(frame%CAPACITY)*_slot, _slot, 0.f);
+			}
+			written = next;
+			_written = written;
+			continue;
+		}
+
 		// Never over the samples which are not heard yet
 		if (written+BLOCK>_consumed+CAPACITY)
 		{

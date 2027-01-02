@@ -76,6 +76,10 @@
 #include "TimeIndex.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
+#include "LyricsWindow.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
+#include "RehearsalView.h"
 #include "MidiDevicesWidget.h"
 #include "FakeHistory.h"
 #include "PatternsWidget.h"
@@ -4875,7 +4879,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 70);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 71);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -5822,7 +5826,7 @@ TEST(windowsongs, "songs, patterns and setlists")
 	rSongs.getHistory().onResult(result);
 	CHECK(toPlain(pNext).startsWith("Song 2"));
 	CHECK(!pNextCover->isVisibleTo(pWidget)); // This one has no cover
-	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(4).replace(',', '.').toStdString(), std::string("91.2 %"));
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(7).replace(',', '.').toStdString(), std::string("91.2 %"));
 	CHECK_EQUAL(bench.use("get_state")["setlist"].toObject()["next_song"].toString().toStdString(), std::string("Song 2"));
 	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), std::string("songs"));
 
@@ -6308,6 +6312,395 @@ TEST(windowsongs, "the report of a song of the list, and another folder of YARG"
 	// Its name opens the menu of this song
 	useMenu([pSong]() {emit pSong->linkActivated("song:Last - Band");}, "actionShowInSongs");
 	CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), rSongs.getHistory().getData().plays[2].songId.toStdString());
+}
+
+/**
+ * The songs of a setlist one after the other, for a band: by the user, then by the assistant.
+ */
+TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their parts, and the loops")
+{
+	const QTemporaryDir dir;
+	const int barCount = FakeLilypond::read(FakeLilypond::getFiles().back()).getMeasureCount(); // All the scores have this drawing
+	CHECK(barCount>=4);
+	Scores scores(dir.filePath("yarg/release"), true);
+	QJsonArray folders;
+	for (int song=1; song<=3; ++song)
+	{
+		const QString folder = dir.filePath(QString("song%1").arg(song));
+		CHECK(QDir().mkpath(folder));
+		QFile file(folder+"/notes.chart");
+		CHECK(file.open(QIODevice::WriteOnly));
+		QString notes;
+		for (int bar=0; bar<barCount; ++bar)
+		{
+			for (int i=0; i<4; ++i) {notes += QString("  %1 = N %2 0\n").arg((4*bar+i)*192).arg((bar+i*song)%5);}
+		}
+		// The last chart has no drums
+		file.write(QString("[Song]\n{\n  Resolution = 192\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 240000\n}\n[Events]\n{\n  0 = E \"section Intro\"\n  768 = E \"section Chorus\"\n  1536 = E \"section Bridge\"\n  %2 = E \"section Solo\"\n"
+			"  192 = E \"phrase_start\"\n  192 = E \"lyric La\"\n  384 = E \"phrase_end\"\n}\n%1").arg(song==3 ? QString() : "[ExpertDrums]\n{\n"+notes+"}\n").arg(768*(barCount-1)).toUtf8());
+		file.close();
+		QFile ini(folder+"/song.ini");
+		CHECK(ini.open(QIODevice::WriteOnly) && ini.write(QString("[song]\nname = Tune %1\nartist = Band\n").arg(song).toUtf8())>0);
+		ini.close();
+		QFile sound(folder+"/guitar.ogg");
+		CHECK(sound.open(QIODevice::WriteOnly) && sound.write("ogg")==3);
+		sound.close();
+		scores.addSong(QDateTime::currentDateTime().addDays(-song), QString("Tune %1").arg(song), folder, "", "21, 4, 500, 5, 90, 10, 0, 0, 0.9");
+		folders.append(folder);
+	}
+	QFile settings(dir.filePath("yarg/release/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", folders}}).toJson());
+	settings.close();
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Exercises& rExercises = bench.rExercises;
+		ExercisePlayer& rPlayer = rExercises.getPlayer();
+		SoundMixer& rMixer = *bench.pWindow->findChild<SoundMixer*>();
+		SongsWidget* pWidget = bench.pWindow->findChild<SongsWidget*>();
+		Rehearsal& rRehearsal = *bench.pWindow->findChild<Rehearsal*>();
+		RehearsalView* pView = rRehearsal.getView();
+		const auto waitFor = [&bench](const std::function<bool()>& condition)
+		{
+			for (int i=0; i<1000 && !condition(); ++i) {bench.wait(10);}
+			CHECK(condition());
+		};
+		rSongs.use();
+		waitFor([&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading() && rSongs.getHistory().getData().plays.size()==3;});
+		const auto playSound = []() {FakeAudioOutput::pInstance.load()->play(48000*4, PortMidiLibrary::now());}; // The sound card of the test
+		const auto press = [pView](Qt::Key key)
+		{
+			QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+			QCoreApplication::sendEvent(pView, &event);
+		};
+
+		// The setlist, and its settings by the user
+		bench.use("edit_setlist", QJsonObject{{"action", "create"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1", "Tune 2", "Tune 3"}}});
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeSetlist");
+		QWidget* pSettings = pWidget->findChild<QWidget*>("widgetRehearsalSong");
+		CHECK(pSettings->isHidden() && pTree->isColumnHidden(3) && pTree->isColumnHidden(4) && pTree->isColumnHidden(5));
+		const QString setlistId = pWidget->getSetlist();
+		const auto getSetlist = [&]() {return *rSongs.getHistory().findSetlist(setlistId);};
+		pTree->topLevelItem(0)->setSelected(true);
+		CHECK(!pSettings->isHidden());
+		for (int i=0; i<3; ++i) {pWidget->findChild<QToolButton*>("buttonKeyDownSetlist")->click();}
+		CHECK_EQUAL(getSetlist().items[0].key, -3);
+		CHECK(!pTree->isColumnHidden(3) && pTree->topLevelItem(0)->text(3).contains("3"));
+		CHECK(pTree->topLevelItem(0)->isSelected());
+		pWidget->findChild<QSpinBox*>("spinBoxSetlistTempo")->setValue(125);
+		CHECK_EQUAL(getSetlist().items[0].speed, 125);
+		QLineEdit* pNote = pWidget->findChild<QLineEdit*>("editSetlistNote");
+		pNote->setFocus();
+		pNote->insert("Twice");
+		pTree->clearSelection(); // Another song: the note is not lost
+		pTree->topLevelItem(1)->setSelected(true);
+		CHECK_EQUAL(getSetlist().items[0].note.toStdString(), std::string("Twice"));
+		CHECK(getSetlist().items[1].note.isEmpty() && pNote->text().isEmpty());
+		pWidget->findChild<QCheckBox*>("checkBoxBand_guitar")->click();
+		CHECK_EQUAL(getSetlist().band.join(',').toStdString(), std::string("drums,vocals,guitar"));
+		QComboBox* pSongKey = pWidget->findChild<QComboBox*>("comboSetlistSongKey");
+		pTree->clearSelection();
+		pTree->topLevelItem(0)->setSelected(true);
+		pSongKey->setCurrentIndex(pSongKey->findData(MusicKey::find("E")));
+		emit pSongKey->activated(pSongKey->currentIndex());
+		CHECK_EQUAL(rExercises.getSongKey(getSetlist().items[0].songId), MusicKey::find("E"));
+
+		// The first song is presented: nothing is played
+		const float guitar = rMixer.getLevels()->gains[SoundMixer::GUITAR];
+		CHECK(guitar>0 && !rExercises.getWidget()->isFollowing());
+		rExercises.getWidget()->setMusic(false); // The user has practised without it
+		pWidget->findChild<QPushButton*>("buttonRehearse")->click();
+		CHECK(rExercises.getWidget()->isMusic());
+		CHECK(rRehearsal.isActive() && pView->isVisible());
+		CHECK_EQUAL(bench.use("get_state")["full_screen"].toBool(), true);
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(!rPlayer.isPlaying());
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalTitle")->text().toStdString(), std::string("Tune 1"));
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalNote")->text().toStdString(), std::string("Twice"));
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalKey")->text().toStdString(), MusicKey::getName(MusicKey::transpose(MusicKey::find("E"), -3)).toStdString());
+		CHECK(pView->findChild<QLabel*>("labelRehearsalBand")->text().contains("guitar"));
+		CHECK(pView->findChild<QLabel*>("labelRehearsalNext")->text().contains("Tune 2"));
+		CHECK_EQUAL(rRehearsal.getTempo(), 300);
+		CHECK_EQUAL(rPlayer.getKey(), -3);
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), 0.f);
+		CHECK_EQUAL(int(rRehearsal.getSections().size()), 4);
+		CHECK_EQUAL(rRehearsal.getSections()[1].measure, 1);
+		CHECK_EQUAL(rRehearsal.getSections()[1].end, 2);
+		CHECK(rExercises.isTemporary()); // The list of the user does not change
+
+		// Another key: kept in the setlist, not in the exercises
+		pView->findChild<QToolButton*>("buttonKeyUpRehearsal")->click();
+		CHECK_EQUAL(getSetlist().items[0].key, -2);
+		CHECK_EQUAL(rPlayer.getKey(), -2);
+		rExercises.setMusicKey(-4); // With the menu of the music
+		CHECK_EQUAL(getSetlist().items[0].key, -4);
+		CHECK_EQUAL(pView->findChild<KeyControl*>("keyRehearsal")->getValue(), -4);
+
+		// Only the chorus, in a loop, then the beginning again
+		press(Qt::Key_Right);
+		press(Qt::Key_Right);
+		press(Qt::Key_L);
+		CHECK(rRehearsal.getSection()==1 && rRehearsal.isLoop());
+		press(Qt::Key_Space);
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && rPlayer.isPlaying() && rPlayer.isFollowed() && !pView->isVisible());
+		CHECK(rPlayer.getTake().firstMeasure==1 && rPlayer.getTake().lastMeasure==1);
+		playSound();
+		bench.wait(2500); // One bar is 0.8 s: still the same one
+		CHECK(rPlayer.isPlaying());
+		bench.use("rehearse", QJsonObject{{"action", "stop"}});
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && rRehearsal.getIndex()==0 && rRehearsal.getSection()==1);
+		press(Qt::Key_L);
+
+		// The bars chosen on the score
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		QPushButton* pBack = bench.pWindow->findChild<QPushButton*>("buttonRehearsalBack");
+		pBack = pBack ? pBack : rExercises.getView()->findChild<QPushButton*>("buttonRehearsalBack");
+		CHECK(!pView->isVisible() && pBack && pBack->isVisible());
+		rExercises.getView()->setSelection(2, 3);
+		emit rExercises.getWidget()->signalPlay(300, 0);
+		CHECK(rPlayer.isPlaying() && rPlayer.getTake().firstMeasure==2 && rPlayer.getTake().lastMeasure==3);
+		rExercises.stop();
+		bench.wait(50);
+		CHECK(rRehearsal.getState()==Rehearsal::READY && !pView->isVisible() && pBack->isVisible());
+		pBack->click();
+		CHECK(pView->isVisible() && !pBack->isVisible());
+
+		// The normal command is never a loop, even if the exercise is played until Stop
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(-1, -1);
+		emit rExercises.getWidget()->signalPlay(300, 0);
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && !rRehearsal.isLoop() && rPlayer.getPassCount()==1);
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && !pView->findChild<QPushButton*>("buttonRehearsalLoop")->isHidden());
+
+		// Without bars, a loop of the whole song
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(-1, -1);
+		rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger();
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && rRehearsal.isLoop() && rPlayer.getPassCount()==0);
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && rExercises.isScreenAwake()); // The musicians talk
+		rRehearsal.setLoop(false);
+
+		// The tempo chosen beside the score is the one of the song
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getWidget()->setTempo(180);
+		emit rExercises.getWidget()->signalPlay(180, 1);
+		CHECK_EQUAL(int(std::lround(rPlayer.getTake().tempo)), 180);
+		CHECK_EQUAL(getSetlist().items[0].speed, 75);
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(1, 2);
+		rExercises.getWidget()->setTempo(150); // Some bars, slower: not the whole song
+		emit rExercises.getWidget()->signalPlay(150, 0);
+		rExercises.stop();
+		bench.wait(50);
+		CHECK_EQUAL(getSetlist().items[0].speed, 75);
+		pView->parentWidget()->findChild<QPushButton*>("buttonRehearsalBack")->click();
+		CHECK_EQUAL(rExercises.getWidget()->getTempo(), 180);
+		rRehearsal.setSpeed(125);
+		CHECK_EQUAL(rExercises.getWidget()->getTempo(), 300);
+
+		// From the solo until the end: the next song is presented by itself
+		const QJsonObject played = bench.use("rehearse", QJsonObject{{"action", "play"}, {"part", "solo"}});
+		CHECK_EQUAL(played["state"].toString().toStdString(), std::string("playing"));
+		CHECK_EQUAL(played["section"].toString().toStdString(), std::string("Solo"));
+		playSound();
+		waitFor([&]() {return rRehearsal.getIndex()==1 && rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && !rPlayer.isPlaying());
+		CHECK_EQUAL(rPlayer.getKey(), 0);
+		CHECK(pView->findChild<QLabel*>("labelRehearsalNote")->isHidden());
+		CHECK_EQUAL(rRehearsal.getTempo(), 240);
+
+		// A song without drums has no score: the band goes on with the other ones
+		const QJsonObject problem = bench.use("rehearse", QJsonObject{{"action", "next"}});
+		CHECK_EQUAL(problem["state"].toString().toStdString(), std::string("problem"));
+		CHECK(!problem["problem"].toString().isEmpty());
+		CHECK(!pView->findChild<QPushButton*>("buttonRehearsalStart")->isEnabled());
+		CHECK(bench.refuse("rehearse", QJsonObject{{"action", "next"}}).contains("3 songs"));
+		press(Qt::Key_PageUp);
+		waitFor([&]() {return rRehearsal.getIndex()==1 && rRehearsal.getState()==Rehearsal::READY;});
+
+		// The words of the song
+		LyricsWindow* pLyrics = rRehearsal.getLyricsWindow();
+		pView->findChild<QPushButton*>("buttonRehearsalLyrics")->click();
+		bench.wait(50);
+		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().getLines().size()==1);
+		for (const bool bPlaying : {true, false}) // The singer has the keyboard
+		{
+			QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+			QCoreApplication::sendEvent(pLyrics, &space);
+			CHECK_EQUAL(rPlayer.isPlaying(), bPlaying);
+		}
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		bench.use("rehearse", QJsonObject{{"lyrics", false}});
+		CHECK(!pLyrics->isVisible());
+
+		// The setlist changes during the rehearsal
+		bench.use("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"key_semitones", 5}, {"tempo_percent", 50}, {"note", "Slow"}, {"song_key", "Am"}, {"who_plays", QJsonArray{"drums"}}, {"clicks", true}});
+		CHECK_EQUAL(rPlayer.getKey(), 5);
+		CHECK_EQUAL(rRehearsal.getTempo(), 120);
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalNote")->text().toStdString(), std::string("Slow"));
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), guitar);
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"key_semitones", 13}}).contains("12"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"who_plays", QJsonArray{"banjo"}}}).contains("musician"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"key_semitones", 1}}).contains("songs is missing"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"song_key", "H"}}).contains("song_key"));
+		bench.use("edit_setlist", QJsonObject{{"action", "move"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"position", 1}});
+		CHECK(rRehearsal.getIndex()==0 && rRehearsal.getItem()->title=="Tune 2");
+		const QString sheet = dir.filePath("friday.pdf");
+		bench.use("edit_setlist", QJsonObject{{"action", "rehearsal_sheet"}, {"name", "Friday"}, {"path", sheet}});
+		CHECK(QFileInfo(sheet).size()>0);
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "rehearsal_sheet"}, {"name", "Friday"}, {"path", sheet}}).contains("exists"));
+
+		// The end: everything is as before
+		pView->findChild<QPushButton*>("buttonRehearsalEnd")->click();
+		CHECK(!rRehearsal.isActive() && !pView->isVisible());
+		CHECK_EQUAL(bench.use("get_state")["full_screen"].toBool(), false);
+		CHECK(!rExercises.getWidget()->isFollowing() && !rExercises.isScreenAwake() && !rExercises.getWidget()->isMusic());
+		CHECK_EQUAL(rPlayer.getKey(), 0);
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), guitar);
+		CHECK(bench.refuse("rehearse", QJsonObject{{"action", "play"}}).contains("no rehearsal"));
+
+		// The parts of the song without a rehearsal
+		CHECK_EQUAL(bench.use("get_state")["song_parts"].toArray().size(), 4);
+		emit rExercises.getWidget()->findChild<QMenu*>("menuSections")->aboutToShow();
+		rExercises.getWidget()->findChild<QAction*>("actionSection2")->trigger();
+		CHECK_EQUAL(rExercises.getSelectedSection(), 1);
+		CHECK(rExercises.getSelectedMeasures()==std::make_pair(1, 1));
+		CHECK(rExercises.getWidget()->getPlayText().contains("Chorus"));
+		rExercises.getView()->setSelection(0, 1);
+		CHECK_EQUAL(rExercises.getSelectedSection(), -1);
+		CHECK(rExercises.getSelectedMeasures()==std::make_pair(0, 1));
+		CHECK(bench.use("play_exercise", QJsonObject{{"part", "intro"}, {"follow", true}})["playing"].toBool());
+		CHECK(rPlayer.getTake().firstMeasure==0 && rPlayer.getTake().lastMeasure==0);
+		bench.use("stop_exercise");
+		CHECK(bench.refuse("play_exercise", QJsonObject{{"part", "outro"}}).contains("song_parts"));
+
+		// Removed during the rehearsal, then another score is chosen in the list
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"number", 2}, {"full_screen", false}});
+		CHECK(rRehearsal.isActive() && rRehearsal.getItem()->title=="Tune 1");
+		bench.use("edit_setlist", QJsonObject{{"action", "remove"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1"}}});
+		CHECK(!rRehearsal.isActive());
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"full_screen", false}});
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		selectExercise(bench, 0);
+		CHECK(!rRehearsal.isActive() && !rExercises.getWidget()->isFollowing());
+
+		// Also when the song of the rehearsal has a problem: its page is not in front of the exercise
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"number", 2}, {"full_screen", false}});
+		CHECK(rRehearsal.getState()==Rehearsal::PROBLEM && pView->isVisible());
+		selectExercise(bench, 1);
+		CHECK(!rRehearsal.isActive() && !pView->isVisible());
+
+		// A loop is only for this time, and the words of a song are not the ones of an exercise
+		rExercises.getWidget()->setRepeatCount(3);
+		rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger();
+		CHECK(rPlayer.isPlaying() && rPlayer.getPassCount()==0);
+		rExercises.stop();
+		CHECK_EQUAL(rExercises.getCurrentNode()->repeatCount, 3);
+		pLyrics->open();
+		bench.wait(50);
+		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().isEmpty());
+		pLyrics->hide();
+
+		// Anything, in any order
+		bench.use("edit_setlist", QJsonObject{{"action", "add"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1", "Tune 2", "Tune 3"}}});
+		const QByteArray seedText = qgetenv("EPRODRUMS_TEST_SEED");
+		std::mt19937 random(seedText.isEmpty() ? 1u : seedText.toUInt());
+		const auto pick = [&random](int count) {return int(random()%unsigned(count));};
+		rExercises.getWidget()->setFollowing(false);
+		rExercises.getWidget()->setMusic(false);
+		QWidget* pBackButton = pView->parentWidget()->findChild<QPushButton*>("buttonRehearsalBack");
+		QStringList done;
+		for (int step=0; step<(seedText.isEmpty() ? 150 : 600); ++step)
+		{
+			const QStringList titles = {"Tune 1", "Tune 2", "Tune 3"};
+			const int action = pick(26);
+			done << QString::number(action);
+			if (!seedText.isEmpty()) {std::cerr << action << ' ' << std::flush;}
+			const auto clickView = [pView](const char* pName) {QPushButton* pButton = pView->findChild<QPushButton*>(pName); if (pButton->isVisible()) {pButton->click();}};
+			switch (action)
+			{
+			case 0: case 1: case 2: emit pWidget->signalRehearse(setlistId, pick(std::max(1, int(getSetlist().items.size())))); break;
+			case 3: case 4: case 5: rExercises.getWidget()->togglePlay(); break;
+			case 6: if (pView->isVisible()) {press(Qt::Key_Space);} break;
+			case 7: if (pView->isVisible()) {press(pick(2)==0 ? Qt::Key_Left : Qt::Key_Right);} break;
+			case 8: if (pView->isVisible()) {press(Qt::Key_L);} break;
+			case 9: if (pView->isVisible()) {press(Qt::Key_PageUp);} break;
+			case 10: if (pView->isVisible()) {press(Qt::Key_PageDown);} break;
+			case 11: clickView("buttonRehearsalScore"); break;
+			case 12: if (pBackButton->isVisible()) {static_cast<QPushButton*>(pBackButton)->click();} break;
+			case 13: clickView("buttonRehearsalLyrics"); break;
+			case 14: if (pick(4)==0) {clickView("buttonRehearsalEnd");} break;
+			case 15: if (!rPlayer.isPlaying() && pick(3)==0) {selectExercise(bench, pick(3));} break;
+			case 16: rExercises.setMusicKey(pick(25)-12); break;
+			case 17: rRehearsal.setSpeed(50+pick(101)); break;
+			case 18: rRehearsal.setKey(pick(25)-12); break;
+			case 19: rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger(); break;
+			case 20: if (!rPlayer.isPlaying()) {rExercises.getView()->setSelection(pick(4)-1, pick(4)-1);} break;
+			case 21: if (!rPlayer.isPlaying()) {rExercises.selectSection(pick(5)-1);} break;
+			case 22: rSongs.addToSetlist(setlistId, {rSongs.getHistory().getData().plays[size_t(pick(3))].songId}); break;
+			case 23:
+			{
+				SongHistory::Setlist setlist = getSetlist();
+				if (setlist.items.size()>1)
+				{
+					pick(4)==0 ? setlist.items.erase(setlist.items.begin()+pick(int(setlist.items.size()))) : setlist.items.begin();
+					std::shuffle(setlist.items.begin(), setlist.items.end(), random);
+					rSongs.getHistory().setSetlist(setlist);
+				}
+				break;
+			}
+			case 24: if (rPlayer.isPlaying() && FakeAudioOutput::pInstance.load()) {playSound();} break;
+			case 25: if (pBackButton->isVisible()) {rExercises.getWidget()->setTempo(60+pick(200));} break;
+			}
+			bench.wait(pick(3)==0 ? 30 : 0);
+			if (pick(3)!=0)
+			{
+				continue; // Several actions before the next events
+			}
+			bench.wait(20);
+			QString error;
+			const Rehearsal::State state = rRehearsal.getState();
+			const SongHistory::Setlist::Item* pItem = rRehearsal.getItem();
+			if (!rRehearsal.isActive())
+			{
+				error = pView->isVisible() || pBackButton->isVisible() ? "visible" : rMixer.getLevels()->gains[SoundMixer::GUITAR]!=guitar ? "band" : rExercises.isScreenAwake()!=rPlayer.isPlaying() ? "screen" : "";
+			}
+			else if (!pItem)
+			{
+				error = "no item";
+			}
+			else
+			{
+				const QString songId = rPlayer.getScore().getSong().id;
+				error = (state==Rehearsal::PLAYING)!=rPlayer.isPlaying() ? "playing" : !rExercises.isScreenAwake() ? "screen off" : !rExercises.getWidget()->isFollowing() ? "not followed"
+					: (state==Rehearsal::READY || state==Rehearsal::PLAYING) && songId!=pItem->songId ? "other song" : songId==pItem->songId && rPlayer.getKey()!=pItem->key ? "key"
+					: songId==pItem->songId && rExercises.getWidget()->getMusicKey()!=pItem->key ? "key of the widget"
+					: state==Rehearsal::READY && pView->isVisible()==pBackButton->isVisible() ? "presentation" : state==Rehearsal::PLAYING && (pView->isVisible() || pBackButton->isVisible()) ? "presentation while playing"
+					: pView->isVisible() && rExercises.getWidget()->getTempo()!=rRehearsal.getTempo() && state==Rehearsal::READY ? "tempo" : pView->isVisible() && pView->findChild<QLabel*>("labelRehearsalTitle")->text()!=pItem->title ? "title"
+					: pView->isVisible() && pView->findChild<QPushButton*>("buttonRehearsalLoop")->isChecked()!=rRehearsal.isLoop() ? "loop" : rMixer.getLevels()->gains[SoundMixer::SCORE]!=0 ? "drums" : "";
+			}
+			if (!error.isEmpty())
+			{
+				CHECK_EQUAL(QString("%1 in the state %2 after %3").arg(error).arg(state).arg(done.mid(std::max(0, int(done.size())-25)).join(' ')).toStdString(), std::string());
+				break;
+			}
+		}
+		rRehearsal.stop();
+		rExercises.stop();
+		pLyrics->hide();
+	}
+	YargListener::defaultDirectory = yargBefore;
 }
 
 TEST(windowsongs, "the music of a song is known at the start, and an old full score finds its song")
@@ -7937,7 +8330,7 @@ TEST(mcp, "all the application settings can be written again")
 	const QJsonArray settings = bench.use("list_settings", QJsonObject{{"filter", "."}})["settings"].toArray();
 	for (const QJsonValue& setting : settings)
 	{
-		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock")
+		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock" || setting["key"].toString()=="exercises.music_key" || setting["key"].toString()=="exercises.song_key") // Needs a song
 		{
 			continue;
 		}
@@ -8645,7 +9038,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 70);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 71);
 	}
 }
 
@@ -17965,7 +18358,7 @@ TEST(guidesteps, "each provided guide can be followed in the window")
 		bench.wait(100);
 
 		// What is only there after a song, or with two players: the guide says it, and these widgets exist
-		const QStringList later = {"songAdvice", "songCurve", "comboBoxSongCompare", "songHardSpots", "buttonSongScore", "buttonPlayer", "buttonRanking"};
+		const QStringList later = {"songAdvice", "songCurve", "comboBoxSongCompare", "songHardSpots", "buttonSongScore", "buttonPlayer", "buttonRanking", "buttonMusic", "widgetBand"};
 #ifdef SOUND_PROGRAM
 		const QStringList mixer;
 #else

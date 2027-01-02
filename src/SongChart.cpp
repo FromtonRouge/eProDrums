@@ -305,6 +305,7 @@ private:
 		bool bDrums = false;
 		bool bElite = false;
 		int other = -1; // Another instrument
+		bool bVocals = false;
 		bool bDynamics = false;
 		bool bToms = false;
 		std::map<int, std::pair<quint32, int>> notes; // Pitch and channel: start and velocity
@@ -367,6 +368,7 @@ private:
 					rbFound = rbFound || bDrums;
 					bElite = !_bElite && name=="PART ELITE_DRUMS";
 					_bElite = _bElite || bElite;
+					bVocals = _rChart._bLyrics && _rChart._rawLyrics.empty() && (name=="PART VOCALS" || name=="HARM1" || name=="PART HARM1");
 					other = findOther(name);
 					if (name=="PART GUITAR") // It replaces the guitar of the first songs
 					{
@@ -385,6 +387,10 @@ private:
 				else if (type==0x58 && bTempo && length>=2)
 				{
 					_rChart.addSignature(quint32(tick), static_cast<unsigned char>(data[0]), 1<<std::min(static_cast<unsigned char>(data[1])&0xFF, 10));
+				}
+				else if (bVocals && (type==0x01 || type==0x05))
+				{
+					_rChart._rawLyrics.push_back({quint32(tick), SongChart::decode(data)});
 				}
 				else if (type>=0x01 && type<=0x07 && bElite)
 				{
@@ -420,7 +426,8 @@ private:
 				const int pitch = get8(position++);
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
 				const bool bOther = other>=0 && pitch==_rChart._starPowerNote;
-				if ((!bDrums && !bElite && !bOther) || (type!=0x80 && type!=0x90))
+				const bool bPhrase = bVocals && (pitch==105 || pitch==106);
+				if ((!bDrums && !bElite && !bOther && !bPhrase) || (type!=0x80 && type!=0x90))
 				{
 					continue;
 				}
@@ -432,6 +439,11 @@ private:
 					{
 						notes[key] = {quint32(tick), velocity};
 					}
+				}
+				else if (it!=notes.end() && bPhrase)
+				{
+					_rChart._rawPhrases.push_back({it->second.first, quint32(tick)});
+					notes.erase(it);
 				}
 				else if (it!=notes.end() && bOther)
 				{
@@ -905,10 +917,11 @@ QString SongChart::findSong(const QString& path, const QByteArray& checksum)
 	return QString();
 }
 
-bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
+bool SongChart::read(const QString& path, SongChart& rChart, QString* pError, bool bLyrics)
 {
 	QString error;
 	SongChart chart;
+	chart._bLyrics = bLyrics;
 	QString name;
 	const bool bOneFile = SngFile::isSong(path);
 	const QString package = bOneFile ? QString() : ConFile::split(path, name);
@@ -1015,6 +1028,21 @@ void SongChart::addText(quint32 tick, const QString& text)
 
 void SongChart::addEvent(quint32 tick, const QString& text)
 {
+	if (_bLyrics && text.startsWith("lyric ")) // notes.chart
+	{
+		_rawLyrics.push_back({tick, text.mid(6)});
+		return;
+	}
+	if (_bLyrics && text=="phrase_start")
+	{
+		_rawPhrases.push_back({tick, NO_END});
+		return;
+	}
+	if (_bLyrics && text=="phrase_end" && !_rawPhrases.empty())
+	{
+		_rawPhrases.back().end = tick;
+		return;
+	}
 	_events.push_back({tick, text});
 }
 
@@ -1066,6 +1094,18 @@ void SongChart::finish()
 		signatures.push_back(signature);
 	}
 	_signatures = signatures;
+
+	std::stable_sort(_rawLyrics.begin(), _rawLyrics.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
+	for (const auto& lyric : _rawLyrics) {_lyrics.push_back(Lyric{toTime(lyric.first), lyric.second});}
+	std::stable_sort(_rawPhrases.begin(), _rawPhrases.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+	for (size_t i=0; i<_rawPhrases.size(); ++i) // Some songs have no end, or two players with the same phrases
+	{
+		const quint32 next = i+1<_rawPhrases.size() ? _rawPhrases[i+1].start : NO_END;
+		if (next>_rawPhrases[i].start)
+		{
+			_lyricPhrases.push_back(Range{toTime(_rawPhrases[i].start), toTime(std::min(_rawPhrases[i].end, next))});
+		}
+	}
 
 	std::stable_sort(_events.begin(), _events.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
 	std::vector<std::pair<quint32, quint32>> endings;

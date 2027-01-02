@@ -255,6 +255,7 @@ ScoreDrums::ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples
 	_maxLength(0),
 	_count(plan.count),
 	_passDuration(plan.passDuration),
+	_cycle(plan.passDuration+plan.gap),
 	_passCount(plan.passCount),
 	_level(findLevel(*pSamples)),
 	_volume(0)
@@ -275,7 +276,7 @@ ScoreDrums::ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples
 		size_t next = i+1;
 		while (next<hiHats.size() && _sounds[hiHats[next]].start<=rSound.start) {++next;} // The stick and the pedal at the same time are both heard
 		rSound.bStopInNextPass = next==hiHats.size();
-		rSound.stop = rSound.bStopInNextPass ? _sounds[hiHats[0]].start+std::llround(_passDuration*RATE) : _sounds[hiHats[next]].start;
+		rSound.stop = rSound.bStopInNextPass ? _sounds[hiHats[0]].start+std::llround(_cycle*RATE) : _sounds[hiHats[next]].start;
 	}
 
 	// The sounds of a pad do not all have the same length
@@ -288,7 +289,7 @@ ScoreDrums::ScoreDrums(const Plan& plan, const std::shared_ptr<const DrumSamples
 /// Rounded once from the beginning, as in SongMusic
 long long ScoreDrums::getPassBegin(int pass) const
 {
-	return std::llround((_count+pass*_passDuration)*RATE);
+	return std::llround((_count+pass*_cycle)*RATE);
 }
 
 float ScoreDrums::render(float* pSamples, int count, long long position) const
@@ -319,8 +320,8 @@ float ScoreDrums::render(float* pSamples, int count, long long position) const
 
 void ScoreDrums::mix(float* pSamples, int count, long long position, float volume) const
 {
-	const auto findPass = [this](long long frame) {return int(std::floor((double(frame)/RATE-_count)/_passDuration));};
-	const long long end = _passCount>0 ? getPassBegin(_passCount)-END_MARGIN : NO_STOP;
+	const auto findPass = [this](long long frame) {return int(std::floor((double(frame)/RATE-_count)/_cycle));};
+	const long long end = _passCount>0 ? std::llround((_count+(_passCount-1)*_cycle+_passDuration)*RATE)-END_MARGIN : NO_STOP;
 	const int firstPass = std::max(0, findPass(position-_maxLength)-1);
 	int lastPass = findPass(position+count)+1; // The grace note of the next pass can be before its beginning
 	lastPass = _passCount>0 ? std::min(lastPass, _passCount-1) : lastPass;

@@ -53,6 +53,7 @@ public:
 		double				count = 0;			///< Time before the first pass, from the first click
 		double				passDuration = 0;
 		int					passCount = 1;		///< 0: until the end
+		double				gap = 0;			///< Between two passes
 	};
 
 	/// @param firstMeasure, measureCount Measures of the performance which are played in each pass
@@ -89,6 +90,7 @@ private:
 	long long									_maxLength;	///< Of a sound, in frames
 	double										_count;
 	double										_passDuration;
+	double										_cycle;		///< From the beginning of a pass to the next one
 	int											_passCount;
 	float										_level;		///< Gain which makes all the drum kits as loud
 	std::atomic<float>							_volume;

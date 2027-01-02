@@ -1111,7 +1111,8 @@ void ScoreView::showSystem(int system)
 	const QRectF& next = toView(_systems[std::min(system+1, int(_systems.size())-1)].staff.adjusted(0, 0, 0, 2*CURSOR_MARGIN));
 	if (current.top()<0 || next.bottom()>viewport()->height())
 	{
-		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top())-getPadding());
+		const double title = system>0 ? current.top()-toView(_systems[system].staff).top() : 0; // The name of the section can be above
+		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top()+title/4)-getPadding());
 	}
 }
 

@@ -22,6 +22,7 @@
 #include "ExerciseReportView.h"
 #include "ExerciseStats.h"
 #include "GroupFrame.h"
+#include "MusicKey.h"
 #include "Icons.h"
 #include "MarkdownView.h"
 #include "Pad.h"
@@ -163,6 +164,7 @@ namespace
 ExercisesWidget::ExercisesWidget(ExercisePlayer* pPlayer, QWidget* pParent): QWidget(pParent),
 	_pPlayer(pPlayer),
 	_bFollowing(false),
+	_gap(0),
 	_bPlayBest(false),
 	_bNextBest(false),
 	_current(ExerciseList::ROOT),
@@ -251,19 +253,51 @@ void ExercisesWidget::createPlayer(QVBoxLayout* pLayout)
 	pActionPlay->setObjectName("actionPlayHere");
 	QAction* pActionFollow = pMenuPlay->addAction(Icons::get(Icons::SESSION_REPLAY), QString(), this, [this]() {playAs(true);});
 	pActionFollow->setObjectName("actionFollowScore");
+	QAction* pActionLoop = pMenuPlay->addAction(Icons::get(Icons::REDO), QString(), this, &ExercisesWidget::playLoop);
+	pActionLoop->setObjectName("actionPlayLoop");
+	pActionLoop->setToolTip(tr("Again and again until Stop. Click on the first bar of the score, then hold Shift and click on the last one to choose them.\nIt is checked or only followed, as the button to play"));
+	QMenu* pMenuGap = new QMenu(tr("Clicks between Two Repetitions"), pMenuPlay);
+	pMenuGap->setObjectName("menuGap");
+	for (int i=0; i<=ExercisePlayer::MAX_GAP; ++i)
+	{
+		QAction* pActionGap = pMenuGap->addAction(i==0 ? tr("None") : i==1 ? tr("1 Bar") : tr("%1 Bars").arg(i), this, [this, i]() {setGap(i); emit signalGap(i);});
+		pActionGap->setObjectName(QString("actionGap%1").arg(i));
+		pActionGap->setCheckable(true);
+	}
+	connect(pMenuGap, &QMenu::aboutToShow, this, [this, pMenuGap]()
+	{
+		const QList<QAction*> actions = pMenuGap->actions();
+		for (int i=0; i<actions.size(); ++i) {actions[i]->setChecked(i==_gap);}
+	});
 	pMenuPlay->setToolTipsVisible(true);
 	pActionFollow->setToolTip(tr("The cursor and the clicks, but nothing is checked and there is no result:\nto read a score, or to play it on an acoustic drum kit"));
 	QAction* pActionYarg = pMenuPlay->addAction(Icons::get(Icons::GAME), tr("Play in YARG..."), this, [this]() {emit signalPlayInYarg({_current});});
 	pActionYarg->setObjectName("actionPlayCurrentInYarg");
-	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pMenuPlay, pActionPlay, pActionFollow, pActionYarg]()
+	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pMenuPlay, pActionPlay, pActionFollow, pActionLoop, pActionYarg]()
 	{
 		pActionPlay->setText(getPlayText(false));
 		pActionFollow->setText(getPlayText(true)+"\t"+tr("nothing is checked"));
+		pActionLoop->setText(_loopText+"\t"+(_gap==0 ? tr("until Stop") : _gap==1 ? tr("1 bar of clicks between") : tr("%1 bars of clicks between").arg(_gap)));
+		pActionLoop->setEnabled(_pButtonPlay->isEnabled());
 		pMenuPlay->setDefaultAction(_bFollowing ? pActionFollow : pActionPlay); // The one of the button
 		pActionPlay->setEnabled(_pButtonPlay->isEnabled());
 		pActionFollow->setEnabled(_pButtonPlay->isEnabled());
 		pActionYarg->setEnabled(_current!=ExerciseList::ROOT && canPlayInYarg && canPlayInYarg({_current})); // Not a score which is only shown, and not the whole pack
 	});
+	QMenu* pMenuSections = new QMenu(tr("Choose a Part of the Song"), pMenuPlay);
+	pMenuSections->setObjectName("menuSections");
+	connect(pMenuSections, &QMenu::aboutToShow, this, [this, pMenuSections]()
+	{
+		pMenuSections->clear();
+		if (fillSections)
+		{
+			fillSections(pMenuSections);
+		}
+	});
+	connect(pMenuPlay, &QMenu::aboutToShow, this, [this, pMenuSections]() {pMenuSections->menuAction()->setVisible(getMusicState().bSong);});
+	pMenuPlay->addSeparator();
+	pMenuPlay->addMenu(pMenuSections);
+	pMenuPlay->addMenu(pMenuGap);
 	_pButtonPlayMenu->setMenu(pMenuPlay);
 	_pButtonPlayMenu->setFixedWidth(PLAY_MENU_WIDTH);
 	QWidget* pPlayButtons = new QWidget(this);
@@ -403,6 +437,22 @@ void ExercisesWidget::createSounds(WrapLayout* pLayout)
 	connect(_pSliderMusic, &QSlider::valueChanged, this, &ExercisesWidget::signalMusicVolume);
 	connect(_pSliderSongDrums, &QSlider::valueChanged, this, &ExercisesWidget::signalSongDrumsVolume);
 	_pButtonMusic->hide();
+
+	QLabel* pLabelKey = new QLabel(tr("Key of the music"), pMusic);
+	pLabelKey->setToolTip(tr("Lower or higher for the singer, by semitones, as the capo of a guitar: the speed and the score do not change.\nIt is kept for this song"));
+	_pKey = new KeyControl("Music", pMusic);
+	connect(_pKey, &KeyControl::signalChanged, this, &ExercisesWidget::signalMusicKey);
+	pMusicLayout->addWidget(pLabelKey, 2, 0);
+	pMusicLayout->addWidget(_pKey, 2, 1);
+	pMusicLayout->addWidget(new QLabel(tr("Key of the song"), pMusic), 3, 0);
+	_pComboBoxSongKey = KeyControl::createSongKeys(pMusic);
+	_pComboBoxSongKey->setObjectName("comboSongKey");
+	connect(_pComboBoxSongKey, &QComboBox::activated, this, [this]()
+	{
+		_pKey->setSongKey(getSongKey());
+		emit signalSongKey(getSongKey());
+	});
+	pMusicLayout->addWidget(_pComboBoxSongKey, 3, 1);
 
 	_pMenuDrums = new QMenu(this);
 	_pMenuDrums->setObjectName("menuExerciseDrums");
@@ -982,8 +1032,9 @@ void ExercisesWidget::setNeighbors(const QString& previous, const QString& next)
 	updateNeighbors();
 }
 
-void ExercisesWidget::setPlayText(const QString& text, const QString& followText)
+void ExercisesWidget::setPlayText(const QString& text, const QString& followText, const QString& loopText)
 {
+	_loopText = loopText.isEmpty() ? tr("Play in a Loop") : loopText;
 	_playText = text;
 	_followText = followText;
 	updatePlay();
@@ -1385,6 +1436,22 @@ void ExercisesWidget::setMusicVolume(int percent) {_pSliderMusic->setValue(perce
 int ExercisesWidget::getMusicVolume() const {return _pSliderMusic->value();}
 void ExercisesWidget::setSongDrumsVolume(int percent) {_pSliderSongDrums->setValue(percent);}
 int ExercisesWidget::getSongDrumsVolume() const {return _pSliderSongDrums->value();}
+int ExercisesWidget::getMusicKey() const {return _pKey->getValue();}
+int ExercisesWidget::getSongKey() const {return _pComboBoxSongKey->currentData().toInt();}
+void ExercisesWidget::setGap(int barCount) {_gap = std::clamp(barCount, 0, int(ExercisePlayer::MAX_GAP));}
+
+void ExercisesWidget::setMusicKey(int semitones)
+{
+	_pKey->setValue(semitones);
+	emit signalMusicStateChanged();
+}
+
+void ExercisesWidget::setSongKey(int key)
+{
+	_pComboBoxSongKey->setCurrentIndex(std::max(0, _pComboBoxSongKey->findData(key)));
+	_pKey->setSongKey(key);
+	emit signalMusicStateChanged();
+}
 
 void ExercisesWidget::setMusicState(bool bSong, bool bFound, bool bDrums)
 {
@@ -1407,6 +1474,7 @@ void ExercisesWidget::updateMusic()
 	_pLabelSongDrums->setVisible(_bSongDrums);
 	_pSliderSongDrums->setVisible(_bSongDrums);
 	_pSliderSongDrums->setEnabled(bMusic);
+	_pKey->setEnabled(bMusic);
 	emit signalMusicStateChanged();
 }
 
@@ -1497,6 +1565,8 @@ QPushButton* ExercisesWidget::createTempoButton(QSpinBox* pTempo, int step)
 	return pButton;
 }
 
+QMenu* ExercisesWidget::getPlayMenu() const {return _pButtonPlayMenu->menu();}
+
 void ExercisesWidget::togglePlay()
 {
 	if (_bChaining)
@@ -1510,6 +1580,14 @@ void ExercisesWidget::togglePlay()
 	else if (_pButtonPlay->isEnabled())
 	{
 		emit signalPlay(_pSpinBoxTempo->value(), _pSpinBoxRepeat->value());
+	}
+}
+
+void ExercisesWidget::playLoop()
+{
+	if (!_bChaining && !_pPlayer->isPlaying() && _pButtonPlay->isEnabled())
+	{
+		emit signalPlayLoop(_pSpinBoxTempo->value());
 	}
 }
 

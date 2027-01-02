@@ -70,6 +70,11 @@
 #include "SongPlay.h"
 #include "SongReport.h"
 #include "FakeHistory.h"
+#include "LyricsWindow.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
+#include "RehearsalView.h"
+#include "SongScore.h"
 #include "PadHistory.h"
 #include "PatternsWidget.h"
 #include "WeekReport.h"
@@ -2199,6 +2204,92 @@ namespace
 		writer.save("screen-full-screen-bar.png", pBar->grab().toImage());
 		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
 
+		// The menu to play some bars in a loop
+		{
+			rExercises.getView()->setSelection(24, 31);
+			wait(100);
+			writer.save("screen-exercise-loop.png", grabMenu(nullptr, [&]() {bench.pWindow->findChild<QMenu*>("menuPlay")->exec(bench.pWindow->mapToGlobal(QPoint(20, 20)));}, QString(), QString()));
+			rExercises.getView()->setSelection(-1, -1);
+		}
+
+		// A rehearsal of this song: how it is presented, then the words of the singer
+		{
+			const QString songId = rExercises.getPlayer().getScore().getSong().id;
+			const QString path = dir.filePath("words");
+			QDir().mkpath(path);
+			QString words;
+			int tick = 192*4*8;
+			for (const char* pLine : {"Pa- per lan- terns on the wa- ter", "Car- ry me un- til the mor- ning", "Count the win- dows one by one"})
+			{
+				words += QString("  %1 = E \"phrase_start\"\n").arg(tick);
+				for (const QString& word : QString(pLine).split(' '))
+				{
+					words += QString("  %1 = E \"lyric %2\"\n").arg(tick).arg(word);
+					tick += 144;
+				}
+				words += QString("  %1 = E \"phrase_end\"\n").arg(tick);
+				tick += 96;
+			}
+			QFile wordsFile(path+"/notes.chart");
+			wordsFile.open(QIODevice::WriteOnly);
+			wordsFile.write(createSongText().replace("[Events]\n{\n", "[Events]\n{\n"+words).toUtf8());
+			wordsFile.close();
+			for (const char* pName : {"song.wav", "drums.wav", "vocals.wav", "guitar.wav"})
+			{
+				QFile::copy(dir.filePath("song.wav"), path+"/"+pName);
+			}
+
+			SongHistory songs;
+			writer.check(songs.open(dir.filePath("rehearsal.db")).isEmpty(), "setlists of the rehearsal");
+			SongHistory::Setlist setlist;
+			setlist.id = "friday";
+			setlist.name = "Friday";
+			setlist.band = QStringList{"drums", "vocals", "guitar"};
+			setlist.items.push_back({songId, "", "Seven Broken Sticks", "The Garage Cats", 195, -1, -3, 100, "Chorus twice at the end"});
+			setlist.items.push_back({"2", "", "Paper Moon", "The Lanterns", 210, -1, -5, 90, QString()});
+			songs.setSetlist(setlist);
+			QSettings mixerSettings(dir.filePath("mixer.ini"), QSettings::IniFormat);
+			SoundMixer mixer(&mixerSettings);
+			Rehearsal::Environment environment;
+			environment.pExercises = &rExercises;
+			environment.pHistory = &songs;
+			environment.pMixer = &mixer;
+			environment.findSongPath = [path](const QString&) {return path;};
+			const SongPassage::Exercise whole = SongScore::createExercises(report).front();
+			environment.createScore = [whole](const QString&, SongPassage::Exercise& rExercise, QString&)
+			{
+				rExercise = whole;
+				return QString();
+			};
+			rExercises.setSongKey(songId, MusicKey::find("Em"));
+			MusicKey::setSolfege(false);
+			QWidget* pScores = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+			pScores->showNormal();
+			pScores->resize(1280, 720);
+			Rehearsal rehearsal(environment);
+			rehearsal.getView()->getCover = [](const QString&, int size) {return QPixmap::fromImage(createCover(0).scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));};
+			writer.check(rehearsal.start("friday", 0, false).isEmpty(), "rehearsal");
+			for (int i=0; i<600 && rehearsal.getState()!=Rehearsal::READY; ++i)
+			{
+				wait(50);
+			}
+			writer.check(rehearsal.getState()==Rehearsal::READY && rehearsal.getNotRemoved().isEmpty(), "song of the rehearsal");
+			wait(200);
+			writer.save("screen-rehearsal.png", pScores->grab().toImage());
+
+			LyricsWindow* pLyrics = rehearsal.getLyricsWindow();
+			pLyrics->show();
+			pLyrics->resize(900, 420);
+			rehearsal.play(1); // Verse 1
+			wait(4200);
+			writer.check(rehearsal.getState()==Rehearsal::PLAYING, "words of the song");
+			writer.save("screen-lyrics.png", pLyrics->grab().toImage());
+			pLyrics->hide();
+			rehearsal.stop();
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		}
+
 		// The real drawings of LilyPond can be written as PDF documents: all "My Scores", with its folders
 		QTemporaryDir exported;
 		const QString pdfDir = qEnvironmentVariable("EPRODRUMS_KEEP_PDF", exported.path()); // To look at them
@@ -2817,6 +2908,28 @@ namespace
 		wait(200);
 		writer.save("screen-setlist-technique.png", grab());
 		rSongs.getHistory().removeSetlist(flamsId);
+
+		// A setlist for a band
+		const QString bandId = rSongs.createSetlist("Friday with the band", {});
+		rSongs.addToSetlist(bandId, {"Ember Road", "Salt and Gravel", "Iron Harbor"});
+		{
+			SongHistory::Setlist setlist = *rSongs.getHistory().findSetlist(bandId);
+			writer.check(setlist.items.size()==3, "setlist of the band");
+			setlist.band = QStringList{"drums", "vocals", "guitar"};
+			setlist.items[0].key = -3;
+			setlist.items[0].note = "Chorus twice at the end";
+			setlist.items[1].key = 2;
+			setlist.items[1].speed = 90;
+			setlist.items[1].note = "Guitar alone for the intro";
+			rSongs.getHistory().setSetlist(setlist);
+			MusicKey::setSolfege(false);
+			rSongs.getExercises().setSongKey(setlist.items[0].songId, MusicKey::find("Em"));
+			pSongsWidget->showSetlist(bandId);
+			pSongsWidget->findChild<QTreeWidget*>("treeSetlist")->topLevelItem(0)->setSelected(true);
+		}
+		wait(200);
+		writer.save("screen-rehearsal-setlist.png", grab());
+		rSongs.getHistory().removeSetlist(bandId);
 
 		// A setlist, with its first songs played
 		const QString id = rSongs.createSetlist("Tonight", SongAnalysis::propose(rSongs.getHistory().getData(), SongAnalysis::Filter(), SongAnalysis::SESSION, 28));

@@ -599,6 +599,102 @@ namespace
 	}
 }
 
+TEST(music, "the music in another key: each note is at its place, and the drums do not change")
+{
+	QTemporaryDir dir;
+	const int SECONDS = 6;
+	std::vector<float> tone(size_t(RATE)*SECONDS*2);
+	for (size_t i=0; i<tone.size(); ++i) {tone[i] = float(0.3*std::sin(2*PI*440*double(i/2)/RATE));}
+	CHECK(writeFile(dir.filePath("song.wav"), toWav(tone)));
+	CHECK(writeFile(dir.filePath("vocals.wav"), toWav(tone)));
+	CHECK(writeFile(dir.filePath("drums.wav"), toWav(tone)));
+	CHECK(writeFile(dir.filePath("guitar.wav"), toWav(createNotes(SECONDS, createBeats(11, 0.25, 0.5f, 0)))));
+	const auto getFrequency = [](const std::vector<float>& samples) // From the crossings of zero
+	{
+		int count = 0;
+		size_t first = 0;
+		size_t last = 0;
+		for (size_t i=size_t(RATE)+1; i<size_t(RATE)*3; ++i)
+		{
+			if (samples[(i-1)*2]<0 && samples[i*2]>=0)
+			{
+				first = count==0 ? i : first;
+				last = i;
+				++count;
+			}
+		}
+		return count<2 ? 0 : double(count-1)*RATE/double(last-first);
+	};
+	SongMusic::Plan plan;
+	plan.end = SECONDS;
+	for (int key : {-12, -3, -1, 0, 2, 12})
+	{
+		plan.key = key;
+		for (const char* pName : {"song.wav", "vocals.wav"})
+		{
+			plan.paths = QStringList{dir.filePath(pName)};
+			plan.drumPaths.clear();
+			CHECK(isNear(getFrequency(generate(plan, 3)), 440*std::pow(2., key/12.), 1));
+		}
+		plan.paths = QStringList{dir.filePath("guitar.wav")};
+		plan.drumPaths = QStringList{dir.filePath("drums.wav")};
+		const std::vector<double> times = findNotes(generate(plan, SECONDS), 0.1f);
+		CHECK_EQUAL(int(times.size()), 11);
+		for (size_t i=0; i<times.size(); ++i) {CHECK(isNear(times[i], 0.25+0.5*double(i), 0.012));}
+		CHECK(key!=12 && key!=-12 ? true : isNear(getFrequency([&]()
+		{
+			SongMusic::Generator generator(plan);
+			std::vector<float> music(size_t(RATE)*3*2);
+			std::vector<float> drums(music.size());
+			generator.read(music.data(), drums.data(), RATE*3);
+			return drums;
+		}()), 440, 1));
+	}
+}
+
+TEST(music, "silence of the music between two repetitions, for the clicks")
+{
+	const TestSong song;
+	SongMusic::Plan plan;
+	plan.paths = {song.path+"/song.wav"};
+	plan.delay = TestSong::DELAY;
+	plan.begin = 5;
+	plan.end = 7;
+	plan.count = 1;
+	plan.passCount = 2;
+	plan.gap = 1.5;
+	const std::vector<float> music = generate(plan, 8);
+	const double chart[] = {4, 4.5, 5, 5.5, 6, 6.5, 5, 5.5, 6, 6.5};
+	const double expected[] = {0, 0.5, 1, 1.5, 2, 2.5, 4.5, 5, 5.5, 6};
+	const std::vector<double> times = findNotes(music, 0.05f);
+	CHECK_EQUAL(int(times.size()), 10);
+	for (size_t i=1; i<times.size() && i<10; ++i)
+	{
+		CHECK(isNear(times[i], expected[i], 0.5/RATE));
+		CHECK(isNear(getPeak(music, expected[i], expected[i]+0.001), TestSong::getLevel(chart[i]), 1e-4));
+	}
+	CHECK_EQUAL(getPeak(music, 3, 4.48), 0.f);
+	CHECK_EQUAL(getPeak(music, 6.5, 8), 0.f);
+
+	// From any place: the same sound as from the beginning, after the short time in which it comes
+	for (double begin : {0.6, 1.2, 2.995, 3.2, 4.49, 4.7, 6.1, 6.495, 7.})
+	{
+		SongMusic::Generator generator(plan);
+		const long long frame = generator.seek(std::llround(begin*RATE));
+		CHECK(frame>=std::llround(begin*RATE) && frame<=std::llround(begin*RATE)+RATE/50);
+		std::vector<float> samples(size_t(RATE)*2);
+		std::vector<float> drums(samples.size());
+		generator.read(samples.data(), drums.data(), RATE);
+		double worst = 0;
+		for (size_t i=size_t(RATE)/50; i<size_t(RATE); ++i)
+		{
+			const size_t index = size_t(frame)+i;
+			worst = std::max(worst, double(std::abs(samples[i*2]-(index<music.size()/2 ? music[index*2] : 0.f))));
+		}
+		CHECK(worst<1e-6);
+	}
+}
+
 TEST(music, "a score knows the bars of its song")
 {
 	const QString link = "% title: Test\n%% song: abc123\n%% song-tempo: 120\n%% song-times: 4.0000 5.0000 6.0500 7.0000 8.0000\n";
@@ -965,6 +1061,76 @@ TEST(music, "the notes of a score are heard with their sounds, on the clicks")
 	CHECK_EQUAL(int(loud.size()), 2);
 	CHECK(loud[0].strength==DrumSamples::ACCENT && loud[1].strength==DrumSamples::NORMAL && loud[0].gain>loud[1].gain);
 	CHECK(crashes.getNotes()[0].force==Score::FORCE_ANY);
+}
+
+TEST(music, "bars of clicks between two repetitions, and another key while the music is heard")
+{
+	FakeAudioOutput::Installer installer;
+	const TestSong song;
+	Metronome metronome;
+	MidiEngine engine;
+	ExercisePlayer player(&metronome, &engine);
+	player.setMusicFunction([&](const QString&) {return SongAudio::find(song.path);});
+	player.setScore(createScore("%% song: abc123\n%% song-tempo: 120\n%% song-times: 4.0000 5.0000 6.0000 7.0000 8.0000\n"));
+	player.setDrumSamples(createDrumSamples());
+	player.setDrumsVolume(0);
+	player.setMusic(true);
+
+	// The bars 2 and 3, each one of 1 s, twice, with a bar between them: 1+2+1+2 s
+	player.setGap(1);
+	player.start(120, 2, 1, 2);
+	std::vector<float> music = play(7);
+	const double expected[] = {0, 0.5, 1, 1.5, 2, 2.5, 4, 4.5, 5, 5.5};
+	std::vector<double> times = findNotes(music, 0.05f);
+	CHECK_EQUAL(int(times.size()), 10);
+	for (size_t i=1; i<times.size() && i<10; ++i) {CHECK(isNear(times[i], expected[i], 0.5/RATE));}
+	CHECK_EQUAL(getPeak(music, 3, 3.98), 0.f);
+	player.stop();
+
+	// Another key: silent for a short time, then at its place
+	player.setGap(0);
+	player.start(120, 0);
+	play(1);
+	player.setKey(-12);
+	CHECK_EQUAL(player.getKey(), -12);
+	CHECK(player.isPlaying() && player.isMusicPlaying());
+	std::this_thread::sleep_for(std::chrono::milliseconds(300)); // The sound of the real output goes on slowly: the thread has the time to begin again
+	play(1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	music = play(1);
+	CHECK(getPeak(music, 2.4, 2.9)>0.05f || getPeak(music, 2.9, 3.4)>0.05f);
+	player.setKey(99);
+	CHECK_EQUAL(player.getKey(), int(SongMusic::MAX_KEY));
+	player.stop();
+
+	// The place in the score, and the hits between the repetitions
+	player.setKey(0);
+	player.setGap(2);
+	player.start(120, 2, 1, 2);
+	ExerciseTake take = player.getTake();
+	CHECK_EQUAL(take.gapCount, 2);
+	{
+		const int last = take.isPractice() ? take.lastMeasure : take.score.getMeasureCount()-1;
+		const int count = last-take.firstMeasure+1;
+		double duration = 0;
+		for (int i=take.firstMeasure; i<=last; ++i) {duration += 1000*take.score.getDuration(i, take.tempo);}
+		const double bar = 1000*take.score.getDuration(take.firstMeasure, take.tempo);
+		CHECK(std::abs(take.getMeasurePosition(take.begin+int(bar/2))-(take.firstMeasure+1.5))<0.02);
+		CHECK(std::abs(take.getMeasurePosition(take.begin+int(duration+20))-(take.firstMeasure+1+count))<0.02); // Late
+		CHECK(std::abs(take.getMeasurePosition(take.begin+int(duration+2*bar+bar/2))-(take.firstMeasure+count+1.5))<0.02); // Second repetition
+	}
+	take.begin = 1000;
+	int pass = -1;
+	CHECK(isNear(take.getMoment(500, &pass), 0.75, 1e-6) && pass==0);
+	CHECK(isNear(take.getMoment(4500, &pass), 0.75, 1e-6) && pass==1);
+	CHECK(!take.isInGap(1500) && !take.isInGap(3050) && take.isInGap(3500) && take.isInGap(4800) && !take.isInGap(4950) && !take.isInGap(5500));
+	ExerciseTake read;
+	read.fromJson(take.toJson()); // Without any note: nothing was played
+	CHECK_EQUAL(read.gapCount, 2);
+	player.stop();
+	player.start(120, 1, 1, 2);
+	CHECK_EQUAL(player.getTake().gapCount, 0); // Nothing is repeated
+	player.stop();
 }
 
 TEST(music, "a score which is only followed has its cursor and its drums, but no result")

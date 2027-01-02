@@ -23,6 +23,7 @@
 #include "ExercisePlayer.h"
 #include "ExercisesWidget.h"
 #include "Icons.h"
+#include "MusicKey.h"
 #include "ScoreView.h"
 
 #include <QtGui/QCloseEvent>
@@ -76,6 +77,14 @@ ScoreWindow::ScoreWindow(ExercisePlayer* pPlayer, ExercisesWidget* pWidget, QWid
 	_pButtonPlay->setFocusPolicy(Qt::NoFocus); // The keys are for the window
 	connect(_pButtonPlay, &QPushButton::clicked, pWidget, &ExercisesWidget::togglePlay);
 	pBar->addWidget(_pButtonPlay);
+	_pButtonPlayMenu = new QPushButton(this); // In a loop, a part of the song...
+	_pButtonPlayMenu->setObjectName("buttonPlayMenuFullScreen");
+	_pButtonPlayMenu->setToolTip(tr("In a loop, a part of the song..."));
+	_pButtonPlayMenu->setAccessibleName(_pButtonPlayMenu->toolTip());
+	_pButtonPlayMenu->setFocusPolicy(Qt::NoFocus);
+	_pButtonPlayMenu->setMenu(pWidget->getPlayMenu());
+	_pButtonPlayMenu->setMaximumWidth(24);
+	pBar->addWidget(_pButtonPlayMenu);
 	_pButtonPrevious = new QPushButton(Icons::get(Icons::PREVIOUS), tr("Previous"), this);
 	_pButtonPrevious->setObjectName("buttonPreviousFullScreen");
 	connect(_pButtonPrevious, &QPushButton::clicked, pWidget, &ExercisesWidget::signalPrevious);
@@ -136,6 +145,10 @@ ScoreWindow::ScoreWindow(ExercisePlayer* pPlayer, ExercisesWidget* pWidget, QWid
 	connect(_pSliderDrums, &QSlider::valueChanged, pWidget, &ExercisesWidget::setSongDrumsVolume);
 	connect(pWidget, &ExercisesWidget::signalSongDrumsVolume, _pSliderDrums, &QSlider::setValue);
 	pMusic->addWidget(_pSliderDrums);
+	_pKey = new KeyControl("FullScreen", _pMusic);
+	_pKey->setShort(true); // No room for the names of the keys
+	connect(_pKey, &KeyControl::signalChanged, pWidget, &ExercisesWidget::signalMusicKey);
+	pMusic->addWidget(_pKey);
 	pBar->addWidget(_pMusic);
 	connect(pWidget, &ExercisesWidget::signalMusicStateChanged, this, &ScoreWindow::updateMusic);
 
@@ -269,6 +282,8 @@ void ScoreWindow::updateControls()
 	const bool bReport = _pView && _pView->isReportVisible(); // It has its own buttons to play and for the next exercise
 	_pButtonPlay->setVisible(bPlaying || !bReport);
 	_pButtonNext->setVisible(bPlaying || !bReport);
+	_pButtonPlayMenu->setVisible(bPlaying || !bReport);
+	_pButtonPlayMenu->setEnabled(!bPlaying && _pPlayer->getState()!=ExercisePlayer::EMPTY);
 	_pButtonPlay->setText(bPlaying ? tr("Stop") : _pWidget->getPlayText());
 	_pButtonPlay->setIcon(Icons::get(bPlaying ? Icons::STOP : Icons::PLAY));
 	_pButtonPlay->setEnabled(_pPlayer->getState()!=ExercisePlayer::EMPTY);
@@ -295,6 +310,9 @@ void ScoreWindow::updateMusic()
 	_pSliderDrums->setVisible(state.bDrums);
 	_pSliderDrums->setValue(_pWidget->getSongDrumsVolume());
 	_pSliderDrums->setEnabled(state.bVolumes);
+	_pKey->setSongKey(_pWidget->getSongKey());
+	_pKey->setValue(_pWidget->getMusicKey());
+	_pKey->setEnabled(state.bVolumes);
 	placeBar(); // More or less room for the texts
 }
 

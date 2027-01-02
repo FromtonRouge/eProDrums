@@ -32,11 +32,13 @@
 #include "TechniqueSpeed.h"
 #include "LilypondDlg.h"
 #include "MidiEngine.h"
+#include "MusicKey.h"
 #include "Pad.h"
 #include "ProposalBanner.h"
 #include "ScoreCache.h"
 #include "ScoreView.h"
 #include "SoundMixer.h"
+#include "SongMusic.h"
 #include "SongScore.h"
 
 #include <QtCore/QDir>
@@ -100,6 +102,9 @@ namespace
 
 	/// The middle of a slider is far less loud than its end
 	double toGain(int percent) {return std::pow(std::clamp(percent, 0, 100)/100., 2);}
+	const char* const KEY_MUSIC_KEYS("ExerciseMusicKeys");	///< Semitones of each song
+	const char* const KEY_SONG_KEYS("ExerciseSongKeys");		///< Key of each song, as MusicKey::toId()
+	const char* const KEY_GAP("ExerciseGap");
 	const char* const KEY_LADDER("ExerciseTempoLadder");
 	const char* const KEY_FOLLOWING("ExerciseFollowing");
 	const char* const KEY_DRUMS("ExerciseDrums");
@@ -285,23 +290,6 @@ namespace
 		return unit>0 ? unit : 4;
 	}
 
-	/// @return Measure of a hit from 1, it goes on with the repetitions of the exercise
-	double getMeasurePosition(const ExerciseTake& take, int time)
-	{
-		const int first = take.firstMeasure;
-		const int count = take.isPractice() ? take.lastMeasure-first+1 : take.score.getMeasureCount();
-		double left = (time-take.begin)/1000.;
-		int measure = 0;
-		double duration = take.score.getDuration(first, take.tempo);
-		while (left>=duration)
-		{
-			left -= duration;
-			++measure;
-			duration = take.score.getDuration(first+measure%count, take.tempo);
-		}
-		return std::round((measure+left/duration)*100)/100+1+first;
-	}
-
 	QByteArray toData(const ExerciseTake& take) {return QJsonDocument(take.toJson()).toJson(QJsonDocument::Compact);}
 
 	QJsonObject getSpread(std::vector<double> values)
@@ -436,6 +424,8 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 	_environment(environment),
 	_player(pMetronome, pEngine),
 	_drawingIndex(0),
+	_section(-1),
+	_bSelectingSection(false),
 	_bSkipped(false),
 	_bUpdateRight(true),
 	_port(McpServer::DEFAULT_PORT),
@@ -620,7 +610,24 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		}));
 	});
 	connect(_pWidget, &ExercisesWidget::signalSave, this, &Exercises::saveDialog);
-	connect(_pWidget, &ExercisesWidget::signalPlay, this, [this](int tempo, int repeatCount) {play(tempo, repeatCount, _pWidget->isFollowing());});
+	connect(_pWidget, &ExercisesWidget::signalPlay, this, [this](int tempo, int repeatCount)
+	{
+		if (!playInstead || !playInstead(false))
+		{
+			play(tempo, repeatCount, _pWidget->isFollowing());
+		}
+	});
+	connect(_pWidget, &ExercisesWidget::signalPlayLoop, this, [this](int tempo)
+	{
+		if (!playInstead || !playInstead(true))
+		{
+			play(tempo, 0, _pWidget->isFollowing());
+			if (ExerciseList::Node* pNode = getNode())
+			{
+				pNode->repeatCount = _pWidget->getRepeatCount(); // Only this time
+			}
+		}
+	});
 	connect(_pWidget, &ExercisesWidget::signalStop, this, &Exercises::stop);
 	_timerLadder.setSingleShot(true);
 	connect(&_timerLadder, &QTimer::timeout, this, &Exercises::playLadderStep);
@@ -755,6 +762,7 @@ Exercises::Exercises(const Environment& environment, Metronome* pMetronome, Midi
 		_environment.pSettings->setValue(KEY_SONG_DRUMS_VOLUME, percent);
 		_player.setSongDrumsVolume(toGain(percent));
 	});
+	createMusicKeys();
 	createDrums();
 	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateMusic);
 	connect(&_player, &ExercisePlayer::signalScoreChanged, this, &Exercises::updateKitLimits);
@@ -947,6 +955,90 @@ void Exercises::updateMusic()
 	const Score::Song& song = _player.getScore().getSong();
 	const SongAudio::Files files = song.isEmpty() ? SongAudio::Files() : findMusic(song.id);
 	_pWidget->setMusicState(!song.isEmpty(), !files.isEmpty(), !files.drumPaths.isEmpty());
+	updateKey();
+}
+
+void Exercises::createMusicKeys()
+{
+	_pWidget->setGap(_environment.pSettings->value(KEY_GAP, 0).toInt());
+	_player.setGap(_pWidget->getGap());
+	connect(_pWidget, &ExercisesWidget::signalGap, this, [this](int barCount)
+	{
+		_environment.pSettings->setValue(KEY_GAP, barCount);
+		_player.setGap(barCount); // For the next time
+	});
+	_pWidget->fillSections = [this](QMenu* pMenu) {fillSections(pMenu);};
+	connect(_pWidget, &ExercisesWidget::signalMusicKey, this, &Exercises::setMusicKey);
+	connect(_pWidget, &ExercisesWidget::signalSongKey, this, [this](int key) {setSongKey(_player.getScore().getSong().id, key);});
+}
+
+int Exercises::getMusicKey(const QString& songId) const
+{
+	return _rehearsal.songId==songId && !songId.isEmpty() ? _rehearsal.key : _environment.pSettings->value(KEY_MUSIC_KEYS).toMap().value(songId).toInt();
+}
+
+int Exercises::getSongKey(const QString& songId) const
+{
+	return MusicKey::find(_environment.pSettings->value(KEY_SONG_KEYS).toMap().value(songId).toString());
+}
+
+void Exercises::setSongKey(const QString& songId, int key)
+{
+	if (!songId.isEmpty() && key!=getSongKey(songId))
+	{
+		QVariantMap keys = _environment.pSettings->value(KEY_SONG_KEYS).toMap();
+		keys[songId] = MusicKey::toId(key);
+		if (key==MusicKey::UNKNOWN)
+		{
+			keys.remove(songId);
+		}
+		_environment.pSettings->setValue(KEY_SONG_KEYS, keys);
+		updateKey();
+		emit signalKeyChanged(songId);
+	}
+}
+
+/// Of the song which is displayed
+void Exercises::setMusicKey(int semitones)
+{
+	const QString songId = _player.getScore().getSong().id;
+	semitones = std::clamp(semitones, -SongMusic::MAX_KEY, int(SongMusic::MAX_KEY));
+	if (songId.isEmpty() || semitones==getMusicKey(songId))
+	{
+		return;
+	}
+	if (_rehearsal.songId==songId)
+	{
+		_rehearsal.key = semitones; // Of the setlist: the one of the exercises does not change
+	}
+	else
+	{
+		QVariantMap keys = _environment.pSettings->value(KEY_MUSIC_KEYS).toMap();
+		keys[songId] = semitones;
+		if (semitones==0)
+		{
+			keys.remove(songId);
+		}
+		_environment.pSettings->setValue(KEY_MUSIC_KEYS, keys);
+	}
+	updateKey();
+	emit signalKeyChanged(songId);
+}
+
+void Exercises::setRehearsal(const RehearsedSong& song)
+{
+	_rehearsal = song;
+	_screen.setActive(_bPlaying || !_rehearsal.songId.isEmpty()); // The musicians talk between two songs
+	_pView->setAddVisible(isTemporary() && song.songId.isEmpty());
+	updateKey();
+}
+
+void Exercises::updateKey()
+{
+	const QString& songId = _player.getScore().getSong().id;
+	_pWidget->setSongKey(getSongKey(songId));
+	_pWidget->setMusicKey(getMusicKey(songId));
+	_player.setKey(getMusicKey(songId));
 }
 
 void Exercises::updateSongs()
@@ -1411,7 +1503,7 @@ QString Exercises::select(int id, const Callback& callback)
 		keepResults(*_pTemporary);
 		_pTemporary.reset();
 	}
-	_pView->setAddVisible(isTemporary());
+	_pView->setAddVisible(isTemporary() && _rehearsal.songId.isEmpty());
 	_pWidget->setCurrentExercise(id);
 	_pWidget->setRepeatCount(pNode->repeatCount);
 	updateNeighbors();
@@ -4057,29 +4149,136 @@ void Exercises::playLadderStep()
 	start(step.tempo, step.repeatCount, step.firstMeasure, step.lastMeasure);
 }
 
-/// Of the performance, -1 for the whole score
+const std::vector<SongSections::Section>& Exercises::getSections() const
+{
+	const Score& score = _player.getScore();
+	const QString songId = score.getSong().id;
+	if (songId.isEmpty())
+	{
+		_sectionsSource.clear();
+		_sections.clear();
+	}
+	else if (_sectionsSource!=score.source)
+	{
+		_sections.clear();
+		_sectionsSource.clear(); // Searched again the next time if the song is not found
+		SongChart chart;
+		const QString path = _environment.findSongPath ? _environment.findSongPath(songId) : QString();
+		if (!path.isEmpty() && SongChart::read(path, chart))
+		{
+			_sections = SongSections::read(chart, score);
+			_sectionsSource = score.source;
+		}
+	}
+	return _sections;
+}
+
+void Exercises::selectSection(int index)
+{
+	const std::vector<SongSections::Section> sections = getSections();
+	if (_player.isPlaying() || index>=int(sections.size()))
+	{
+		return;
+	}
+	_bSelectingSection = true;
+	_section = index<0 ? -1 : index;
+	if (index<0)
+	{
+		_pView->setSelection(-1, -1);
+	}
+	else
+	{
+		// With the repeats, the last bar of a part can be before its first one
+		const Score& score = _player.getScore();
+		const int first = ExerciseReport::getDrawnBar(score, sections[size_t(index)].measure);
+		const int last = ExerciseReport::getDrawnBar(score, sections[size_t(index)].end-1);
+		_pView->setSelection(first, std::max(first, last));
+		_pView->showBar(first);
+	}
+	updateSelection(); // The bars can be the same ones
+	_bSelectingSection = false;
+}
+
+void Exercises::fillSections(QMenu* pMenu)
+{
+	const std::vector<SongSections::Section>& sections = getSections();
+	for (int i=-1; i<int(sections.size()); ++i)
+	{
+		QAction* pAction = pMenu->addAction(i<0 ? tr("Whole Song") : QString(sections[size_t(i)].name).replace("&", "&&"), this, [this, i]() {selectSection(i);});
+		pAction->setObjectName(QString("actionSection%1").arg(i+1));
+		pAction->setCheckable(true);
+		pAction->setChecked(i==_section && (i>=0 || _pView->getFirstBar()<0));
+	}
+	if (sections.empty())
+	{
+		pMenu->clear();
+		pMenu->addAction(tr("The files of this song do not name its parts"))->setEnabled(false);
+	}
+}
+
+void Exercises::prepareScores(const std::vector<SongPassage::Exercise>& exercises)
+{
+	if (!hasLilypond())
+	{
+		return;
+	}
+	const size_t count = _drawings.size();
+	for (const SongPassage::Exercise& exercise : exercises)
+	{
+		const ExerciseList::Node::Ptr pNode = createNode(exercise);
+		if (!ScoreCache::contains(pNode->getTexts()))
+		{
+			_drawings.push_back(Drawing{pNode->name, pNode->getTexts(), QString(), true, ExerciseList::ROOT, false, QString()});
+		}
+	}
+	if (count==0)
+	{
+		_drawingIndex = 0;
+		_notDrawn.clear();
+	}
+	drawNext();
+}
+
 std::pair<int, int> Exercises::getSelectedMeasures() const
 {
 	const Score& score = _player.getScore();
+	if (_section>=0 && _section<int(getSections().size()))
+	{
+		const SongSections::Section& section = _sections[size_t(_section)];
+		return std::make_pair(section.measure, section.end-1);
+	}
 	const std::pair<int, int> measures = _pView->getFirstBar()<0 ? std::make_pair(-1, -1) : ExerciseReport::findPassage(score, _pView->getFirstBar(), _pView->getLastBar());
 	return measures.first==0 && measures.second==score.getMeasureCount()-1 ? std::make_pair(-1, -1) : measures;
 }
 
 void Exercises::updateSelection()
 {
+	if (!_bSelectingSection && _section>=0) // The user has chosen other bars, or there is another score
+	{
+		_section = -1;
+	}
 	const int first = _pView->getFirstBar();
 	const int last = _pView->getLastBar();
 	QString text;
 	QString followText;
-	if (first>=0)
+	QString loopText;
+	if (_section>=0 && _section<int(getSections().size()))
+	{
+		const QString name = QString(_sections[size_t(_section)].name).replace("&", "&&");
+		text = tr("Play %1").arg(name);
+		followText = tr("Follow %1").arg(name);
+		loopText = tr("Loop %1").arg(name);
+	}
+	else if (first>=0)
 	{
 		const Score& score = _player.getScore();
 		const int number = ExerciseReport::getBarNumber(score, first);
 		followText = last<0 ? tr("Follow from Bar %1").arg(number) : last==first ? tr("Follow Bar %1").arg(number) : tr("Follow Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
+		loopText = last<0 ? tr("Loop from Bar %1").arg(number) : last==first ? tr("Loop Bar %1").arg(number) : tr("Loop Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
 		text = last<0 ? tr("Play from Bar %1").arg(number) : last==first ? tr("Play Bar %1").arg(number) : tr("Play Bars %1-%2").arg(number).arg(ExerciseReport::getBarNumber(score, last));
 	}
 	_pView->getReportView()->setPlayText(text);
-	_pWidget->setPlayText(text, followText);
+	_pWidget->setPlayText(text, followText, loopText);
 	updateCommands();
 }
 
@@ -5072,7 +5271,7 @@ void Exercises::onStateChanged()
 	updateProposal();
 	const bool bFinished = _bPlaying && !_player.isPlaying();
 	_bPlaying = _player.isPlaying();
-	_screen.setActive(_bPlaying);
+	_screen.setActive(_bPlaying || !_rehearsal.songId.isEmpty());
 	if (_bPlaying)
 	{
 		setDrumCommands(false);
@@ -5631,7 +5830,7 @@ QJsonObject Exercises::getResult(const ExerciseTake& take, const Slot& slot, int
 		{
 			if (extraHits.size()<MAX_ERRORS)
 			{
-				extraHits.append(QJsonObject{{"pad", Pad::DICT_NAMES[hits[hit].padType]}, {"velocity", hits[hit].velocity}, {"measure_position", getMeasurePosition(take, hits[hit].time)},
+				extraHits.append(QJsonObject{{"pad", Pad::DICT_NAMES[hits[hit].padType]}, {"velocity", hits[hit].velocity}, {"measure_position", take.getMeasurePosition(hits[hit].time)},
 						{"removed", hits[hit].ignoreReason!=0}, {"on_a_rest", std::find(report.restHits.begin(), report.restHits.end(), hit)!=report.restHits.end()}});
 			}
 		}

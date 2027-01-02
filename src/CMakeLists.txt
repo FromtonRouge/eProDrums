@@ -250,6 +250,13 @@ set(EPRODRUMS_HEADERS
     YargExerciseDlg.h
     DockIcons.h
     GroupFrame.h
+    LyricsWindow.h
+    Rehearsal.h
+    RehearsalSheet.h
+    RehearsalView.h
+    SongSections.h
+    SongLyrics.h
+    MusicKey.h
     WrapLayout.h
     ColumnFlow.h
     TabShape.h
@@ -427,6 +434,7 @@ set(EPRODRUMS_SOURCES
     LinkOutput.cpp
     SoundMixer.cpp
     MainWindowMixer.cpp
+    MainWindowRehearsal.cpp
     MixerWidget.cpp
     OutputMeter.cpp
     PluginDlg.cpp
@@ -478,6 +486,13 @@ set(EPRODRUMS_SOURCES
     YargExerciseDlg.cpp
     DockIcons.cpp
     GroupFrame.cpp
+    LyricsWindow.cpp
+    Rehearsal.cpp
+    RehearsalSheet.cpp
+    RehearsalView.cpp
+    SongSections.cpp
+    SongLyrics.cpp
+    MusicKey.cpp
     WrapLayout.cpp
     ColumnFlow.cpp
     TabShape.cpp

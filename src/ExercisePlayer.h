@@ -34,6 +34,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -59,6 +60,7 @@ struct ExerciseTake
 	int									end;
 	int									firstMeasure;	///< Of the performance, from 0
 	int									lastMeasure;	///< -1 if the whole score was played
+	int									gapCount = 0;	///< Measures with only the clicks between two repetitions
 	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions of all the notes. The ones which were not played have no pad
 	MidiSession::List					messages;	///< Received from the drum kit
 	ScoreMatcher::ForceCheck			force;		///< Check of the accents and the ghost notes. Not saved: it is a choice of the user
@@ -94,6 +96,12 @@ struct ExerciseTake
 	 * @return Moment of the performance
 	 */
 	double getMoment(double time, int* pPass=nullptr) const;
+
+	/// @return Measure of a hit from 1, it goes on with the repetitions but without the clicks between them. @param time In ms, same clock as begin
+	double getMeasurePosition(int time) const;
+
+	/// @return true for a hit between two repetitions: nothing is written there. @param time In ms, same clock as begin
+	bool isInGap(double time) const;
 
 	QJsonObject toJson() const;
 
@@ -199,6 +207,21 @@ public:
 	 */
 	void setFollowing(bool state) {_bFollowing = state;}
 
+	/// Measures with only the clicks between two repetitions, for the next start()
+	void setGap(int measureCount) {_gapCount = std::clamp(measureCount, 0, int(MAX_GAP));}
+	int getGap() const {return _gapCount;}
+	static const int MAX_GAP = 2;
+
+	/// The clicks are only heard in the count and between the repetitions
+	void setBarClicks(bool state) {_bBarClicks = state;}
+
+	/// The count is heard even if the sound of the metronome is off: the other musicians start with it
+	void setCountHeard(bool state) {_bCountHeard = state;}
+
+	/// Key of the music of the song, in semitones from the original one. Used at once, the score does not change
+	void setKey(int semitones);
+	int getKey() const {return _key;}
+
 	/// The current exercise, or the last one, is only followed
 	bool isFollowed() const {return _bFollowed;}
 
@@ -235,6 +258,10 @@ public:
 	/// The last exercise was stopped before its end by stop(), and not by its last repetition
 	bool isStopped() const {return _bStopped;}
 	Position getPosition() const;
+
+	/// @return Place in the music of the song, in s. The beginning of the bars during the clicks. -1 if the score does not come from a song
+	double getSongTime() const;
+	static double toSongTime(const Score& score, double moment);
 	int getPassCount() const {return _passCount;}	///< See start()
 
 	/// Tempo and time signature of the measure being played
@@ -275,6 +302,9 @@ private:
 	double getMeasureTime(int measure) const;	///< The measure 0 is the count
 	double getTime(int pass, double moment) const;
 	int getPassLength() const;					///< In measures
+	int getCycleLength() const {return getPassLength()+_take.gapCount;}	///< With the clicks before the next repetition
+	int getEndMeasure() const;					///< After the last repetition
+	bool isGap(int measure) const;
 	double getFirstMoment() const;
 	double getLastMoment() const;
 	void restart();
@@ -331,4 +361,8 @@ private:
 	double				_drumsVolume;
 	bool				_bFollowing;	///< For the next start()
 	bool				_bFollowed;
+	int					_gapCount = 0;	///< For the next start()
+	int					_key = 0;
+	bool				_bCountHeard = false;
+	bool				_bBarClicks = true;
 };

@@ -67,6 +67,7 @@ class Exercises;
 class ScoreWindow;
 class MixerWidget;
 class SoundMixer;
+class Rehearsal;
 class SoundProgram;
 class MidiClockInput;
 class Settings;
@@ -219,7 +220,10 @@ private:
 	QString		practiceSong(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 	void		updateYargDirectory();		///< The folder of the settings can have changed
 	void setGraphLanes(bool state);	///< The pads on separate lines, or all together
-	void		showFullScreenScore(bool state);
+	void		showFullScreenScore(bool state, bool bEmpty=false);
+	void		createRehearsal();
+	QString		startRehearsal(const QString& setlistId, int index, bool bFullScreen=true);
+	QString		createRehearsalSheet(const SongHistory::Setlist& setlist) const;
 	bool		isFullScreenScore() const;
 	void		createSlotModel(const Slot::Ptr& pSlot);
 	void		showPadSetting(int padSettingsType, const AnyProperty::Ptr& pProperty);
@@ -339,6 +343,8 @@ private:
 	ApplicationTools*		_pTools;			///< For an assistant
 	Guide*					_pGuide;			///< Bubbles which show something in the windows
 	SoundMixer*				_pSoundMixer = nullptr;
+	Rehearsal*				_pRehearsal = nullptr;
+	bool					_bRehearsing = false;
 	SoundProgram*			_pSoundProgram = nullptr;	///< Plugin played by the hits, sound card
 	MixerWidget*			_pMixerWidget = nullptr;
 	MidiClockInput*			_pClockInput;		///< Midi clock of the metronome, if it is not the one of the drum kit

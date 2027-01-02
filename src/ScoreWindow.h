@@ -28,6 +28,7 @@
 
 class ExercisePlayer;
 class ExercisesWidget;
+class KeyControl;
 class QCheckBox;
 class QFrame;
 class QLabel;
@@ -84,6 +85,7 @@ private:
 	QTimer				_timerBar;
 	QPoint				_mouse;			///< On the screen
 	QPushButton*		_pButtonPlay;
+	QPushButton*		_pButtonPlayMenu;
 	QPushButton*		_pButtonPrevious;
 	QPushButton*		_pButtonNext;
 	QSpinBox*			_pSpinBoxTempo;
@@ -94,6 +96,7 @@ private:
 	QSlider*			_pSliderMusic;
 	QLabel*				_pLabelDrums;
 	QSlider*			_pSliderDrums;
+	KeyControl*			_pKey;
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelResult;
 };

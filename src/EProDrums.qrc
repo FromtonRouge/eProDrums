@@ -49,8 +49,10 @@
     <file>guides/hi-hat-settings.guide.json</file>
     <file>guides/ignored-hits.guide.json</file>
     <file>guides/learn-hi-hat.guide.json</file>
+    <file>guides/loop.guide.json</file>
     <file>guides/metronome.guide.json</file>
     <file>guides/mixer.guide.json</file>
+    <file>guides/music-key.guide.json</file>
     <file>guides/my-scores.guide.json</file>
     <file>guides/new-songs.guide.json</file>
     <file>guides/objectives.guide.json</file>
@@ -62,6 +64,7 @@
     <file>guides/progress.guide.json</file>
     <file>guides/raise-tempo.guide.json</file>
     <file>guides/ranking.guide.json</file>
+    <file>guides/rehearsal.guide.json</file>
     <file>guides/replay.guide.json</file>
     <file>guides/setlists.guide.json</file>
     <file>guides/several-kits.guide.json</file>

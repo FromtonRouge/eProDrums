@@ -1049,6 +1049,12 @@ void SongHistory::readSetlists()
 		setlist.bStarted = object["started"].toBool();
 		setlist.edition = object["edition"].toString();
 		setlist.technique = SongTechniques::fromKey(object["technique"].toString());
+		if (object.contains("band")) // Not in the old ones
+		{
+			setlist.band.clear();
+			for (const QJsonValue& value : object["band"].toArray()) {setlist.band << value.toString();}
+		}
+		setlist.bClicks = object["clicks"].toBool();
 		for (const QJsonValue& value : object["songs"].toArray())
 		{
 			Setlist::Item item;
@@ -1058,6 +1064,9 @@ void SongHistory::readSetlists()
 			item.artist = value["artist"].toString();
 			item.length = value["length"].toDouble();
 			item.percent = value["percent"].toDouble(-1);
+			item.key = std::clamp(value["key"].toInt(), -12, 12);
+			item.speed = std::clamp(value["speed"].toInt(100), MIN_SPEED, MAX_SPEED);
+			item.note = value["note"].toString();
 			setlist.items.push_back(item);
 		}
 
@@ -1157,10 +1166,18 @@ void SongHistory::writeSetlist(const Setlist& current, int position)
 	QJsonArray songs;
 	for (const Setlist::Item& item : setlist.items)
 	{
-		songs.append(QJsonObject{{"id", item.songId}, {"checksum", QString::fromLatin1(item.checksum.toHex())}, {"title", item.title}, {"artist", item.artist}, {"length", item.length}, {"percent", item.percent}});
+		QJsonObject song{{"id", item.songId}, {"checksum", QString::fromLatin1(item.checksum.toHex())}, {"title", item.title}, {"artist", item.artist}, {"length", item.length}, {"percent", item.percent}};
+		if (item.key!=0 || item.speed!=100 || !item.note.isEmpty())
+		{
+			song["key"] = item.key;
+			song["speed"] = item.speed;
+			song["note"] = item.note;
+		}
+		songs.append(song);
 	}
 	(Statement(_pDatabase, "INSERT OR REPLACE INTO setlists (id, position, content) VALUES (?, ?, ?)") << setlist.id << position
-		<< ::toString(QJsonObject{{"name", setlist.name}, {"started", setlist.bStarted}, {"edition", setlist.edition}, {"technique", SongTechniques::getKey(setlist.technique)}, {"songs", songs}, {"players", players}})).execute();
+		<< ::toString(QJsonObject{{"name", setlist.name}, {"started", setlist.bStarted}, {"edition", setlist.edition}, {"technique", SongTechniques::getKey(setlist.technique)}, {"songs", songs}, {"players", players},
+			{"band", QJsonArray::fromStringList(setlist.band)}, {"clicks", setlist.bClicks}})).execute();
 }
 
 void SongHistory::removeSetlist(const QString& id)

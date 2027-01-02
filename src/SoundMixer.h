@@ -27,6 +27,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <set>
 
 class QSettings;
 
@@ -118,6 +119,14 @@ public:
 	/// @return true if it is muted, but heard because of a solo
 	bool isForced(int channel) const;
 
+	/// Who plays during a rehearsal: these sounds are removed from the song. It is not a setting, the lines of the mixer do not change
+	struct Band
+	{
+		bool			bActive = false;
+		std::set<int>	played;		///< DRUMS, VOCALS, GUITAR, BASS, KEYS. Without DRUMS, the ones of the song are heard
+	};
+	void setBand(const Band& band);
+
 	/// A shared volume has changed
 	void notify(int channel);
 
@@ -158,6 +167,7 @@ private:
 	std::array<Shared, CHANNEL_COUNT> _shared;
 	std::array<bool, CHANNEL_COUNT>	_solos;
 	std::array<float, CHANNEL_COUNT> _loudest = {};
+	Band							_band;
 	std::shared_ptr<Levels>			_pLevels;
 	std::shared_ptr<const Levels>	_pConstLevels;
 };

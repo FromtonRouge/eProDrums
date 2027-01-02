@@ -127,6 +127,9 @@ public:
 			QString		artist;
 			double		length = 0;		///< In s, 0 if it is not known
 			double		percent = -1;	///< Result since the setlist was started, -1 if it is not played
+			int			key = 0;		///< For a rehearsal: key of the music, in semitones from the original one
+			int			speed = 100;	///< For a rehearsal: tempo, in percent of the one of the song
+			QString		note;			///< For a rehearsal: what the musicians must remember
 		};
 
 		/// Where another player is
@@ -142,6 +145,8 @@ public:
 		bool				bStarted = false;
 		QString				edition;	///< Folder of YARG where it was sent, empty if it is not there
 		int					technique = -1;	///< See SongTechniques, if the songs were chosen for it
+		QStringList			band = {"drums", "vocals"};	///< Who plays during a rehearsal, see SoundMixer::getKey(): they are removed from the music
+		bool				bClicks = false;	///< The clicks are heard during the songs of a rehearsal, and not only before them
 		std::map<qint64, Progress>	progress;	///< Of the other players. bStarted and the percentages of the songs are the ones of the current player
 
 		/// @return Index of the first song which is not played, -1 if there is none
@@ -153,6 +158,9 @@ public:
 		void setPlayer(qint64 previous, qint64 player);
 		static double getPercent(const Progress& progress, const QString& songId);
 	};
+
+	static constexpr int MIN_SPEED = 50;
+	static constexpr int MAX_SPEED = 150;
 
 	/// A pattern that the user has practiced: its exercises stay the same, their results are found with their notes
 	struct Practice

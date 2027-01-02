@@ -70,6 +70,8 @@
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
+#include "LyricsWindow.h"
+#include "Rehearsal.h"
 #include "SongScore.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
@@ -714,6 +716,7 @@ MainWindow::MainWindow():
 	_pSongs->getWidget()->hide();
 	createWeekTab();
 	createMixerTab();
+	createRehearsal();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
 	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateSongs); // The songs are read after the exercises: the sound files are found now
@@ -846,6 +849,10 @@ MainWindow::MainWindow():
 	pActionFullScreen->setObjectName("actionFullScreenScore");
 	pActionFullScreen->setShortcut(QKeySequence(Qt::Key_F11));
 	pActionFullScreen->setEnabled(false);
+	QAction* pActionLyrics = menuWindows->addAction(Icons::get(Icons::VOCALS), tr("Lyrics for the Singer"), this, [this]() {_pRehearsal->getLyricsWindow()->isVisible() ? _pRehearsal->getLyricsWindow()->hide() : _pRehearsal->getLyricsWindow()->open();});
+	pActionLyrics->setObjectName("actionLyrics");
+	pActionLyrics->setCheckable(true);
+	connect(menuWindows, &QMenu::aboutToShow, pActionLyrics, [this, pActionLyrics]() {pActionLyrics->setChecked(_pRehearsal->getLyricsWindow()->isVisible());});
 	connect(&_pExercises->getPlayer(), &ExercisePlayer::signalScoreChanged, this, [this, pActionFullScreen]()
 	{
 		const bool bScore = _pExercises->getPlayer().getState()!=ExercisePlayer::EMPTY;
@@ -2053,9 +2060,10 @@ bool MainWindow::isFullScreenScore() const
 	return !_pScoreWindow->isHidden();
 }
 
-void MainWindow::showFullScreenScore(bool state)
+/// @param bEmpty Also without a score: the one of a rehearsal is perhaps being drawn
+void MainWindow::showFullScreenScore(bool state, bool bEmpty)
 {
-	if (state==isFullScreenScore() || (state && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	if (state==isFullScreenScore() || (state && !bEmpty && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
 	{
 		return;
 	}
@@ -2526,6 +2534,8 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
+	_pRehearsal->stop(); // The settings of the exercises come back
+	_pRehearsal->getLyricsWindow()->hide();
 	showFullScreenScore(false); // The application is closed with its last window
 	QSettings* pSettings = _pSettings->getQSettings();
     pSettings->setValue("geometry", saveGeometry());

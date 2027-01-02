@@ -191,13 +191,21 @@ public:
 		QString	name;		///< "Verse 1"
 	};
 
+	/// Syllable of the singer, with the signs of the game: see SongLyrics
+	struct Lyric
+	{
+		double	time;		///< In s
+		QString	text;
+	};
+
 public:
 	/**
 	 * Can be slow with a shared folder. Nothing is changed in the files.
 	 * @param path Folder of the song, song in one file (see SngFile), or a file of a package. The first song if it is only the package
 	 * @param pError Why the song can not be read
+	 * @param bLyrics See getLyrics()
 	 */
-	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr);
+	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr, bool bLyrics=false);
 
 	/// In the song.ini of the copy of a song which comes from a package for Rock Band: it is read with the rules of YARG for the packages
 	static const char* const PACKAGE_KEY;
@@ -276,6 +284,10 @@ public:
 
 	const std::vector<Section>& getSections() const {return _sections;}
 	const Hints& getHints() const {return _hints;}
+
+	/// Of the main singer, in the order of the song. Empty if they were not asked
+	const std::vector<Lyric>& getLyrics() const {return _lyrics;}
+	const std::vector<Range>& getLyricPhrases() const {return _lyricPhrases;}
 
 private:
 	enum Lane {LANE_RED, LANE_YELLOW, LANE_BLUE, LANE_ORANGE, LANE_GREEN, LANE_KICK};
@@ -384,4 +396,9 @@ private:
 	Hints							_hints;
 	quint32							_endingEnd = 0;		///< Tick of the end of the first free ending
 	std::vector<std::pair<quint32, QString>> _events;
+	bool							_bLyrics = false;	///< They are asked
+	std::vector<std::pair<quint32, QString>> _rawLyrics;
+	std::vector<Hints::Part>		_rawPhrases;
+	std::vector<Lyric>				_lyrics;
+	std::vector<Range>				_lyricPhrases;
 };
