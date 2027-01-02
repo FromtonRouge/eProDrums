@@ -29,10 +29,12 @@
 
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QStyle>
 #include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
@@ -40,6 +42,46 @@
 
 namespace
 {
+	/// The box is as large as its text: the styles have only a small one
+	class LargeCheckBox : public QCheckBox
+	{
+	public:
+		using QCheckBox::QCheckBox;
+
+		QSize sizeHint() const override {return QSize(getBox()+getGap()+fontMetrics().horizontalAdvance(text())+4, fontMetrics().height()+4);}
+		QSize minimumSizeHint() const override {return sizeHint();}
+
+	protected:
+		bool hitButton(const QPoint& position) const override {return rect().contains(position);}
+
+		void paintEvent(QPaintEvent*) override
+		{
+			const int box = getBox();
+			const QRect area = QStyle::visualRect(layoutDirection(), rect(), rect().adjusted(2, 0, -2, 0));
+			const QRectF square = QRectF(QStyle::alignedRect(layoutDirection(), Qt::AlignLeft|Qt::AlignVCenter, QSize(box, box), area)).adjusted(1, 1, -1, -1);
+			const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
+			const QColor color = palette().color(group, QPalette::WindowText);
+			QPainter painter(this);
+			painter.setRenderHint(QPainter::Antialiasing);
+			painter.setPen(QPen(isChecked() ? palette().color(group, QPalette::Highlight) : color, std::max(1., box*0.07)));
+			painter.setBrush(isChecked() ? QBrush(palette().color(group, QPalette::Highlight)) : QBrush(Qt::NoBrush));
+			painter.drawRoundedRect(square, box*0.15, box*0.15);
+			if (isChecked())
+			{
+				painter.setPen(QPen(palette().color(group, QPalette::HighlightedText), std::max(1.5, box*0.12), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				const auto at = [&square](double x, double y) {return QPointF(square.left()+x*square.width(), square.top()+y*square.height());};
+				painter.drawPolyline(QPolygonF({at(0.24, 0.52), at(0.43, 0.71), at(0.77, 0.31)}));
+			}
+			painter.setPen(color);
+			const int offset = box+getGap();
+			painter.drawText(isRightToLeft() ? area.adjusted(0, 0, -offset, 0) : area.adjusted(offset, 0, 0, 0), Qt::AlignLeft|Qt::AlignVCenter, text());
+		}
+
+	private:
+		int getBox() const {return fontMetrics().ascent();}
+		int getGap() const {return getBox()/3;}
+	};
+
 	const double LINES(21);			///< Lines of text in the height of the view
 	const double COLUMNS(44);		///< Same thing for its width, in heights of text
 	const double COVER_SIZE(7.5);	///< In heights of text
@@ -119,10 +161,12 @@ RehearsalView::RehearsalView(Rehearsal* pRehearsal, QWidget* pParent): QWidget(p
 	connect(_pMenuSections, &QMenu::aboutToShow, this, &RehearsalView::fillSections);
 	_pSection->setMenu(_pMenuSections);
 	pSections->addWidget(_pSection);
-	_pLoop = createButton("buttonRehearsalLoop", tr("In a Loop"), tr("Only this section, or the whole song from the beginning, again and again until Space is pressed (L)"), nullptr);
-	_pLoop->setIcon(Icons::get(Icons::REDO));
-	_pLoop->setCheckable(true);
-	connect(_pLoop, &QPushButton::toggled, this, [this](bool state) {_pRehearsal->setLoop(state);});
+	_pLoop = new LargeCheckBox(tr("In a Loop"), this);
+	_pLoop->setObjectName("checkBoxRehearsalLoop");
+	_pLoop->setToolTip(tr("Only this section, or the whole song from the beginning, again and again until Space is pressed (L)"));
+	_pLoop->setFocusPolicy(Qt::NoFocus);
+	_texts.push_back(_pLoop);
+	connect(_pLoop, &QCheckBox::toggled, this, [this](bool state) {_pRehearsal->setLoop(state);});
 	pSections->addWidget(_pLoop);
 	pLayout->addLayout(pSections);
 

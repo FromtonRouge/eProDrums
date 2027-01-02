@@ -29,6 +29,7 @@
 #include "SongTags.h"
 #include "Songs.h"
 #include "SoundMixer.h"
+#include "Theme.h"
 #include "WrapLayout.h"
 #include "YargCareersWidget.h"
 
@@ -155,7 +156,7 @@ namespace
 			(pWidget ? pWidget->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &background, pPainter, pWidget);
 
 			const bool bSelected = option.state & QStyle::State_Selected;
-			const bool bLightSelection = QApplication::style()->name().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
+			const bool bLightSelection = Theme::getStyleName().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
 			const QColor color = option.palette.color(bSelected && !bLightSelection ? QPalette::HighlightedText : QPalette::Text);
 			QColor lightColor = color;
 			lightColor.setAlphaF(0.65f);

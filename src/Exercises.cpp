@@ -1030,6 +1030,7 @@ void Exercises::setRehearsal(const RehearsedSong& song)
 	_rehearsal = song;
 	_screen.setActive(_bPlaying || !_rehearsal.songId.isEmpty()); // The musicians talk between two songs
 	_pView->setAddVisible(isTemporary() && song.songId.isEmpty());
+	_pView->setRehearsed(!song.songId.isEmpty());
 	updateKey();
 }
 

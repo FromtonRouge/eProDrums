@@ -23,6 +23,8 @@
 
 #include <QtCore/QString>
 
+class QStyle;
+
 /**
  * Light or dark theme of the application. The graphs are always dark: the colors of the pads are more readable.
  */
@@ -46,4 +48,10 @@ namespace Theme
 	void apply(Type type);
 
 	QString getName(Type type);
+
+	/// Of the application. Not QStyle::name(): it is empty when a style has our changes
+	QString getStyleName();
+
+	/// Fusion, used by the dark theme of Windows 10, with checked buttons which are easy to see
+	QStyle* createFusionStyle();
 }

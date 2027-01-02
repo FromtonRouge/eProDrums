@@ -23,6 +23,7 @@
 #include "Icons.h"
 #include "MidiMessage.h"
 #include "WrapLayout.h"
+#include "Theme.h"
 
 #include <QtCore/QAbstractListModel>
 #include <QtCore/QTimer>
@@ -442,7 +443,7 @@ public:
 		const HitSearch::Item& item = _pList->getItem(index.row());
 		style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &option, pPainter, this);
 		const bool bSelected = option.state & QStyle::State_Selected;
-		const bool bLightSelection = QApplication::style()->name().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
+		const bool bLightSelection = Theme::getStyleName().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
 		const bool bHighlighted = bSelected && !bLightSelection;
 		const QColor color = option.palette.color(bHighlighted ? QPalette::HighlightedText : QPalette::Text);
 		const Places places = getPlaces(option.rect, item);

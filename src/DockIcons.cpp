@@ -21,6 +21,8 @@
 
 #include "DockIcons.h"
 
+#include "Theme.h"
+
 #include <QtCore/QEvent>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
@@ -216,7 +218,7 @@ void DockIcons::updateTabs()
 
 void DockIcons::updateStyle(bool bNewColors)
 {
-	const QString name = QApplication::style()->name();
+	const QString name = Theme::getStyleName();
 	if (_pStyle && name==_styleName && !bNewColors)
 	{
 		return;

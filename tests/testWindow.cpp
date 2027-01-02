@@ -3764,7 +3764,30 @@ TEST(window, "theme and icons")
 		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
 		const QProxyStyle* pStyle = qobject_cast<const QProxyStyle*>(pDock->style());
 		CHECK(pStyle!=nullptr);
-		CHECK_EQUAL(pStyle->baseStyle()->name().toStdString(), QApplication::style()->name().toStdString());
+		CHECK_EQUAL(pStyle->baseStyle()->name().toStdString(), Theme::getStyleName().toStdString());
+
+		// A checked button is easy to see in Fusion, also when another window is in front
+		const std::unique_ptr<QStyle> pFusion(Theme::createFusionStyle());
+		QPushButton command;
+		QToolButton tool;
+		tool.setAutoRaise(true);
+		for (QAbstractButton* pButton : std::initializer_list<QAbstractButton*>{&command, &tool})
+		{
+			QPalette colors(theme==Theme::DARK ? QColor(50, 50, 50) : QColor(240, 240, 240));
+			colors.setColor(QPalette::Highlight, QColor(0, 120, 215));
+			colors.setColor(QPalette::Inactive, QPalette::Highlight, Qt::gray);
+			pButton->setStyle(pFusion.get());
+			pButton->setPalette(colors);
+			pButton->setCheckable(true);
+			pButton->resize(60, 30);
+			const auto getSaturation = [pButton](bool bChecked)
+			{
+				pButton->setChecked(bChecked);
+				return pButton->grab().toImage().pixelColor(30, 15).saturation();
+			};
+			CHECK(getSaturation(false)<40);
+			CHECK(getSaturation(true)>90);
+		}
 		const int titleHeight = pDock->widget()->geometry().top();
 		CHECK(titleHeight>=16);
 		const QImage title = pDock->grab(QRect(0, 0, pDock->width(), titleHeight)).toImage();
@@ -6375,6 +6398,21 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		rSongs.use();
 		waitFor([&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading() && rSongs.getHistory().getData().plays.size()==3;});
 		const auto playSound = []() {FakeAudioOutput::pInstance.load()->play(48000*4, PortMidiLibrary::now());}; // The sound card of the test
+		const auto hasBlueBars = [&rExercises]()
+		{
+			rExercises.getView()->verticalScrollBar()->setValue(0);
+			const QImage image = rExercises.getView()->viewport()->grab().toImage();
+			int count = 0;
+			for (int y=0; y<image.height(); y+=2)
+			{
+				for (int x=0; x<image.width(); x+=2)
+				{
+					const QColor color = image.pixelColor(x, y); // A light blue on white
+					count += std::abs(color.red()-220)<=3 && std::abs(color.green()-232)<=3 && std::abs(color.blue()-251)<=3;
+				}
+			}
+			return count>100;
+		};
 		const auto press = [pView](Qt::Key key)
 		{
 			QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
@@ -6454,7 +6492,7 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		CHECK(rPlayer.getTake().firstMeasure==1 && rPlayer.getTake().lastMeasure==1);
 		playSound();
 		bench.wait(2500); // One bar is 0.8 s: still the same one
-		CHECK(rPlayer.isPlaying());
+		CHECK(rPlayer.isPlaying() && hasBlueBars());
 		bench.use("rehearse", QJsonObject{{"action", "stop"}});
 		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
 		CHECK(pView->isVisible() && rRehearsal.getIndex()==0 && rRehearsal.getSection()==1);
@@ -6479,15 +6517,35 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		rExercises.getView()->setSelection(-1, -1);
 		emit rExercises.getWidget()->signalPlay(300, 0);
 		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && !rRehearsal.isLoop() && rPlayer.getPassCount()==1);
+		CHECK(!hasBlueBars());
 		rExercises.stop();
 		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
-		CHECK(pView->isVisible() && !pView->findChild<QPushButton*>("buttonRehearsalLoop")->isHidden());
+		QCheckBox* pLoop = pView->findChild<QCheckBox*>("checkBoxRehearsalLoop");
+		CHECK(pView->isVisible() && !pLoop->isHidden());
+		const auto countFilled = [pLoop]() // The box is empty, or full
+		{
+			const QImage image = pLoop->grab().toImage();
+			const QColor filled = pLoop->palette().color(QPalette::Active, QPalette::Highlight);
+			int count = 0;
+			for (int y=0; y<image.height(); ++y)
+			{
+				for (int x=0; x<image.height(); ++x) {count += image.pixelColor(x, y)==filled;}
+			}
+			return count;
+		};
+		CHECK(!pLoop->isChecked());
+		CHECK_EQUAL(countFilled(), 0);
+		pLoop->click();
+		CHECK(rRehearsal.isLoop() && countFilled()>=10);
+		pLoop->click();
+		CHECK(!rRehearsal.isLoop() && countFilled()==0);
 
 		// Without bars, a loop of the whole song
 		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
 		rExercises.getView()->setSelection(-1, -1);
 		rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger();
 		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && rRehearsal.isLoop() && rPlayer.getPassCount()==0);
+		CHECK(!hasBlueBars());
 		rExercises.stop();
 		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
 		CHECK(pView->isVisible() && rExercises.isScreenAwake()); // The musicians talk
@@ -6517,6 +6575,7 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		const QJsonObject played = bench.use("rehearse", QJsonObject{{"action", "play"}, {"part", "solo"}});
 		CHECK_EQUAL(played["state"].toString().toStdString(), std::string("playing"));
 		CHECK_EQUAL(played["section"].toString().toStdString(), std::string("Solo"));
+		CHECK(!hasBlueBars());
 		playSound();
 		waitFor([&]() {return rRehearsal.getIndex()==1 && rRehearsal.getState()==Rehearsal::READY;});
 		CHECK(pView->isVisible() && !rPlayer.isPlaying());
@@ -6692,7 +6751,7 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 					: songId==pItem->songId && rExercises.getWidget()->getMusicKey()!=pItem->key ? "key of the widget"
 					: state==Rehearsal::READY && pView->isVisible()==pBackButton->isVisible() ? "presentation" : state==Rehearsal::PLAYING && (pView->isVisible() || pBackButton->isVisible()) ? "presentation while playing"
 					: pView->isVisible() && rExercises.getWidget()->getTempo()!=rRehearsal.getTempo() && state==Rehearsal::READY ? "tempo" : pView->isVisible() && pView->findChild<QLabel*>("labelRehearsalTitle")->text()!=pItem->title ? "title"
-					: pView->isVisible() && pView->findChild<QPushButton*>("buttonRehearsalLoop")->isChecked()!=rRehearsal.isLoop() ? "loop" : rMixer.getLevels()->gains[SoundMixer::SCORE]!=0 ? "drums" : "";
+					: pView->isVisible() && pView->findChild<QCheckBox*>("checkBoxRehearsalLoop")->isChecked()!=rRehearsal.isLoop() ? "loop" : rMixer.getLevels()->gains[SoundMixer::SCORE]!=0 ? "drums" : "";
 			}
 			if (!error.isEmpty())
 			{

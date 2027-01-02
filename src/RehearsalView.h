@@ -28,6 +28,7 @@
 #include <vector>
 
 class KeyControl;
+class QCheckBox;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -85,7 +86,7 @@ private:
 	QLabel*			_pFrom;
 	QPushButton*	_pSection;
 	QMenu*			_pMenuSections;
-	QPushButton*	_pLoop;
+	QCheckBox*		_pLoop;
 	QPushButton*	_pStart;
 	QPushButton*	_pPrevious;
 	QPushButton*	_pSkip;

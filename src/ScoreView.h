@@ -76,6 +76,9 @@ public:
 
 	/// The drawing uses the whole width, but the next lines stay visible
 	void setFullScreen(bool state);
+
+	/// The bars which are played have a color only in a loop: the musicians go on until the end
+	void setRehearsed(bool state) {_bRehearsed = state;}
 	bool isFullScreen() const {return _bFullScreen;}
 
 	/// On the full screen, the mouse disappears when it does not move
@@ -228,6 +231,7 @@ private:
 	int								_top;		///< Of the drawing, under the title
 	bool							_bLiveColors;
 	bool							_bFullScreen;
+	bool							_bRehearsed = false;	///< See setRehearsed()
 	int								_lastSystem;
 	int								_firstBar;	///< See setSelection()
 	int								_lastBar;

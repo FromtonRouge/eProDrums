@@ -963,8 +963,10 @@ void ScoreView::paintEvent(QPaintEvent*)
 			const double begin = std::max(0., score.getMeasures()[measure].begin);
 			bars.insert(ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON)));
 		}
+		const bool bWhole = take.firstMeasure==0 && take.lastMeasure==score.getMeasureCount()-1;
+		const bool bOnce = _bRehearsed && _pPlayer->getPassCount()!=0;
 		// Not everything until the end. With a D.C. the first bar is not always the first one of the drawing
-		if (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure)
+		if (!bWhole && !bOnce && (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure))
 		{
 			for (const int bar : bars) {drawBars(painter, bar, bar, COLOR_PRACTICE);}
 		}
