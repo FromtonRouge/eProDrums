@@ -85,7 +85,7 @@ Features
 - **New songs to try**: the probable result of a song never played, and the ones that will help you to progress.
 - **Setlists**: yours or proposed, followed while you play. A setlist can become a playlist of YARG.
 - **Careers for YARG**: your songs in tiers, from the easiest to the hardest, with the techniques that you want to work on. Your progress in the game is followed here.
-- **Rehearsal with your band**: the music without your musicians, in the key of your singer, with the lyrics, loops and a page to print.
+- **Rehearsal with your band**: the music without your musicians, in the key of your singer, with loops and a page to print. The singer reads the lyrics on a second screen.
 
 Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.
 
@@ -113,9 +113,13 @@ Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packag
 
 ![Stars, open tiers and results of the songs](src/doc/images/readme-career-progress.png)
 
-| Rehearsal with your band | Lyrics for the singer |
-|:---:|:---:|
-| <img src="src/doc/images/readme-rehearsal.png" alt="The next song of the rehearsal, three semitones lower, without drums, vocals and guitar" width="400"> | <img src="src/doc/images/readme-lyrics.png" alt="Three lines of lyrics, the words already sung are yellow" width="400"> |
+**Rehearsal with your band: who plays, and the key, tempo and notes of each song**
+
+![Setlist of a band: the drums, vocals and guitar are removed from the music, and two songs have another key](src/doc/images/readme-rehearsal-setlist.png)
+
+**During the rehearsal: a second screen shows the lyrics to the singer**
+
+![Two screens: the rehearsal for the drummer, and large lyrics for the singer](src/doc/images/readme-rehearsal-screens.png)
 
 ### Your progress
 

@@ -768,6 +768,35 @@ namespace
 		return image;
 	}
 
+	/// Two screens beside each other, each one with its name under it
+	QImage createTwoScreens(const QImage& first, const QString& firstName, const QImage& second, const QString& secondName)
+	{
+		QImage image(1400, 500, QImage::Format_RGB32);
+		image.fill(QColor(30, 30, 30));
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setRenderHint(QPainter::SmoothPixmapTransform);
+		QFont font = painter.font();
+		font.setPixelSize(22);
+		font.setBold(true);
+		painter.setFont(font);
+		const auto draw = [&painter](int left, const QImage& screen, const QString& name)
+		{
+			const QRect frame(left, 24, 660, 376);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(QColor(92, 98, 108));
+			painter.drawRect(QRect(frame.center().x()-28, frame.bottom(), 56, 28));
+			painter.drawRoundedRect(QRect(frame.center().x()-95, frame.bottom()+26, 190, 9), 4, 4);
+			painter.drawRoundedRect(frame, 10, 10);
+			painter.drawImage(frame.adjusted(10, 10, -10, -10), screen);
+			painter.setPen(QColor(235, 235, 235));
+			painter.drawText(QRect(frame.left(), frame.bottom()+44, frame.width(), 40), Qt::AlignCenter, name);
+		};
+		draw(25, first, firstName);
+		draw(715, second, secondName);
+		return image;
+	}
+
 	class Writer
 	{
 	public:
@@ -2294,7 +2323,6 @@ namespace
 			writer.check(rehearsal.getState()==Rehearsal::READY && rehearsal.getNotRemoved().isEmpty(), "song of the rehearsal");
 			wait(200);
 			writer.save("screen-rehearsal.png", pScores->grab().toImage());
-			writer.saveDark("readme-rehearsal.png", [pScores]() {return pScores->grab().toImage();});
 
 			LyricsWindow* pLyrics = rehearsal.getLyricsWindow();
 			pLyrics->show();
@@ -2303,7 +2331,12 @@ namespace
 			wait(4200);
 			writer.check(rehearsal.getState()==Rehearsal::PLAYING, "words of the song");
 			writer.save("screen-lyrics.png", pLyrics->grab().toImage());
-			writer.save("readme-lyrics.png", pLyrics->grab().toImage()); // Always dark
+			writer.saveDark("readme-rehearsal-screens.png", [pScores, pLyrics]()
+			{
+				pLyrics->resize(1280, 712);
+				wait(100);
+				return createTwoScreens(pScores->grab().toImage(), "Your screen", pLyrics->grab().toImage(), "Second screen: the lyrics for the singer");
+			});
 			pLyrics->hide();
 			rehearsal.stop();
 			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -3098,6 +3131,14 @@ namespace
 		}
 		wait(200);
 		writer.save("screen-rehearsal-setlist.png", grab());
+		writer.saveDark("readme-rehearsal-setlist.png", [&]()
+		{
+			rSongs.getHistory().setSetlist(SongHistory::Setlist(*rSongs.getHistory().findSetlist(bandId))); // The list again, with the colors of this theme
+			pSongsWidget->showSetlist(bandId);
+			pSongsWidget->findChild<QTreeWidget*>("treeSetlist")->topLevelItem(0)->setSelected(true);
+			wait(200);
+			return grab();
+		});
 		rSongs.getHistory().removeSetlist(bandId);
 
 		// A setlist, with its first songs played
