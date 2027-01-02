@@ -729,6 +729,22 @@ MainWindow::MainWindow():
 			QMessageBox::warning(this, tr("Full Score"), error);
 		}
 	});
+	connect(_pSongs, &Songs::signalBars, this, [this](const QString& songId, int firstBar, int lastBar, bool bPractice)
+	{
+		SongReport report = _pSongs->createReport(songId);
+		const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(songId);
+		report.length = pSong ? pSong->length : 0;
+		const auto show = [&](int last) {return bPractice ? practiceSong(report, firstBar, last) : showSongBars(report, firstBar, last);};
+		QString error = show(lastBar);
+		if (!error.isEmpty() && lastBar>firstBar) // The song can stop after its hardest bar
+		{
+			error = show(firstBar);
+		}
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, bPractice ? tr("Practice") : tr("Show Score"), error);
+		}
+	});
 	connect(_pSongs, &Songs::signalPractice, this, [this]()
 	{
 		dockWidgetExercises->show();

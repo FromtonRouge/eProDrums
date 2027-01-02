@@ -2,14 +2,18 @@
 	"title": "Make a career for YARG",
 	"description": "Your songs in tiers, from the easiest to the hardest, to unlock in the game",
 	"icon": "game",
-	"keywords": ["career", "tiers", "stars", "unlock", "campaign", "path", "progression", "criteria", "techniques", "avoid", "YARG 0.16"],
+	"keywords": ["career", "tiers", "stars", "unlock", "campaign", "decade", "years", "artist", "bonus", "message", "picture", "path", "progression", "criteria", "techniques", "avoid", "YARG 0.16"],
 	"steps": [
 		{"title": "Open your songs", "text": "Click here.", "target": {"object": "buttonSongs"}, "advance": "click"},
 		{"title": "The tab YARG Careers", "text": "Click on it.", "target": {"text": "YARG Careers", "in": "songsWidget"}, "advance": "click"},
-		{"title": "New Career", "text": "One click: eProDrums chooses 30 of your songs in 6 tiers. You change everything after that.", "target": {"object": "buttonNewCareer"}, "advance": "click"},
+		{"title": "New Career", "text": "Click here.", "target": {"object": "buttonNewCareer"}, "advance": "click"},
+		{"title": "What is it made with?", "text": "All your songs, the years, a style, an artist or a setlist.", "target": {"object": "careerNew"}, "advance": "next"},
+		{"title": "Create it", "text": "eProDrums chooses the songs. You change everything after that.", "target": {"object": "buttonCreateCareer"}, "advance": "click"},
 		{"title": "How many songs?", "text": "Choose the number of tiers and of songs: the list changes at once.", "target": {"object": "spinCareerTiers"}, "advance": "next"},
+		{"title": "Hard for whom?", "text": "**For me** uses what you miss in your songs. **Written** uses the difficulty given by the authors of the songs.", "target": {"object": "choiceCareerDifficulty"}, "advance": "next"},
 		{"title": "What do you want?", "text": "Techniques to work on or to avoid, tempo, styles, and the songs that you never want.", "target": {"object": "buttonCareerCriteria"}, "advance": "next"},
 		{"title": "Not this song?", "text": "**Another One** replaces it. Your changes stay when the other songs are chosen again.", "target": {"object": "buttonAnotherSong"}, "advance": "next", "icon": "song"},
+		{"title": "In the game", "text": "The messages, the pictures and the places that YARG shows. They are already filled.", "target": {"object": "buttonCareerGame"}, "advance": "next"},
 		{"title": "Play it", "text": "**Close YARG**, click on **In YARG**, then start the game again: your career is there. Its stars come back on this page.", "target": {"object": "switchCareerInYarg"}, "advance": "next", "icon": "game"}
 	]
 }

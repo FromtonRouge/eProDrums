@@ -24,17 +24,20 @@
 #include "BorderFrame.h"
 #include "GroupFrame.h"
 #include "Icons.h"
+#include "PatternView.h"
 #include "PatternsWidget.h"
 #include "SongCards.h"
 #include "Songs.h"
 #include "ToggleSwitch.h"
 #include "WrapLayout.h"
+#include "YargCareerGameWidget.h"
 #include "YargCareerParts.h"
 #include "YargCareers.h"
 
 #include <QtCore/QEvent>
 #include <QtCore/QTimer>
 #include <QtGui/QPainter>
+#include <QtWidgets/QComboBox>
 #include <QtWidgets/QDockWidget>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QInputDialog>
@@ -100,15 +103,7 @@ namespace
 			painter.setPen(palette().color(QPalette::WindowText));
 			painter.drawText(QRect(width()-ARROW_WIDTH, 0, ARROW_WIDTH-6, height()), Qt::AlignCenter, QChar(_bOpen ? 0x25BE : 0x25B8));
 			painter.setOpacity(_bLight ? 0.55 : 1);
-			painter.setPen(Qt::NoPen);
-			painter.setBrush(COLOR_DONE);
-			const QRectF disc(10, height()/2.-11, 22, 22);
-			painter.drawEllipse(disc);
-			QFont bold = font();
-			bold.setBold(true);
-			painter.setFont(bold);
-			painter.setPen(Qt::white);
-			painter.drawText(disc, Qt::AlignCenter, QString::number(_number));
+			drawNumber(painter, QRectF(10, height()/2.-11, 22, 22), _number, font());
 		}
 
 		void enterEvent(QEnterEvent*) override {update();}
@@ -160,6 +155,7 @@ YargCareerView::YargCareerView(Songs* pSongs, QWidget* pParent):QWidget(pParent)
 	_pSongs(pSongs),
 	_rCareers(pSongs->getYargCareers()),
 	_bEdited(false),
+	_bGame(false),
 	_bUpdating(false),
 	_bImpossible(false),
 	_bAdding(false),
@@ -222,7 +218,13 @@ YargCareerView::YargCareerView(Songs* pSongs, QWidget* pParent):QWidget(pParent)
 	QWidget* pRight = new QWidget(this);
 	QVBoxLayout* pLayoutRight = new QVBoxLayout(pRight);
 	pLayoutRight->setContentsMargins(0, 0, 0, 0);
-	GroupFrame::add(pLayoutRight, "frameCareerTiers", QString(), 1)->addWidget(createSwitchedScroll(_pScroll, this));
+	QVBoxLayout* pFrameRight = GroupFrame::add(pLayoutRight, "frameCareerTiers", QString(), 1);
+	pFrameRight->addWidget(createSwitchedScroll(_pScroll, this));
+	pFrameRight->addWidget(createSwitchedScroll(_pScrollGame, this));
+	_pGame = new YargCareerGameWidget(_pSongs, this);
+	_pScrollGame->setWidget(_pGame);
+	_pGame->setAutoFillBackground(false); // Set by the area
+	_pScrollGame->hide();
 	pLayoutContent->addWidget(pRight, 1);
 }
 
@@ -257,30 +259,49 @@ QWidget* YargCareerView::createSettings()
 	};
 	_pSpinTiers = addSpin(pGrid, "spinCareerTiers", tr("Tiers"), YargCareer::MAX_TIERS, [this](int value) {change([value](YargCareer& rCareer) {rCareer.tierCount = value;}, true);});
 	_pSpinSongs = addSpin(pGrid, "spinCareerSongs", tr("Songs in each tier"), YargCareer::MAX_SONGS, [this](int value) {change([value](YargCareer& rCareer) {rCareer.songCount = value;}, true);});
+	pLayout->addSpacing(6);
+	pLayout->addWidget(createLabel(tr("Difficulty"), pContent, true));
+	_pChoiceDifficulty = new ChoiceControl({tr("For me"), tr("Written")}, {palette().color(QPalette::Highlight), palette().color(QPalette::Highlight)}, pContent);
+	_pChoiceDifficulty->setObjectName("choiceCareerDifficulty");
+	_pChoiceDifficulty->onChanged = [this]()
+	{
+		const bool bForMe = _pChoiceDifficulty->getChoice()==0;
+		change([bForMe](YargCareer& rCareer) {rCareer.bForMe = bForMe;}, true);
+	};
+	pLayout->addWidget(_pChoiceDifficulty);
+	QGridLayout* pGridDots = new QGridLayout();
+	pGridDots->setColumnStretch(0, 1);
+	pLayout->addLayout(pGridDots);
 	for (bool bFirst : {true, false})
 	{
 		Dots* pDots = new Dots(pContent);
-		const QString text = bFirst ? tr("Difficulty, first tier") : tr("Difficulty, last tier");
 		pDots->setObjectName(bFirst ? "dotsFirstTier" : "dotsLastTier");
-		pDots->setAccessibleName(text);
 		pDots->setEditable([this, bFirst](int drums)
 		{
-			change([bFirst, drums](YargCareer& rCareer) {(bFirst ? rCareer.firstDrums : rCareer.lastDrums) = drums;}, true);
+			change([bFirst, drums](YargCareer& rCareer)
+			{
+				(bFirst ? rCareer.firstDrums : rCareer.lastDrums) = drums;
+				for (YargCareer::Tier& rTier : rCareer.tiers) {rTier.shift = 0;} // The user decides
+			}, true);
 		});
-		const int row = pGrid->rowCount();
-		pGrid->addWidget(createLabel(text, pContent), row, 0);
-		pGrid->addWidget(pDots, row, 1, Qt::AlignRight);
+		const int row = pGridDots->rowCount();
+		QLabel* pLabel = createLabel(QString(), pContent);
+		pGridDots->addWidget(pLabel, row, 0);
+		pGridDots->addWidget(pDots, row, 1, Qt::AlignRight);
 		(bFirst ? _pDotsFirst : _pDotsLast) = pDots;
+		(bFirst ? _pLabelFirst : _pLabelLast) = pLabel;
 	}
+	_pLabelDifficulty = createLabel(QString(), pContent, false, true);
+	_pLabelDifficulty->setWordWrap(true);
+	pLayout->addWidget(_pLabelDifficulty);
 	pLayout->addSpacing(6);
 	pLayout->addWidget(createLabel(tr("Criteria"), pContent, true));
 	_pLabelCriteria = createRichLabel(QString(), pContent);
 	_pLabelCriteria->setObjectName("labelCareerCriteria");
 	_pLabelCriteria->setWordWrap(true);
 	pLayout->addWidget(_pLabelCriteria);
-	QPushButton* pButtonCriteria = createButton("buttonCareerCriteria", tr("Change the Criteria..."), pContent, [this]() {emit signalCriteria();});
-	pButtonCriteria->setToolTip(tr("The techniques to work on or to avoid, the tempo, the styles, and the songs that you do not want"));
-	pLayout->addWidget(pButtonCriteria);
+	_pButtonCriteria = createButton("buttonCareerCriteria", tr("Change the Criteria..."), pContent, [this]() {emit signalCriteria();});
+	pLayout->addWidget(_pButtonCriteria);
 	pLayout->addSpacing(6);
 	pLayout->addWidget(createLabel(tr("The next tier opens with"), pContent, true));
 	for (bool bStars : {true, false})
@@ -302,10 +323,30 @@ QWidget* YargCareerView::createSettings()
 		change([value](YargCareer& rCareer) {(rCareer.unlock==YargCareer::STARS ? rCareer.stars : rCareer.finishedSongs) = value;}, false);
 	}, &_pLabelUnlock);
 	pLayout->addSpacing(6);
-	pLayout->addWidget(createButton("buttonCareerChoose", tr("Choose the Songs Again"), pContent, [this]() {change([](YargCareer&) {}, true);}));
+	pLayout->addWidget(createLabel(tr("Bonus tier"), pContent, true));
+	_pComboBonus = new QComboBox(pContent);
+	_pComboBonus->setObjectName("comboCareerBonus");
+	_pComboBonus->setAccessibleName(tr("Bonus tier"));
+	_pComboBonus->setToolTip(tr("%1 more songs after the last tier. YARG does not count their stars for the other tiers").arg(int(YargCareer::BONUS_SONGS)));
+	_pComboBonus->addItems({tr("None"), tr("Challenge: your hardest songs"), tr("For fun: your favorite songs")}); // In the order of YargCareer::Bonus
+	_pComboBonus->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	_pComboBonus->setFocusPolicy(Qt::StrongFocus);
+	_pComboBonus->installEventFilter(this);
+	connect(_pComboBonus, &QComboBox::activated, this, [this](int bonus)
+	{
+		_bImpossible = !_rCareers.setBonus(_id, bonus);
+		if (_bImpossible) {updateCareer();}
+	}, Qt::QueuedConnection);
+	pLayout->addWidget(_pComboBonus);
+	pLayout->addSpacing(6);
+	_pButtonChoose = createButton("buttonCareerChoose", QString(), pContent, [this]() {change([](YargCareer&) {}, true);});
+	pLayout->addWidget(_pButtonChoose);
 	QLabel* pLabelStay = createLabel(tr("The songs that you have changed stay, as the ones already finished in this career."), pContent, false, true);
 	pLabelStay->setWordWrap(true);
 	pLayout->addWidget(pLabelStay);
+	QPushButton* pButtonGame = createButton("buttonCareerGame", tr("In the Game..."), pContent, [this]() {showGame(true);});
+	pButtonGame->setToolTip(tr("The pictures, the messages and the places that YARG shows during this career"));
+	pLayout->addWidget(pButtonGame);
 	_pButtonProgress = createButton("buttonCareerProgress", tr("See the Progress"), pContent, [this]()
 	{
 		_bEdited = false;
@@ -340,8 +381,10 @@ const YargCareer* YargCareerView::find() const {return _rCareers.find(_id);}
 
 void YargCareerView::setCareer(const QString& id)
 {
+	if (id!=_id) {_kept.clear();}
 	_id = id;
 	_bEdited = false;
+	_bGame = false;
 	_bImpossible = false;
 	_bAdding = false;
 	_search.clear();
@@ -416,13 +459,20 @@ void YargCareerView::updateCareer()
 	_pLabelName->setName(career.name);
 	_pLabelYarg->setText(progress.isStarted() ? tr("The progress is read in YARG.") : QString());
 	_pSwitch->setChecked(!career.edition.isEmpty());
-	_pSettings->setVisible(bEdited);
-	_pScrollLeft->setVisible(!bEdited);
+	_pSettings->setVisible(bEdited && !_bGame);
+	_pScrollLeft->setVisible(!bEdited || _bGame);
+	_pScroll->setVisible(!_bGame);
+	_pScrollGame->setVisible(_bGame);
 	updateSettings(career);
 	_pButtonProgress->setVisible(progress.isStarted());
-	if (!bEdited)
+	if (!bEdited || _bGame)
 	{
 		updateSummary(career, progress);
+	}
+	if (_bGame)
+	{
+		_pGame->setCareer(career);
+		return;
 	}
 
 	// The buttons are replaced: the same one keeps the focus, and nothing scrolls
@@ -437,6 +487,10 @@ void YargCareerView::updateCareer()
 	pLayout->setContentsMargins(0, 0, 4, 0);
 	addTiles(pLayout, career, progress);
 	addNotice(pLayout, career, progress);
+	if (!bEdited)
+	{
+		_rCareers.getAdaptation(career).direction!=0 ? addAdaptation(pLayout, career, progress) : addTraining(pLayout, career, progress);
+	}
 	for (size_t i=0; i<career.tiers.size(); ++i) {addTier(pLayout, career, progress, i);}
 	pLayout->addStretch(1);
 	if (pOld)
@@ -461,9 +515,41 @@ void YargCareerView::updateCareer()
 	}
 }
 
+void YargCareerView::showGame(bool state)
+{
+	_bGame = state;
+	updateCareer();
+}
+
+QString YargCareerView::getMissedText(const QString& songId) const
+{
+	const YargCareerLevels::Level* pLevel = _rCareers.getLevels().find(songId);
+	return !pLevel || pLevel->missed<0 ? QString() : (pLevel->bPlayed ? tr("%1 missed") : tr("about %1 missed")).arg(pLevel->missed);
+}
+
 void YargCareerView::updateSettings(const YargCareer& career)
 {
 	_bUpdating = true;
+	const bool bKnown = _rCareers.getLevels().isValid();
+	const bool bShared = career.order==YargCareer::MY_SONGS;
+	const bool bYears = career.order==YargCareer::YEARS;
+	_pSpinSongs->setEnabled(!bShared);
+	_pChoiceDifficulty->setChoice(career.bForMe ? 0 : 1);
+	_pChoiceDifficulty->setEnabled(bKnown || career.bForMe);
+	_pLabelDifficulty->setText(!bKnown ? tr("For me: play %1 songs in YARG before.").arg(int(SongAnalysis::Profile::MIN_SONGS)) : career.bForMe ? tr("For me: what you miss in your songs, and the patterns of each song.") : tr("Written: the difficulty given by the authors of the songs."));
+	_pLabelFirst->setText(bYears ? tr("First song of a tier") : tr("First tier"));
+	_pLabelLast->setText(bYears ? tr("Last song of a tier") : tr("Last tier"));
+	for (bool bFirst : {true, false})
+	{
+		Dots* pDots = bFirst ? _pDotsFirst : _pDotsLast;
+		pDots->setVisible(!bShared);
+		(bFirst ? _pLabelFirst : _pLabelLast)->setVisible(!bShared);
+		pDots->setAccessibleName(tr("Difficulty, %1").arg((bFirst ? _pLabelFirst : _pLabelLast)->text().toLower()));
+	}
+	_pComboBonus->setCurrentIndex(career.bonus);
+	_pButtonCriteria->setEnabled(!bShared);
+	_pButtonCriteria->setToolTip(bShared ? tr("These songs are the ones of your setlist. You can replace, add or remove them one by one") : tr("The techniques to work on or to avoid, the tempo, the styles, and the songs that you do not want"));
+	_pButtonChoose->setText(bShared ? tr("Share the Songs Again") : tr("Choose the Songs Again"));
 	_pSpinTiers->setValue(career.tierCount);
 	_pSpinSongs->setValue(career.songCount);
 	_pDotsFirst->setDrums(career.firstDrums);
@@ -489,7 +575,7 @@ void YargCareerView::updateSettings(const YargCareer& career)
 		}
 	}
 	for (; line<lines.size(); ++line) {lines[line] = lines[line].toHtmlEscaped();}
-	_pLabelCriteria->setText(lines.isEmpty() ? tr("All your songs, each artist only once") : lines.join("<br>"));
+	_pLabelCriteria->setText(bShared ? tr("The songs of a setlist") : lines.isEmpty() ? tr("All your songs, each artist only once") : lines.join("<br>"));
 }
 
 void YargCareerView::updateSummary(const YargCareer& career, const YargCareerProgress& progress)
@@ -507,8 +593,11 @@ void YargCareerView::updateSummary(const YargCareer& career, const YargCareerPro
 	addLine(pGrid, tr("Artists"), QString::number(numbers.artistCount), pContent);
 	addLine(pGrid, tr("Styles"), QString::number(numbers.styles.size()), pContent);
 	addLine(pGrid, tr("Tempo"), getRangeText(numbers.minTempo, numbers.maxTempo, [](double value) {return QString::number(qRound(value));}), pContent);
-	addLine(pGrid, tr("Started"), getDateText(progress.started), pContent);
-	addLine(pGrid, tr("Last played"), getDateText(progress.last), pContent);
+	if (progress.isStarted())
+	{
+		addLine(pGrid, tr("Started"), getDateText(progress.started), pContent);
+		addLine(pGrid, tr("Last played"), getDateText(progress.last), pContent);
+	}
 
 	std::vector<std::pair<double, const YargCareer::Song*>> results;
 	for (size_t i=0; i<career.tiers.size(); ++i)
@@ -538,15 +627,36 @@ void YargCareerView::updateSummary(const YargCareer& career, const YargCareerPro
 			pGridResults->addWidget(createLabel(getPercentText(result.first), pContent), int(i), 1);
 		}
 	};
-	const size_t best = std::min(COUNT, results.size());
-	addResults(tr("Best results"), 0, best, false);
-	addResults(tr("To work on"), std::max(best, results.size()-std::min(COUNT, results.size())), results.size(), true);
+	if (!_bGame)
+	{
+		const size_t best = std::min(COUNT, results.size());
+		addResults(tr("Best results"), 0, best, false);
+		addResults(tr("To work on"), std::max(best, results.size()-std::min(COUNT, results.size())), results.size(), true);
+	}
 	pLayout->addSpacing(8);
-	pLayout->addWidget(createButton("buttonCareerChange", tr("Change the Career..."), pContent, [this]()
+	pLayout->addWidget(createButton("buttonCareerChange", _bGame ? tr("Songs and Criteria...") : tr("Change the Career..."), pContent, [this]()
 	{
 		_bEdited = true;
-		updateCareer();
+		showGame(false);
 	}));
+	if (!_bGame)
+	{
+		pLayout->addWidget(createButton("buttonCareerGame", tr("In the Game..."), pContent, [this]() {showGame(true);}));
+	}
+	else
+	{
+		if (progress.isStarted())
+		{
+			pLayout->addWidget(createButton("buttonCareerProgress", tr("See the Progress"), pContent, [this]()
+			{
+				_bEdited = false;
+				showGame(false);
+			}));
+		}
+		QLabel* pLabelGame = createLabel(tr("Everything is filled by eProDrums. You can write your own messages and choose your pictures.")+(career.edition.isEmpty() ? QString() : " "+tr("Close YARG before you change something.")), pContent, false, true);
+		pLabelGame->setWordWrap(true);
+		pLayout->addWidget(pLabelGame);
+	}
 	pLayout->addStretch(1);
 	if (_pSummary)
 	{
@@ -568,7 +678,8 @@ void YargCareerView::addTiles(QVBoxLayout* pLayout, const YargCareer& career, co
 	const YargCareer::Numbers numbers = _rCareers.getNumbers(career);
 	if (isEdited(progress))
 	{
-		add(tr("Songs"), QString::number(numbers.songCount));
+		const int bonusCount = career.getTierCount()<career.tiers.size() ? int(career.tiers.back().songs.size()) : 0;
+		add(tr("Songs"), bonusCount>0 ? tr("%1 + %2 bonus").arg(numbers.songCount-bonusCount).arg(bonusCount) : QString::number(numbers.songCount));
 		add(tr("Playing time"), getTimeText(numbers.length));
 		add(tr("Not played yet"), QString::number(numbers.notPlayedCount));
 		add(tr("Artists"), QString::number(numbers.artistCount));
@@ -610,7 +721,7 @@ void YargCareerView::addNotice(QVBoxLayout* pLayout, const YargCareer& career, c
 		return;
 	}
 	QString text;
-	_bImpossible = _bImpossible && _rCareers.createChooser(career.criteria).getCount()==0;
+	_bImpossible = _bImpossible && _rCareers.createChooser(career.criteria, career.bForMe).getCount()==0;
 	if (_bImpossible)
 	{
 		text = tr("Nothing has changed: no song is possible now. Wait until eProDrums has read your songs, or change the criteria.");
@@ -621,8 +732,9 @@ void YargCareerView::addNotice(QVBoxLayout* pLayout, const YargCareer& career, c
 	}
 	else if (!isEdited(progress))
 	{
-		const auto it = std::find_if(progress.tiers.begin(), progress.tiers.end(), [](const YargCareerProgress::Tier& tier) {return !tier.bOpen;});
-		if (it!=progress.tiers.end())
+		const int next = YargCareers::findNextTier(career, progress);
+		const auto it = progress.tiers.begin()+std::max(0, next);
+		if (next>=0 && !it->bOpen)
 		{
 			const QString name = "<b>"+career.getTierName(size_t(it-progress.tiers.begin())).toHtmlEscaped()+"</b>";
 			text = career.unlock==YargCareer::STARS ? (it->missing==1 ? tr("One more star opens %1") : tr("%2 more stars open %1").arg(QString("%1"), QString::number(it->missing)))
@@ -639,6 +751,212 @@ void YargCareerView::addNotice(QVBoxLayout* pLayout, const YargCareer& career, c
 	pLayout->addWidget(pLabel);
 }
 
+void YargCareerView::addAdaptation(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress)
+{
+	const YargCareers::Adaptation adaptation = _rCareers.getAdaptation(career);
+	const bool bHarder = adaptation.direction>0;
+	const YargCareerProgress::Tier& state = progress.tiers[adaptation.finishedTier];
+	BorderFrame* pFrame = new BorderFrame(pLayout->parentWidget(), bHarder ? QColor(26, 138, 58) : COLOR_DRUMS);
+	pFrame->setObjectName("frameAdaptation");
+	QVBoxLayout* pLayoutFrame = new QVBoxLayout(pFrame);
+	pLayoutFrame->setContentsMargins(BorderFrame::EDGE_WIDTH+10, 9, 10, 9);
+	pLayout->addWidget(pFrame);
+	pLayoutFrame->addWidget(createLabel((adaptation.bFiveStars ? tr("%1 is finished: %2 on average, five stars everywhere") : tr("%1 is finished: %2 on average")).arg(career.getTierName(adaptation.finishedTier), getPercentText(state.percent)), pFrame, true));
+	const int count = int(std::count_if(adaptation.changes.begin(), adaptation.changes.end(), [&](const YargCareers::Adaptation::Change& change) {return !_kept.contains(career.tiers[change.tier].songs[change.song].songId);}));
+	const int others = adaptation.otherCount+int(adaptation.changes.size())-count;
+	QLabel* pLabelText = createLabel((bHarder ? tr("It was easy for you. The next tiers can be a little harder: ") : tr("It was hard for you. The next tiers can be a little easier: "))
+		+(count==1 ? tr("1 song changes, and the others stay (%1).").arg(others) : tr("%1 songs change, and the others stay (%2).").arg(count).arg(others)), pFrame);
+	pLabelText->setObjectName("labelAdaptation");
+	pLabelText->setWordWrap(true);
+	pLayoutFrame->addWidget(pLabelText);
+	QHBoxLayout* pLayoutButtons = new QHBoxLayout();
+	QPushButton* pButtonAdapt = createButton("buttonCareerAdapt", bHarder ? tr("Make Them Harder") : tr("Make Them Easier"), pFrame, [this]()
+	{
+		const QSet<QString> kept = _kept;
+		_kept.clear();
+		_rCareers.adapt(_id, &kept);
+	});
+	pButtonAdapt->setEnabled(count>0);
+	pLayoutButtons->addWidget(pButtonAdapt);
+	pLayoutButtons->addWidget(createButton("buttonCareerKeep", tr("Keep the Career as It Is"), pFrame, [this]()
+	{
+		_kept.clear();
+		_rCareers.adapt(_id, nullptr);
+	}));
+	pLayoutButtons->addStretch(1);
+	if (!career.edition.isEmpty()) {pLayoutButtons->addWidget(createLabel(tr("YARG must be closed"), pFrame, false, true));}
+	pLayoutFrame->addLayout(pLayoutButtons);
+
+	QGridLayout* pGrid = new QGridLayout();
+	pGrid->setHorizontalSpacing(12);
+	pGrid->setVerticalSpacing(3);
+	pGrid->setColumnStretch(0, 1);
+	pGrid->setColumnStretch(4, 1);
+	pLayoutFrame->addLayout(pGrid);
+	size_t tier = adaptation.finishedTier;
+	for (const YargCareers::Adaptation::Change& change : adaptation.changes)
+	{
+		if (change.tier!=tier)
+		{
+			tier = change.tier;
+			pGrid->addWidget(createLabel(career.getTierName(tier), pFrame, true), pGrid->rowCount(), 0, 1, -1);
+		}
+		pGrid->addWidget(new GroupLine(pFrame), pGrid->rowCount(), 0, 1, -1);
+		const int row = pGrid->rowCount();
+		const YargCareer::Song& old = career.tiers[tier].songs[change.song];
+		const QString oldId = old.songId;
+		const bool bKept = _kept.contains(oldId);
+		const auto addDifficulty = [&](const QString& songId, int column)
+		{
+			const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(songId);
+			if (career.bForMe || !pSong)
+			{
+				pGrid->addWidget(createLabel(getMissedText(songId), pFrame, false, column==1 && !bKept), row, column);
+				return;
+			}
+			Dots* pDots = new Dots(pFrame);
+			pDots->setDrums(pSong->drums);
+			pGrid->addWidget(pDots, row, column);
+		};
+		pGrid->addWidget(new SongLink(_pSongs, old, true, pFrame), row, 0);
+		addDifficulty(oldId, 1);
+		pGrid->addWidget(createLabel(bKept ? QString() : QString(QChar(0x2192)), pFrame), row, 2);
+		if (!bKept)
+		{
+			pGrid->addWidget(new Cover(_pSongs, change.newSong.songId, pFrame), row, 3);
+			pGrid->addWidget(new SongLink(_pSongs, change.newSong, true, pFrame), row, 4);
+			addDifficulty(change.newSong.songId, 5);
+		}
+		QPushButton* pButtonUndo = createButton("buttonCareerUndo", bKept ? tr("Change") : tr("Undo"), pFrame, [this, oldId]()
+		{
+			if (!_kept.remove(oldId)) {_kept.insert(oldId);}
+			updateCareer();
+		});
+		pButtonUndo->setToolTip(bKept ? tr("Replace this song") : tr("The previous song stays"));
+		pGrid->addWidget(pButtonUndo, row, 6);
+	}
+	QLabel* pLabelStay = createLabel(tr("The finished songs, their stars, and the songs that you have chosen yourself never change."), pFrame, false, true);
+	pLabelStay->setWordWrap(true);
+	pLayoutFrame->addWidget(pLabelStay);
+}
+
+void YargCareerView::addTraining(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress)
+{
+	const int index = YargCareers::findNextTier(career, progress);
+	if (index<0)
+	{
+		return;
+	}
+	const size_t tier = size_t(index);
+	const YargCareerTraining& training = _rCareers.getTraining(career, tier);
+	if (training.isEmpty())
+	{
+		return;
+	}
+	const YargCareer::Numbers numbers = _rCareers.getNumbers(career, index);
+	BorderFrame* pFrame = new BorderFrame(pLayout->parentWidget());
+	pFrame->setObjectName("frameTraining");
+	QVBoxLayout* pLayoutFrame = new QVBoxLayout(pFrame);
+	pLayoutFrame->setContentsMargins(11, 8, 10, 9);
+	pLayout->addWidget(pFrame);
+	QHBoxLayout* pLayoutTitle = new QHBoxLayout();
+	pLayoutFrame->addLayout(pLayoutTitle);
+	QLabel* pLabelTitle = createLabel(tr("Get ready for %1").arg(career.getTierName(tier)), pFrame, true);
+	pLabelTitle->setObjectName("labelTraining");
+	pLayoutTitle->addWidget(pLabelTitle);
+	pLayoutTitle->addWidget(createLabel(QString("%1, %2").arg(getSongsText(numbers.songCount), getTimeText(numbers.length)), pFrame, false, true));
+	pLayoutTitle->addStretch(1);
+	QStringList families;
+	for (const YargCareerTraining::Pattern& item : training.patterns)
+	{
+		const SongAnalysis::WeakPattern& pattern = item.pattern;
+		families << pattern.family;
+		BorderFrame* pCard = new BorderFrame(pFrame, COLOR_DRUMS);
+		pCard->setObjectName("cardTraining");
+		QHBoxLayout* pLayoutCard = new QHBoxLayout(pCard);
+		pLayoutCard->setContentsMargins(BorderFrame::EDGE_WIDTH+8, 5, 8, 5);
+		pLayoutCard->setSpacing(12);
+		PatternView* pView = new PatternView(pCard);
+		pView->setPattern(pattern.pattern, pattern.note);
+		pLayoutCard->addWidget(pView);
+		QVBoxLayout* pLayoutTexts = new QVBoxLayout();
+		pLayoutTexts->setSpacing(3);
+		pLayoutTexts->addStretch(1);
+		QLabel* pLabelName = createLabel(pattern.getName(), pCard, true);
+		pLabelName->setWordWrap(true);
+		pLayoutTexts->addWidget(pLabelName);
+		QLabel* pLabelCount = createLabel(tr("%1 times in this tier. You miss %2 % of its notes today.").arg(item.count).arg(qRound(100*pattern.rate)), pCard);
+		pLabelCount->setWordWrap(true);
+		pLayoutTexts->addWidget(pLabelCount);
+		const SongHistory::Practice* pPractice = _pSongs->findPractice(pattern.family);
+		if (pPractice)
+		{
+			const PatternTraining::Progress& state = _pSongs->getProgress(*pPractice);
+			QHBoxLayout* pLayoutBar = new QHBoxLayout();
+			Bar* pBar = new Bar(pCard);
+			pBar->setValue(state.exerciseCount>0 ? double(state.doneCount)/state.exerciseCount : 0);
+			pBar->setFixedWidth(150);
+			pLayoutBar->addWidget(pBar);
+			pLayoutBar->addWidget(createLabel(tr("%1 of %2 exercises done").arg(state.doneCount).arg(state.exerciseCount), pCard, false, true));
+			pLayoutBar->addStretch(1);
+			pLayoutTexts->addLayout(pLayoutBar);
+		}
+		pLayoutTexts->addStretch(1);
+		pLayoutCard->addLayout(pLayoutTexts, 1);
+		pLayoutCard->addLayout(PatternsWidget::createButtons(_pSongs, pattern.family, "Training", pCard));
+		pLayoutFrame->addWidget(pCard);
+	}
+	if (families.size()>1)
+	{
+		QPushButton* pButtonAll = createButton("buttonTrainingAll", tr("Practice Everything"), pFrame, [this, families]()
+		{
+			const QString& error = _pSongs->practiceAll(families);
+			if (!error.isEmpty())
+			{
+				QMessageBox::warning(this, tr("Practice Everything"), error);
+			}
+		});
+		pButtonAll->setIcon(Icons::get(Icons::PLAY));
+		pButtonAll->setToolTip(tr("The exercises of these patterns are in the list: the first one which is not done is displayed"));
+		pLayoutTitle->addWidget(pButtonAll);
+	}
+
+	const auto addSong = [&](const char* szName, const QString& title, const QString& songId, const QString& text)
+	{
+		const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(songId);
+		const QString name = pSong ? pSong->title : QString();
+		QHBoxLayout* pLayoutSong = new QHBoxLayout();
+		QLabel* pLabel = createRichLabel(QString("<b>%1</b> %2%3").arg(title.toHtmlEscaped(), Songs::toLink(songId, name, name), text.toHtmlEscaped()), pFrame);
+		pLabel->setObjectName(szName);
+		pLabel->setWordWrap(true);
+		Songs::connectLinks(pLabel, [this](const QString& id) {emit _pSongs->signalSongClicked(id);});
+		pLayoutSong->addWidget(pLabel, 1);
+		pLayoutFrame->addLayout(pLayoutSong);
+		return pLayoutSong;
+	};
+	if (!training.hardest.isEmpty())
+	{
+		const bool bBars = training.firstBar>0;
+		QHBoxLayout* pLayoutSong = addSong("labelTrainingHardest", tr("Hardest song for you:"), training.hardest, ", "+getMissedText(training.hardest)+"."
+			+(!bBars ? QString() : " "+(training.bPlayed ? tr("You miss the most at the bars %1 and %2.") : tr("Its hardest pattern is at the bars %1 and %2.")).arg(training.firstBar).arg(training.lastBar)));
+		for (bool bPractice : {false, true})
+		{
+			if (bBars)
+			{
+				QPushButton* pButton = createButton(bPractice ? "buttonTrainingBarsPractice" : "buttonTrainingBars", bPractice ? tr("Practice") : tr("Show Score"), pFrame,
+					[this, bPractice, songId = training.hardest, first = training.firstBar, last = training.lastBar]() {emit _pSongs->signalBars(songId, first, last, bPractice);});
+				pButton->setToolTip(tr("Only these bars"));
+				pLayoutSong->addWidget(pButton);
+			}
+		}
+	}
+	if (!training.fastest.isEmpty())
+	{
+		addSong("labelTrainingFastest", tr("Fastest song:"), training.fastest, tr(", up to %1 bpm for this technique: %2. In your songs, you play it well up to %3 bpm.").arg(training.speed).arg(TechniqueSpeed::getName(training.technique).toLower()).arg(training.comfort))->itemAt(0)->widget()
+			->setToolTip(tr("As sixteenth notes: eighth notes at 200 bpm are 100 bpm here"));
+	}
+}
+
 void YargCareerView::addTier(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress, size_t index)
 {
 	const YargCareer::Tier& tier = career.tiers[index];
@@ -653,7 +971,7 @@ void YargCareerView::addTier(QVBoxLayout* pLayout, const YargCareer& career, con
 	pLayoutFrame->setContentsMargins(1, 1, 1, 1);
 	pLayout->addWidget(pFrame);
 
-	TierButton* pButton = new TierButton(int(index)+1, bLight, bOpen, pFrame);
+	TierButton* pButton = new TierButton(tier.bBonus ? 0 : int(index)+1, bLight, bOpen, pFrame);
 	pButton->setObjectName("buttonTier");
 	pButton->setAccessibleName(career.getTierName(index));
 	connect(pButton, &QAbstractButton::clicked, this, [this, id = tier.id]()
@@ -693,8 +1011,9 @@ void YargCareerView::addTier(QVBoxLayout* pLayout, const YargCareer& career, con
 		pLayoutButton->addWidget(pLabelSongs);
 		pLayoutButton->addStretch(1);
 		const int count = career.getUnlockCount(index);
-		QLabel* pLabelOpens = createRichLabel(count==0 ? tr("Open from the beginning") : career.unlock==YargCareer::STARS ? tr("Opens with %1").arg(QString("<b>%1</b> <span style=\"color:%2\">%3</span>").arg(count).arg(COLOR_STARS.name()).arg(STAR))
-			: tr("Opens with %1").arg(count==1 ? tr("1 finished song") : tr("<b>%1</b> finished songs").arg(count)), pButton);
+		const QString bonusText = !tier.bBonus ? QString() : career.unlock==YargCareer::STARS ? tr(", its stars do not count") : tr(", its songs do not count");
+		QLabel* pLabelOpens = createRichLabel((count==0 ? tr("Open from the beginning") : career.unlock==YargCareer::STARS ? tr("Opens with %1").arg(QString("<b>%1</b> <span style=\"color:%2\">%3</span>").arg(count).arg(COLOR_STARS.name()).arg(STAR))
+			: tr("Opens with %1").arg(count==1 ? tr("1 finished song") : tr("<b>%1</b> finished songs").arg(count)))+bonusText, pButton);
 		pLabelOpens->setObjectName("labelTierOpens");
 		pLabelOpens->setEnabled(!bLight);
 		pLayoutButton->addWidget(pLabelOpens);
@@ -783,15 +1102,40 @@ void YargCareerView::addSongs(QVBoxLayout* pLayout, const YargCareer& career, co
 		const SongHistory::Song* pSong = data.find(song.songId);
 		pGrid->addWidget(new GroupLine(pParent), pGrid->rowCount(), 0, 1, -1);
 		const int row = pGrid->rowCount();
-		pGrid->addWidget(new Cover(_pSongs, song.songId, pParent), row, 0);
+		const YargCareerLevels::Level* pLevel = _rCareers.getLevels().find(song.songId);
+		const bool bSurprise = bEdited && career.bForMe && pLevel && pLevel->getSurprise()!=0;
+		pGrid->addWidget(new Cover(_pSongs, song.songId, pParent), row, 0, bSurprise ? 2 : 1, 1);
 		pGrid->addWidget(new SongLink(_pSongs, song, true, pParent), row, 1);
+		if (bSurprise)
+		{
+			const int COLUMNS = 5; // Under the whole line
+			const QString& weak = pLevel->weakPoint;
+			Tag* pTag = new Tag(pLevel->getSurprise()<0 ? tr("Easier for you than what is written") : weak.isEmpty() ? tr("Harder for you than what is written")
+				: tr("Harder for you: %1, %2 times").arg(weak.left(1).toLower()+weak.mid(1)).arg(pLevel->weakCount), pLevel->getSurprise()<0, pParent);
+			pTag->setObjectName("labelSongSurprise");
+			pGrid->addWidget(pTag, row+1, 1, 1, COLUMNS);
+		}
 		QHBoxLayout* pLayoutButtons = new QHBoxLayout();
 		if (bEdited)
 		{
 			const auto it = bests.find(song.songId);
 			pGrid->addWidget(createLabel(pSong ? pSong->style : tr("Not found"), pParent, false, true), row, 2);
 			pGrid->addWidget(createLabel(getLengthText(song.length), pParent), row, 3);
-			pGrid->addWidget(createLabel(it==bests.end() ? tr("Not played") : getPercentText(it->second), pParent, false, it==bests.end()), row, 4);
+			const QString missed = getMissedText(song.songId);
+			QLabel* pLabelResult = createLabel(!missed.isEmpty() ? missed : it==bests.end() ? tr("Not played") : getPercentText(it->second), pParent, false, it==bests.end());
+			pLabelResult->setObjectName("labelSongMissed");
+			pLabelResult->setToolTip(it!=bests.end() ? tr("Your best: %1").arg(getPercentText(it->second)) : !missed.isEmpty() ? tr("Never played. An estimate, with the patterns of this song that you miss in the other ones") : QString());
+			pGrid->addWidget(pLabelResult, row, 4);
+			if (career.bForMe && pSong)
+			{
+				QVBoxLayout* pLayoutWritten = new QVBoxLayout();
+				pLayoutWritten->setSpacing(2);
+				pLayoutWritten->addWidget(createLabel(tr("written"), pParent, false, true));
+				Dots* pDots = new Dots(pParent);
+				pDots->setDrums(pSong->drums);
+				pLayoutWritten->addWidget(pDots);
+				pGrid->addLayout(pLayoutWritten, row, 5);
+			}
 			QPushButton* pButtonAnother = createButton("buttonAnotherSong", tr("Another One"), pParent, [this, tier, i]()
 			{
 				if (!_rCareers.replaceSong(_id, tier, i))

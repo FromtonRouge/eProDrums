@@ -269,9 +269,14 @@ set(EPRODRUMS_HEADERS
     YargCareerChooser.h
     YargCareerCriteriaWidget.h
     YargCareerFile.h
+    YargCareerGameWidget.h
+    YargCareerLevels.h
+    YargCareerNewWidget.h
     YargCareerParts.h
+    YargCareerPictures.h
     YargCareers.h
     YargCareersWidget.h
+    YargCareerTraining.h
     YargCareerView.h
     YargExercisesPage.h
     YargExerciseViews.h
@@ -515,9 +520,14 @@ set(EPRODRUMS_SOURCES
     YargCareerChooser.cpp
     YargCareerCriteriaWidget.cpp
     YargCareerFile.cpp
+    YargCareerGameWidget.cpp
+    YargCareerLevels.cpp
+    YargCareerNewWidget.cpp
     YargCareerParts.cpp
+    YargCareerPictures.cpp
     YargCareers.cpp
     YargCareersWidget.cpp
+    YargCareerTraining.cpp
     YargCareerView.cpp
     YargExercisesPage.cpp
     YargExerciseViews.cpp

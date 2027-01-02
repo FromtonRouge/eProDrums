@@ -83,6 +83,7 @@ private:
 private:
 	Songs*				_pSongs;
 	YargCareer::Criteria	_criteria;
+	bool				_bForMe;		///< See YargCareer
 	int					_neededCount;
 	bool				_bUpdating;
 

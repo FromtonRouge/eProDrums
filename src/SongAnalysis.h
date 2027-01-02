@@ -261,6 +261,9 @@ namespace SongAnalysis
 		/// Fills the estimate and the weak point
 		void estimate(Song& rSong) const;
 
+		/// Probable missed notes of a beat, from 0 to 1. @param pKnown The user has played this pattern
+		double getRate(const SongBeats::Row& row, bool* pKnown=nullptr) const;
+
 		/// The ones of findPatterns()
 		const std::vector<WeakPattern>& getPatterns() const {return _patterns;}
 

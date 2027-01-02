@@ -25,6 +25,10 @@
 #include "YargCareer.h"
 #include "YargCareerChooser.h"
 #include "YargCareerFile.h"
+#include "YargCareerLevels.h"
+#include "YargCareerPictures.h"
+#include "YargCareerTraining.h"
+#include "YargCareers.h"
 #include "YargScores.h"
 
 #include <QtCore/QDir>
@@ -35,6 +39,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QImage>
 
 #include <iostream>
 
@@ -436,4 +441,303 @@ TEST(yargcareer, "the progress in YARG")
 	CHECK_EQUAL(progress.openCount, 2);
 	CHECK_EQUAL(progress.finishedCount, 3);
 	CHECK(std::abs(progress.percent-95)<0.01 && progress.tiers[1].percent<0);
+}
+
+namespace
+{
+	const char* const GROOVE = "0.5 24.5 36.0"; // With a kick on the last sixteenth
+
+	/// The user has played 16 songs, and often misses the last kick of one song in two
+	SongHistory::Data createKnownLibrary(int count)
+	{
+		const char* const HANDS = "0.5 24.5";
+		FakeHistory history;
+		history.data = createLibrary(count);
+		int i = 0;
+		for (auto& item : history.data.songs)
+		{
+			item.second.beats.rows.resize(size_t(1+i%2));
+			for (size_t j=0; j<item.second.beats.rows.size(); ++j)
+			{
+				SongBeats::Row& rRow = item.second.beats.rows[j];
+				rRow.pattern = j==0 ? HANDS : GROOVE;
+				rRow.speed = SongBeats::MEDIUM;
+				rRow.count = j==0 ? 400 : 64;
+				rRow.noteCount = rRow.count*int(rRow.pattern.count(QLatin1Char(0x2e)));
+				rRow.tempo = 120;
+				rRow.bar = 11;
+			}
+			if (i<16)
+			{
+				SongHistory::Play& rPlay = history.addPlay(item.first, 20-i, 95);
+				history.addRow(rPlay, HANDS, SongBeats::MEDIUM, 200, {0.02, 0.02});
+				if (i%2) {history.addRow(rPlay, GROOVE, SongBeats::MEDIUM, 60, {0.02, 0.02, 0.5});}
+			}
+			++i;
+		}
+		return history.data;
+	}
+}
+
+TEST(yargcareer, "the difficulty for the user")
+{
+	const SongHistory::Data data = createKnownLibrary(280);
+	const SongAnalysis::Plays plays = SongAnalysis::select(data, SongAnalysis::Filter());
+	const SongAnalysis::Profile profile(plays);
+	const YargCareerLevels difficulty(data, profile, plays);
+	CHECK(profile.isValid() && difficulty.isValid() && !YargCareerLevels().isValid());
+	double sums[2] = {0, 0};
+	int i = 0;
+	for (const auto& item : data.songs)
+	{
+		const YargCareerLevels::Level* pLevel = difficulty.find(item.first);
+		CHECK(pLevel && pLevel->level>=0 && pLevel->level<=YargCareer::MAX_DRUMS && pLevel->written==item.second.drums && pLevel->bPlayed==(i<16));
+		sums[i++%2] += pLevel->level-pLevel->written;
+	}
+	{
+		SongHistory::Data unread = data; // Played, but its notes are not known
+		unread.songs.begin()->second.beats.rows.clear();
+		CHECK_EQUAL(YargCareerLevels(unread, profile, plays).find(data.songs.begin()->first)->missed, -1);
+	}
+	CHECK(sums[1]>40 && sums[0]<-40); // The songs with the pattern that the user misses are harder for them
+
+	// The career uses it
+	const SongAnalysis::TechniqueLevels levels(data);
+	YargCareer career;
+	career.bForMe = true;
+	const YargCareerChooser chooser(data, levels, career.criteria, {}, &difficulty);
+	chooser.choose(career, 3);
+	double previous = -1;
+	for (size_t tier=0; tier<career.tiers.size(); ++tier)
+	{
+		const double drums = career.getNumbers(data, levels, int(tier), &difficulty).drums;
+		CHECK(drums>previous && std::abs(drums-career.getTarget(tier))<0.6);
+		previous = drums;
+	}
+	career.tiers[2].shift = 0.5;
+	CHECK(std::abs(career.getTarget(2)-YargCareer::fromJson(career.toJson()).getTarget(2))<0.001);
+
+	// What to practice before a tier
+	YargCareer::Tier tier;
+	for (const auto& item : data.songs)
+	{
+		if (!difficulty.find(item.first)->bPlayed && tier.songs.size()<20) {tier.songs.push_back(YargCareer::Song(item.second));}
+	}
+	const auto train = [&](const std::set<QString>& finished) {return YargCareerTraining::create(tier, finished, data, profile, difficulty, {});};
+	const YargCareerTraining training = train({});
+	CHECK(training.patterns.size()==1 && training.patterns[0].count==640);
+	CHECK(!training.hardest.isEmpty() && training.missed>0 && training.firstBar==12 && training.lastBar==13 && training.fastest.isEmpty());
+	CHECK_EQUAL(train({training.hardest}).patterns.empty() ? 0 : train({training.hardest}).patterns[0].count, data.find(training.hardest)->beats.rows.size()>1 ? 576 : 640);
+	std::set<QString> all;
+	for (const YargCareer::Song& song : tier.songs) {all.insert(song.songId);}
+	CHECK(train(all).isEmpty());
+}
+
+TEST(yargcareer, "through the years, one artist, a setlist and the bonus")
+{
+	const SongHistory::Data data = createLibrary(700);
+	const SongAnalysis::TechniqueLevels levels(data);
+	YargCareer career;
+	career.order = YargCareer::YEARS;
+	career.tierCount = 4;
+	career.criteria.minYear = 1980;
+	career.criteria.maxYear = 2019;
+	YargCareerChooser(data, levels, career.criteria, {}).choose(career, 7);
+	CHECK_EQUAL(career.getSongCount(), 20);
+	for (size_t i=0; i<4; ++i)
+	{
+		const YargCareer::Tier& tier = career.tiers[i];
+		CHECK_EQUAL(career.getTierName(i).toStdString(), std::to_string(1980+10*i)+"s");
+		for (const YargCareer::Song& song : tier.songs)
+		{
+			const int year = data.find(song.songId)->year.toInt();
+			CHECK(year>=tier.minYear && year<=tier.maxYear && year/10==198+int(i));
+		}
+		CHECK(data.find(tier.songs.front().songId)->drums<=1 && data.find(tier.songs.back().songId)->drums>=5);
+	}
+	// A song which is replaced keeps its place in the difficulty
+	const SongHistory::Song* pOther = YargCareerChooser(data, levels, career.criteria, {}).findOne(career, 1, 0, {career.tiers[1].songs[0].songId});
+	CHECK(pOther && pOther->drums<=1 && pOther->year.toInt()/10==199);
+
+	career = YargCareer();
+	career.criteria.onlyArtist = "artist 5";
+	career.tierCount = career.songCount = 1;
+	const YargCareerChooser artist(data, levels, career.criteria, {});
+	CHECK_EQUAL(artist.getCount(), 3);
+	CHECK(!career.criteria.isArtistOnce() && career.criteria.getTexts().join(" ").contains("artist 5"));
+	career.criteria = YargCareer::Criteria();
+	career.criteria.onlyStyle = "Metal";
+	CHECK_EQUAL(YargCareerChooser(data, levels, career.criteria, {}).getCount(), 140);
+	CHECK_EQUAL(int(YargCareerChooser(data, levels, YargCareer::Criteria(), {}).getArtists(3).size()), 233);
+	CHECK(YargCareerChooser(data, levels, YargCareer::Criteria(), {}).getArtists(4).empty());
+
+	// Made harder after an easy tier: a new tier is not easier than the last one
+	career = YargCareer();
+	career.tierCount = 3;
+	YargCareerChooser(data, levels, career.criteria, {}).choose(career, 1);
+	career.tiers[1].shift = career.tiers[2].shift = 1.4;
+	career.tierCount = 5;
+	YargCareerChooser(data, levels, career.criteria, {}).choose(career, 1);
+	CHECK(career.tiers[0].shift==0 && career.tiers[3].shift==1.4 && career.tiers[4].shift==1.4);
+	CHECK(career.getTarget(4)>=career.getTarget(3));
+
+	// YARG does not have a tier without a song: the next one is the first one which is not finished
+	YargCareer holes;
+	holes.tiers.resize(3);
+	for (size_t i=0; i<2; ++i) {holes.tiers[i].songs.push_back(career.tiers[i].songs[0]);}
+	YargCareerProgress state;
+	state.tiers.resize(3);
+	state.tiers[0].bOpen = state.tiers[1].bOpen = true;
+	state.tiers[0].finishedCount = 1;
+	CHECK_EQUAL(YargCareers::findNextTier(holes, state), 1);
+	state.tiers[1].finishedCount = 1;
+	CHECK_EQUAL(YargCareers::findNextTier(holes, state), -1);
+
+	// The songs of the user are only shared
+	career = YargCareer();
+	career.order = YargCareer::MY_SONGS;
+	career.tierCount = 2;
+	career.tiers.resize(1);
+	QSet<QString> ids;
+	for (const auto& item : data.songs)
+	{
+		if (ids.size()<7)
+		{
+			ids.insert(item.first);
+			career.tiers[0].songs.push_back(YargCareer::Song(item.second, true));
+		}
+	}
+	const YargCareerChooser chooser(data, levels, career.criteria, {});
+	chooser.choose(career, 1);
+	CHECK(career.tiers.size()==2 && career.tiers[0].songs.size()==3 && career.tiers[1].songs.size()==4 && !career.tiers[1].id.isEmpty());
+	CHECK(data.find(career.tiers[0].songs[0].songId)->drums==0 && data.find(career.tiers[1].songs[3].songId)->drums==6);
+	for (int tierCount : {5, 1})
+	{
+		career.tierCount = tierCount;
+		chooser.choose(career, 2);
+		QSet<QString> found;
+		for (const YargCareer::Tier& tier : career.tiers)
+		{
+			for (const YargCareer::Song& song : tier.songs) {found.insert(song.songId);}
+		}
+		CHECK(found==ids && career.getSongCount()==7 && int(career.tiers.size())==tierCount);
+	}
+
+	// The bonus is always the last one, and it is not in the numbers of the other tiers
+	career = YargCareer();
+	career.bonus = YargCareer::CHALLENGE;
+	YargCareerChooser all(data, levels, career.criteria, {});
+	all.choose(career, 4);
+	CHECK(career.tiers.size()==7 && career.getTierCount()==6 && career.tiers[6].bBonus && career.tiers[6].songs.size()==size_t(YargCareer::BONUS_SONGS));
+	for (const YargCareer::Song& song : career.tiers[6].songs) {CHECK_EQUAL(data.find(song.songId)->drums, 6);}
+	CHECK_EQUAL(career.getUnlockCount(6), 6*5*3);
+	const QString id = career.tiers[6].id;
+	career.tierCount = 3;
+	career = YargCareer::fromJson(career.toJson());
+	all.choose(career, 4);
+	CHECK(career.tiers.size()==4 && career.tiers[3].id==id && career.tiers[3].bBonus && career.getUnlockCount(3)==45);
+	career.bonus = YargCareer::NO_BONUS;
+	all.choose(career, 4);
+	CHECK(career.tiers.size()==3 && career.getTierCount()==3);
+	CHECK_EQUAL(career.getVenue(0), int(YargCareer::USUAL_VENUE));
+	CHECK_EQUAL(career.getVenue(2), int(YargCareer::FESTIVAL));
+}
+
+TEST(yargcareer, "messages, pictures and places in YARG")
+{
+	const QTemporaryDir dir;
+	const QString edition = dir.filePath("release");
+	QDir().mkpath(edition);
+	YargCareer career = createSmallCareer();
+	YargCareer::Tier bonus = career.tiers[1];
+	bonus.id = YargCareer::createId();
+	bonus.bBonus = true;
+	bonus.songs.pop_back();
+	career.tiers.push_back(bonus);
+	for (YargCareer::Tier& rTier : career.tiers) {rTier.usualMessage = "Usual "+rTier.id;}
+	const auto read = [&]() {return readObject(YargCareerFile::find(edition, career)[0]);};
+	const auto getTier = [&](int tier) {return read()["Tiers"].toArray()[tier].toObject();};
+	const auto write = [&]()
+	{
+		CHECK_EQUAL(YargCareerFile::write(edition, career).toStdString(), std::string());
+		CHECK(YargCareerFile::isUpToDate(edition, career));
+	};
+	write();
+	CHECK(!getTier(0).contains("CustomUnlockText") && !getTier(0).contains("MediaFilename")); // Always open: YARG says nothing
+	CHECK(getTier(1)["CustomUnlockText"]==career.tiers[1].usualMessage && getTier(1)["CompletionBonus"]=="Image");
+	CHECK_EQUAL(getTier(1)["MediaFilename"].toString().toStdString(), YargCareerFile::getPictureName(career, 1).toStdString());
+	CHECK_EQUAL(getTier(1)["VenueHint"].toString().toStdString(), YargCareer::getVenueHint(career.getVenue(1)).toStdString());
+	CHECK_EQUAL(read()["BackgroundImageName"].toString().toStdString(), YargCareerFile::getPictureName(career, -1).toStdString());
+	CHECK(!getTier(1)["IsBonus"].toBool() && getTier(2)["IsBonus"].toBool());
+	for (const QJsonValue& tier : read()["Tiers"].toArray())
+	{
+		const QJsonObject object = tier.toObject();
+		for (const QJsonValue& value : object) {CHECK(!value.isNull());}
+	}
+
+	// The choices of the user
+	career.tiers[1].message = "My \"own\" words";
+	career.tiers[1].venue = YargCareer::CHURCH;
+	CHECK(!YargCareerFile::isUpToDate(edition, career));
+	write();
+	CHECK(getTier(1)["CustomUnlockText"]==career.tiers[1].message && getTier(1)["VenueHint"]=="Venue/Church");
+	career.bMessages = career.bPictures = career.bVenues = false;
+	write();
+	CHECK(!getTier(1).contains("CustomUnlockText") && !getTier(1).contains("MediaFilename") && !getTier(1).contains("VenueHint") && getTier(1)["CompletionBonus"]=="None" && !read().contains("BackgroundImageName"));
+
+	// Only the last text which was sent is known, and YARG writes null in its file
+	career.bMessages = career.bVenues = true;
+	write();
+	career.tiers[1].sentMessage = career.tiers[1].message;
+	career.tiers[1].sentVenue = "Venue/Church";
+	career.tiers[1].message.clear();
+	career.tiers[1].venue = YargCareer::FESTIVAL;
+	career.bMessages = career.bVenues = false;
+	CHECK(!YargCareerFile::isUpToDate(edition, career));
+	write();
+	CHECK(!getTier(1).contains("CustomUnlockText") && !getTier(1).contains("VenueHint"));
+
+	// What they have written in the file of YARG is never replaced
+	QJsonObject object = read();
+	QJsonArray tiers = object["Tiers"].toArray();
+	QJsonObject tier = tiers[1].toObject();
+	tier["CustomUnlockText"] = "From YARG";
+	tier["CompletionBonus"] = "Image";
+	tier["MediaFilename"] = "mine.png";
+	tiers[1] = tier;
+	object["Tiers"] = tiers;
+	object["BackgroundImageName"] = "mine.png";
+	writeObject(YargCareerFile::find(edition, career)[0], object);
+	write();
+	career.bPictures = true;
+	write();
+	CHECK(getTier(1)["CustomUnlockText"]=="From YARG" && getTier(1)["MediaFilename"]=="mine.png" && read()["BackgroundImageName"]=="mine.png");
+
+	// The pictures are written in the folder of the career, and the ones of the user stay
+	YargCareerPictures pictures;
+	pictures.write(edition, career, {}); // The songs are not read yet
+	pictures.wait();
+	std::map<QString, QString> songPaths;
+	for (const QString& songId : YargCareerPictures::getSongs(career, YargCareerPictures::WHOLE)) {songPaths[songId] = dir.filePath(songId);}
+	pictures.write(edition, career, songPaths);
+	pictures.wait();
+	const QString folder = YargCareerFile::getPictureFolder(edition, career);
+	const auto getFiles = [&]() {return QDir(folder).entryList(QDir::Files);};
+	CHECK_EQUAL(int(getFiles().size()), 3); // The career, the second tier and the bonus
+	for (const QString& name : getFiles())
+	{
+		const QImage image(folder+"/"+name);
+		CHECK(image.width()==YargCareerPictures::WIDTH && image.height()==YargCareerPictures::HEIGHT);
+	}
+	QFile mine(folder+"/mine.png");
+	CHECK(mine.open(QIODevice::WriteOnly));
+	mine.close();
+	const QStringList before = getFiles();
+	career.tiers[1].name = "Another name";
+	write();
+	pictures.write(edition, career, songPaths);
+	pictures.wait();
+	CHECK(getFiles().size()==4 && getFiles()!=before); // The old one is deleted
+	CHECK_EQUAL(YargCareerFile::remove(edition, career).toStdString(), std::string());
+	CHECK(getFiles()==QStringList("mine.png"));
 }

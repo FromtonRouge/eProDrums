@@ -2773,8 +2773,25 @@ namespace
 			QDir().mkpath(songDir.path());
 			writer.check(createCover(index).save(songDir.filePath("album.png")), "cover");
 			rSong.second.path = songDir.path();
-			rSong.second.checksum = QByteArray::number(index++);
-			rSong.second.beats.rows.resize(1);
+			rSong.second.checksum = QByteArray::number(index);
+			if (rSong.second.beats.rows.empty())
+			{
+				// The usual beats, and for some songs the patterns that the user misses
+				const int drums = rSong.second.drums;
+				const std::vector<std::pair<const char*, int>> patterns = {{"0.0 0.5 24.5", 260-15*drums}, {"0.5 12.5 24.5 36.5", 25*drums}, {"0.0 0.5 24.5 36.0", index%3==0 ? 20+index%40 : 0}, {"0.1 12.1 24.2 36.2", index%5==1 ? 10+index%30 : 0}};
+				for (const auto& pattern : patterns)
+				{
+					SongBeats::Row row;
+					row.pattern = pattern.first;
+					row.speed = row.pattern.startsWith("0.0") ? SongBeats::MEDIUM : SongBeats::FAST;
+					row.count = pattern.second;
+					row.noteCount = row.count*int(row.pattern.split(' ').size());
+					row.tempo = rSong.second.tempo;
+					if (row.count>0) {rSong.second.beats.rows.push_back(row);}
+				}
+			}
+			for (SongBeats::Row& rRow : rSong.second.beats.rows) {rRow.bar = 8+index%60;}
+			++index;
 		}
 		for (SongHistory::Play& rPlay : data.plays) {rPlay.result.editionDirectory = edition;}
 		rSongs.getHistory().setData(data);
@@ -2784,6 +2801,7 @@ namespace
 		YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
 		YargCareer model;
 		model.name = "From easy to hard";
+		model.bForMe = true;
 		const QString first = rCareers.create(model);
 		model.name = "Metal road";
 		model.criteria.moreStyles = QStringList{"Metal"};
@@ -2807,13 +2825,44 @@ namespace
 		career.criteria.refusedStyles = QStringList{"Funk"};
 		career.criteria.minTempo = 80;
 		career.criteria.maxTempo = 180;
-		rCareers.choose(career);
+		const auto isSurprise = [&](const YargCareer::Song& song)
+		{
+			const YargCareerLevels::Level* pLevel = rCareers.getLevels().find(song.songId);
+			return pLevel && pLevel->getSurprise()>0;
+		};
+		for (int i=0; i<200; ++i) // To show it
+		{
+			rCareers.choose(career);
+			const std::vector<YargCareer::Song>& songs = rCareers.find(first)->tiers[1].songs;
+			if (std::any_of(songs.begin(), songs.end(), isSurprise)) {break;}
+		}
 		rCareers.addRefusal({QString(), QString(), "Iron Harbor"});
 		pSongsWidget->showYargCareer(first);
 		const auto grab = [&bench]() {return bench.pWindow->centralWidget()->grab().toImage();};
+		const auto click = [&](const char* szName)
+		{
+			for (QPushButton* pButton : pCareers->findChildren<QPushButton*>(szName))
+			{
+				if (pButton->isVisible())
+				{
+					pButton->click();
+					wait(200);
+					return;
+				}
+			}
+			writer.check(false, szName);
+		};
 		wait(400);
+		const QList<QAbstractButton*> tiers = pCareers->findChildren<QAbstractButton*>("buttonTier");
+		writer.check(tiers.size()>1, "tiers");
+		if (tiers.size()>1) {tiers[1]->click();}
+		wait(200);
 		writer.save("screen-career.png", grab());
 		writer.saveDark("readme-career.png", grab);
+		click("buttonCareerGame");
+		writer.save("screen-career-game.png", grab());
+		writer.saveDark("readme-career-game.png", grab);
+		click("buttonCareerChange");
 		pCareers->findChild<QPushButton*>("buttonCareerCriteria")->click();
 		wait(200);
 		writer.save("screen-career-criteria.png", grab());
@@ -2822,10 +2871,10 @@ namespace
 		// Some songs played in the game
 		writer.check(rCareers.setInYarg(first, true).isEmpty(), "career in YARG");
 		career = *rCareers.find(first);
+		Scores scores(edition, true);
+		scores.addCareerTables();
+		const QDateTime now = QDateTime::currentDateTime();
 		{
-			Scores scores(edition, true);
-			scores.addCareerTables();
-			const QDateTime now = QDateTime::currentDateTime();
 			scores.addCareerSave(1, first, {"me"}, now.addDays(-9), now, false);
 			int played = 0;
 			for (size_t tier=0; tier<3; ++tier)
@@ -2848,9 +2897,45 @@ namespace
 		wait(300);
 		writer.save("screen-career-progress.png", grab());
 		writer.saveDark("readme-career-progress.png", grab);
-		pCareers->findChild<QPushButton*>("buttonCareerBack")->click();
-		wait(200);
+		click("buttonCareerBack");
 		writer.save("screen-careers.png", grab());
+		SongHistory::Setlist setlist;
+		setlist.id = SongHistory::createSetlistId();
+		setlist.name = "Tonight";
+		for (size_t i=0; i<career.tiers[1].songs.size(); ++i)
+		{
+			SongHistory::Setlist::Item item;
+			item.songId = item.title = career.tiers[1].songs[i].songId;
+			setlist.items.push_back(item);
+		}
+		rSongs.getHistory().setSetlist(setlist);
+		click("buttonNewCareer");
+		pCareers->findChild<QRadioButton*>("radioTheme1")->setChecked(true);
+		wait(50);
+		writer.save("screen-career-new.png", grab());
+		writer.saveDark("readme-career-new.png", grab);
+		click("buttonCancelCareer");
+		rSongs.getHistory().removeSetlist(setlist.id);
+
+		// An easy tier: the next ones can be harder
+		model = YargCareer();
+		model.name = "Road to the stage";
+		model.bForMe = true;
+		model.songCount = 4;
+		const QString easy = rCareers.create(model);
+		writer.check(rCareers.setInYarg(easy, true).isEmpty(), "second career in YARG");
+		scores.addCareerSave(2, easy, {"me"}, now.addDays(-2), now, false);
+		for (const YargCareer::Song& song : rCareers.find(easy)->tiers[0].songs)
+		{
+			scores.add(now, "Song", {"21, 3, 1, 5, 992, 8, 0, 0, 0.992"});
+			scores.setProfile("me", "Me");
+			scores.addCompletion(2, easy, song.getYargId(), 5, now);
+		}
+		pSongsWidget->showYargCareer(easy);
+		wait(300);
+		writer.save("screen-career-adapt.png", grab());
+		writer.saveDark("readme-career-adapt.png", grab);
+		rCareers.getPictures().wait();
 		while (!rCareers.getCareers().empty()) {rCareers.remove(rCareers.getCareers()[0].id);}
 		rCareers.removeRefusal({QString(), QString(), "Iron Harbor"});
 		pSongsWidget->showSetlist(QString());

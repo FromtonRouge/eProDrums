@@ -37,6 +37,10 @@ namespace
 	const int MAX_REASON(2000);
 	const QStringList KINDS = {"played", "not_played", "all"}; // In the order of SongAnalysis::Kind
 	const QStringList UNLOCKS = {"stars", "finished_songs"};
+	const QStringList DIFFICULTIES = {"for_me", "written"};
+	const QStringList THEMES = {"all", "years", "style", "artist", "setlist"};	// In the order of YargTheme::Kind
+	const QStringList BONUSES = {"none", "challenge", "favorites"};	// In the order of YargCareer::Bonus
+	const QStringList PLACES = {"usual", "church", "outdoor_concert", "festival"};	// In the order of YargCareer::Venue
 
 	QJsonObject text(const QString& description) {return QJsonObject{{"type", "string"}, {"description", description}};}
 	QJsonObject integer(const QString& description) {return QJsonObject{{"type", "integer"}, {"description", description}};}
@@ -78,11 +82,37 @@ namespace
 		};
 		return QJsonObject{{"work_on", getKeys(YargCareer::WORK_ON)}, {"avoid", getKeys(YargCareer::AVOID)}, {"songs_to_work_on", criteria.workCount}, {"min_bpm", criteria.minTempo}, {"max_bpm", criteria.maxTempo},
 			{"min_minutes", criteria.minLength}, {"max_minutes", criteria.maxLength}, {"min_year", criteria.minYear}, {"max_year", criteria.maxYear}, {"which", KINDS.value(criteria.kind)}, {"more_styles", QJsonArray::fromStringList(criteria.moreStyles)},
-			{"no_styles", QJsonArray::fromStringList(criteria.refusedStyles)}, {"tempo_goes_up", criteria.bTempoUp}, {"artist_once", criteria.bArtistOnce}, {"elite_drums", criteria.bElite}};
+			{"no_styles", QJsonArray::fromStringList(criteria.refusedStyles)}, {"tempo_goes_up", criteria.bTempoUp}, {"artist_once", criteria.bArtistOnce}, {"elite_drums", criteria.bElite}, {"only_style", criteria.onlyStyle}, {"only_artist", criteria.onlyArtist}};
+	}
+
+	/// What the user should practice before the next tier
+	QJsonObject toJson(const Songs& songs, const YargCareer& career, size_t tier, const YargCareerTraining& training)
+	{
+		const auto getName = [&songs](const QString& songId)
+		{
+			const SongHistory::Song* pSong = songs.getHistory().getData().find(songId);
+			return pSong ? pSong->getName() : QString();
+		};
+		QJsonObject result{{"tier", int(tier)+1}, {"tier_name", career.getTierName(tier)}};
+		QJsonArray patterns;
+		for (const YargCareerTraining::Pattern& item : training.patterns)
+		{
+			patterns.append(QJsonObject{{"family", item.pattern.family}, {"name", item.pattern.getName()}, {"times_in_the_tier", item.count}, {"missed_percent", round1(100*item.pattern.rate)}});
+		}
+		result["patterns"] = patterns;
+		if (!training.hardest.isEmpty())
+		{
+			result["hardest_song"] = QJsonObject{{"id", training.hardest}, {"name", getName(training.hardest)}, {"missed_notes", training.missed}, {"estimate", !training.bPlayed}, {"first_bar", training.firstBar}, {"last_bar", training.lastBar}};
+		}
+		if (!training.fastest.isEmpty())
+		{
+			result["fastest_song"] = QJsonObject{{"id", training.fastest}, {"name", getName(training.fastest)}, {"technique", TechniqueSpeed::getKey(training.technique)}, {"bpm_as_sixteenth_notes", training.speed}, {"played_well_up_to", training.comfort}};
+		}
+		return result;
 	}
 
 	/// @param bDetails With the tiers and their songs
-	QJsonObject toJson(const YargCareers& careers, const YargCareer& career, bool bDetails)
+	QJsonObject toJson(const Songs& allSongs, const YargCareers& careers, const YargCareer& career, bool bDetails)
 	{
 		const YargCareerProgress& progress = careers.getProgress(career);
 		QJsonObject result{{"name", career.name}, {"in_yarg", !career.edition.isEmpty()}, {"contents", toJson(careers.getNumbers(career))}, {"started", progress.isStarted()}};
@@ -99,6 +129,22 @@ namespace
 		{
 			return result;
 		}
+		const int next = progress.isStarted() ? YargCareers::findNextTier(career, progress) : -1;
+		if (next>=0)
+		{
+			result["get_ready"] = toJson(allSongs, career, size_t(next), careers.getTraining(career, size_t(next)));
+		}
+		const YargCareers::Adaptation& adaptation = careers.getAdaptation(career);
+		if (adaptation.direction!=0)
+		{
+			QJsonArray changes;
+			for (const YargCareers::Adaptation::Change& change : adaptation.changes)
+			{
+				const YargCareer::Song& old = career.tiers[change.tier].songs[change.song];
+				changes.append(QJsonObject{{"tier", int(change.tier)+1}, {"old_id", old.songId}, {"old", old.getName()}, {"new_id", change.newSong.songId}, {"new", change.newSong.getName()}});
+			}
+			result["proposal"] = QJsonObject{{"finished_tier", int(adaptation.finishedTier)+1}, {"direction", adaptation.direction>0 ? "harder" : "easier"}, {"changes", changes}, {"note", "Use adapt, with the old songs to keep in songs, or keep_as_it_is. Ask the user before."}};
+		}
 		QJsonArray tiers;
 		for (size_t i=0; i<career.tiers.size(); ++i)
 		{
@@ -108,6 +154,14 @@ namespace
 				const YargCareer::Song& song = career.tiers[i].songs[j];
 				const YargCareerProgress::Song& state = progress.tiers[i].songs[j];
 				QJsonObject item{{"id", song.songId}, {"name", song.getName()}, {"length", qRound(song.length)}, {"chosen_by_user", song.bChosen}};
+				const SongHistory::Song* pSong = allSongs.getHistory().getData().find(song.songId);
+				item["written_difficulty"] = pSong ? QJsonValue(pSong->drums) : QJsonValue();
+				if (const YargCareerLevels::Level* pLevel = careers.getLevels().find(song.songId))
+				{
+					item["difficulty_for_the_user"] = round1(pLevel->level);
+					item["missed_notes"] = pLevel->missed<0 ? QJsonValue() : QJsonValue(pLevel->missed);
+					item["missed_notes_is_an_estimate"] = !pLevel->bPlayed;
+				}
 				if (state.isFinished())
 				{
 					item["stars"] = state.stars;
@@ -116,10 +170,17 @@ namespace
 				}
 				songs.append(item);
 			}
-			tiers.append(QJsonObject{{"number", int(i)+1}, {"name", career.getTierName(i)}, {"opens_with", career.getUnlockCount(i)}, {"open", progress.tiers[i].bOpen}, {"contents", toJson(careers.getNumbers(career, int(i)))}, {"songs", songs}});
+			tiers.append(QJsonObject{{"number", int(i)+1}, {"name", career.getTierName(i)}, {"bonus", career.tiers[i].bBonus}, {"opens_with", career.getUnlockCount(i)}, {"open", progress.tiers[i].bOpen}, {"contents", toJson(careers.getNumbers(career, int(i)))},
+				{"message", careers.getMessage(career, i)}, {"place", PLACES.value(career.getVenue(i))}, {"own_picture", !career.tiers[i].picture.isEmpty()}, {"songs", songs}});
 		}
 		result["tiers"] = tiers;
 		result["songs_in_each_tier"] = career.songCount;
+		result["difficulty"] = DIFFICULTIES.value(career.bForMe ? 0 : 1);
+		result["bonus"] = BONUSES.value(career.bonus);
+		result["order"] = career.order==YargCareer::YEARS ? "years" : career.order==YargCareer::MY_SONGS ? "songs_of_a_setlist" : "difficulty";
+		result["pictures"] = career.bPictures;
+		result["messages"] = career.bMessages;
+		result["places"] = career.bVenues;
 		result["first_difficulty"] = career.firstDrums;
 		result["last_difficulty"] = career.lastDrums;
 		result["opens_with"] = career.unlock==YargCareer::STARS ? "stars" : "finished_songs";
@@ -139,7 +200,8 @@ namespace
 			return bValid ? QString() : QString("%1 must be from %2 to %3.").arg(szName).arg(min).arg(max);
 		};
 		YargCareer::Criteria& rCriteria = rCareer.criteria;
-		for (const auto& item : {std::make_pair(QString("which"), KINDS), std::make_pair(QString("opens_with"), UNLOCKS)})
+		for (const auto& item : {std::make_pair(QString("which"), KINDS), std::make_pair(QString("opens_with"), UNLOCKS), std::make_pair(QString("difficulty"), DIFFICULTIES), std::make_pair(QString("bonus"), BONUSES),
+			std::make_pair(QString("made_with"), THEMES), std::make_pair(QString("place"), PLACES)})
 		{
 			if (arguments.contains(item.first) && !item.second.contains(arguments[item.first].toString()))
 			{
@@ -149,6 +211,14 @@ namespace
 		if (arguments.contains("opens_with"))
 		{
 			rCareer.unlock = arguments["opens_with"].toString()=="finished_songs" ? YargCareer::FINISHED_SONGS : YargCareer::STARS;
+		}
+		rCareer.bForMe = arguments.contains("difficulty") ? arguments["difficulty"].toString()==DIFFICULTIES[0] : rCareer.bForMe;
+		rCareer.bPictures = arguments["pictures"].toBool(rCareer.bPictures);
+		rCareer.bMessages = arguments["messages"].toBool(rCareer.bMessages);
+		rCareer.bVenues = arguments["places"].toBool(rCareer.bVenues);
+		if (arguments.contains("first_difficulty") || arguments.contains("last_difficulty"))
+		{
+			for (YargCareer::Tier& rTier : rCareer.tiers) {rTier.shift = 0;}
 		}
 		const bool bStars = rCareer.unlock==YargCareer::STARS;
 		for (const QString& error : {readNumber("tiers", rCareer.tierCount, 1, YargCareer::MAX_TIERS), readNumber("songs_in_each_tier", rCareer.songCount, 1, YargCareer::MAX_SONGS),
@@ -220,17 +290,29 @@ void ApplicationTools::addYargCareerTools()
 	const auto techniques = [&keys](const QString& description) {return QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}, {"enum", QJsonArray::fromStringList(keys)}}}, {"description", description}};};
 	add("edit_yarg_career", "Careers for YARG 0.16 or later, made with the songs of the user: tiers from the easiest songs to the hardest ones, and a tier opens in YARG with the stars or the finished songs of the ones before. eProDrums chooses the songs with the criteria, then the user changes them. "
 		"list: all of them, with their progress in YARG. show: one career, with its tiers and its songs. create, duplicate, rename, delete. set: other settings or criteria, the songs are chosen again if it is needed, except the ones changed by the user or already finished. "
+		"made_with, for create: all the songs, through the years (one tier for each decade), one style, one artist, or the songs of a setlist. The difficulty can be the one of the songs for this user, or the written one. "
+		"get_ready of show tells what to practice before the next tier, and prepare writes the exercises of its patterns. proposal of show: the last tier was too easy or too hard, and adapt or keep_as_it_is answers it. "
+		"set_tier: the message and the place when YARG opens a tier. "
 		"choose_again: other songs. another_song: eProDrums replaces this song. add, remove: songs of a tier. rename_tier. send_to_yarg, remove_from_yarg: YARG must be closed, and started again after it; the user must accept it, as delete. "
 		"weak_techniques: what the user misses the most, good for work_on. never_choose, accept_again: songs, or all the songs of artists, for all the careers; without songs and artists, tells the ones which are refused. "
 		"The progress is only in YARG: a song counts when it is played from the career of the game.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"list", "show", "create", "set", "choose_again", "duplicate", "rename", "delete", "another_song", "add", "remove", "rename_tier", "send_to_yarg", "remove_from_yarg", "weak_techniques", "never_choose", "accept_again"}, "list by default")},
+			{"action", choice({"list", "show", "create", "set", "set_tier", "prepare", "adapt", "keep_as_it_is", "choose_again", "duplicate", "rename", "delete", "another_song", "add", "remove", "rename_tier", "send_to_yarg", "remove_from_yarg", "weak_techniques", "never_choose", "accept_again"}, "list by default")},
 			{"name", text("Name of the career")},
 			{"new_name", text("rename, duplicate, rename_tier. Empty for rename_tier: the usual name")},
-			{"songs", texts("another_song, add, remove, never_choose, accept_again: names or id of list_songs")},
+			{"made_with", choice(THEMES, "create: all by default. Everything can be changed after with set")},
+			{"made_with_name", text("create: name of the style, of the artist or of the setlist")},
+			{"difficulty", choice(DIFFICULTIES, "create, set: for_me by default if enough songs were played")},
+			{"bonus", choice(BONUSES, "create, set: some songs after the last tier, none by default. YARG does not count their stars for the other tiers")},
+			{"pictures", boolean("create, set: YARG shows the covers of the songs, true by default as for the next ones")},
+			{"messages", boolean("create, set: YARG shows a message when a tier opens")},
+			{"places", boolean("create, set: the last tiers are played in bigger places")},
+			{"message", text("set_tier: from the second tier. Empty for the one of eProDrums")},
+			{"place", choice(PLACES, "set_tier")},
+			{"songs", texts("another_song, add, remove, never_choose, accept_again, and adapt for the ones which do not change: names or id of list_songs")},
 			{"artists", texts("never_choose, accept_again")},
-			{"tier", integer("add, rename_tier: from 1")},
+			{"tier", integer("add, rename_tier, set_tier: from 1")},
 			{"tiers", integer("create, set: 6 by default, as for the next ones")},
 			{"songs_in_each_tier", integer("5 by default")},
 			{"first_difficulty", integer("Of the drums in the first tier, from 0 to 6. 1 by default")},
@@ -244,8 +326,8 @@ void ApplicationTools::addYargCareerTools()
 			{"max_bpm", integer("Tempo of the songs")},
 			{"min_minutes", integer("Length of the songs")},
 			{"max_minutes", integer("Length of the songs")},
-			{"min_year", integer("Year of the songs")},
-			{"max_year", integer("Year of the songs")},
+			{"min_year", integer("Year of the songs. With made_with years: in the first decade")},
+			{"max_year", integer("Year of the songs. With made_with years: in the last decade")},
 			{"which", choice(KINDS, "Already played or not, all by default")},
 			{"more_styles", texts("Chosen first, for example Metal")},
 			{"no_styles", texts("No song of these styles")},
@@ -267,12 +349,12 @@ void ApplicationTools::editYargCareer(const QJsonObject& arguments, const Reply&
 	{
 		const YargCareer* pCareer = rCareers.find(id);
 		pSongs->getWidget()->showYargCareer(id);
-		reply(pCareer ? toJson(rCareers, *pCareer, true) : QJsonObject(), QString());
+		reply(pCareer ? toJson(*pSongs, rCareers, *pCareer, true) : QJsonObject(), QString());
 	};
 	if (action=="list")
 	{
 		QJsonArray careers;
-		for (const YargCareer& career : rCareers.getCareers()) {careers.append(toJson(rCareers, career, false));}
+		for (const YargCareer& career : rCareers.getCareers()) {careers.append(toJson(*pSongs, rCareers, career, false));}
 		reply(QJsonObject{{"careers", careers}}, QString());
 		return;
 	}
@@ -288,7 +370,7 @@ void ApplicationTools::editYargCareer(const QJsonObject& arguments, const Reply&
 	const SongHistory::Data& data = pSongs->getHistory().getData();
 	QStringList ids;
 	QStringList names;
-	const YargCareer* pChanged = action=="remove" || action=="another_song" ? rCareers.findByName(arguments["name"].toString()) : nullptr;
+	const YargCareer* pChanged = action=="remove" || action=="another_song" || action=="adapt" ? rCareers.findByName(arguments["name"].toString()) : nullptr;
 	for (const QString& name : toTexts(arguments["songs"]))
 	{
 		// First the songs of the career: their files can be deleted
@@ -328,8 +410,64 @@ void ApplicationTools::editYargCareer(const QJsonObject& arguments, const Reply&
 	{
 		YargCareer career;
 		career.name = arguments["name"].toString();
+		career.bForMe = rCareers.getLevels().isValid();
+		const int kind = arguments.contains("made_with") ? int(THEMES.indexOf(arguments["made_with"].toString())) : int(YargTheme::ALL);
+		if (kind!=YargTheme::ALL)
+		{
+			error = read(arguments, career, rCareers.getStyles());
+			YargTheme theme;
+			theme.kind = kind;
+			theme.value = arguments["made_with_name"].toString();
+			theme.firstYear = career.criteria.minYear;
+			theme.lastYear = career.criteria.maxYear;
+			for (const QString& style : kind==YargTheme::STYLE ? rCareers.getStyles() : QStringList()) {theme.value = style.compare(theme.value, Qt::CaseInsensitive)==0 ? style : theme.value;}
+			if (kind==YargTheme::SETLIST)
+			{
+				const std::vector<SongHistory::Setlist>& setlists = pSongs->getHistory().getSetlists();
+				const auto it = std::find_if(setlists.begin(), setlists.end(), [&theme](const SongHistory::Setlist& setlist) {return setlist.name.compare(theme.value, Qt::CaseInsensitive)==0;});
+				theme.value = it==setlists.end() ? QString() : it->id;
+			}
+			else if (error.isEmpty() && kind!=YargTheme::YEARS && theme.value.simplified().isEmpty())
+			{
+				error = "made_with_name is missing.";
+			}
+			const QJsonObject noCriteria = YargCareer().toJson()["criteria"].toObject();
+			if (error.isEmpty() && kind==YargTheme::SETLIST && career.toJson()["criteria"].toObject()!=noCriteria)
+			{
+				error = "A career made with a setlist has all its songs: there are no criteria.";
+			}
+			const QString id = error.isEmpty() ? rCareers.create(theme, &error) : QString();
+			if (id.isEmpty())
+			{
+				refuse(error);
+				return;
+			}
+			// The other settings. The years were only for the theme
+			QJsonObject settings = arguments;
+			for (const char* szName : {"action", "name", "made_with", "made_with_name", "bonus", "reason"}) {settings.remove(szName);}
+			for (const char* szName : {"min_year", "max_year"})
+			{
+				if (kind==YargTheme::YEARS) {settings.remove(szName);}
+			}
+			if (!settings.isEmpty())
+			{
+				career = *rCareers.find(id);
+				read(settings, career, rCareers.getStyles());
+				if (!rCareers.choose(career))
+				{
+					rCareers.remove(id);
+					refuse("No song is possible with these criteria.");
+					return;
+				}
+			}
+			if (!arguments["name"].toString().simplified().isEmpty()) {rCareers.rename(id, arguments["name"].toString());}
+			if (arguments.contains("bonus")) {rCareers.setBonus(id, int(BONUSES.indexOf(arguments["bonus"].toString())));}
+			show(id);
+			return;
+		}
+		career.bonus = arguments.contains("bonus") ? int(BONUSES.indexOf(arguments["bonus"].toString())) : career.bonus;
 		error = read(arguments, career, rCareers.getStyles());
-		if (error.isEmpty() && rCareers.createChooser(career.criteria).getCount()==0)
+		if (error.isEmpty() && rCareers.createChooser(career.criteria, career.bForMe).getCount()==0)
 		{
 			error = "No song is possible with these criteria.";
 		}
@@ -366,21 +504,67 @@ void ApplicationTools::editYargCareer(const QJsonObject& arguments, const Reply&
 			refuse(error);
 			return;
 		}
+		if (career.order==YargCareer::MY_SONGS && career.toJson()["criteria"]!=before.toJson()["criteria"])
+		{
+			refuse("The songs of this career are the ones of a setlist: there are no criteria. Use another_song, add and remove.");
+			return;
+		}
 		const bool bChoose = action=="choose_again" || career.tierCount!=before.tierCount || career.songCount!=before.songCount || career.firstDrums!=before.firstDrums || career.lastDrums!=before.lastDrums
-			|| career.toJson()["criteria"]!=before.toJson()["criteria"];
-		if (bChoose && rCareers.createChooser(career.criteria).getCount()==0)
+			|| career.bForMe!=before.bForMe || career.toJson()["criteria"]!=before.toJson()["criteria"];
+		if (bChoose && rCareers.createChooser(career.criteria, career.bForMe).getCount()==0 && career.order!=YargCareer::MY_SONGS)
 		{
 			refuse("No song is possible with these criteria.");
 			return;
 		}
-		if (bChoose)
-		{
-			rCareers.choose(career);
-		}
-		else
+		if (!bChoose)
 		{
 			rCareers.set(career);
 		}
+		if ((bChoose && !rCareers.choose(career)) || (arguments.contains("bonus") && !rCareers.setBonus(id, int(BONUSES.indexOf(arguments["bonus"].toString())))))
+		{
+			refuse("eProDrums has not read the songs yet, or no song is possible with these criteria.");
+			return;
+		}
+	}
+	else if (action=="set_tier")
+	{
+		error = read(QJsonObject{{"place", arguments["place"].toString(PLACES[0])}}, career, QStringList());
+		if (tier<0 || tier>=int(career.tiers.size()) || !error.isEmpty() || (tier==0 && arguments.contains("message")))
+		{
+			refuse(!error.isEmpty() ? error : tier==0 ? "The first tier is always open: YARG has no message for it." : "This tier does not exist: tier is from 1.");
+			return;
+		}
+		YargCareer::Tier& rTier = career.tiers[size_t(tier)];
+		const int MAX_MESSAGE = 200;
+		rTier.message = arguments.contains("message") ? arguments["message"].toString().simplified().left(MAX_MESSAGE) : rTier.message;
+		rTier.venue = arguments.contains("place") ? int(PLACES.indexOf(arguments["place"].toString())) : rTier.venue;
+		rCareers.set(career);
+	}
+	else if (action=="prepare")
+	{
+		const YargCareerProgress& progress = rCareers.getProgress(career);
+		const int next = YargCareers::findNextTier(career, progress);
+		QStringList families;
+		for (const YargCareerTraining::Pattern& item : next<0 ? std::vector<YargCareerTraining::Pattern>() : rCareers.getTraining(career, size_t(next)).patterns) {families << item.pattern.family;}
+		if (families.isEmpty())
+		{
+			refuse(next<0 ? "All the songs of this career are finished." : "No pattern that the user often misses is in the next tier.");
+			return;
+		}
+		const QJsonObject result = toJson(*pSongs, career, size_t(next), rCareers.getTraining(career, size_t(next)));
+		error = pSongs->practiceAll(families, [reply, result](const QString& scoreError) {reply(scoreError.isEmpty() ? result : QJsonObject(), scoreError);});
+		if (!error.isEmpty()) {refuse(error);}
+		return;
+	}
+	else if (action=="adapt" || action=="keep_as_it_is")
+	{
+		if (rCareers.getAdaptation(career).direction==0)
+		{
+			refuse("There is no proposal for this career.");
+			return;
+		}
+		const QSet<QString> kept(ids.begin(), ids.end());
+		rCareers.adapt(id, action=="adapt" ? &kept : nullptr);
 	}
 	else if (action=="duplicate")
 	{

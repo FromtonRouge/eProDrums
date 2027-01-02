@@ -26,6 +26,7 @@
 
 #include <QtWidgets/QWidget>
 
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QRadioButton;
@@ -34,15 +35,18 @@ class QSpinBox;
 class QVBoxLayout;
 class Songs;
 class ToggleSwitch;
+class YargCareerGameWidget;
 class YargCareers;
 namespace YargCareerParts
 {
+	class ChoiceControl;
 	class Dots;
 	class ElidedLabel;
 }
 
 /**
- * One career: its settings and its songs while the user prepares it, then the progress in YARG when a song of it was played.
+ * One career: its settings and its songs while the user prepares it, then the progress in YARG when a song of it was played. Another page is
+ * for what YARG shows.
  */
 class YargCareerView : public QWidget
 {
@@ -74,7 +78,11 @@ protected:
 private:
 	QWidget* createSettings();
 	void updateSettings(const YargCareer& career);
-	void updateSummary(const YargCareer& career, const YargCareerProgress& progress);	///< On the left, when it is played
+	void updateSummary(const YargCareer& career, const YargCareerProgress& progress);	///< On the left, when it is played or for the game
+	void addAdaptation(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress);	///< Only if the last tier was too easy or too hard
+	void addTraining(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress);	///< Before the next tier
+	void showGame(bool state);
+	QString getMissedText(const QString& songId) const;	///< "about 31 missed", empty if it is not known
 	void addNotice(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress);
 	void addTiles(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress);
 	void addTier(QVBoxLayout* pLayout, const YargCareer& career, const YargCareerProgress& progress, size_t tier);
@@ -91,11 +99,13 @@ private:
 	YargCareers&	_rCareers;
 	QString			_id;
 	bool			_bEdited;		///< The user changes a career which is already played
+	bool			_bGame;			///< What YARG shows
 	bool			_bUpdating;
 	bool			_bImpossible;	///< The last change was refused: no song is possible
 	QString			_openTier;		///< Id, empty if they are all closed
 	bool			_bAdding;		///< A song is added to this tier
 	QString			_search;
+	QSet<QString>	_kept;			///< Songs that the user does not want to replace, see YargCareers::getAdaptation()
 
 	YargCareerParts::ElidedLabel*	_pLabelName;
 	QLabel*			_pLabelYarg;
@@ -104,9 +114,18 @@ private:
 	QScrollArea*	_pScrollLeft;
 	QWidget*		_pSummary;		///< Replaced each time
 	QScrollArea*	_pScroll;
+	QScrollArea*	_pScrollGame;
+	YargCareerGameWidget*	_pGame;
 
 	QSpinBox*		_pSpinTiers;
 	QSpinBox*		_pSpinSongs;
+	YargCareerParts::ChoiceControl*	_pChoiceDifficulty;
+	QLabel*			_pLabelDifficulty;
+	QLabel*			_pLabelFirst;
+	QLabel*			_pLabelLast;
+	QComboBox*		_pComboBonus;
+	QPushButton*	_pButtonCriteria;
+	QPushButton*	_pButtonChoose;
 	YargCareerParts::Dots*	_pDotsFirst;
 	YargCareerParts::Dots*	_pDotsLast;
 	QLabel*			_pLabelCriteria;

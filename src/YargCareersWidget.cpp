@@ -27,6 +27,7 @@
 #include "Songs.h"
 #include "ToggleSwitch.h"
 #include "YargCareerCriteriaWidget.h"
+#include "YargCareerNewWidget.h"
 #include "YargCareerParts.h"
 #include "YargCareerView.h"
 #include "YargCareers.h"
@@ -91,6 +92,20 @@ YargCareersWidget::YargCareersWidget(Songs* pSongs, QWidget* pParent):QWidget(pP
 	_pPages->addWidget(_pView);
 	_pCriteria = new YargCareerCriteriaWidget(_pSongs, this);
 	_pPages->addWidget(_pCriteria);
+	_pNew = new YargCareerNewWidget(_pSongs, this);
+	_pPages->addWidget(_pNew);
+	connect(_pNew, &YargCareerNewWidget::signalCancelled, this, [this]() {showPage(PAGE_LIST);});
+	connect(_pNew, &YargCareerNewWidget::signalAccepted, this, [this]()
+	{
+		QString error;
+		const QString& id = _rCareers.create(_pNew->getTheme(), &error);
+		if (id.isEmpty())
+		{
+			QMessageBox::information(this, tr("New Career"), error);
+			return;
+		}
+		showCareer(id);
+	});
 	connect(_pView, &YargCareerView::signalClosed, this, [this]() {showPage(PAGE_LIST);});
 	connect(_pView, &YargCareerView::signalCriteria, this, [this]()
 	{
@@ -130,18 +145,18 @@ QWidget* YargCareersWidget::createList()
 		pLayoutButtons->addWidget(pButton);
 		return pButton;
 	};
-	QPushButton* pButtonNew = addButton("buttonNewCareer", tr("New Career"), [this]()
+	QPushButton* pButtonNew = addButton("buttonNewCareer", tr("New Career..."), [this]()
 	{
-		YargCareer career;
-		if (_rCareers.createChooser(career.criteria).getCount()==0)
+		if (_rCareers.createChooser(YargCareer::Criteria(), false).getCount()==0)
 		{
 			QMessageBox::information(this, tr("New Career"), tr("eProDrums does not know the songs of YARG yet: look at the tab Songs."));
 			return;
 		}
-		showCareer(_rCareers.create(career));
+		_pNew->updateChoices();
+		showPage(PAGE_NEW);
 	});
 	pButtonNew->setIcon(Icons::get(Icons::ADD));
-	pButtonNew->setToolTip(tr("Songs from the easiest to the hardest. You change them on the next page"));
+	pButtonNew->setToolTip(tr("With all your songs, the years, a style, an artist or a setlist"));
 	_pButtonDuplicate = addButton("buttonDuplicateCareer", tr("Duplicate"), [this]() {_rCareers.duplicate(getSelected());});
 	_pButtonRename = addButton("buttonRenameCareer", tr("Rename..."), [this]()
 	{
@@ -325,7 +340,7 @@ void YargCareersWidget::updatePage()
 	{
 		return;
 	}
-	if (getPage()!=PAGE_LIST && !_pView->find()) // Removed by an assistant
+	if ((getPage()==PAGE_CAREER || getPage()==PAGE_CRITERIA) && !_pView->find()) // Removed by an assistant
 	{
 		_pPages->setCurrentIndex(PAGE_LIST);
 	}

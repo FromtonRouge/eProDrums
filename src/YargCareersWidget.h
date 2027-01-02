@@ -30,11 +30,12 @@ class QStackedWidget;
 class Songs;
 struct YargCareer;
 class YargCareerCriteriaWidget;
+class YargCareerNewWidget;
 class YargCareerView;
 class YargCareers;
 
 /**
- * Tab of the careers for YARG: the list of all of them, then the page of one career, and its criteria.
+ * Tab of the careers for YARG: the list of all of them, then the page of one career, and its criteria. A new one has its own page.
  */
 class YargCareersWidget : public QWidget
 {
@@ -45,7 +46,8 @@ public:
 	{
 		PAGE_LIST,
 		PAGE_CAREER,
-		PAGE_CRITERIA
+		PAGE_CRITERIA,
+		PAGE_NEW
 	};
 
 	YargCareersWidget(Songs* pSongs, QWidget* pParent);
@@ -80,4 +82,5 @@ private:
 	QPushButton*				_pButtonOpen;
 	YargCareerView*				_pView;
 	YargCareerCriteriaWidget*	_pCriteria;
+	YargCareerNewWidget*		_pNew;
 };

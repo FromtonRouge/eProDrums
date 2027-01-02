@@ -120,6 +120,18 @@ QLabel* YargCareerParts::createNotice(const char* szName, QWidget* pParent)
 	return pLabel;
 }
 
+void YargCareerParts::drawNumber(QPainter& rPainter, const QRectF& disc, int number, const QFont& font)
+{
+	QFont bold = font;
+	bold.setBold(true);
+	rPainter.setPen(Qt::NoPen);
+	rPainter.setBrush(number>0 ? COLOR_DONE : QColor(140, 92, 0));
+	rPainter.drawEllipse(disc);
+	rPainter.setFont(bold);
+	rPainter.setPen(Qt::white);
+	rPainter.drawText(disc, Qt::AlignCenter, number>0 ? QString::number(number) : QString(QChar(0x2605)));
+}
+
 QString YargCareerParts::getSongsText(int count) {return count==1 ? tr("1 song") : tr("%1 songs").arg(count);}
 
 YargCareerParts::ElidedLabel::ElidedLabel(const QString& text, bool bLight, QWidget* pParent):QLabel(text, pParent)
@@ -305,74 +317,97 @@ void YargCareerParts::Cover::paintEvent(QPaintEvent*)
 	_pSongs->getCovers().draw(painter, rect(), _pSongs->getHistory().findPath(_songId), palette().color(QPalette::WindowText));
 }
 
-YargCareerParts::WishControl::WishControl(QWidget* pParent):QWidget(pParent)
+YargCareerParts::WishControl::WishControl(QWidget* pParent):ChoiceControl({tr("Any"), tr("Work on"), tr("Avoid")}, {QColor(), COLOR_WORK, COLOR_AVOID}, pParent) {}
+
+YargCareerParts::ChoiceControl::ChoiceControl(const QStringList& texts, const QList<QColor>& colors, QWidget* pParent):QWidget(pParent), _texts(texts), _colors(colors)
 {
 	setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 	setFocusPolicy(Qt::StrongFocus);
 }
 
-QStringList YargCareerParts::WishControl::getTexts() {return {tr("Any"), tr("Work on"), tr("Avoid")};}
-
-QSize YargCareerParts::WishControl::sizeHint() const
+QSize YargCareerParts::ChoiceControl::sizeHint() const
 {
 	int width = 0;
-	for (const QString& text : getTexts()) {width = std::max(width, fontMetrics().horizontalAdvance(text));}
-	return QSize((width+14)*YargCareer::WISH_COUNT, fontMetrics().height()+6);
+	for (const QString& text : _texts) {width = std::max(width, fontMetrics().horizontalAdvance(text));}
+	return QSize((width+14)*int(_texts.size()), fontMetrics().height()+6);
 }
 
-void YargCareerParts::WishControl::setWish(int wish)
+void YargCareerParts::ChoiceControl::setChoice(int choice)
 {
-	_wish = wish;
-	setAccessibleName(getTexts().value(wish));
+	_choice = choice;
+	setAccessibleName(_texts.value(choice));
 	update();
 }
 
-void YargCareerParts::WishControl::choose(int wish)
+void YargCareerParts::ChoiceControl::choose(int choice)
 {
-	if (wish!=_wish && wish>=0 && wish<YargCareer::WISH_COUNT)
+	if (choice!=_choice && choice>=0 && choice<_texts.size())
 	{
-		setWish(wish);
+		setChoice(choice);
 		if (onChanged) {onChanged();}
 	}
 }
 
-void YargCareerParts::WishControl::mousePressEvent(QMouseEvent* pEvent)
+void YargCareerParts::ChoiceControl::mousePressEvent(QMouseEvent* pEvent)
 {
-	if (pEvent->button()==Qt::LeftButton) {choose(int(pEvent->position().x()*YargCareer::WISH_COUNT/std::max(1, width())));}
+	if (pEvent->button()==Qt::LeftButton) {choose(int(pEvent->position().x()*double(_texts.size())/std::max(1, width())));}
 }
 
-void YargCareerParts::WishControl::keyPressEvent(QKeyEvent* pEvent)
+void YargCareerParts::ChoiceControl::keyPressEvent(QKeyEvent* pEvent)
 {
 	if (pEvent->key()==Qt::Key_Left || pEvent->key()==Qt::Key_Right)
 	{
-		choose(_wish+(pEvent->key()==Qt::Key_Right ? 1 : -1));
+		choose(_choice+(pEvent->key()==Qt::Key_Right ? 1 : -1));
 		return;
 	}
 	QWidget::keyPressEvent(pEvent);
 }
 
-void YargCareerParts::WishControl::paintEvent(QPaintEvent*)
+void YargCareerParts::ChoiceControl::paintEvent(QPaintEvent*)
 {
 	QPainter painter(this);
 	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setOpacity(isEnabled() ? 1 : 0.45);
 	const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-	const double width = frame.width()/YargCareer::WISH_COUNT;
-	const QStringList texts = getTexts();
-	for (int i=0; i<YargCareer::WISH_COUNT; ++i)
+	const double width = frame.width()/double(_texts.size());
+	for (int i=0; i<_texts.size(); ++i)
 	{
 		const QRectF area(frame.left()+i*width, frame.top(), width, frame.height());
-		if (i==_wish)
+		const QColor color = _colors.value(i);
+		if (i==_choice)
 		{
 			painter.setPen(Qt::NoPen);
-			painter.setBrush(i==YargCareer::WORK_ON ? COLOR_WORK : i==YargCareer::AVOID ? COLOR_AVOID : getLightColor(palette(), 0.13f));
+			painter.setBrush(color.isValid() ? color : getLightColor(palette(), 0.13f));
 			painter.drawRoundedRect(area, 3, 3);
 		}
-		painter.setPen(i==_wish && i!=YargCareer::ANY ? QColor(Qt::white) : palette().color(QPalette::WindowText));
-		painter.drawText(area, Qt::AlignCenter, texts[i]);
+		painter.setPen(i==_choice && color.isValid() ? QColor(Qt::white) : palette().color(QPalette::WindowText));
+		painter.drawText(area, Qt::AlignCenter, _texts[i]);
 	}
 	painter.setBrush(Qt::NoBrush);
 	painter.setPen(hasFocus() ? palette().color(QPalette::Highlight) : getLightColor(palette(), 0.25f));
 	painter.drawRoundedRect(frame, 3, 3);
+}
+
+YargCareerParts::Tag::Tag(const QString& text, bool bGood, QWidget* pParent):QLabel(text, pParent), _text(text), _bGood(bGood)
+{
+	setTextFormat(Qt::PlainText);
+	setContentsMargins(7, 1, 7, 2);
+	setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	setToolTip(text.toHtmlEscaped());
+}
+
+void YargCareerParts::Tag::paintEvent(QPaintEvent*)
+{
+	const int MARGIN = 7;
+	const bool bDark = palette().color(QPalette::Window).lightness()<128;
+	const QString text = fontMetrics().elidedText(_text, Qt::ElideRight, width()-2*MARGIN);
+	QPainter painter(this);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(_bGood ? QColor(40, 170, 90, bDark ? 55 : 45) : QColor(232, 136, 28, bDark ? 70 : 60));
+	painter.drawRoundedRect(QRectF(0, 0, fontMetrics().horizontalAdvance(text)+2*MARGIN, height()), 3, 3);
+	painter.setPen(_bGood ? QColor(bDark ? "#7fdc9b" : "#14602e") : QColor(bDark ? "#ffb45e" : "#804300"));
+	painter.drawText(QRect(MARGIN, 0, width()-MARGIN, height()), Qt::AlignLeft|Qt::AlignVCenter, text);
 }
 
 YargCareerParts::RangeControl::RangeControl(int min, int max, int step, QWidget* pParent):QWidget(pParent),

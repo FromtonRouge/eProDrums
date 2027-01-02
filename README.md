@@ -84,7 +84,7 @@ Features
 - **Exercise for YARG**: eProDrums writes an exercise that you play in the game, to read these patterns on the highway. Drums and metronome only, with your result part by part.
 - **New songs to try**: the probable result of a song never played, and the ones that will help you to progress.
 - **Setlists**: yours or proposed, followed while you play. A setlist can become a playlist of YARG.
-- **Careers for YARG**: your songs in tiers, from the easiest to the hardest, with the techniques that you want to work on. Your progress in the game is followed here.
+- **Careers for YARG**: your songs in tiers, from the easiest to the hardest for you. Your progress in the game is followed here, with what to practice before the next tier.
 - **Rehearsal with your band**: the music without your musicians, in the key of your singer, with loops and a page to print. The singer reads the lyrics on a second screen.
 
 Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.
@@ -109,9 +109,17 @@ Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packag
 
 ![Six tiers of five songs, from the easiest to the hardest](src/doc/images/readme-career.png)
 
-**Your progress in this career**
+**Your progress in this career, and what to practice before the next tier**
 
-![Stars, open tiers and results of the songs](src/doc/images/readme-career-progress.png)
+![Stars, open tiers, and the patterns to practice](src/doc/images/readme-career-progress.png)
+
+| A new career: years, style, artist, setlist... | After an easy tier, harder songs |
+|:---:|:---:|
+| <img src="src/doc/images/readme-career-new.png" alt="Choices for a new career" width="388"> | <img src="src/doc/images/readme-career-adapt.png" alt="Songs which change in the next tiers, with a button to keep each one" width="388"> |
+
+**What YARG shows during the career: messages, pictures and places**
+
+![Message and place of each tier, and the picture made with the covers](src/doc/images/readme-career-game.png)
 
 **Rehearsal with your band: who plays, and the key, tempo and notes of each song**
 

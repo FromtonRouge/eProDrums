@@ -28,6 +28,7 @@
 
 #include <functional>
 
+class QPainter;
 class QVBoxLayout;
 class Songs;
 
@@ -54,6 +55,9 @@ namespace YargCareerParts
 
 	/// Error, or the next thing to do, on a colored background
 	QLabel* createNotice(const char* szName, QWidget* pParent);
+
+	/// Number of a tier in a disc. @param number 0 for a bonus tier: a star
+	void drawNumber(QPainter& rPainter, const QRectF& disc, int number, const QFont& font);
 
 	/// "1 song", "5 songs"
 	QString getSongsText(int count);
@@ -152,14 +156,15 @@ namespace YargCareerParts
 		QString	_songId;
 	};
 
-	/// Any, work on, or avoid
-	class WishControl : public QWidget
+	/// Some choices on the same line
+	class ChoiceControl : public QWidget
 	{
 	public:
-		explicit WishControl(QWidget* pParent=nullptr);
+		/// @param colors Of each choice when it is the current one, not valid for the one of the theme
+		ChoiceControl(const QStringList& texts, const QList<QColor>& colors, QWidget* pParent);
 
-		int getWish() const {return _wish;}
-		void setWish(int wish);
+		int getChoice() const {return _choice;}
+		void setChoice(int choice);
 		std::function<void()> onChanged;	///< By the user
 
 		QSize sizeHint() const override;
@@ -171,10 +176,35 @@ namespace YargCareerParts
 		void keyPressEvent(QKeyEvent* pEvent) override;
 
 	private:
-		static QStringList getTexts();
-		void choose(int wish);
+		void choose(int choice);
 
-		int _wish = YargCareer::ANY;
+		QStringList		_texts;
+		QList<QColor>	_colors;
+		int				_choice = 0;
+	};
+
+	/// Any, work on, or avoid
+	class WishControl : public ChoiceControl
+	{
+	public:
+		explicit WishControl(QWidget* pParent=nullptr);
+
+		int getWish() const {return getChoice();}
+		void setWish(int wish) {setChoice(wish);}
+	};
+
+	/// Short text on a colored background: a good surprise, or a bad one
+	class Tag : public QLabel
+	{
+	public:
+		Tag(const QString& text, bool bGood, QWidget* pParent);
+
+	protected:
+		void paintEvent(QPaintEvent*) override;
+
+	private:
+		QString	_text;
+		bool	_bGood;
 	};
 
 	/// Two limits on the same line. At each end, there is no limit

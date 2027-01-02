@@ -869,13 +869,30 @@ SongAnalysis::Profile::Profile(const Plays& plays)
 	_patterns = findPatterns(plays);
 }
 
+double SongAnalysis::Profile::getRate(const SongBeats::Row& row, bool* pKnown) const
+{
+	const double UNKNOWN = 1.25; // A new pattern is a little harder
+	double ratio = 1;
+	bool bKnown = false;
+	if (!row.pattern.isEmpty())
+	{
+		const auto it = _families.find(getFamily(row.pattern));
+		bKnown = it!=_families.end() && it->second.notes>=MIN_SONG_NOTES;
+		ratio = bKnown ? it->second.ratios[row.speed] : UNKNOWN;
+	}
+	if (pKnown)
+	{
+		*pKnown = bKnown;
+	}
+	return std::min(1., _rates[row.speed]*ratio);
+}
+
 void SongAnalysis::Profile::estimate(Song& rSong) const
 {
 	if (!_bValid || !rSong.pSong)
 	{
 		return;
 	}
-	const double UNKNOWN = 1.25; // A new pattern is a little harder
 	const double MIN_KNOWN = 0.6;
 	double notes = 0;
 	double known = 0;
@@ -883,18 +900,14 @@ void SongAnalysis::Profile::estimate(Song& rSong) const
 	std::map<QString, int> counts;
 	for (const SongBeats::Row& row : rSong.pSong->beats.rows)
 	{
+		bool bKnown = false;
 		notes += row.noteCount;
-		double ratio = 1;
+		missed += row.noteCount*getRate(row, &bKnown);
+		known += bKnown ? row.noteCount : 0;
 		if (!row.pattern.isEmpty())
 		{
-			const QString& family = getFamily(row.pattern);
-			const auto it = _families.find(family);
-			const bool bKnown = it!=_families.end() && it->second.notes>=MIN_SONG_NOTES;
-			ratio = bKnown ? it->second.ratios[row.speed] : UNKNOWN;
-			known += bKnown ? row.noteCount : 0;
-			counts[family] += row.count;
+			counts[getFamily(row.pattern)] += row.count;
 		}
-		missed += row.noteCount*std::min(1., _rates[row.speed]*ratio);
 	}
 	rSong.bEstimate = notes>0 && known>=MIN_KNOWN*notes;
 	rSong.estimate = notes>0 ? 100*(1-missed/notes) : 0;

@@ -18485,6 +18485,11 @@ TEST(windowcareers, "careers for YARG")
 	};
 	const auto getCareer = [&](size_t index=0) -> const YargCareer& {return rCareers.getCareers()[index];};
 	click("buttonNewCareer");
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_NEW));
+	click("buttonCancelCareer");
+	CHECK(rCareers.getCareers().empty() && pCareers->getPage()==YargCareersWidget::PAGE_LIST);
+	click("buttonNewCareer");
+	click("buttonCreateCareer");
 	CHECK_EQUAL(int(rCareers.getCareers().size()), 1);
 	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_CAREER));
 	CHECK_EQUAL(getCareer().getSongCount(), 30);
@@ -18746,5 +18751,314 @@ TEST(windowcareers, "careers for YARG")
 	CHECK(!rCareers.findByName("Triplets") && YargCareerFile::find(edition, removed).isEmpty());
 	bench.wait(50);
 	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_LIST)); // The page of a deleted career is closed
+	YargListener::defaultDirectory = yargBefore;
+}
+
+/**
+ * What the career knows about the user: their own difficulty, what to practice, songs which change after an easy tier, and what YARG shows.
+ */
+TEST(windowcareers, "a career which follows the user")
+{
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	const QString edition = dir.filePath("release");
+	QDir().mkpath(edition+"/custom");
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	YargCareers& rCareers = rSongs.getYargCareers();
+	YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
+	bench.pWindow->resize(1500, 950);
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	bench.pWindow->findChild<QTabWidget*>("tabSongs")->setCurrentWidget(pCareers);
+	for (int i=0; i<500 && (!rSongs.getHistory().isRead() || rSongs.getHistory().isReading()); ++i) {bench.wait(10);}
+
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	for (int i=0; i<160; ++i)
+	{
+		const QString title = QString("Song %1").arg(i, 3, 10, QChar('0'));
+		history.addSong(title, i%2 ? "Rock" : "Metal", i%7, 90+i%60, 150+i);
+		SongHistory::Song& rSong = history.data.songs[title];
+		rSong.artist = i<14 ? QString("The Regulars") : QString("Artist %1").arg(i);
+		rSong.year = QString::number(1970+i%50);
+		rSong.path = dir.filePath(title);
+		rSong.checksum = QByteArray::number(1000+i);
+		for (int technique=0; technique<SongTechniques::COUNT; ++technique) {rSong.techniques.set(technique, 0);}
+		for (const char* szPattern : {"0.5 24.5", "0.5 24.5 36.0"}) // The second one is missed by the user
+		{
+			if (rSong.beats.rows.empty() || i%4<2)
+			{
+				SongBeats::Row row;
+				row.pattern = szPattern;
+				row.speed = SongBeats::MEDIUM;
+				row.count = rSong.beats.rows.empty() ? 300 : 64;
+				row.noteCount = row.count*(rSong.beats.rows.empty() ? 2 : 3);
+				row.tempo = 120;
+				row.bar = 7;
+				rSong.beats.rows.push_back(row);
+			}
+		}
+		if (i<16)
+		{
+			SongHistory::Play& rPlay = history.addPlay(title, 20-i, 96);
+			rPlay.result.editionDirectory = edition;
+			history.addRow(rPlay, "0.5 24.5", SongBeats::MEDIUM, 200, {0.02, 0.02});
+			if (i%4<2) {history.addRow(rPlay, "0.5 24.5 36.0", SongBeats::MEDIUM, 80, {0.02, 0.02, 0.5});}
+		}
+	}
+	rSongs.getHistory().setData(history.data);
+	CHECK(rCareers.getLevels().isValid());
+	const auto getButtons = [&](const char* szName)
+	{
+		QList<QPushButton*> buttons = pCareers->findChildren<QPushButton*>(szName);
+		buttons.removeIf([](const QPushButton* pButton) {return !pButton->isVisible();});
+		return buttons;
+	};
+	const auto click = [&](const char* szName, int index=0)
+	{
+		const QList<QPushButton*> buttons = getButtons(szName);
+		CHECK(index<buttons.size());
+		if (index<buttons.size()) {buttons[index]->click();}
+		bench.wait(20);
+	};
+	const auto getVisible = [&](const char* szName)
+	{
+		QStringList texts;
+		for (const QLabel* pLabel : pCareers->findChildren<QLabel*>(szName))
+		{
+			if (pLabel->isVisible()) {texts << pLabel->text();}
+		}
+		return texts;
+	};
+	const auto getCareer = [&]() -> const YargCareer& {return rCareers.getCareers().back();};
+	const auto setCombo = [&](const char* szName, int index)
+	{
+		QComboBox* pCombo = pCareers->findChild<QComboBox*>(szName);
+		CHECK(pCombo && index<pCombo->count());
+		pCombo->setCurrentIndex(index);
+		emit pCombo->activated(index);
+		bench.wait(20);
+	};
+	const auto countSongs = [](const YargCareer& career, const std::function<bool(const QString&)>& match)
+	{
+		int count = 0;
+		for (const YargCareer::Tier& tier : career.tiers) {count += int(std::count_if(tier.songs.begin(), tier.songs.end(), [&match](const YargCareer::Song& song) {return match(song.songId);}));}
+		return count;
+	};
+
+	// What it is made with
+	SongHistory::Setlist setlist;
+	setlist.id = SongHistory::createSetlistId();
+	setlist.name = "Tonight";
+	for (const char* szSong : {"Song 003", "Song 002", "Song 020", "Song 021", "Song 034"})
+	{
+		SongHistory::Setlist::Item item;
+		item.songId = item.title = szSong;
+		setlist.items.push_back(item);
+	}
+	rSongs.getHistory().setSetlist(setlist);
+	click("buttonNewCareer");
+	CHECK(pCareers->findChild<QLabel*>("labelThemeYears")->text().contains("5 tiers: 40, 30, 30, 30 and 30 possible songs"));
+	setCombo("comboLastYears", 0);
+	CHECK(pCareers->findChild<QRadioButton*>(QString("radioTheme%1").arg(int(YargTheme::YEARS)))->isChecked());
+	CHECK(pCareers->findChild<QLabel*>("labelThemeYears")->text().startsWith("1 tier"));
+	setCombo("comboLastYears", 2);
+	click("buttonCreateCareer");
+	CHECK(getCareer().bForMe && getCareer().tiers.size()==3 && getCareer().getTierName(1)=="1980s" && getCareer().getSongCount()==15);
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeArtist", 0);
+	click("buttonCreateCareer");
+	CHECK_EQUAL(getCareer().name.toStdString(), std::string("The Regulars"));
+	CHECK(getCareer().getSongCount()>=12 && countSongs(getCareer(), [](const QString& id) {return id<"Song 014";})==getCareer().getSongCount());
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeSetlist", 0);
+	click("buttonCreateCareer");
+	CHECK(getCareer().name=="Tonight" && getCareer().getSongCount()==5 && getCareer().tiers.size()==2);
+	CHECK(!pCareers->findChild<QSpinBox*>("spinCareerSongs")->isEnabled() && !pCareers->findChild<QPushButton*>("buttonCareerCriteria")->isEnabled());
+	setCombo("comboCareerBonus", YargCareer::FAVORITES);
+	CHECK_EQUAL(getCareer().getSongCount(), 8);
+	{
+		const QJsonObject before = getCareer().toJson(); // Nothing is lost when the songs are not read yet
+		rSongs.getHistory().setData(SongHistory::Data());
+		pCareers->findChild<QSpinBox*>("spinCareerTiers")->setValue(1);
+		bench.wait(50);
+		CHECK(getCareer().toJson()==before);
+		setCombo("comboCareerBonus", YargCareer::CHALLENGE);
+		bench.wait(20);
+		CHECK(getCareer().toJson()==before && pCareers->findChild<QComboBox*>("comboCareerBonus")->currentIndex()==YargCareer::FAVORITES);
+		CHECK(getVisible("labelCareerNotice").join(" ").contains("Nothing has changed"));
+		rCareers.rename(getCareer().id, "Tomorrow");
+		CHECK(getCareer().tiers.back().usualMessage==YargCareer::fromJson(before).tiers.back().usualMessage);
+		rCareers.rename(getCareer().id, "Tonight");
+		rSongs.getHistory().setData(history.data);
+		bench.wait(20);
+	}
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeStyle", 0);
+	click("buttonCreateCareer");
+	CHECK(getCareer().getSongCount()==30 && countSongs(getCareer(), [&](const QString& id) {return history.data.songs[id].style==getCareer().name;})==30);
+	click("buttonCareerCriteria");
+	click("buttonOnly");
+	click("buttonCriteriaChoose");
+	CHECK(getCareer().criteria.onlyStyle.isEmpty());
+
+	// Its own difficulty, or the written one
+	while (!rCareers.getCareers().empty()) {rCareers.remove(rCareers.getCareers()[0].id);}
+	bench.wait(20);
+	click("buttonNewCareer");
+	pCareers->findChild<QRadioButton*>(QString("radioTheme%1").arg(int(YargTheme::ALL)))->click();
+	click("buttonCreateCareer");
+	CHECK(getVisible("labelSongMissed").join(" ").contains("about"));
+	YargCareerParts::ChoiceControl* pChoice = nullptr;
+	for (QWidget* pWidget : pCareers->findChildren<QWidget*>("choiceCareerDifficulty")) {pChoice = dynamic_cast<YargCareerParts::ChoiceControl*>(pWidget);}
+	CHECK(pChoice && pChoice->getChoice()==0);
+	QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &right);
+	bench.wait(20);
+	CHECK(!getCareer().bForMe && getVisible("labelSongSurprise").isEmpty());
+	QKeyEvent left(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &left);
+	bench.wait(20);
+	CHECK(getCareer().bForMe);
+
+	// The bonus
+	const YargCareer before = getCareer();
+	setCombo("comboCareerBonus", YargCareer::CHALLENGE);
+	CHECK(getCareer().tiers.size()==7 && getCareer().tiers.back().songs.size()==3 && getCareer().tiers[3].songs[2].songId==before.tiers[3].songs[2].songId);
+	CHECK_EQUAL(getVisible("labelTileValue")[0].toStdString(), std::string("30 + 3 bonus"));
+	CHECK(getVisible("labelTierOpens").last().contains("do not count"));
+	{
+		// The songs of the user stay with another bonus, or without it
+		const YargCareer career = getCareer();
+		CHECK(rCareers.replaceSong(career.id, 6, 0));
+		const QString mine = getCareer().tiers[6].songs[0].songId;
+		setCombo("comboCareerBonus", YargCareer::FAVORITES);
+		CHECK(getCareer().tiers.size()==7 && getCareer().tiers[6].id==career.tiers[6].id && getCareer().tiers[6].songs.size()==3 && getCareer().contains(mine));
+		setCombo("comboCareerBonus", YargCareer::NO_BONUS);
+		CHECK(getCareer().tiers.size()==6 && getCareer().tiers[5].songs.size()==6 && getCareer().contains(mine));
+		rCareers.set(career);
+		bench.wait(20);
+	}
+
+	// In the game: the focus stays in the message while the page is updated
+	click("buttonCareerGame");
+	QList<QLineEdit*> messages = pCareers->findChildren<QLineEdit*>("editGameMessage");
+	CHECK_EQUAL(int(messages.size()), 6);
+	CHECK(!messages[0]->text().isEmpty() && messages[0]->text()==rCareers.getMessage(getCareer(), 1));
+	const auto press = [&](int key, const QString& text=QString())
+	{
+		QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
+		QApplication::sendEvent(messages[0], &event);
+	};
+	messages[0]->setFocus();
+	messages[0]->selectAll();
+	press(0, "Louder");
+	rCareers.rename(getCareer().id, "Follow me");
+	CHECK_EQUAL(messages[0]->text().toStdString(), std::string("Louder"));
+	press(Qt::Key_Return);
+	CHECK(getCareer().tiers[1].message=="Louder" && getVisible("labelGameMessage")==QStringList("Louder"));
+	messages[0]->selectAll();
+	press(Qt::Key_Delete);
+	press(Qt::Key_Return);
+	CHECK(getCareer().tiers[1].message.isEmpty() && !messages[0]->text().isEmpty());
+	QList<QComboBox*> places = pCareers->findChildren<QComboBox*>("comboGameVenue");
+	CHECK_EQUAL(int(places.size()), 7);
+	places[2]->setCurrentIndex(YargCareer::CHURCH);
+	emit places[2]->activated(YargCareer::CHURCH);
+	CHECK_EQUAL(getCareer().getVenue(2), int(YargCareer::CHURCH));
+	pCareers->findChild<QAbstractButton*>("switchCareerVenues")->click();
+	CHECK(!getCareer().bVenues && !places[2]->isEnabled());
+	pCareers->findChild<QAbstractButton*>("switchCareerVenues")->click();
+	click("buttonCareerChange");
+	CHECK(pCareers->findChild<QSpinBox*>("spinCareerTiers")->isVisible());
+
+	// In YARG, the first tier is played very well
+	pCareers->findChild<QAbstractButton*>("switchCareerInYarg")->click();
+	bench.wait(20);
+	CHECK(rCareers.isUpToDate(getCareer()));
+	rCareers.getPictures().wait();
+	CHECK(!QDir(YargCareerFile::getPictureFolder(edition, getCareer())).entryList({"eProDrums-*.jpg"}).isEmpty());
+	Scores scores(edition, true);
+	scores.addCareerTables();
+	const QDateTime now = QDateTime::currentDateTime();
+	scores.addCareerSave(1, getCareer().id, {"me"}, now.addDays(-1), now, false);
+	const auto play = [&](int tier, int song, const char* szPercent)
+	{
+		const YargCareer::Song& item = getCareer().tiers[size_t(tier)].songs[size_t(song)];
+		scores.add(now, item.title, {QString("21, 3, 1, 5, 995, 5, 0, 0, %1").arg(szPercent)});
+		scores.setProfile("me", "Me");
+		scores.addCompletion(1, getCareer().id, item.getYargId(), 5, now);
+	};
+	for (int i=0; i<4; ++i) {play(0, i, "0.995");}
+	pCareers->showCareer(getCareer().id);
+	bench.wait(20);
+	CHECK(rCareers.getAdaptation(getCareer()).direction==0);
+	CHECK(getVisible("labelTraining").size()==1 && getVisible("labelTraining")[0].startsWith("Get ready for"));
+	CHECK(getVisible("labelTrainingHardest").size()==1);
+	CHECK_EQUAL(int(getButtons("buttonTrainingBars").size()), 1);
+	play(0, 4, "0.995");
+	pCareers->showCareer(getCareer().id);
+	bench.wait(20);
+	const YargCareers::Adaptation adaptation = rCareers.getAdaptation(getCareer());
+	CHECK(adaptation.direction==1 && adaptation.changes.size()>=2 && adaptation.bFiveStars);
+	CHECK(getVisible("labelTraining").isEmpty() && getVisible("labelAdaptation").size()==1 && getVisible("labelAdaptation")[0].contains("harder"));
+	const YargCareer old = getCareer();
+	const QString kept = old.tiers[adaptation.changes[0].tier].songs[adaptation.changes[0].song].songId;
+	const QString replaced = old.tiers[adaptation.changes[1].tier].songs[adaptation.changes[1].song].songId;
+	click("buttonCareerUndo");
+	CHECK_EQUAL(getButtons("buttonCareerUndo")[0]->text().toStdString(), std::string("Change"));
+
+	// A refused song is not proposed any more, and the proposal comes back with it
+	{
+		const YargCareer::Song& proposed = adaptation.changes[0].newSong;
+		const QString proposedId = proposed.songId;
+		const YargRefusal refusal = {proposed.songId, proposed.title, proposed.artist};
+		const auto isProposed = [&]()
+		{
+			const std::vector<YargCareers::Adaptation::Change>& changes = rCareers.getAdaptation(getCareer()).changes;
+			return std::any_of(changes.begin(), changes.end(), [&proposedId](const YargCareers::Adaptation::Change& change) {return change.newSong.songId==proposedId;});
+		};
+		CHECK(isProposed());
+		rCareers.addRefusal(refusal);
+		CHECK(!isProposed());
+		rCareers.removeRefusal(refusal);
+		CHECK(isProposed());
+	}
+
+	// The assistant sees the same proposal, and nothing changes before its answer
+	QJsonObject shown = bench.use("edit_yarg_career", QJsonObject{{"action", "show"}, {"name", "follow me"}});
+	CHECK_EQUAL(int(shown["proposal"].toObject()["changes"].toArray().size()), int(adaptation.changes.size()));
+	CHECK(shown["get_ready"].toObject()["tier"].toInt()>1 && shown["bonus"]=="challenge" && shown["difficulty"]=="for_me");
+	CHECK(getCareer().toJson()==old.toJson());
+	click("buttonCareerAdapt");
+	CHECK(getCareer().contains(kept) && !getCareer().contains(replaced));
+	CHECK(rCareers.getAdaptation(getCareer()).direction==0 && rCareers.isUpToDate(getCareer()));
+	for (size_t i=0; i<5; ++i) {CHECK(getCareer().tiers[0].songs[i].songId==old.tiers[0].songs[i].songId);}
+	CHECK(getCareer().getTarget(3)>old.getTarget(3));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "adapt"}, {"name", "Follow me"}}).contains("no proposal"));
+
+	// The other things of the assistant
+	shown = bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "years"}, {"min_year", 1984}, {"max_year", 2001}, {"name", "Old and new"}, {"songs_in_each_tier", 3}, {"bonus", "favorites"}, {"difficulty", "written"}});
+	CHECK(shown["tiers"].toArray().size()==4 && shown["order"]=="years" && shown["difficulty"]=="written" && shown["tiers"].toArray()[2].toObject()["name"]=="2000s");
+	CHECK(shown["tiers"].toArray()[3].toObject()["bonus"].toBool());
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "artist"}}).contains("made_with_name"));
+	shown = bench.use("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 2}, {"message", "Hello"}, {"place", "church"}});
+	CHECK(shown["tiers"].toArray()[1].toObject()["message"]=="Hello" && shown["tiers"].toArray()[1].toObject()["place"]=="church");
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 1}, {"message", "Hello"}}).contains("always open"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 2}, {"place", "moon"}}).contains("festival"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "None"}}).contains("setlist"));
+	CHECK_EQUAL(bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "tonight"}})["contents"].toObject()["songs"].toInt(), 5);
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Tonight"}, {"min_bpm", 100}}).contains("setlist"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "tonight"}, {"min_bpm", 100}}).contains("no criteria"));
+	const int careerCount = int(rCareers.getCareers().size());
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "style"}, {"made_with_name", "metal"}, {"min_year", 2099}}).contains("No song"));
+	CHECK_EQUAL(int(rCareers.getCareers().size()), careerCount);
+	CHECK_EQUAL(bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "style"}, {"made_with_name", "metal"}, {"min_year", 1985}})["criteria"].toObject()["min_year"].toInt(), 1985);
+	CHECK(bench.use("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Old and new"}, {"bonus", "none"}})["tiers"].toArray().size()==3);
+	rCareers.getPictures().wait();
 	YargListener::defaultDirectory = yargBefore;
 }

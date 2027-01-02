@@ -78,6 +78,7 @@ namespace
 
 YargCareerCriteriaWidget::YargCareerCriteriaWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pSongs(pSongs),
+	_bForMe(false),
 	_neededCount(0),
 	_bUpdating(false)
 {
@@ -357,6 +358,7 @@ bool YargCareerCriteriaWidget::eventFilter(QObject* pObject, QEvent* pEvent)
 void YargCareerCriteriaWidget::setCareer(const YargCareer& career)
 {
 	_criteria = career.criteria;
+	_bForMe = career.bForMe;
 	_neededCount = career.tierCount*career.songCount;
 	_pLabelTitle->setName(tr("Criteria: %1").arg(career.name));
 	_pEditSearch->clear();
@@ -402,6 +404,22 @@ void YargCareerCriteriaWidget::updateTexts()
 void YargCareerCriteriaWidget::updateStyles()
 {
 	clear(_pStyles->layout());
+	for (QString* pOnly : {&_criteria.onlyStyle, &_criteria.onlyArtist}) // Chosen for the new career
+	{
+		if (!pOnly->isEmpty())
+		{
+			QPushButton* pButton = new QPushButton(Icons::get(Icons::REMOVE), tr("Only %1").arg(QString(*pOnly).replace('&', "&&")), _pStyles);
+			pButton->setObjectName("buttonOnly");
+			pButton->setToolTip(tr("Click to accept the other ones too"));
+			connect(pButton, &QPushButton::clicked, this, [this, pOnly]()
+			{
+				pOnly->clear();
+				updateStyles();
+				onChanged();
+			});
+			_pStyles->layout()->addWidget(pButton);
+		}
+	}
 	for (QStringList* pStyles : {&_criteria.moreStyles, &_criteria.refusedStyles})
 	{
 		const bool bMore = pStyles==&_criteria.moreStyles;
@@ -478,7 +496,7 @@ void YargCareerCriteriaWidget::updateSearch()
 
 void YargCareerCriteriaWidget::updateCount()
 {
-	const YargCareerChooser chooser = _pSongs->getYargCareers().createChooser(_criteria);
+	const YargCareerChooser chooser = _pSongs->getYargCareers().createChooser(_criteria, _bForMe);
 	const auto counts = chooser.getCounts();
 	_pCounts->setCounts(std::vector<int>(counts.begin(), counts.end()));
 	_pLabelCount->setText(QString("<b>%1</b><br>%2").arg(tr("%1 songs are possible, %2 are needed").arg(chooser.getCount()).arg(_neededCount),

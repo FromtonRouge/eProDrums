@@ -26,6 +26,7 @@
 #include "YargPlaylist.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -70,6 +71,61 @@ namespace
 
 	const char* getUnlockType(const YargCareer& career) {return career.unlock==YargCareer::STARS ? "StarCount" : "CompletionCount";}
 
+	const char* const PICTURE_PREFIX = "eProDrums-";
+
+	/// @param ours What eProDrums can have written there
+	void setText(QJsonObject& rObject, const char* szKey, const QString& text, const QStringList& ours)
+	{
+		const QString current = rObject.value(QLatin1String(szKey)).toString(); // YARG writes null
+		if (!text.isEmpty())
+		{
+			rObject[szKey] = text;
+		}
+		else if (!current.isEmpty() && ours.contains(current)) // And not the one of the user
+		{
+			rObject.remove(szKey);
+		}
+	}
+
+	/// What YARG displays: only what is asked, the other things of the user stay. @param bFirst This tier is always open
+	void setLook(QJsonObject& rTier, const YargCareer& career, size_t tier, bool bFirst)
+	{
+		const QString& message = career.tiers[tier].getMessage();
+		setText(rTier, "CustomUnlockText", career.bMessages && !bFirst ? message : QString(), {message, career.tiers[tier].sentMessage});
+
+		const QString& venue = YargCareer::getVenueHint(career.getVenue(tier));
+		setText(rTier, "VenueHint", career.bVenues ? venue : QString(), {venue, career.tiers[tier].sentVenue});
+
+		const bool bOurs = rTier.value("MediaFilename").toString().startsWith(PICTURE_PREFIX);
+		const QString& bonus = rTier.value("CompletionBonus").toString();
+		const QString& name = YargCareerFile::getPictureName(career, int(tier));
+		if (!name.isEmpty() && (bOurs || bonus.isEmpty() || bonus=="None"))
+		{
+			rTier["CompletionBonus"] = "Image";
+			rTier["MediaFilename"] = name;
+		}
+		else if (name.isEmpty() && bOurs)
+		{
+			rTier["CompletionBonus"] = "None";
+			rTier.remove("MediaFilename");
+		}
+	}
+
+	/// Behind the career, in the menu of YARG
+	void setLook(QJsonObject& rObject, const YargCareer& career)
+	{
+		const QString old = rObject.value("BackgroundImageName").toString();
+		const QString& name = YargCareerFile::getPictureName(career, -1);
+		if (!name.isEmpty() && (old.isEmpty() || old.startsWith(PICTURE_PREFIX)))
+		{
+			rObject["BackgroundImageName"] = name;
+		}
+		else if (name.isEmpty() && old.startsWith(PICTURE_PREFIX))
+		{
+			rObject.remove("BackgroundImageName");
+		}
+	}
+
 	/// @return Null if there is no score
 	sqlite3* openScores(const QString& edition)
 	{
@@ -89,6 +145,37 @@ namespace
 QString YargCareerFile::getDirectory(const QString& edition) {return edition+"/custom/careers";}
 
 QString YargCareerFile::getFileName(const YargCareer& career) {return YargPlaylist::getFileName(career.name, career.id);}
+
+QString YargCareerFile::getPictureFolder(const QString& edition, const YargCareer& career) {return getDirectory(edition)+"/"+QFileInfo(getFileName(career)).completeBaseName();}
+
+QString YargCareerFile::getPictureName(const YargCareer& career, int tier)
+{
+	const auto isEmpty = [](const YargCareer::Tier& other) {return other.songs.empty();};
+	if (!career.bPictures || (tier>=0 && (isEmpty(career.tiers[size_t(tier)]) || std::all_of(career.tiers.begin(), career.tiers.begin()+tier, isEmpty)))) // The first one is always open
+	{
+		return QString();
+	}
+	QCryptographicHash hash(QCryptographicHash::Md5);
+	const auto add = [&hash](const QString& text) {hash.addData((text+"\n").toUtf8());};
+	add(tier<0 ? career.picture : career.tiers[size_t(tier)].picture);
+	add(tier<0 ? career.name : career.getTierName(size_t(tier)));
+	for (size_t i=0; i<career.tiers.size(); ++i)
+	{
+		for (size_t j=0; (tier<0 || size_t(tier)==i) && j<career.tiers[i].songs.size(); ++j) {add(career.tiers[i].songs[j].songId);}
+	}
+	const int LENGTH = 12;
+	return PICTURE_PREFIX+QString::fromLatin1(hash.result().toHex().left(LENGTH))+".jpg";
+}
+
+void YargCareerFile::removePictures(const QString& edition, const YargCareer& career, const QStringList& kept)
+{
+	const QDir dir(getPictureFolder(edition, career));
+	for (const QString& name : dir.entryList({QString(PICTURE_PREFIX)+"*.jpg"}, QDir::Files))
+	{
+		if (!kept.contains(name)) {QFile::remove(dir.filePath(name));}
+	}
+	QDir().rmdir(dir.path()); // Only if it is empty
+}
 
 QStringList YargCareerFile::find(const QString& edition, const YargCareer& career)
 {
@@ -143,7 +230,8 @@ QString YargCareerFile::write(const QString& edition, const YargCareer& career)
 		{
 			if (!jsonTier.contains(value.first)) {jsonTier[value.first] = value.second;}
 		}
-		jsonTier["IsBonus"] = false; // YARG would not count its stars for the next tiers
+		jsonTier["IsBonus"] = tier.bBonus; // YARG does not count its stars for the other tiers
+		setLook(jsonTier, career, i, tiers.isEmpty());
 		tiers.append(jsonTier);
 	}
 	object["Name"] = career.name;
@@ -153,6 +241,7 @@ QString YargCareerFile::write(const QString& edition, const YargCareer& career)
 	if (object["Description"].toString().isEmpty()) {object["Description"] = tr("Songs chosen with eProDrums");}
 	if (!object.contains("Version")) {object["Version"] = 1;} // The progress of another version would be lost
 	object["Tiers"] = tiers;
+	setLook(object, career);
 
 	// Only upper case and lower case have changed: YARG deletes a file which does not have exactly its name
 	if (itSame!=oldPaths.end() && *itSame!=path && !QFile::rename(*itSame, path))
@@ -187,6 +276,7 @@ QString YargCareerFile::remove(const QString& edition, const YargCareer& career)
 			return tr("The career can't be removed from YARG: %1").arg(file.errorString());
 		}
 	}
+	removePictures(edition, career, QStringList());
 	return QString();
 }
 
@@ -202,11 +292,16 @@ bool YargCareerFile::isUpToDate(const QString& edition, const YargCareer& career
 		const YargCareer::Tier& tier = career.tiers[indexes[i]];
 		const QJsonValue jsonTier = tiers[qsizetype(i)];
 		const QJsonArray songs = jsonTier["Songs"].toArray();
-		bSame = isSameId(jsonTier["Id"].toString(), tier.id) && jsonTier["Name"].toString()==career.getTierName(indexes[i]) && jsonTier["UnlockType"].toString()==getUnlockType(career) && !jsonTier["IsBonus"].toBool()
+		bSame = isSameId(jsonTier["Id"].toString(), tier.id) && jsonTier["Name"].toString()==career.getTierName(indexes[i]) && jsonTier["UnlockType"].toString()==getUnlockType(career) && jsonTier["IsBonus"].toBool()==tier.bBonus
 			&& jsonTier["UnlockCriteria"].toInt()==career.getUnlockCount(indexes[i]) && size_t(songs.size())==tier.songs.size();
 		for (size_t j=0; bSame && j<tier.songs.size(); ++j) {bSame = songs[qsizetype(j)]["SongHash"].toString().compare(getHash(tier.songs[j]), Qt::CaseInsensitive)==0;}
+		QJsonObject look = jsonTier.toObject();
+		setLook(look, career, indexes[i], i==0);
+		bSame = bSame && look==jsonTier.toObject();
 	}
-	return bSame;
+	QJsonObject look = object;
+	setLook(look, career);
+	return bSame && look==object;
 }
 
 QSet<QString> YargCareerProgress::readFinished(const QString& edition, const YargCareer& career)
@@ -300,7 +395,7 @@ YargCareerProgress YargCareerProgress::read(const QString& edition, const YargCa
 		tier.percent = tierCount>0 ? tierSum/tierCount : -1;
 		tier.missing = std::max(0, career.getUnlockCount(i)-previous);
 		tier.bOpen = i==0 || tier.missing==0;
-		previous += career.unlock==YargCareer::STARS ? tier.stars : tier.finishedCount;
+		previous += career.tiers[i].bBonus ? 0 : career.unlock==YargCareer::STARS ? tier.stars : tier.finishedCount;
 		percentSum += tierSum;
 		percentCount += tierCount;
 		progress.finishedCount += tier.finishedCount;

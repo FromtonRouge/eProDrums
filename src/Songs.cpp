@@ -540,6 +540,28 @@ QString Songs::showScore(const QString& family, const std::function<void(const Q
 	return exercises.empty() ? error : _pExercises->showPattern(pattern.getName(), exercises[0], callback);
 }
 
+QString Songs::practiceAll(const QStringList& families, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
+{
+	QStringList sorted = families;
+	std::stable_partition(sorted.begin(), sorted.end(), [this](const QString& family)
+	{
+		const SongHistory::Practice* pPractice = findPractice(family);
+		const PatternTraining::Progress& progress = pPractice ? getProgress(*pPractice) : PatternTraining::Progress();
+		return !pPractice || progress.doneCount<progress.exerciseCount;
+	});
+	QString error;
+	for (qsizetype i=sorted.size()-1; i>=0; --i) // The last one is displayed
+	{
+		std::vector<int> ids;
+		error = practice(sorted[i], i==0 ? callback : std::function<void(const QString&)>(), &ids);
+		if (pIds)
+		{
+			pIds->insert(pIds->begin(), ids.begin(), ids.end());
+		}
+	}
+	return error;
+}
+
 QString Songs::practice(const QString& family, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
 {
 	const auto show = [&](int id)

@@ -78,6 +78,9 @@ signals:
 	/// The score of a whole song which was never played is needed, see createReport()
 	void signalScore(const QString& songId);
 
+	/// The user wants some bars of a song which can be not played yet. @param bPractice false only to read them
+	void signalBars(const QString& songId, int firstBar, int lastBar, bool bPractice);
+
 	/// The name of a song is clicked in a text, see connectLinks()
 	void signalSongClicked(const QString& songId);
 
@@ -178,6 +181,9 @@ public:
 	/// @param family See SongPattern::getFamily(). @param pIds Exercises of this pattern
 	/// @return Error message, empty if an exercise is displayed
 	QString practice(const QString& family, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+
+	/// The exercises of several patterns are in the list, and the first one which is not done is displayed. @return Error message if there is none
+	QString practiceAll(const QStringList& families, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
 
 	/// Only to read the exercise that practice() would display: nothing is written in the list
 	/// @return Error message, empty if the score is displayed

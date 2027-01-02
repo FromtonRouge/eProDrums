@@ -22,6 +22,7 @@
 #include "YargCareer.h"
 
 #include "SongInfo.h"
+#include "YargCareerLevels.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
@@ -36,6 +37,14 @@ namespace
 	QString tr(const char* szText) {return QCoreApplication::translate("YargCareer", szText);}
 
 	const char* const WISHES[] = {"any", "work_on", "avoid"};
+	const char* const ORDERS[YargCareer::ORDER_COUNT] = {"difficulty", "years", "my_songs"};
+	const char* const BONUSES[YargCareer::BONUS_COUNT] = {"none", "challenge", "favorites"};
+
+	template<size_t COUNT> int toIndex(const char* const (&names)[COUNT], const QString& name)
+	{
+		const auto it = std::find(std::begin(names), std::end(names), name);
+		return it==std::end(names) ? 0 : int(it-std::begin(names));
+	}
 
 	/// "90 to 150 bpm", "up to 6 min"
 	QString getRangeText(int min, int max, const QString& unit)
@@ -88,6 +97,8 @@ QStringList YargCareer::Criteria::getTexts() const
 	QStringList texts;
 	if (!getTechniques(WORK_ON).isEmpty()) {texts << tr("Work on: %1").arg(getNames(WORK_ON));}
 	if (!getTechniques(AVOID).isEmpty()) {texts << tr("Avoid: %1").arg(getNames(AVOID));}
+	if (!onlyStyle.isEmpty()) {texts << tr("Only %1").arg(onlyStyle);}
+	if (!onlyArtist.isEmpty()) {texts << tr("Only %1").arg(onlyArtist);}
 	if (!moreStyles.isEmpty()) {texts << tr("More %1").arg(moreStyles.join(", "));}
 	if (!refusedStyles.isEmpty()) {texts << tr("No %1").arg(refusedStyles.join(", "));}
 	QStringList ranges = {getRangeText(minTempo, maxTempo, tr("bpm")), getRangeText(minLength, maxLength, tr("min"))};
@@ -96,7 +107,7 @@ QStringList YargCareer::Criteria::getTexts() const
 	if (minYear>0 || maxYear>0) {texts << tr("Years: %1").arg(getRangeText(minYear, maxYear, QString()));}
 	if (kind!=SongAnalysis::ALL) {texts << (kind==SongAnalysis::PLAYED ? tr("Only songs already played") : tr("Only songs never played"));}
 	if (bTempoUp) {texts << tr("The tempo goes up with the tiers");}
-	if (!bArtistOnce) {texts << tr("An artist can come several times");}
+	if (!bArtistOnce && onlyArtist.isEmpty()) {texts << tr("An artist can come several times");}
 	if (bElite) {texts << tr("Only with an Elite Drums track");}
 	return texts;
 }
@@ -143,8 +154,86 @@ QString YargCareer::getTierName(size_t tier) const
 	{
 		return tiers[tier].name;
 	}
+	if (tiers[tier].bBonus)
+	{
+		return tr("Bonus");
+	}
+	if (order==YEARS && tiers[tier].minYear>0)
+	{
+		const int DECADE = 10;
+		const int first = tiers[tier].minYear;
+		return first%DECADE==0 && tiers[tier].maxYear==first+DECADE-1 ? tr("%1s").arg(first) : first==tiers[tier].maxYear ? QString::number(first) : tr("%1 to %2").arg(first).arg(tiers[tier].maxYear);
+	}
 	const QStringList NAMES = {tr("Warm-up"), tr("Steady"), tr("Faster"), tr("Solid"), tr("Hard"), tr("Harder"), tr("Fierce"), tr("Wild"), tr("Extreme"), tr("Fearless"), tr("Master")};
-	return tier>0 && tier+1==tiers.size() ? tr("Final") : int(tier)<NAMES.size() ? NAMES[int(tier)] : tr("Tier %1").arg(tier+1);
+	return tier>0 && tier+1==getTierCount() ? tr("Final") : int(tier)<NAMES.size() ? NAMES[int(tier)] : tr("Tier %1").arg(tier+1);
+}
+
+size_t YargCareer::getTierCount() const {return tiers.size()-size_t(!tiers.empty() && tiers.back().bBonus);}
+
+double YargCareer::getTarget(size_t tier, size_t song) const
+{
+	if (tier<tiers.size() && tiers[tier].bBonus)
+	{
+		return bonus==CHALLENGE ? double(MAX_DRUMS) : double(firstDrums);
+	}
+	const size_t index = order==YEARS ? song : tier;
+	const size_t last = order==YEARS ? size_t(std::max(1, songCount-1)) : std::max<size_t>(1, getTierCount()-1);
+	const double target = firstDrums+(lastDrums-firstDrums)*double(std::min(index, last))/double(last)+(tier<tiers.size() ? tiers[tier].shift : 0);
+	return std::clamp(target, 0., double(MAX_DRUMS));
+}
+
+int YargCareer::getVenue(size_t tier) const
+{
+	if (tier>=tiers.size())
+	{
+		return USUAL_VENUE;
+	}
+	if (tiers[tier].venue>=0)
+	{
+		return tiers[tier].venue;
+	}
+	// The career begins where the user usually plays
+	const int MIN_TIERS[] = {2, 3, 5};
+	const int VENUES[] = {FESTIVAL, OUTDOOR_CONCERT, CHURCH};
+	const size_t count = getTierCount();
+	const size_t fromEnd = tiers[tier].bBonus ? 0 : count-1-tier;
+	return fromEnd<std::size(VENUES) && int(count)>=MIN_TIERS[fromEnd] ? VENUES[fromEnd] : int(USUAL_VENUE);
+}
+
+QString YargCareer::getVenueName(int venue)
+{
+	const QStringList NAMES = {tr("As usual"), tr("Church"), tr("Outdoor concert"), tr("Festival")};
+	return NAMES.value(venue);
+}
+
+QString YargCareer::getVenueHint(int venue)
+{
+	const QStringList HINTS = {QString(), "Venue/Church", "Venue/OutdoorConcert", "Venue/Festival"}; // The ones of the careers of YARG
+	return HINTS.value(venue);
+}
+
+QString YargCareer::createMessage(size_t tier, const Numbers& numbers) const
+{
+	if (tier==0 || tier>=tiers.size() || numbers.songCount==0) // The first one is always open, and YARG does not have an empty one
+	{
+		return QString();
+	}
+	const size_t count = getTierCount();
+	const QStringList NEXT = {tr("Good work!"), tr("You are doing well."), tr("The songs are getting serious."), tr("This is not a warm-up any more."), tr("Keep going!")};
+	QStringList texts;
+	texts << (tiers[tier].bBonus ? (bonus==CHALLENGE ? tr("The career is behind you. Now, a challenge.") : tr("The career is behind you. Now, only for fun."))
+		: order==YEARS ? tr("Welcome to the next years: %1.").arg(getTierName(tier))
+		: tier+1==count ? tr("The last tier: everybody has come to see you.")
+		: tier==1 ? tr("The warm-up is done.")
+		: 2*tier==count ? tr("You are halfway there.") : NEXT[int(tier-1)%int(NEXT.size())]);
+	const QString songs = numbers.songCount==1 ? tr("One song") : tr("%1 songs").arg(numbers.songCount);
+	texts << (numbers.minTempo<=0 ? songs+"." : qRound(numbers.minTempo)==qRound(numbers.maxTempo) ? tr("%1 at %2 bpm.").arg(songs).arg(qRound(numbers.minTempo))
+		: tr("%1 from %2 to %3 bpm.").arg(songs).arg(qRound(numbers.minTempo)).arg(qRound(numbers.maxTempo)));
+	if (!numbers.techniques.isEmpty())
+	{
+		texts << tr("Get ready for this: %1.").arg(SongTechniques::getName(numbers.techniques[0]).toLower());
+	}
+	return texts.join(" ");
 }
 
 int YargCareer::getUnlockCount(size_t tier) const
@@ -152,13 +241,17 @@ int YargCareer::getUnlockCount(size_t tier) const
 	int count = 0;
 	for (size_t i=0; i<std::min(tier, tiers.size()); ++i)
 	{
+		if (tiers[i].bBonus)
+		{
+			continue;
+		}
 		const int songs = int(tiers[i].songs.size());
 		count += unlock==STARS ? songs*stars : std::min(songs, finishedSongs);
 	}
 	return count;
 }
 
-YargCareer::Numbers YargCareer::getNumbers(const SongHistory::Data& data, const SongAnalysis::TechniqueLevels& levels, int tier) const
+YargCareer::Numbers YargCareer::getNumbers(const SongHistory::Data& data, const SongAnalysis::TechniqueLevels& levels, int tier, const YargCareerLevels* pLevels) const
 {
 	QSet<QString> played;
 	for (const SongHistory::Play& play : data.plays) {played.insert(play.songId);}
@@ -200,7 +293,7 @@ YargCareer::Numbers YargCareer::getNumbers(const SongHistory::Data& data, const 
 			if (pSong->drums>=0)
 			{
 				++drumsCount;
-				drumsSum += pSong->drums;
+				drumsSum += bForMe && pLevels ? pLevels->getLevel(*pSong) : pSong->drums;
 			}
 			for (int technique : levels.getTags(*pSong)) {++techniques[technique];}
 			numbers.workCount += std::any_of(work.begin(), work.end(), [&](int technique) {return levels.match(*pSong, technique, SongAnalysis::WITH);});
@@ -229,12 +322,14 @@ QJsonObject YargCareer::toJson() const
 		{
 			songs.append(QJsonObject{{"id", song.songId}, {"checksum", QString::fromLatin1(song.checksum.toHex())}, {"title", song.title}, {"artist", song.artist}, {"length", song.length}, {"chosen", song.bChosen}});
 		}
-		jsonTiers.append(QJsonObject{{"id", tier.id}, {"name", tier.name}, {"songs", songs}});
+		jsonTiers.append(QJsonObject{{"id", tier.id}, {"name", tier.name}, {"songs", songs}, {"bonus", tier.bBonus}, {"min_year", tier.minYear}, {"max_year", tier.maxYear}, {"shift", tier.shift},
+			{"message", tier.message}, {"usual_message", tier.usualMessage}, {"venue", tier.venue}, {"picture", tier.picture}, {"sent_message", tier.sentMessage}, {"sent_venue", tier.sentVenue}});
 	}
 	return QJsonObject{{"id", id}, {"name", name}, {"tier_count", tierCount}, {"song_count", songCount}, {"first_drums", firstDrums}, {"last_drums", lastDrums}, {"unlock", unlock==STARS ? "stars" : "songs"}, {"stars", stars},
-		{"finished_songs", finishedSongs}, {"edition", edition}, {"tiers", jsonTiers}, {"criteria", QJsonObject{{"techniques", wishes}, {"work_count", criteria.workCount}, {"min_tempo", criteria.minTempo}, {"max_tempo", criteria.maxTempo},
+		{"finished_songs", finishedSongs}, {"edition", edition}, {"for_me", bForMe}, {"order", ORDERS[order]}, {"bonus", BONUSES[bonus]}, {"adapted_tier", adaptedTier}, {"pictures", bPictures}, {"messages", bMessages}, {"venues", bVenues},
+		{"picture", picture}, {"tiers", jsonTiers}, {"criteria", QJsonObject{{"techniques", wishes}, {"work_count", criteria.workCount}, {"min_tempo", criteria.minTempo}, {"max_tempo", criteria.maxTempo},
 			{"min_length", criteria.minLength}, {"max_length", criteria.maxLength}, {"min_year", criteria.minYear}, {"max_year", criteria.maxYear}, {"kind", criteria.kind}, {"more_styles", QJsonArray::fromStringList(criteria.moreStyles)},
-			{"refused_styles", QJsonArray::fromStringList(criteria.refusedStyles)}, {"tempo_up", criteria.bTempoUp}, {"artist_once", criteria.bArtistOnce}, {"elite", criteria.bElite}}}};
+			{"refused_styles", QJsonArray::fromStringList(criteria.refusedStyles)}, {"tempo_up", criteria.bTempoUp}, {"artist_once", criteria.bArtistOnce}, {"elite", criteria.bElite}, {"only_style", criteria.onlyStyle}, {"only_artist", criteria.onlyArtist}}}};
 }
 
 YargCareer YargCareer::fromJson(const QJsonObject& object)
@@ -250,6 +345,14 @@ YargCareer YargCareer::fromJson(const QJsonObject& object)
 	career.stars = std::clamp(object["stars"].toInt(career.stars), 1, MAX_STARS);
 	career.finishedSongs = std::clamp(object["finished_songs"].toInt(career.finishedSongs), 1, MAX_SONGS);
 	career.edition = object["edition"].toString();
+	career.bForMe = object["for_me"].toBool();
+	career.order = toIndex(ORDERS, object["order"].toString());
+	career.bonus = toIndex(BONUSES, object["bonus"].toString());
+	career.adaptedTier = object["adapted_tier"].toString();
+	career.bPictures = object["pictures"].toBool(); // Nothing changes in YARG for a career of a previous version
+	career.bMessages = object["messages"].toBool();
+	career.bVenues = object["venues"].toBool();
+	career.picture = object["picture"].toString();
 	const QJsonObject json = object["criteria"].toObject();
 	Criteria& rCriteria = career.criteria;
 	const QJsonObject wishes = json["techniques"].toObject();
@@ -272,11 +375,23 @@ YargCareer YargCareer::fromJson(const QJsonObject& object)
 	rCriteria.bTempoUp = json["tempo_up"].toBool();
 	rCriteria.bArtistOnce = json["artist_once"].toBool(true);
 	rCriteria.bElite = json["elite"].toBool();
+	rCriteria.onlyStyle = json["only_style"].toString();
+	rCriteria.onlyArtist = json["only_artist"].toString();
 	for (const QJsonValue& jsonTier : object["tiers"].toArray())
 	{
 		Tier tier;
 		tier.id = jsonTier["id"].toString();
 		tier.name = jsonTier["name"].toString();
+		tier.bBonus = jsonTier["bonus"].toBool();
+		tier.minYear = jsonTier["min_year"].toInt();
+		tier.maxYear = jsonTier["max_year"].toInt();
+		tier.shift = std::clamp(jsonTier["shift"].toDouble(), -double(MAX_DRUMS), double(MAX_DRUMS));
+		tier.message = jsonTier["message"].toString();
+		tier.usualMessage = jsonTier["usual_message"].toString();
+		tier.venue = std::clamp(jsonTier["venue"].toInt(-1), -1, int(FESTIVAL));
+		tier.picture = jsonTier["picture"].toString();
+		tier.sentMessage = jsonTier["sent_message"].toString();
+		tier.sentVenue = jsonTier["sent_venue"].toString();
 		for (const QJsonValue& jsonSong : jsonTier["songs"].toArray())
 		{
 			Song song;

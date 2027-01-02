@@ -43,6 +43,15 @@ namespace YargCareerFile
 	/// @return Files of this career, more than one if its name has changed
 	QStringList find(const QString& edition, const YargCareer& career);
 
+	/// Folder of its pictures: YARG looks there, and nowhere else
+	QString getPictureFolder(const QString& edition, const YargCareer& career);
+
+	/// Another name when the picture changes. @param tier Index, or -1 for the whole career. @return Empty if eProDrums has no picture there
+	QString getPictureName(const YargCareer& career, int tier);
+
+	/// Removes the pictures of eProDrums, and not the other ones. @param kept Names of the ones which stay
+	void removePictures(const QString& edition, const YargCareer& career, const QStringList& kept);
+
 	/// What the user has added in YARG (pictures, rewards) stays. @return Error message, empty if it is written
 	QString write(const QString& edition, const YargCareer& career);
 
