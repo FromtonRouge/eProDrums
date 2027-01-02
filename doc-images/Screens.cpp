@@ -595,6 +595,7 @@ namespace
 			{
 				wait(std::max<int>(0, message.time-int(timer.elapsed())));
 				FakePortMidi::input.push_back(message);
+				FakePortMidi::input.back().time = 0; // It has just been played: no latency
 			}
 			wait(120);
 		}
@@ -1307,6 +1308,13 @@ namespace
 			dialog.setSearch("hi-hat");
 			wait(100);
 			writer.save("screen-guides.png", dialog.grab().toImage());
+			writer.saveDark("readme-guides.png", [&dialog]()
+			{
+				dialog.setSearch(QString()); // The list again, with the colors of this theme
+				dialog.setSearch("hi-hat");
+				wait(100);
+				return dialog.grab().toImage();
+			});
 		}), "window of the guides");
 		Guide::setDirectory(QString());
 		GuideMarker::setAnimated(true);
@@ -1454,8 +1462,13 @@ namespace
 				pFound->selectNext();
 				pFound->selectNext();
 				wait(100);
-				const QImage image = pWidget->grab().toImage();
-				writer.save("screen-find-hits.png", image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio()))));
+				const auto grabFound = [&]()
+				{
+					const QImage image = pWidget->grab().toImage();
+					return image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio())));
+				};
+				writer.save("screen-find-hits.png", grabFound());
+				writer.saveDark("readme-find-hits.png", grabFound);
 				writer.save("screen-find-hits-graph.png", pPlot->grab().toImage());
 				pFind->click();
 				wait(100);
@@ -1844,6 +1857,7 @@ namespace
 		pBanner->show("The assistant proposes these settings", reason+proposal.getText());
 		wait(200);
 		writer.save("screen-exercises-proposal.png", pBanner->grab().toImage());
+		writer.saveDark("readme-proposal.png", [pBanner]() {return pBanner->grab().toImage();});
 		pBanner->hide();
 
 		rPlayer.setScore(Score());
@@ -2280,6 +2294,7 @@ namespace
 			writer.check(rehearsal.getState()==Rehearsal::READY && rehearsal.getNotRemoved().isEmpty(), "song of the rehearsal");
 			wait(200);
 			writer.save("screen-rehearsal.png", pScores->grab().toImage());
+			writer.saveDark("readme-rehearsal.png", [pScores]() {return pScores->grab().toImage();});
 
 			LyricsWindow* pLyrics = rehearsal.getLyricsWindow();
 			pLyrics->show();
@@ -2288,6 +2303,7 @@ namespace
 			wait(4200);
 			writer.check(rehearsal.getState()==Rehearsal::PLAYING, "words of the song");
 			writer.save("screen-lyrics.png", pLyrics->grab().toImage());
+			writer.save("readme-lyrics.png", pLyrics->grab().toImage()); // Always dark
 			pLyrics->hide();
 			rehearsal.stop();
 			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -2413,6 +2429,7 @@ namespace
 			hidePath(dialog.findChild<QLabel*>("labelYargSounds"));
 			hidePath(dialog.findChild<QLineEdit*>("editYargDirectory"));
 			rWriter.save("screen-yarg-exercise.png", dialog.grab().toImage());
+			rWriter.saveDark("readme-yarg-exercise.png", [&dialog]() {return dialog.grab().toImage();});
 
 			// The end of the window: how it is played, and what YARG gets
 			QScrollBar* pScrollBar = dialog.findChild<QScrollArea*>("scrollYargExercise")->verticalScrollBar();
@@ -2763,6 +2780,7 @@ namespace
 		const auto grab = [&bench]() {return bench.pWindow->centralWidget()->grab().toImage();};
 		wait(400);
 		writer.save("screen-career.png", grab());
+		writer.saveDark("readme-career.png", grab);
 		pCareers->findChild<QPushButton*>("buttonCareerCriteria")->click();
 		wait(200);
 		writer.save("screen-career-criteria.png", grab());
@@ -2796,6 +2814,7 @@ namespace
 		pSongsWidget->showYargCareer(first);
 		wait(300);
 		writer.save("screen-career-progress.png", grab());
+		writer.saveDark("readme-career-progress.png", grab);
 		pCareers->findChild<QPushButton*>("buttonCareerBack")->click();
 		wait(200);
 		writer.save("screen-careers.png", grab());
@@ -2876,8 +2895,14 @@ namespace
 		writer.saveDark("readme-songs.png", [&bench]() {return bench.pWindow->grab().toImage();});
 		pTree->clearSelection();
 		pTab->showPage(SongTab::PAGE_ALL);
-		wait(200);
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSong");
+		const int dockWidth = pDock->width();
+		bench.pWindow->resizeDocks({pDock}, {430}, Qt::Horizontal); // Short lines are hard to read
+		wait(300);
 		writer.save("screen-song-patterns.png", pTab->grab().toImage());
+		writer.saveDark("readme-patterns.png", [pTab]() {return pTab->grab().toImage();});
+		bench.pWindow->resizeDocks({pDock}, {dockWidth}, Qt::Horizontal);
+		wait(200);
 
 		// The last seven days: these songs, and some exercises
 		{
@@ -2991,7 +3016,9 @@ namespace
 			pWeek->setReport(year, {"My kit"}, true);
 			wait(200);
 			const QWidget* pPatterns = pWeek->findChild<QWidget*>("chartWeekPatterns");
-			writer.save("screen-progress-year.png", pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage());
+			const auto grabYear = [&]() {return pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage();};
+			writer.save("screen-progress-year.png", grabYear());
+			writer.saveDark("readme-progress.png", grabYear);
 
 			// The fastest tempo of each technique in this year, invented too
 			TechniqueSpeed::Report speeds;
@@ -3022,8 +3049,13 @@ namespace
 			const QWidget* pSpeedTitle = pWeek->findChild<QWidget*>("labelWeekSpeeds");
 			const QWidget* pSpeedSongs = pWeek->findChild<QWidget*>("labelWeekSpeedSongs");
 			writer.check(pSpeedTitle->isVisible() && pSpeedSongs->isVisible() && pWeek->findChild<QWidget*>("chartWeekSpeeds")->isVisible(), "speeds of the techniques");
-			const int speedsTop = pSpeedTitle->mapTo(pWeek, QPoint()).y()-8;
-			writer.save("screen-progress-speeds.png", pWeek->grab(QRect(0, speedsTop, pWeek->width(), pSpeedSongs->mapTo(pWeek, QPoint()).y()+pSpeedSongs->height()+8-speedsTop)).toImage());
+			const auto grabSpeeds = [&]()
+			{
+				const int speedsTop = pSpeedTitle->mapTo(pWeek, QPoint()).y()-8;
+				return pWeek->grab(QRect(0, speedsTop, pWeek->width(), pSpeedSongs->mapTo(pWeek, QPoint()).y()+pSpeedSongs->height()+8-speedsTop)).toImage();
+			};
+			writer.save("screen-progress-speeds.png", grabSpeeds());
+			writer.saveDark("readme-progress-speeds.png", grabSpeeds);
 			pWeek->setSpeeds(TechniqueSpeed::Report());
 			pWeek->setObjectives(std::vector<Objective::State>());
 		}
@@ -3082,6 +3114,7 @@ namespace
 		bench.pWindow->findChild<SongsWidget*>()->showSetlist(id);
 		wait(200);
 		writer.save("screen-setlist.png", grab());
+		writer.saveDark("readme-setlist.png", grab);
 
 		// The exercises of a pattern
 		bench.pWindow->findChild<SongsWidget*>()->showSetlist(QString());
@@ -3212,7 +3245,9 @@ namespace
 		widget.show();
 		wait(200);
 		const QWidget* pLast = widget.findChild<PadBarsView*>("barsStatsPads");
-		writer.save("screen-exercise-statistics.png", widget.grab(QRect(0, 0, widget.width(), pLast->geometry().bottom()+10)).toImage());
+		const auto grab = [&]() {return widget.grab(QRect(0, 0, widget.width(), pLast->geometry().bottom()+10)).toImage();};
+		writer.save("screen-exercise-statistics.png", grab());
+		writer.saveDark("readme-statistics.png", grab);
 	}
 
 	void createSessionImage(Bench& bench, Writer& writer)
@@ -3412,7 +3447,9 @@ namespace
 		{
 			rankingBottom = std::max(rankingBottom, pLabel->isVisible() ? pLabel->mapTo(pWeek, QPoint(0, pLabel->height())).y() : 0);
 		}
-		writer.save("screen-ranking.png", pWeek->grab(QRect(0, 0, pWeek->width(), rankingBottom+16)).toImage());
+		const auto grabRanking = [&]() {return pWeek->grab(QRect(0, 0, pWeek->width(), rankingBottom+16)).toImage();};
+		writer.save("screen-ranking.png", grabRanking());
+		writer.saveDark("readme-ranking.png", grabRanking);
 		pWeek->showRanking(false);
 
 		// A song played by somebody else
@@ -3439,12 +3476,19 @@ namespace
 		writer.save("screen-players-report.png", pReport->grab(QRect(0, 0, pReport->width(), 60)).toImage());
 		const auto getNow = Exercises::getNow;
 		Exercises::getNow = []() {return QDateTime::currentDateTime().addDays(1);};
+		if (!rExercises.getPlayer().isEngineRunning()) // The pads can choose only with the drum kit
+		{
+			window.findChild<QPushButton*>("pushButtonRun")->click();
+			wait(200);
+		}
+		writer.check(rExercises.getPlayer().isEngineRunning(), "drum kit for the players");
 		rExercises.play(80, 1);
 		wait(200);
 		writer.check(rExercises.isPlayerAsked(), "Who plays?");
 		if (rExercises.getPlayerChoice())
 		{
 			writer.save("screen-who-plays.png", rExercises.getPlayerChoice()->grab().toImage());
+			writer.saveDark("readme-who-plays.png", [&rExercises]() {return rExercises.getPlayerChoice()->grab().toImage();});
 		}
 		Exercises::getNow = getNow;
 	}
@@ -3510,6 +3554,11 @@ namespace
 		writer.check(pWidget->isVertical(), "The wide mixer");
 		play();
 		writer.save("screen-mixer-wide.png", pWidget->grab().toImage());
+		writer.saveDark("readme-mixer.png", [&]()
+		{
+			play(); // The levels went down
+			return pWidget->grab().toImage();
+		});
 		pDock->setFloating(false);
 
 		// Another tab at the bottom of the window
