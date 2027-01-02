@@ -1345,6 +1345,9 @@ void SongsWidget::showYargCareer(const QString& id)
 	_pCareers->showCareer(id);
 }
 
+int SongsWidget::getPage() const {return _pTabs->currentIndex();}
+void SongsWidget::showPage(int page) {_pTabs->setCurrentIndex(page);}
+
 void SongsWidget::showSetlist(const QString& id)
 {
 	_pTabs->setCurrentIndex(id.isEmpty() ? 0 : 1);

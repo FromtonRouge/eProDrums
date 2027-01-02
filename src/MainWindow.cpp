@@ -125,9 +125,6 @@ BOOST_CLASS_EXPORT(HiHatPedalElement);
 
 namespace
 {
-	/// To change when a saved layout would hide the new one
-	const int LAYOUT_VERSION(1);
-
 	/// A session comes from another drum kit if more than one hit out of 5 has no pad
 	const int MIN_OTHER_KIT(5);
 }
@@ -281,8 +278,7 @@ MainWindow::MainWindow():
 	_pButtonMetronome->setToolTip(tr("Show the settings of the metronome"));
 	connect(_pButtonMetronome, &QToolButton::clicked, this, [this]()
 	{
-		dockWidgetMetronome->show();
-		dockWidgetMetronome->raise();
+		showPanel(dockWidgetMetronome);
 	});
 	toolBar->addWidget(_pButtonMetronome);
 	_pButtonMetronomePlay = new QToolButton(this);
@@ -832,8 +828,7 @@ MainWindow::MainWindow():
 		resize(geometry.size());
 		move(geometry.topLeft());
 	}
-	resetLayout();
-	restoreLayout();
+	createActivityBar();
 	updateMetronomeClock();
 
 	createPlayers();
@@ -1981,13 +1976,18 @@ void MainWindow::showScore(bool state)
 
 void MainWindow::showSongs()
 {
+	showSongList();
+	dockWidgetSong->show();
+	dockWidgetSong->raise();
+}
+
+void MainWindow::showSongList()
+{
 	showFullScreenScore(false);
 	_pTimeBar->setSongs();
 	_pGrapSubWindow->hide();
 	_pExercises->getView()->hide();
 	_pSongs->getWidget()->show();
-	dockWidgetSong->show();
-	dockWidgetSong->raise();
 }
 
 bool MainWindow::isSongsVisible() const {return !_pSongs->getWidget()->isHidden();}
@@ -2354,7 +2354,7 @@ QRect MainWindow::getFirstGeometry(const QSize& size, const QRect& available)
 }
 
 /**
- * The graph uses the full height, the slots and the settings are on the right.
+ * The graph uses the full height, the panels of the activity are on the right.
  */
 void MainWindow::resetLayout()
 {
@@ -2379,30 +2379,32 @@ void MainWindow::resetLayout()
 	addToolBar(Qt::TopToolBarArea, toolBar);
 
 	toolBar->show();
-	dockWidgetSlots->show();
-	dockWidgetMetronome->show();
-	dockWidgetMixer->show();
-	dockWidgetTiming->show();
-	dockWidgetSong->show();
-	dockWidgetExercises->show();
-	dockWidgetAnalysis->show();
-	dockWidgetWeek->show();
-	dockWidgetPadSettings->show();
-	dockWidgetUndo->hide();
-	dockWidgetLogs->hide();
-	dockWidgetSlots->raise();
-	resizeDocks({dockWidgetSlots, dockWidgetPadSettings}, {300, 400}, Qt::Vertical);
-	resizeDocks({dockWidgetPadSettings}, {400}, Qt::Horizontal);
+	const QStringList& panels = getDefaultPanels();
+	for (QDockWidget* pDock : findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		pDock->setVisible(panels.contains(pDock->objectName()));
+	}
+	QDockWidget* pFront = findChild<QDockWidget*>(panels.front());
+	raisePanel(pFront);
+	if (!dockWidgetPadSettings->isHidden())
+	{
+		resizeDocks({pFront, dockWidgetPadSettings}, {300, 400}, Qt::Vertical);
+	}
+	resizeDocks({pFront}, {400}, Qt::Horizontal);
+	updateChosenPanels();
 }
 
 /**
- * Layout of the last time. A dock which did not exist yet is added next to the others.
+ * Layout of the last time in this activity. A dock which did not exist yet is added next to the others.
  */
 void MainWindow::restoreLayout()
 {
-	QSettings* pSettings = _pSettings->getQSettings();
-	const QByteArray& state = pSettings->value("windowState").toByteArray();
-	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
+	const QByteArray& state = getLayoutSetting("windowState").toByteArray();
+	if (state.isEmpty())
+	{
+		return;
+	}
+	const QStringList& savedDocks = getLayoutSetting("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
 	for (QDockWidget* pDock : {dockWidgetMixer, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
 	{
@@ -2413,7 +2415,10 @@ void MainWindow::restoreLayout()
 	}
 	if (newDocks.isEmpty())
 	{
-		restoreState(state, LAYOUT_VERSION); // Does nothing with the layout of an older version
+		if (!restoreState(state, LAYOUT_VERSION)) // The layout of an older version
+		{
+			resetLayout();
+		}
 		return;
 	}
 
@@ -2428,6 +2433,7 @@ void MainWindow::restoreLayout()
 		return;
 	}
 
+	const QStringList& panels = getDefaultPanels();
 	QDockWidget* pNeighbor = nullptr;
 	for (QDockWidget* pDock : {dockWidgetMetronome, dockWidgetSlots, dockWidgetPadSettings})
 	{
@@ -2441,7 +2447,7 @@ void MainWindow::restoreLayout()
 		for (QDockWidget* pDock : newDocks)
 		{
 			addDockWidget(Qt::RightDockWidgetArea, pDock);
-			pDock->show();
+			pDock->setVisible(panels.contains(pDock->objectName()));
 		}
 		return;
 	}
@@ -2463,21 +2469,9 @@ void MainWindow::restoreLayout()
 	for (QDockWidget* pDock : newDocks)
 	{
 		tabifyDockWidget(pNeighbor, pDock);
-		pDock->show();
+		pDock->setVisible(panels.contains(pDock->objectName()));
 	}
-	pSelected->raise();
-
-	// As a click on its tab: raise() does nothing if this dock is already the last child of the window
-	for (QTabBar* pTabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
-	{
-		for (int i=0; i<pTabBar->count(); ++i)
-		{
-			if (pTabBar->tabText(i)==pSelected->windowTitle())
-			{
-				pTabBar->setCurrentIndex(i);
-			}
-		}
-	}
+	raisePanel(pSelected);
 }
 
 /// @return First guide, session or export, or all the exercises of the dragged files, empty if there is none
@@ -2553,15 +2547,8 @@ void MainWindow::closeEvent(QCloseEvent* pEvent)
 	_pRehearsal->stop(); // The settings of the exercises come back
 	_pRehearsal->getLyricsWindow()->hide();
 	showFullScreenScore(false); // The application is closed with its last window
-	QSettings* pSettings = _pSettings->getQSettings();
-    pSettings->setValue("geometry", saveGeometry());
-    pSettings->setValue("windowState", saveState(LAYOUT_VERSION));
-	QStringList docks;
-	for (const QDockWidget* pDock : findChildren<QDockWidget*>())
-	{
-		docks << pDock->objectName();
-	}
-	pSettings->setValue("windowDocks", docks);
+	_pSettings->getQSettings()->setValue("geometry", saveGeometry());
+	saveLayout();
 	saveRecording();
     QMainWindow::closeEvent(pEvent);
 }

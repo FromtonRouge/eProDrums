@@ -49,6 +49,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 class ParamItemProxyModel;
@@ -77,6 +78,7 @@ class YargListener;
 class GlobalShortcuts;
 class SlotOverlay;
 class TimeBar;
+class ActivityBar;
 class QTimer;
 class MidiDevicesWidget;
 class QSpinBox;
@@ -200,8 +202,18 @@ private:
 	void		updateMetronomeClock();
 	void		onEngineClock();
 	void		updateMetronomeButtons();
-	void		resetLayout();
-	void		restoreLayout();
+	void		resetLayout();			///< Default one of the activity
+	void		restoreLayout();		///< As the user left it in this activity, if it was saved
+	void		saveLayout();
+	QVariant	getLayoutSetting(const QString& name) const;
+	QStringList	getDefaultPanels() const; ///< Of the activity, the first one is in front
+	void		updateChosenPanels();
+	void		showPanel(QDockWidget* pDock);
+	void		raisePanel(QDockWidget* pDock);
+	void		createActivityBar();
+	void		selectActivity(int activity); ///< See ActivityBar::Type. Only asked by the user: the application never changes it
+	QString		getActivity() const;
+	void		showActivityCenter();
 	/// @param page See SettingsDlg::SettingIndex, -1 for the default one
 	void		openSettings(const MidiMessage* pHit = nullptr, int page = -1);
 	void		learnFlams(const AnyProperty::Ptr& pProperty);
@@ -209,7 +221,9 @@ private:
 	void		learnSoundDelay();
 	void		applySettings(const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes);
 	void		showScore(bool state);	///< Or the graph
-	void		showSongs();			///< List of the songs played, in the center
+	void		showSongs();			///< List of the songs played in the center, and the panel of their results
+	void		showSongList();			///< Only the center
+	QString		getCenterName() const;	///< songs, score or graph
 	bool		isSongsVisible() const;
 	QString		updateSongScore(int id, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>()); ///< Full score of the list
 	QString		updateSongScores(int folder); ///< All the full scores of this folder, when the songs of YARG are read
@@ -364,6 +378,12 @@ private:
 	QLabel*					_pLabelLatency;
 	QToolButton*			_pButtonMetronome;		///< Tempo and time signature, a click shows the dock
 	QToolButton*			_pButtonMetronomePlay;
+	static const int		LAYOUT_VERSION = 1;	///< To change when a saved layout would hide the new one
+	ActivityBar*			_pActivityBar;
+	int						_activity;			///< See ActivityBar::Type
+	std::set<const QDockWidget*>	_chosenPanels;	///< Opened by the user in this activity, not by another command
+	QDockWidget*			_pFrontPanel = nullptr;	///< Last tab in front which is one of them, null if it is not known
+	std::map<int, std::pair<QString, int>>	_activityCenters;	///< Left by the user: what is displayed, and the page of the songs
 	QToolButton*			_pButtonPlayer;			///< Who plays, only visible with several players
 	QAction*				_pActionPlayer;
 	bool					_bProfilesAsked = false;

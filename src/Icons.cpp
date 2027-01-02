@@ -181,14 +181,15 @@ namespace
 	class Engine : public QIconEngine
 	{
 	public:
-		explicit Engine(Icons::Type type):_type(type) {}
+		explicit Engine(Icons::Type type, bool bCheckable = false):_type(type), _bCheckable(bCheckable) {}
 
-		void paint(QPainter* pPainter, const QRect& rect, QIcon::Mode mode, QIcon::State) override
+		void paint(QPainter* pPainter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
 		{
 			const QPalette& palette = QGuiApplication::palette();
 			const bool bDark = palette.color(QPalette::Active, QPalette::WindowText).lightness()>128;
 			const bool bDisabled = mode==QIcon::Disabled;
-			const auto getName = [&](Color color) {return getColor(bDisabled?GRAY:color, bDark).name();};
+			const bool bChecked = _bCheckable && state==QIcon::On && !bDisabled;
+			const auto getName = [&](Color color) {return (bChecked ? palette.color(QPalette::HighlightedText) : getColor(bDisabled?GRAY:color, bDark)).name();};
 			const Drawing& drawing = getDrawing(_type);
 			// Qt writes a warning for an empty path
 			QString svg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>");
@@ -225,16 +226,22 @@ namespace
 
 		bool isNull() override {return false;}
 		QString key() const override {return "eProDrums";}
-		QIconEngine* clone() const override {return new Engine(_type);}
+		QIconEngine* clone() const override {return new Engine(_type, _bCheckable);}
 
 	private:
 		Icons::Type	_type;
+		bool		_bCheckable;
 	};
 }
 
 QIcon Icons::get(Type type)
 {
 	return QIcon(new Engine(type));
+}
+
+QIcon Icons::getCheckable(Type type)
+{
+	return QIcon(new Engine(type, true));
 }
 
 QIcon Icons::getApplication()

@@ -838,7 +838,7 @@ void SongHistory::replaceData(const std::shared_ptr<Data>& pData)
 		const std::vector<SongBeats::Row>& others = b.second.beats.rows;
 		return a.first==b.first && std::equal(rows.begin(), rows.end(), others.begin(), others.end(), [](const SongBeats::Row& row, const SongBeats::Row& other)
 		{
-			return row.count==other.count && row.tempo==other.tempo && row.noteCount==other.noteCount && row.pattern==other.pattern;
+			return row.count==other.count && row.speed==other.speed && row.tempo==other.tempo && row.noteCount==other.noteCount && row.pattern==other.pattern;
 		});
 	};
 	_songsRevision += !std::equal(_pData->songs.begin(), _pData->songs.end(), pData->songs.begin(), pData->songs.end(), isSame);

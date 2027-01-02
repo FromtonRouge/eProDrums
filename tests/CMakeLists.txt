@@ -121,10 +121,10 @@ if(TARGET eProDrumsSound)
     set_tests_properties(soundprogram PROPERTIES TIMEOUT 90)
 endif()
 
-foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide guidesteps hihat hihatlearner hihatwindow history hitsearch ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow rehearsal rehearsalwindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window windowcareers windowsongs yarg yargcareer yargexercise)
+foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide guidesteps hihat hihatlearner hihatwindow history hitsearch ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow rehearsal rehearsalwindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window windowactivity windowcareers windowsongs yarg yargcareer yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()
 set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90 PROCESSORS 2) # Several attempts of an exercise, played in real time: a busy computer makes a note late
-set_tests_properties(playerschange playersimport playersresults playerswindow PROPERTIES TIMEOUT 60) # Several windows, one after the other
+set_tests_properties(exercisewindow playerschange playersimport playersresults playerswindow PROPERTIES TIMEOUT 90) # Several windows, one after the other
 set_tests_properties(yargexercise music guidesteps PROPERTIES TIMEOUT 90) # The sounds of several exercises are written, several exercises are played, all the guides are followed

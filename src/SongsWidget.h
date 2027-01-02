@@ -104,6 +104,10 @@ public:
 	/// Key of a song, see MusicKey
 	std::function<int(const QString& songId)> getSongKey;
 
+	/// @return Its tab: the songs, the setlists or the careers
+	int getPage() const;
+	void showPage(int page);
+
 	/// @param id Empty for the list of the songs
 	void showSetlist(const QString& id);
 	void updateSetlists();
