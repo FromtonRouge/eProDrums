@@ -35,6 +35,7 @@ namespace YargPlaylist
 	QString getDirectory(const QString& edition);
 
 	/// Same name as if YARG had created it
+	QString getFileName(const QString& name, const QString& id);
 	QString getFileName(const SongHistory::Setlist& setlist);
 
 	/// @return Files of this setlist, more than one if its name has changed

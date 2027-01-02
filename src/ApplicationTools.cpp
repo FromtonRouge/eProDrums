@@ -132,6 +132,7 @@ namespace
 		"If get_state has player, several persons use this drum kit: the results are the ones of this player, see get_players. "
 		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text: list_guides with search finds the ready ones, there is one for each feature. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
+		"A career for the game, with the songs of the user from the easiest to the hardest: edit_yarg_career. "
 		"A band which rehearses: edit_setlist with set_rehearsal (who plays, key for the singer, tempo, notes), then rehearse. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
@@ -450,6 +451,7 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addDrumKitTools();
 	addSessionTools();
 	addSongTools();
+	addYargCareerTools();
 	addPlayTools();
 	addPlayerTools();
 	addMixerTools();

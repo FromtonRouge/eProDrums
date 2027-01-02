@@ -39,6 +39,7 @@ class QTreeWidgetItem;
 class QSpinBox;
 class KeyControl;
 class SongCards;
+class YargCareersWidget;
 class Songs;
 
 /**
@@ -107,6 +108,9 @@ public:
 	void showSetlist(const QString& id);
 	void updateSetlists();
 
+	/// @param id See YargCareer
+	void showYargCareer(const QString& id);
+
 	/// The list of the songs, with this one selected
 	void showInList(const QString& songId);
 
@@ -161,6 +165,7 @@ private:
 	bool			_bTagPressed;	///< The mouse button was pressed on an icon of a list, and is not released yet
 
 	QTabWidget*		_pTabs;
+	YargCareersWidget*	_pCareers;
 	QButtonGroup*	_pButtonsKind;		///< See SongAnalysis::Kind
 	QLineEdit*		_pEditSearch;
 	QComboBox*		_pComboStyle;

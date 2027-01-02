@@ -66,6 +66,7 @@ Features
 - **Exercise for YARG**: eProDrums writes an exercise that you play in the game, to read these patterns on the highway. Drums and metronome only, with your result part by part.
 - **New songs to try**: the probable result of a song never played, and the ones that will help you to progress.
 - **Setlists**: yours or proposed, followed while you play. A setlist can become a playlist of YARG.
+- **Careers for YARG**: your songs in tiers, from the easiest to the hardest, with the techniques that you want to work on. Your progress in the game is followed here.
 - **Rehearsal with your band**: the music without your musicians, in the key of your singer, with the lyrics, loops and a page to print.
 
 Songs in folders (`notes.mid` or `notes.chart`), in one file (`.sng`) and packages for Rock Band (CON) are read. For a song played on the Elite Drums, only the result is displayed for now.

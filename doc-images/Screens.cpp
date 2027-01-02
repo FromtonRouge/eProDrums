@@ -91,6 +91,9 @@
 #include "SongWidget.h"
 #include "DrumSamples.h"
 #include "OpusFile.h"
+#include "YargCareers.h"
+#include "YargCareersWidget.h"
+#include "YargScores.h"
 #include "YargExerciseDlg.h"
 #include "YargExercisesPage.h"
 #include "TimingWidget.h"
@@ -2669,6 +2672,140 @@ namespace
 		return history.data;
 	}
 
+	/// The careers for YARG, with more invented songs
+	void createCareersImages(Bench& bench, Writer& writer)
+	{
+		YargListener::defaultDirectory = QDir::tempPath()+"/eProDrumsNoSong";
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		const QSize oldSize = bench.pWindow->size();
+		bench.pWindow->resize(1360, 900);
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		for (int i=0; i<100 && rSongs.getHistory().isReading(); ++i)
+		{
+			wait(20);
+		}
+		const QTemporaryDir dir;
+		const QString edition = dir.filePath("release");
+		QDir().mkpath(edition);
+		SongHistory::Data data = createHistory();
+		const QStringList firstWords = {"Northern", "Velvet", "Hidden", "Broken", "Golden", "Silent", "Electric", "Distant", "Crooked", "Burning"};
+		const QStringList lastWords = {"Static", "Avenue", "Signal", "Carousel", "Mirror", "Weather", "Satellite", "Kingdom"};
+		const QStringList bands = {"The Night Porters", "Amber Falls", "Wolf Parallel", "Saint Harbor", "Glass Lanterns", "Kite Season", "Little Giants", "Polar Station", "Rust and Honey", "The Late Trains"};
+		const QStringList groups = {"", " II", " Trio", " Quartet", " Project", " Revival", " Union", " Sisters"};
+		const QStringList styles = {"Rock", "Metal", "Alternative", "Punk Rock", "Pop-Rock", "Blues", "Funk"};
+		int index = 0;
+		for (const QString& first : firstWords)
+		{
+			for (const QString& last : lastWords)
+			{
+				SongHistory::Song song;
+				song.id = song.title = first+" "+last;
+				song.artist = bands[(index*7)%bands.size()]+groups[index/10];
+				song.style = styles[(index*3+index/7)%styles.size()];
+				song.drums = index%7;
+				song.tempo = 78+(index*29)%95+song.drums*8;
+				song.length = 150+(index*41)%170;
+				song.year = QString::number(1975+(index*11)%48);
+				for (int technique=0; technique<SongTechniques::COUNT; ++technique) {song.techniques.set(technique, 0);}
+				song.techniques.set(SongTechniques::FILLS, 4+song.drums*5+index*7%11);
+				song.techniques.set(SongTechniques::TRIPLETS, index%4==0 ? 60+index : 0);
+				song.techniques.set(SongTechniques::FLAMS, index%3==0 ? 10+index%9 : 0);
+				song.techniques.set(SongTechniques::BLAST_BEATS, song.drums==6 ? 80 : 0);
+				song.techniques.set(SongTechniques::DOUBLE_PEDAL, song.drums>=5 ? 100+index : 0);
+				data.songs[song.id] = song;
+				++index;
+			}
+		}
+		index = 0;
+		for (auto& rSong : data.songs)
+		{
+			const QDir songDir(dir.filePath("songs/"+QString::number(index)));
+			QDir().mkpath(songDir.path());
+			writer.check(createCover(index).save(songDir.filePath("album.png")), "cover");
+			rSong.second.path = songDir.path();
+			rSong.second.checksum = QByteArray::number(index++);
+			rSong.second.beats.rows.resize(1);
+		}
+		for (SongHistory::Play& rPlay : data.plays) {rPlay.result.editionDirectory = edition;}
+		rSongs.getHistory().setData(data);
+
+		YargCareers& rCareers = rSongs.getYargCareers();
+		SongsWidget* pSongsWidget = bench.pWindow->findChild<SongsWidget*>();
+		YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
+		YargCareer model;
+		model.name = "From easy to hard";
+		const QString first = rCareers.create(model);
+		model.name = "Metal road";
+		model.criteria.moreStyles = QStringList{"Metal"};
+		model.tierCount = 4;
+		model.firstDrums = 2;
+		model.lastDrums = 6;
+		rCareers.create(model);
+		model = YargCareer();
+		model.name = "Short evening";
+		model.tierCount = 3;
+		model.songCount = 3;
+		model.lastDrums = 3;
+		model.criteria.maxLength = 4;
+		rCareers.create(model);
+
+		YargCareer career = *rCareers.find(first);
+		career.criteria.techniques[SongTechniques::FILLS] = YargCareer::WORK_ON;
+		career.criteria.techniques[SongTechniques::TRIPLETS] = YargCareer::WORK_ON;
+		career.criteria.techniques[SongTechniques::BLAST_BEATS] = YargCareer::AVOID;
+		career.criteria.moreStyles = QStringList{"Metal"};
+		career.criteria.refusedStyles = QStringList{"Funk"};
+		career.criteria.minTempo = 80;
+		career.criteria.maxTempo = 180;
+		rCareers.choose(career);
+		rCareers.addRefusal({QString(), QString(), "Iron Harbor"});
+		pSongsWidget->showYargCareer(first);
+		const auto grab = [&bench]() {return bench.pWindow->centralWidget()->grab().toImage();};
+		wait(400);
+		writer.save("screen-career.png", grab());
+		pCareers->findChild<QPushButton*>("buttonCareerCriteria")->click();
+		wait(200);
+		writer.save("screen-career-criteria.png", grab());
+		pCareers->findChild<QPushButton*>("buttonCriteriaCancel")->click();
+
+		// Some songs played in the game
+		writer.check(rCareers.setInYarg(first, true).isEmpty(), "career in YARG");
+		career = *rCareers.find(first);
+		{
+			Scores scores(edition, true);
+			scores.addCareerTables();
+			const QDateTime now = QDateTime::currentDateTime();
+			scores.addCareerSave(1, first, {"me"}, now.addDays(-9), now, false);
+			int played = 0;
+			for (size_t tier=0; tier<3; ++tier)
+			{
+				for (size_t i=0; i<(tier==2 ? 2 : career.tiers[tier].songs.size()); ++i)
+				{
+					const YargCareer::Song& song = career.tiers[tier].songs[i];
+					for (int time=0; time<1+played%2; ++time)
+					{
+						const int percent = 985-int(tier)*25-played*3;
+						scores.add(now.addDays(int(tier)*3-9), "Song", {QString("21, 3, 1, 4, %1, %2, 0, 0, 0.%1").arg(percent).arg(1000-percent)});
+						scores.setProfile("me", "Me");
+						scores.addCompletion(1, first, song.getYargId(), played%3==0 ? 5 : 4, now);
+					}
+					++played;
+				}
+			}
+		}
+		pSongsWidget->showYargCareer(first);
+		wait(300);
+		writer.save("screen-career-progress.png", grab());
+		pCareers->findChild<QPushButton*>("buttonCareerBack")->click();
+		wait(200);
+		writer.save("screen-careers.png", grab());
+		while (!rCareers.getCareers().empty()) {rCareers.remove(rCareers.getCareers()[0].id);}
+		rCareers.removeRefusal({QString(), QString(), "Iron Harbor"});
+		pSongsWidget->showSetlist(QString());
+		rSongs.getHistory().setData(SongHistory::Data());
+		bench.pWindow->resize(oldSize);
+	}
+
 	/// List of the songs, patterns and setlists
 	void createSongsImages(Bench& bench, Writer& writer)
 	{
@@ -3436,6 +3573,7 @@ bool Screens::create(const QString& directory)
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
 	createSongImage(bench, writer);
+	createCareersImages(bench, writer);
 	createSongsImages(bench, writer);
 	createPlayersImages(bench, writer);
 	createMixerImages(bench, writer);

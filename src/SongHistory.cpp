@@ -620,6 +620,7 @@ QString SongHistory::open(const QString& path)
 	{
 		return tr("The history of the songs can't be read in %1: %2").arg(path, error);
 	}
+	execute(_pDatabase, "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, content TEXT NOT NULL)"); // The older versions of eProDrums ignore it
 	readSetlists();
 	readPractices();
 	return QString();
@@ -1178,6 +1179,25 @@ void SongHistory::writeSetlist(const Setlist& current, int position)
 	(Statement(_pDatabase, "INSERT OR REPLACE INTO setlists (id, position, content) VALUES (?, ?, ?)") << setlist.id << position
 		<< ::toString(QJsonObject{{"name", setlist.name}, {"started", setlist.bStarted}, {"edition", setlist.edition}, {"technique", SongTechniques::getKey(setlist.technique)}, {"songs", songs}, {"players", players},
 			{"band", QJsonArray::fromStringList(setlist.band)}, {"clicks", setlist.bClicks}})).execute();
+}
+
+QByteArray SongHistory::getDocument(const QString& id) const
+{
+	if (!_pDatabase)
+	{
+		return QByteArray();
+	}
+	Statement statement(_pDatabase, "SELECT content FROM documents WHERE id=?");
+	statement << id;
+	return statement.next() ? statement.toText(0).toUtf8() : QByteArray();
+}
+
+void SongHistory::setDocument(const QString& id, const QByteArray& content)
+{
+	if (_pDatabase)
+	{
+		(Statement(_pDatabase, "INSERT OR REPLACE INTO documents (id, content) VALUES (?, ?)") << id << QString::fromUtf8(content)).execute();
+	}
 }
 
 void SongHistory::removeSetlist(const QString& id)

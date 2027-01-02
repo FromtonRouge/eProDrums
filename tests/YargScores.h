@@ -52,7 +52,7 @@ public:
 	/// @param player Instrument, difficulty, score, stars, notes hit, notes missed, full combo, replay, percent
 	void add(const QDateTime& date, const QString& name, const QStringList& players, float speed=1)
 	{
-		const qint64 ticks = QDateTime(QDate(1, 1, 1), QTime(0, 0), QTimeZone::UTC).msecsTo(QDateTime(date.date(), date.time(), QTimeZone::UTC))*10000;
+		const qint64 ticks = toTicks(date);
 		execute(QString("INSERT INTO GameRecords (Date, SongName, SongArtist, ReplayFileName, SongSpeed) VALUES (%1, '%2', 'Band', '%2', %3)").arg(ticks).arg(name).arg(speed));
 		++_count;
 		for (const QString& player : players)
@@ -78,6 +78,27 @@ public:
 	void setProfile(const QString& id, const QString& name)
 	{
 		execute(QString("CREATE TABLE IF NOT EXISTS Players (Id varchar primary key, Name varchar); INSERT OR REPLACE INTO Players VALUES ('%1', '%2'); UPDATE PlayerScores SET PlayerId='%1' WHERE GameRecordId=%3").arg(id, name).arg(_count));
+	}
+
+	/// Since YARG 0.16
+	void addCareerTables()
+	{
+		execute("CREATE TABLE CareerSaves (Id integer primary key autoincrement, CareerId varchar, CareerVersion integer, CreatedAt bigint, LastPlayedAt bigint, CompletedAt bigint, IsDeleted integer);"
+				"CREATE TABLE CareerSaveProfiles (Id integer primary key autoincrement, CareerSaveId integer, ProfileId varchar);"
+				"CREATE TABLE CareerSongCompletions (Id integer primary key autoincrement, CareerSaveId integer, CareerId varchar, TierId varchar, TierIndex integer, CareerSongId varchar, SongIndex integer, SongChecksum blob,"
+				" GameRecordId integer, BandStars integer, BandScore integer, CompletedAt bigint, Source integer)");
+	}
+
+	void addCareerSave(int id, const QString& career, const QStringList& profiles, const QDateTime& created, const QDateTime& lastPlayed, bool bDeleted)
+	{
+		execute(QString("INSERT INTO CareerSaves VALUES (%1, '%2', 1, %3, %4, NULL, %5)").arg(id).arg(career).arg(toTicks(created)).arg(toTicks(lastPlayed)).arg(int(bDeleted)));
+		for (const QString& profile : profiles) {execute(QString("INSERT INTO CareerSaveProfiles (CareerSaveId, ProfileId) VALUES (%1, '%2')").arg(id).arg(profile));}
+	}
+
+	/// The last game was played in this career
+	void addCompletion(int save, const QString& career, const QString& song, int stars, const QDateTime& date)
+	{
+		execute(QString("INSERT INTO CareerSongCompletions (CareerSaveId, CareerId, CareerSongId, GameRecordId, BandStars, CompletedAt) VALUES (%1, '%2', '%3', %4, %5, %6)").arg(save).arg(career, song).arg(_count).arg(stars).arg(toTicks(date)));
 	}
 
 	/// Beginning of a replay with two players, only the second one has the same score. @param optional Number of bytes which depend on the version of YARG
@@ -106,6 +127,8 @@ public:
 	}
 
 private:
+	static qint64 toTicks(const QDateTime& date) {return QDateTime(QDate(1, 1, 1), QTime(0, 0), QTimeZone::UTC).msecsTo(QDateTime(date.date(), date.time(), QTimeZone::UTC))*10000;}
+
 	void execute(const QString& sql)
 	{
 		sqlite3* pDatabase = nullptr;

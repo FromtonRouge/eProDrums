@@ -53,6 +53,9 @@ struct SongResult
 	 */
 	static SongResult read(const QString& directory, const QDateTime& from, const QDateTime& to);
 
+	/// Dates of YARG: number of 100 ns since the year 1, local time
+	static QDateTime fromTicks(qint64 ticks);
+
 	/// @return The directory and its folders: each edition of the game has its own one
 	static QStringList getEditions(const QString& directory);
 
@@ -104,6 +107,7 @@ struct SongResult
 	static const int FOUR_LANE_DRUMS = 20;	///< Values of instrument
 	static const int FIVE_LANE_DRUMS = 22;
 	static const int ELITE_DRUMS = 23;
+	static bool isDrums(int instrument) {return instrument>=FOUR_LANE_DRUMS && instrument<=ELITE_DRUMS;}
 	int			difficulty;		///< As in YARG, -1 if it is not known
 	double		speed;			///< 1 for the normal speed
 	bool		bFullCombo;

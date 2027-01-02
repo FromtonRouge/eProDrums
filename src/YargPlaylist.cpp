@@ -39,17 +39,19 @@ namespace
 
 QString YargPlaylist::getDirectory(const QString& edition) {return edition+"/playlists";}
 
-QString YargPlaylist::getFileName(const SongHistory::Setlist& setlist)
+QString YargPlaylist::getFileName(const SongHistory::Setlist& setlist) {return getFileName(setlist.name, setlist.id);}
+
+QString YargPlaylist::getFileName(const QString& text, const QString& id)
 {
 	const int MAX_LENGTH = 20;
 	QString name;
-	for (const QChar c : setlist.name.left(MAX_LENGTH))
+	for (const QChar c : text.left(MAX_LENGTH))
 	{
 		const char value = c.toLatin1();
 		const bool bUsual = (value>='a' && value<='z') || (value>='A' && value<='Z') || (value>='0' && value<='9');
 		name += bUsual ? c : QChar('_');
 	}
-	return QString("%1.%2.json").arg(name, setlist.id.left(8));
+	return QString("%1.%2.json").arg(name, id.left(8));
 }
 
 QStringList YargPlaylist::find(const QString& edition, const SongHistory::Setlist& setlist)

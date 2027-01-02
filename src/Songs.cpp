@@ -27,6 +27,7 @@
 #include "SongInfo.h"
 #include "SongWidget.h"
 #include "SongsWidget.h"
+#include "YargCareers.h"
 #include "YargExerciseDlg.h"
 #include "YargListener.h"
 #include "YargPlaylist.h"
@@ -54,6 +55,7 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 	_pExercises(pExercises),
 	_pSongWidget(pSongWidget),
 	_getKitName(getKitName),
+	_pYargCareers(nullptr),
 	_pWidget(nullptr),
 	_pTab(nullptr),
 	_exerciseCount(-1),
@@ -104,6 +106,7 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 			refresh();
 		}
 	});
+	_pYargCareers = new YargCareers(this);
 	_pWidget = new SongsWidget(this, pParent);
 	_pTab = new SongTab(this, pSongWidget, pParent);
 }
@@ -287,6 +290,26 @@ void Songs::toggleTechnique(int technique)
 }
 
 std::vector<SongAnalysis::Song> Songs::getSongs(const SongAnalysis::Filter& filter) const {return SongAnalysis::getSongs(_history.getData(), filter, &getProfile());}
+
+std::vector<SongAnalysis::Song> Songs::searchSongs(const QString& text) const
+{
+	SongAnalysis::Filter filter;
+	filter.kind = SongAnalysis::ALL;
+	filter.search = text.simplified();
+	if (filter.search.isEmpty())
+	{
+		return std::vector<SongAnalysis::Song>();
+	}
+	std::vector<SongAnalysis::Song> songs = getSongs(filter);
+	const auto getRank = [&filter](const SongAnalysis::Song& song)
+	{
+		return song.pSong->title.startsWith(filter.search, Qt::CaseInsensitive) ? 0 : song.pSong->title.contains(filter.search, Qt::CaseInsensitive) ? 1 : 2;
+	};
+	std::stable_sort(songs.begin(), songs.end(), [&getRank](const SongAnalysis::Song& a, const SongAnalysis::Song& b) {return getRank(a)<getRank(b);});
+	const size_t MAX_SONGS = 100;
+	songs.resize(std::min(songs.size(), MAX_SONGS));
+	return songs;
+}
 
 SongReport Songs::createReport(const QString& songId) const
 {

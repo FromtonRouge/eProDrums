@@ -46,6 +46,7 @@ class QLabel;
 class SongTab;
 class SongWidget;
 class SongsWidget;
+class YargCareers;
 class YargListener;
 
 /**
@@ -105,6 +106,7 @@ public:
 	Exercises& getExercises() const {return *_pExercises;}
 	SongCovers& getCovers() {return _covers;}
 	Players& getPlayers() const;
+	YargCareers& getYargCareers() const {return *_pYargCareers;}
 
 	/// What each player has played, for the ranking
 	std::vector<Ranking::Input> getRankingInputs() const;
@@ -149,6 +151,9 @@ public:
 
 	/// With the profile. @param filter Its drum kit is the one of getFilter()
 	std::vector<SongAnalysis::Song> getSongs(const SongAnalysis::Filter& filter) const;
+
+	/// For a field where the user types a title or an artist: all the songs, the best match first. Empty without a text
+	std::vector<SongAnalysis::Song> searchSongs(const QString& text) const;
 
 	/// For the score of a song which was never played: only its files. @return Not detailed if they are not known
 	SongReport createReport(const QString& songId) const;
@@ -370,6 +375,7 @@ private:
 	SongHistory					_history;
 	std::map<QString, QString>	_songPaths;		///< See rememberSongPath()
 	SongCovers					_covers;
+	YargCareers*				_pYargCareers;
 	YargListener*				_pListener;
 	mutable int					_exerciseCount;	///< -1 if it is not read
 	Exercises*					_pExercises;

@@ -30,6 +30,7 @@
 #include "Songs.h"
 #include "SoundMixer.h"
 #include "WrapLayout.h"
+#include "YargCareersWidget.h"
 
 #include <QtCore/QEvent>
 #include <QtCore/QLocale>
@@ -358,6 +359,8 @@ SongsWidget::SongsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pTabs->setDocumentMode(true);
 	_pTabs->addTab(createSongsPage(), tr("Songs"));
 	_pTabs->addTab(createSetlistsPage(), tr("Setlists"));
+	_pCareers = new YargCareersWidget(_pSongs, this);
+	_pTabs->addTab(_pCareers, Icons::get(Icons::GAME), tr("YARG Careers"));
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->setContentsMargins(4, 4, 4, 0);
 	pLayout->addWidget(_pTabs);
@@ -1276,23 +1279,12 @@ void SongsWidget::updateSearch()
 {
 	const QString text = _pEditSetlistSearch->text().simplified();
 	std::vector<SongCards::Card> cards;
-	if (!text.isEmpty())
+	const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+	for (const SongAnalysis::Song& song : _pSongs->searchSongs(text))
 	{
-		SongAnalysis::Filter filter;
-		filter.kind = SongAnalysis::ALL;
-		filter.search = text;
-		std::vector<SongAnalysis::Song> songs = _pSongs->getSongs(filter);
-		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
-		songs.erase(std::remove_if(songs.begin(), songs.end(), [pSetlist](const SongAnalysis::Song& song) {return pSetlist && pSetlist->contains(song.pSong->id);}), songs.end());
-		const auto getRank = [&text](const SongAnalysis::Song& song)
+		if (!pSetlist || !pSetlist->contains(song.pSong->id))
 		{
-			return song.pSong->title.startsWith(text, Qt::CaseInsensitive) ? 0 : song.pSong->title.contains(text, Qt::CaseInsensitive) ? 1 : 2;
-		};
-		std::stable_sort(songs.begin(), songs.end(), [&getRank](const SongAnalysis::Song& a, const SongAnalysis::Song& b) {return getRank(a)<getRank(b);});
-		const size_t MAX_CARDS = 100;
-		for (size_t i=0; i<std::min(MAX_CARDS, songs.size()); ++i)
-		{
-			cards.push_back(SongCards::createCard(songs[i]));
+			cards.push_back(SongCards::createCard(song));
 		}
 	}
 	_pSearchResults->setCards(cards, tr("No other song with this text."));
@@ -1331,6 +1323,12 @@ void SongsWidget::propose(int proposal, int minutes, int technique)
 		return;
 	}
 	showSetlist(_pSongs->createSetlist(SongAnalysis::getProposalName(proposal, technique), songs, proposal==SongAnalysis::TECHNIQUE ? technique : -1));
+}
+
+void SongsWidget::showYargCareer(const QString& id)
+{
+	_pTabs->setCurrentWidget(_pCareers);
+	_pCareers->showCareer(id);
 }
 
 void SongsWidget::showSetlist(const QString& id)

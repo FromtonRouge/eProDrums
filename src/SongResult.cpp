@@ -68,11 +68,7 @@ namespace
 		const QDateTime local = date.toLocalTime();
 		return getOrigin().msecsTo(QDateTime(local.date(), local.time(), QTimeZone::UTC))*TICKS;
 	}
-	QDateTime fromTicks(qint64 ticks)
-	{
-		const QDateTime date = getOrigin().addMSecs(ticks/TICKS);
-		return QDateTime(date.date(), date.time());
-	}
+	QDateTime fromTicks(qint64 ticks) {return SongResult::fromTicks(ticks);}
 
 	QString toText(sqlite3_stmt* pStatement, int column)
 	{
@@ -295,6 +291,12 @@ namespace
 		result.extraHitCount = result.replayPath.isEmpty() ? -1 : readExtraHits(result.replayPath, result);
 		return result;
 	}
+}
+
+QDateTime SongResult::fromTicks(qint64 ticks)
+{
+	const QDateTime date = getOrigin().addMSecs(ticks/TICKS);
+	return QDateTime(date.date(), date.time());
 }
 
 QStringList SongResult::getEditions(const QString& directory)

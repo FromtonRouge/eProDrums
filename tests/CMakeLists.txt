@@ -100,6 +100,7 @@ eprodrums_add_program(eProDrumsTests
     testTriggers.cpp
     testWindow.cpp
     testYarg.cpp
+    testYargCareer.cpp
 )
 target_link_libraries(eProDrumsTests PRIVATE Vorbis::vorbisenc) # The tests of the music write their own sound files
 
@@ -114,7 +115,7 @@ if(TARGET eProDrumsSound)
     set_tests_properties(soundprogram PROPERTIES TIMEOUT 90)
 endif()
 
-foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide guidesteps hihat hihatlearner hihatwindow history hitsearch ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow rehearsal rehearsalwindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window windowsongs yarg yargexercise)
+foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide guidesteps hihat hihatlearner hihatwindow history hitsearch ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow rehearsal rehearsalwindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window windowcareers windowsongs yarg yargcareer yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()

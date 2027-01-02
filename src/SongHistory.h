@@ -245,6 +245,10 @@ public:
 	void removeSetlist(const QString& id);
 	static QString createSetlistId();
 
+	/// Other texts of the user kept with the songs, see YargCareers. @return Empty if there is none
+	QByteArray getDocument(const QString& id) const;
+	void setDocument(const QString& id, const QByteArray& content);
+
 	/// The song is ticked in the setlists which are started by the one who has played it
 	/// @return Id of the setlist, empty if the song is in none of them
 	QString onResult(const SongResult& result);

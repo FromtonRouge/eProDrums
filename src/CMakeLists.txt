@@ -265,6 +265,14 @@ set(EPRODRUMS_HEADERS
     GuideListDlg.h
     GuideMarker.h
     GuideTarget.h
+    YargCareer.h
+    YargCareerChooser.h
+    YargCareerCriteriaWidget.h
+    YargCareerFile.h
+    YargCareerParts.h
+    YargCareers.h
+    YargCareersWidget.h
+    YargCareerView.h
     YargExercisesPage.h
     YargExerciseViews.h
     YargPlaylist.h
@@ -277,6 +285,7 @@ set(EPRODRUMS_SOURCES
     AddMidiNote.cpp
     ApplicationSongTools.cpp
     ApplicationTools.cpp
+    ApplicationYargCareerTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
     ChartView.cpp
@@ -502,6 +511,14 @@ set(EPRODRUMS_SOURCES
     GuideListDlg.cpp
     GuideMarker.cpp
     GuideTarget.cpp
+    YargCareer.cpp
+    YargCareerChooser.cpp
+    YargCareerCriteriaWidget.cpp
+    YargCareerFile.cpp
+    YargCareerParts.cpp
+    YargCareers.cpp
+    YargCareersWidget.cpp
+    YargCareerView.cpp
     YargExercisesPage.cpp
     YargExerciseViews.cpp
     YargPlaylist.cpp
