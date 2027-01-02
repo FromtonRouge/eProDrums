@@ -31,7 +31,7 @@ target_include_directories(eProDrumsMusic INTERFACE "${RUBBERBAND_INCLUDE_DIR}")
 target_link_libraries(eProDrumsMusic INTERFACE Vorbis::vorbisfile "${RUBBERBAND_LIBRARY}")
 if(NOT WIN32)
     # A static Rubber Band needs its own libraries after it, the one of a system already has them
-    foreach(LIBRARY sleefdft sleef samplerate)
+    foreach(LIBRARY sleefdft sleef fftw3 fftw3f samplerate)
         find_library(${LIBRARY}_LIBRARY NAMES ${LIBRARY})
         if(${LIBRARY}_LIBRARY)
             target_link_libraries(eProDrumsMusic INTERFACE "${${LIBRARY}_LIBRARY}")

@@ -34,16 +34,16 @@ namespace
 	const QString KEY_ACTIVITY("activity");
 
 	/// The first display of an activity
-	struct Display
+	struct ActivityDisplay
 	{
 		QStringList panels; ///< The first one is in front
 		QString center;
 		int page; ///< Of the list of the songs
 	};
 
-	const Display& getDisplay(int activity)
+	const ActivityDisplay& getDisplay(int activity)
 	{
-		static const Display DISPLAYS[ActivityBar::TYPE_COUNT] =
+		static const ActivityDisplay DISPLAYS[ActivityBar::TYPE_COUNT] =
 		{
 			{{"dockWidgetSlots", "dockWidgetTiming", "dockWidgetAnalysis", "dockWidgetPadSettings"}, "graph", 0},
 			{{"dockWidgetExercises", "dockWidgetMetronome", "dockWidgetMixer", "dockWidgetWeek"}, "score", 0},
@@ -144,7 +144,7 @@ QString MainWindow::getCenterName() const
 /// What was in the center the last time, since the start of the application
 void MainWindow::showActivityCenter()
 {
-	const Display& display = getDisplay(_activity);
+	const ActivityDisplay& display = getDisplay(_activity);
 	const auto it = _activityCenters.find(_activity);
 	const QString center = it==_activityCenters.end() ? display.center : it->second.first;
 	_pSongs->getWidget()->showPage(it==_activityCenters.end() ? display.page : it->second.second); // Also for the button Songs
