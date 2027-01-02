@@ -42,6 +42,7 @@ Features
 
 - **Play a score** with the metronome: each note becomes green or orange, also the accents, the ghost notes, the rimshots, the cross-sticks and the bell of the ride.
 - **Follow a score** without being checked, on an acoustic drum kit for example, and **hear its drums**.
+- **Repeat some bars in a loop**, with one or two bars of clicks between if you want.
 - **A report** shows the bars and the pads to work on.
 - **The tempo rises by itself**: faster after each right attempt, up to the goal.
 - **Statistics** of each exercise: time spent, attempts, bars that you miss. They tell when you are stuck, and what to do.
