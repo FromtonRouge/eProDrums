@@ -85,7 +85,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          cmake --build --preset ${{ matrix.preset }} 2>&1 | tee "$RUNNER_TEMP/step.log"
+          cmake --build --preset ${{ matrix.preset }} -- -k 0 2>&1 | tee "$RUNNER_TEMP/step.log"
 
       - name: Tests
         run: |
