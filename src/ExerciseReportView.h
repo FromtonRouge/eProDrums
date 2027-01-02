@@ -32,6 +32,7 @@
 class QBoxLayout;
 class QGridLayout;
 class QLabel;
+class QToolButton;
 
 /**
  * What the user has just played, under the score: result, errors, last attempts, and the next thing to do. It can be read from the drum kit.

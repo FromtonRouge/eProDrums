@@ -5088,6 +5088,252 @@ namespace
 	};
 }
 
+/// One display for each thing that the user does: see ActivityBar
+TEST(windowactivity, "each activity has its panels, and keeps what the user opens and closes")
+{
+	struct Closer // The layouts are saved when the window is closed
+	{
+		Closer() {clear();}
+		~Closer() {clear();}
+		static void clear()
+		{
+			for (const char* szKey : {"activity", "activities", "windowState", "windowDocks"}) {QSettings().remove(szKey);}
+		}
+	} closer;
+	const auto getPanels = [](const MainWindow& window)
+	{
+		QStringList names;
+		for (const QDockWidget* pDock : window.findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
+		{
+			if (!pDock->isHidden())
+			{
+				names << pDock->objectName().mid(QString("dockWidget").size());
+			}
+		}
+		names.sort();
+		return names.join(' ').toStdString();
+	};
+	const auto getButton = [](const MainWindow& window, const QString& key) {return window.findChild<QPushButton*>("buttonActivity_"+key);};
+	const auto isInFront = [](const MainWindow& window, const QString& name)
+	{
+		const QList<QTabBar*> tabBars = window.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly);
+		const QString title = window.findChild<QDockWidget*>("dockWidget"+name)->windowTitle();
+		return std::any_of(tabBars.begin(), tabBars.end(), [&title](const QTabBar* pTabBar) {return !pTabBar->isHidden() && pTabBar->tabText(pTabBar->currentIndex())==title;});
+	};
+	const auto toggle = [](const MainWindow& window, const QString& name) {window.findChild<QDockWidget*>("dockWidget"+name)->toggleViewAction()->trigger();};
+	const std::string ALL = "Analysis Exercises Metronome Mixer PadSettings Slots Song Timing Week";
+	{
+		// The first time: everything, as before
+		ToolBench bench;
+		MainWindow& window = *bench.pWindow;
+		const auto click = [&](const char* szKey) {getButton(window, szKey)->click(); bench.wait(30);};
+		const auto getView = [&]() {return bench.use("show_view");};
+		const QTabWidget* pPages = window.findChild<QTabWidget*>("tabSongs");
+		CHECK(getButton(window, "everything")->isChecked());
+		CHECK_EQUAL(getPanels(window), ALL);
+
+		click("drum_kit");
+		CHECK_EQUAL(getPanels(window), std::string("Analysis PadSettings Slots Timing"));
+		CHECK(isInFront(window, "Slots"));
+		CHECK_EQUAL(getView()["center"].toString().toStdString(), "lanes");
+		click("practice");
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Mixer Week"));
+		CHECK(isInFront(window, "Exercises"));
+		CHECK_EQUAL(getView()["center"].toString().toStdString(), "score");
+		click("yarg");
+		CHECK_EQUAL(getPanels(window), std::string("Mixer Slots Song Week"));
+		CHECK(isInFront(window, "Song"));
+		CHECK_EQUAL(getView()["center"].toString().toStdString(), "songs");
+		CHECK_EQUAL(pPages->currentIndex(), 0);
+		click("rehearsal");
+		CHECK_EQUAL(getPanels(window), std::string("Metronome Mixer"));
+		CHECK(isInFront(window, "Mixer"));
+		CHECK_EQUAL(pPages->currentIndex(), 1);
+		CHECK_EQUAL(bench.use("get_state")["activity"].toString().toStdString(), "rehearsal");
+		click("everything");
+		CHECK_EQUAL(getPanels(window), ALL);
+		CHECK_EQUAL(getView()["center"].toString().toStdString(), "lanes");
+
+		// Opened and closed by the user: still there, and nothing changes in the other ones
+		click("practice");
+		toggle(window, "Timing");
+		toggle(window, "Mixer");
+		window.findChild<QPushButton*>("buttonClassic")->click();
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Timing Week"));
+		click("yarg");
+		CHECK_EQUAL(getPanels(window), std::string("Mixer Slots Song Week"));
+		click("practice");
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Timing Week"));
+		CHECK_EQUAL(getView()["center"].toString().toStdString(), "classic");
+		window.findChild<QPushButton*>("buttonLanes")->click();
+		click("practice"); // Already there
+		CHECK(getButton(window, "practice")->isChecked());
+
+		// Opened by a command: not kept. A panel of the user that a command shows again stays
+		click("rehearsal");
+		window.findChild<QPushButton*>("buttonSongs")->click();
+		CHECK_EQUAL(getPanels(window), std::string("Metronome Mixer Song"));
+		click("drum_kit");
+		window.findChild<QToolButton*>("buttonMetronome")->click();
+		CHECK_EQUAL(getPanels(window), std::string("Analysis Metronome PadSettings Slots Timing"));
+		click("rehearsal");
+		CHECK_EQUAL(getPanels(window), std::string("Metronome Mixer"));
+		click("drum_kit");
+		CHECK_EQUAL(getPanels(window), std::string("Analysis Metronome PadSettings Slots Timing"));
+
+		// A command which opens another panel: the one of the user is in front again the next time
+		click("yarg");
+		window.findChild<QDockWidget*>("dockWidgetExercises")->show(); // As Practice from a song
+		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		bench.wait(30);
+		CHECK(isInFront(window, "Exercises"));
+		click("drum_kit");
+		click("yarg");
+		CHECK_EQUAL(getPanels(window), std::string("Mixer Slots Song Week"));
+		CHECK(isInFront(window, "Song"));
+
+		click("drum_kit");
+		for (const char* szFront : {"Timing", "Slots"})
+		{
+			bench.use("show_view", QJsonObject{{"tab", QString(szFront).toLower()}});
+			window.findChild<QDockWidget*>("dockWidgetSong")->show(); // As at the end of a song
+			window.findChild<QDockWidget*>("dockWidgetSong")->raise();
+			bench.wait(30);
+			CHECK(isInFront(window, "Song"));
+			click("yarg");
+			click("drum_kit");
+			CHECK_EQUAL(getPanels(window), std::string("Analysis Metronome PadSettings Slots Timing"));
+			CHECK(isInFront(window, szFront));
+		}
+		click("yarg");
+
+		// The setlists are only for the rehearsal
+		window.findChild<QPushButton*>("buttonLanes")->click();
+		click("rehearsal");
+		click("yarg");
+		window.findChild<QPushButton*>("buttonSongs")->click();
+		CHECK_EQUAL(pPages->currentIndex(), 0);
+		click("drum_kit");
+
+		// Only the display of this activity goes back to its first place
+		window.findChild<QAction*>("actionDefaultLayout")->trigger();
+		CHECK_EQUAL(getPanels(window), std::string("Analysis PadSettings Slots Timing"));
+
+		// The assistant does the same things
+		QJsonObject view = bench.use("show_view", QJsonObject{{"activity", "practice"}, {"tab", "undo"}});
+		CHECK_EQUAL(view["activity"].toString().toStdString(), "practice");
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Timing Undo Week"));
+		view = bench.use("show_view", QJsonObject{{"activity", "yarg"}, {"center", "graph"}});
+		CHECK_EQUAL(view["center"].toString().toStdString(), "lanes");
+		bench.use("show_view", QJsonObject{{"activity", "practice"}, {"hide_tab", "undo"}});
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Timing Week"));
+		bench.refuse("show_view", QJsonObject{{"activity", "unknown"}});
+		bench.use("show_view", QJsonObject{{"tab", "exercises"}});
+		bench.wait(30);
+		window.close();
+	}
+	{
+		// The next start
+		ToolBench bench;
+		MainWindow& window = *bench.pWindow;
+		CHECK(getButton(window, "practice")->isChecked());
+		CHECK_EQUAL(getPanels(window), std::string("Exercises Metronome Timing Week"));
+		CHECK(isInFront(window, "Exercises"));
+		CHECK_EQUAL(bench.use("show_view")["center"].toString().toStdString(), "score");
+		getButton(window, "everything")->click();
+		CHECK_EQUAL(getPanels(window), ALL);
+
+		// A score on the full screen comes back in the window
+		bench.use("show_exercise", QJsonObject{{"title", "A bar"}, {"instructions", "Slowly"}, {"tempo", 60}, {"lilypond", "\\score {\n  \\new DrumStaff \\drummode {sn4 sn sn sn}\n  \\layout {}\n}"}});
+		CHECK(bench.use("show_view", QJsonObject{{"full_screen", true}})["full_screen"].toBool());
+		const QJsonObject view = bench.use("show_view", QJsonObject{{"activity", "yarg"}});
+		CHECK(!view["full_screen"].toBool());
+		CHECK_EQUAL(view["center"].toString().toStdString(), "songs");
+		CHECK_EQUAL(getPanels(window), std::string("Mixer Slots Song Week"));
+	}
+}
+
+TEST(windowactivity, "the buttons of the activities in a narrow window")
+{
+	WindowBench bench;
+	MainWindow& window = *bench.pWindow;
+	const QWidget* pBar = window.findChild<QWidget*>("activityBar");
+	const QList<QPushButton*> buttons = pBar->findChildren<QPushButton*>();
+	CHECK_EQUAL(int(buttons.size()), 5);
+	const auto getNames = [&]()
+	{
+		QStringList names;
+		for (const QPushButton* pButton : buttons) {names << pButton->text();}
+		return names.join(',').toStdString();
+	};
+	for (QDockWidget* pDock : window.findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		pDock->hide(); // Their size is not the subject
+	}
+	const auto check = [&]()
+	{
+		// At the right of all the menus
+		const QMenuBar* pMenuBar = window.menuBar();
+		const int left = pBar->mapTo(pMenuBar, QPoint(0, 0)).x();
+		for (QAction* pAction : pMenuBar->actions())
+		{
+			const QRect rect = pMenuBar->actionGeometry(pAction);
+			CHECK(!rect.isEmpty() && rect.right()<left);
+		}
+		CHECK(left+pBar->width()<=pMenuBar->width());
+	};
+	window.resize(1500, 800);
+	bench.wait(50);
+	CHECK_EQUAL(getNames(), std::string("Drum Kit,Practice,YARG,Rehearsal,Everything"));
+	check();
+	window.menuBar()->setFixedWidth(800);
+	bench.wait(50);
+	CHECK_EQUAL(getNames(), std::string(",,,,Everything"));
+	check();
+	for (const char* szKey : {"yarg", "everything"}) // A short name, then a long one
+	{
+		window.findChild<QPushButton*>(QString("buttonActivity_")+szKey)->click();
+		bench.wait(50);
+		CHECK_EQUAL(pBar->width(), pBar->sizeHint().width());
+		check();
+	}
+	for (const char* szKey : {"activity", "activities"}) {QSettings().remove(szKey);}
+}
+
+TEST(windowactivity, "the first display of an activity has its panel in front")
+{
+	for (const char* szKey : {"activity", "activities", "windowState", "windowDocks"}) {QSettings().remove(szKey);}
+	for (const auto& front : {std::make_pair("practice", "dockWidgetExercises"), std::make_pair("yarg", "dockWidgetSong"), std::make_pair("rehearsal", "dockWidgetMixer"), std::make_pair("drum_kit", "dockWidgetSlots")})
+	{
+		WindowBench bench;
+		MainWindow& window = *bench.pWindow;
+		QDockWidget* pFront = window.findChild<QDockWidget*>(front.second);
+		const auto getFront = [&window]()
+		{
+			QString title;
+			for (const QTabBar* pTabBar : window.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+			{
+				title = pTabBar->isHidden() ? title : pTabBar->tabText(pTabBar->currentIndex());
+			}
+			return title.toStdString();
+		};
+		for (QDockWidget* pDock : window.tabifiedDockWidgets(pFront)) // The user reads it, then another one
+		{
+			pFront->raise();
+			pDock->raise();
+		}
+		pFront->raise();
+		bench.wait(30);
+		window.findChild<QPushButton*>(QString("buttonActivity_")+front.first)->click();
+		bench.wait(30);
+		CHECK_EQUAL(getFront(), pFront->windowTitle().toStdString());
+		window.findChild<QAction*>("actionDefaultLayout")->trigger();
+		bench.wait(30);
+		CHECK_EQUAL(getFront(), pFront->windowTitle().toStdString());
+		for (const char* szKey : {"activity", "activities"}) {QSettings().remove(szKey);}
+	}
+}
+
 /**
  * An exercise for YARG: the window which prepares it, the exercises which are written, and the tools of the assistant.
  */
@@ -5594,6 +5840,104 @@ TEST(yargexercise, "window, manager and assistant")
 	Test::isDialogExpected() = false;
 	CHECK(bench.refuse("open_window", QJsonObject{{"window", "yarg_exercise"}, {"exercises", QJsonArray{123456}}}).contains("not found"));
 	YargListener::defaultDirectory = yargBefore;
+}
+
+TEST(windowsongs, "only what has changed is computed again")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	SongHistory& rHistory = rSongs.getHistory();
+	SongsWidget* pWidget = bench.pWindow->findChild<SongsWidget*>();
+	QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeSongs");
+	QTreeWidget* pTreeSetlist = pWidget->findChild<QTreeWidget*>("treeSetlist");
+	QTabWidget* pTabs = pWidget->findChild<QTabWidget*>("tabSongs");
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	const auto addRow = [&history](const QString& title, const char* szPattern, int count)
+	{
+		SongBeats::Row row;
+		row.pattern = szPattern;
+		row.speed = SongBeats::MEDIUM;
+		row.count = count;
+		row.noteCount = count*int(row.pattern.split(' ').size());
+		history.data.songs[title].beats.rows.push_back(row);
+	};
+	for (int song=0; song<8; ++song)
+	{
+		const QString title = QString("Song %1").arg(song+1);
+		history.addSong(title, "Rock", 3, 120);
+		addRow(title, "0.0 0.5 24.5", 100);
+		if (song<6)
+		{
+			SongHistory::Play& rPlay = history.addPlay(title, 2+song, 80+song);
+			history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+		}
+	}
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	for (int i=0; i<500 && (!rHistory.isRead() || rHistory.isReading()); ++i)
+	{
+		bench.wait(10);
+	}
+	rHistory.setData(history.data);
+	pTabs->setCurrentIndex(0);
+	rSongs.setSelection(QStringList());
+	CHECK_EQUAL(pTree->topLevelItemCount(), 8);
+
+	// A setlist does not change the list of the songs
+	pTree->topLevelItem(0)->setData(0, Qt::UserRole+50, "same");
+	const auto isSame = [pTree]() {return pTree->topLevelItem(0)->data(0, Qt::UserRole+50).toString()=="same";};
+	bench.use("edit_setlist", QJsonObject{{"action", "create"}, {"name", "Tonight"}, {"songs", QJsonArray{"Song 2", "Song 8"}}});
+	pTabs->setCurrentIndex(0);
+	bench.use("edit_setlist", QJsonObject{{"action", "add"}, {"name", "Tonight"}, {"songs", QJsonArray{"Song 1"}}});
+	CHECK(isSame());
+
+	// Its results and its suggestions are computed when its page is displayed
+	const int RESULT = 7;
+	CHECK(!pTreeSetlist->isVisible());
+	CHECK_EQUAL(pTreeSetlist->topLevelItemCount(), 3);
+	CHECK(pTreeSetlist->topLevelItem(0)->text(RESULT).isEmpty());
+	pTabs->setCurrentIndex(1);
+	CHECK(pTreeSetlist->isVisible());
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(RESULT).left(2).toStdString(), std::string("81"));
+	CHECK(!pTreeSetlist->topLevelItem(1)->text(RESULT).isEmpty()); // Never played: its estimate
+	CHECK(isSame());
+
+	// A new play: the list and the page of the setlists follow, also after another tab
+	pTabs->setCurrentIndex(0);
+	const int songsRevision = rHistory.getSongsRevision();
+	history.addRow(history.addPlay("Song 2", 0, 97), "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0, 0, 0});
+	rHistory.setData(history.data);
+	CHECK(!isSame());
+	CHECK_EQUAL(rHistory.getSongsRevision(), songsRevision); // The rhythms of the songs are still the same
+	pTabs->setCurrentIndex(1);
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(RESULT).left(2).toStdString(), std::string("97"));
+
+	// The estimate of a song follows its notes and the plays
+	const auto getEstimate = [&rSongs]()
+	{
+		SongAnalysis::Filter filter;
+		filter.kind = SongAnalysis::ALL;
+		filter.songIds = QStringList("Song 8");
+		const std::vector<SongAnalysis::Song> songs = rSongs.getSongs(filter);
+		return songs.size()==1 && songs[0].bEstimate ? songs[0].estimate : -1.;
+	};
+	const double estimate = getEstimate();
+	CHECK(estimate>90 && estimate<100);
+	CHECK_EQUAL(getEstimate(), estimate);
+	addRow("Song 8", "0.0 0.25 0.5 0.75", 30);
+	rHistory.setData(history.data);
+	CHECK(rHistory.getSongsRevision()!=songsRevision);
+	CHECK(getEstimate()>0 && getEstimate()<estimate);
+	for (const char* szTitle : {"Song 1", "Song 2", "Song 3"})
+	{
+		history.addRow(history.addPlay(szTitle, 0, 60), "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.4, 0.4, 0.4});
+	}
+	const double before = getEstimate();
+	rHistory.setData(history.data);
+	CHECK(getEstimate()>0 && getEstimate()<before);
+	rHistory.removeSetlist(rHistory.getSetlists()[0].id);
 }
 
 /**
@@ -15808,12 +16152,14 @@ TEST(playersresults, "the hand of a player is not the one of the file, and the g
 		const auto closeSettings = [&bench](bool bAccepted, const std::function<void()>& function=std::function<void()>())
 		{
 			bool bOpened = false;
+			Test::isDialogExpected() = true;
 			QTimer timer; // Several times: the window can take some time to open
 			QObject::connect(&timer, &QTimer::timeout, [&]()
 			{
 				if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
 				{
 					timer.stop();
+					Test::isDialogExpected() = false;
 					bOpened = true;
 					if (function) {function();}
 					bAccepted ? pDialog->accept() : pDialog->reject();
@@ -15821,6 +16167,7 @@ TEST(playersresults, "the hand of a player is not the one of the file, and the g
 			});
 			timer.start(20);
 			bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+			Test::isDialogExpected() = false;
 			CHECK(bOpened);
 		};
 		CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());

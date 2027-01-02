@@ -14,6 +14,7 @@
 		{"title": "Song", "text": "After a song in YARG: what you missed, where, and how to practice it.", "target": {"panel": "song"}, "icon": "song"},
 		{"title": "Analysis", "text": "It looks at what you have just played, and proposes the settings to change.", "target": {"panel": "analysis"}, "icon": "analysis"},
 		{"title": "Progress", "text": "What you have done this week, this month or this year, with your objectives.", "target": {"panel": "progress"}, "icon": "progress"},
+		{"title": "Only what you need", "text": "Too many panels? Choose what you do now: each button shows only the panels for it.", "target": {"object": "activityBar"}, "icon": "layout"},
 		{"title": "Settings", "text": "The drum kit, its triggers, YARG and the players are set in this window.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "next", "icon": "settings"},
 		{"title": "Guides", "text": "There is a guide for each feature: in this menu, **Guides**, then **Search a Guide...**", "target": {"menu": ["?"]}, "advance": "next", "icon": "guide"}
 	]

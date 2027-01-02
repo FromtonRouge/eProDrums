@@ -193,7 +193,15 @@ void MainWindow::createWeekTab()
 			updateWeek();
 		}
 	};
-	connect(&_pSongs->getHistory(), &SongHistory::signalChanged, this, onChanged);
+	connect(&_pSongs->getHistory(), &SongHistory::signalChanged, this, [this, onChanged]()
+	{
+		// Not for the setlists
+		if (_weekRevision!=_pSongs->getHistory().getRevision())
+		{
+			_weekRevision = _pSongs->getHistory().getRevision();
+			onChanged();
+		}
+	});
 	connect(_pExercises, &Exercises::signalAttemptRecorded, this, onChanged);
 	connect(&_pExercises->getPlayers(), &Players::signalChanged, this, onChanged);
 	connect(_pExercises, &Exercises::signalObjectivesChanged, this, [this, onChanged]()
@@ -214,14 +222,13 @@ void MainWindow::createWeekTab()
 
 TechniqueSpeed::Report MainWindow::createSpeedReport(const WeekReport& report) const
 {
-	// The songs: computed again only when they change
+	// Computed again only when they change: at the end of a song, only the plays have changed
 	const SongHistory& history = _pSongs->getHistory();
 	const SongHistory::Data& data = history.getData();
 	if (_speedRevision!=history.getRevision())
 	{
 		_speedRevision = history.getRevision();
 		_songSpeedPlays.clear();
-		_songSpeeds.clear();
 		for (const SongHistory::Play& play : data.plays)
 		{
 			if (play.bRead)
@@ -229,6 +236,11 @@ TechniqueSpeed::Report MainWindow::createSpeedReport(const WeekReport& report) c
 				_songSpeedPlays.push_back(TechniqueSpeed::Play{play.result.date.date(), play.kit, TechniqueSpeed::fromBeats(play.beats)});
 			}
 		}
+	}
+	if (_speedSongsRevision!=history.getSongsRevision())
+	{
+		_speedSongsRevision = history.getSongsRevision();
+		_songSpeeds.clear();
 		for (const auto& song : data.songs)
 		{
 			if (song.second.hasNotes())

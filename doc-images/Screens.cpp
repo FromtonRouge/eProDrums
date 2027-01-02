@@ -1765,11 +1765,17 @@ namespace
 		window.findChild<ScoreView*>()->verticalScrollBar()->setValue(300); // The notes, not the title
 		ExerciseTree* pTree = window.findChild<ExerciseTree*>("treeExercises");
 		pTree->scrollToItem(pTree->findItem(rExercises.getCurrent()), QAbstractItemView::PositionAtCenter);
-		writer.saveDark("readme-exercises.png", [&window]()
+		// Only what is useful for the exercises
+		window.findChild<QPushButton*>("buttonActivity_practice")->click();
+		const auto grabActivity = [&]()
 		{
 			wait(200);
+			pTree->scrollToItem(pTree->findItem(rExercises.getCurrent()), QAbstractItemView::PositionAtCenter);
 			return window.grab().toImage();
-		});
+		};
+		writer.save("screen-activities.png", grabActivity());
+		writer.saveDark("readme-exercises.png", grabActivity);
+		window.findChild<QPushButton*>("buttonActivity_everything")->click();
 
 		playExercise(window, writer, "very-big-review.ly", 60, 43);
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();

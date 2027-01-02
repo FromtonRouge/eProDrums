@@ -19,6 +19,8 @@
 // 
 // ============================================================ 
 #include "ApplicationTools.h"
+
+#include "ActivityBar.h"
 #include "ArchiveFile.h"
 #include "DrumSoundsMenu.h"
 #include "Guide.h"
@@ -563,7 +565,8 @@ QJsonObject ApplicationTools::getState() const
 	{
 		state["last_result_in_yarg"] = result.toJson();
 	}
-	state["center"] = w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : "graph";
+	state["activity"] = w.getActivity();
+	state["center"] = w.getCenterName();
 	state["full_screen"] = w.isFullScreenScore();
 	if (w._pRehearsal->isActive())
 	{
@@ -4147,9 +4150,16 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 void ApplicationTools::addViewTools()
 {
 	const QStringList DOCKS({"slots", "pad_settings", "metronome", "mixer", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
+	QStringList activities;
+	for (int i=0; i<ActivityBar::TYPE_COUNT; ++i)
+	{
+		activities << ActivityBar::getKey(ActivityBar::Type(i));
+	}
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
+			{"activity", choice(activities, "The buttons at the top right: what the user does now. Each one has its own panels and center, as the user left them. drum_kit: graph, slots and settings, practice: score and exercises, yarg: songs and results, rehearsal: setlists and mixer, everything: all the panels. "
+				"Only change it if the user asks for it. The other arguments are applied after it")},
 			{"center", choice({"lanes", "classic", "score", "songs", "graph"}, "The four buttons under the graph. songs: list of the songs played and setlists, lanes: a line for each pad, classic: all the pads together, graph: the last one of these two")},
 			{"full_screen", boolean("The score on the full screen, to read it from the drum kit. false: back to the main window")},
 			{"exercise_statistics", boolean("The window with the statistics of the exercise which is displayed, see get_exercise_statistics. It stays open and follows the exercise. false closes it")},
@@ -4160,7 +4170,7 @@ void ApplicationTools::addViewTools()
 			{"tab", choice(DOCKS, "Shows this tab in front of the other ones")},
 			{"hide_tab", choice(DOCKS)},
 			{"compare_song_with", text("Tab Song, once it shows a song: compares it with one of its older attempts, as the list \"Compare with\". \"previous\", the play_id of one of the attempts of get_song_report, or \"none\" to remove the comparison")},
-			{"default_layout", boolean("All the tabs go back to their first place")}
+			{"default_layout", boolean("All the tabs of this activity go back to their first place")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {showView(arguments, reply);});
 
 	add("take_screenshot", "Image of what the user sees: the main window, or the score if it is on the full screen (full_screen is then true). Or only a part of the main window, or the window opened by the user.",
@@ -4200,6 +4210,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
+	const QString activity = arguments["activity"].toString();
 	const QString hiddenTab = arguments["hide_tab"].toString();
 	const bool bZone = arguments.contains("from_ms") || arguments.contains("to_ms");
 	const int begin = arguments["from_ms"].toInt(-1);
@@ -4218,6 +4229,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	if (!center.isEmpty() && !bGraph && center!="score" && center!="songs")
 	{
 		error = "\"center\" must be lanes, classic, score, songs or graph.";
+	}
+	if (!activity.isEmpty() && ActivityBar::findKey(activity)==ActivityBar::TYPE_COUNT)
+	{
+		error = QString("The activity \"%1\" does not exist.").arg(activity);
 	}
 	for (const QString& name : {tab, hiddenTab})
 	{
@@ -4254,6 +4269,10 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		return;
 	}
 
+	if (!activity.isEmpty())
+	{
+		w.selectActivity(ActivityBar::findKey(activity));
+	}
 	if (arguments["default_layout"].toBool())
 	{
 		w.resetLayout();
@@ -4294,8 +4313,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 	}
 	if (!tab.isEmpty())
 	{
-		docks.at(tab)->show();
-		docks.at(tab)->raise();
+		w.showPanel(docks.at(tab));
 	}
 	if (!hiddenTab.isEmpty())
 	{
@@ -4310,7 +4328,7 @@ void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply
 		}
 	}
 	const QwtInterval interval = w.findChild<EProPlot*>()->axisScaleDiv(QwtPlot::xBottom).interval();
-	reply(QJsonObject{{"center", w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"exercise_statistics", _pExercises->isStatisticsVisible()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
+	reply(QJsonObject{{"activity", w.getActivity()}, {"center", w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : w._pSettings->isGraphLanes() ? "lanes" : "classic"}, {"full_screen", w.isFullScreenScore()}, {"exercise_statistics", _pExercises->isStatisticsVisible()}, {"graph_from_ms", int(interval.minValue())}, {"graph_to_ms", int(interval.maxValue())}, {"tabs", visible}}, QString());
 }
 
 void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply& reply)

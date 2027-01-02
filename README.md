@@ -30,6 +30,7 @@ Features
 
 ### See what you play
 
+- **Show only what you need**: one button for the drum kit, practice, YARG or a rehearsal, each with its own panels.
 - **Sessions**: everything you play is recorded. Replay it with other settings, without the drum kit. Click on an ignored hit to see why.
 - **Metronome**: tap tempo, your own sounds, silent measures, or the midi clock of another device.
 - **Mixer**: your hits play a VST3 drum kit, also in YARG, without any other program. Windows sound or ASIO, and a volume and an output for each sound. Windows only for now.
@@ -61,7 +62,7 @@ Features
 - **281 exercises** are included: drum lessons from the first note, reading rhythms on the snare, rock and metal, double pedal.
 - **Your own scores**: open LilyPond drum scores, export any score as a PDF. LilyPond is free, and eProDrums can download it.
 
-**After an exercise: right notes in green, missing ones in orange, and the report**
+**After an exercise: right notes in green, missing ones in orange, and the report. At the top right, the button Practice shows only these panels**
 
 ![An exercise after it was played, with its report](src/doc/images/readme-exercises.png)
 

@@ -248,6 +248,7 @@ set(EPRODRUMS_HEADERS
     YargListener.h
     YargExercise.h
     YargExerciseDlg.h
+    ActivityBar.h
     DockIcons.h
     GroupFrame.h
     LyricsWindow.h
@@ -498,6 +499,8 @@ set(EPRODRUMS_SOURCES
     YargListener.cpp
     YargExercise.cpp
     YargExerciseDlg.cpp
+    ActivityBar.cpp
+    MainWindowActivity.cpp
     DockIcons.cpp
     GroupFrame.cpp
     LyricsWindow.cpp

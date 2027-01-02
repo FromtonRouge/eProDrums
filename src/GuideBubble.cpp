@@ -62,7 +62,7 @@ namespace
 		{"graph", Icons::GRAPH}, {"slots", Icons::SLOTS}, {"game", Icons::GAME}, {"edit", Icons::EDIT}, {"assistant", Icons::ASSISTANT}, {"score", Icons::SCORE_PDF}, {"pad_settings", Icons::PAD_SETTINGS},
 		{"timing", Icons::TIMING}, {"song", Icons::SONG}, {"analysis", Icons::ANALYSIS}, {"progress", Icons::PROGRESS}, {"export", Icons::EXPORT}, {"open", Icons::OPEN}, {"save", Icons::SAVE},
 		{"hi_hat", Icons::HI_HAT}, {"crashes", Icons::CRASHES}, {"foot_splash", Icons::FOOT_SPLASH}, {"flams", Icons::FLAMS}, {"mixer", Icons::MIXER}, {"sound", Icons::SOUND}, {"players", Icons::PLAYERS},
-		{"trophy", Icons::TROPHY}, {"session", Icons::SESSION_REPLAY}, {"undo", Icons::UNDO}, {"theme", Icons::THEME}, {"pack", Icons::PACK}, {"copy", Icons::COPY}, {"guide", Icons::GUIDE}
+		{"trophy", Icons::TROPHY}, {"session", Icons::SESSION_REPLAY}, {"undo", Icons::UNDO}, {"theme", Icons::THEME}, {"pack", Icons::PACK}, {"copy", Icons::COPY}, {"guide", Icons::GUIDE}, {"layout", Icons::LAYOUT}
 	};
 
 	/// Sign of a style: "i", check mark, "!" in a triangle or cross

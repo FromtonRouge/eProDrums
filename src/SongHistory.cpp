@@ -583,6 +583,7 @@ SongHistory::SongHistory(QObject* pParent):QObject(pParent),
 	_pDatabase(nullptr),
 	_pData(std::make_shared<Data>()),
 	_revision(0),
+	_songsRevision(0),
 	_player(FIRST_PLAYER),
 	_bReading(false),
 	_bRead(false),
@@ -829,11 +830,26 @@ void SongHistory::refresh(const QStringList& directories, bool bAll)
 	QtConcurrent::run([path, directories, progress, bSearch, missing]() {return std::make_shared<Data>(read(path, directories, progress, bSearch, missing));}).then(this, [this](const std::shared_ptr<Data>& pData) {onRead(pData);});
 }
 
-void SongHistory::setData(const Data& data)
+void SongHistory::replaceData(const std::shared_ptr<Data>& pData)
 {
-	_pData = std::make_shared<Data>(data);
+	const auto isSame = [](const std::pair<const QString, Song>& a, const std::pair<const QString, Song>& b)
+	{
+		const std::vector<SongBeats::Row>& rows = a.second.beats.rows;
+		const std::vector<SongBeats::Row>& others = b.second.beats.rows;
+		return a.first==b.first && std::equal(rows.begin(), rows.end(), others.begin(), others.end(), [](const SongBeats::Row& row, const SongBeats::Row& other)
+		{
+			return row.count==other.count && row.speed==other.speed && row.tempo==other.tempo && row.noteCount==other.noteCount && row.pattern==other.pattern;
+		});
+	};
+	_songsRevision += !std::equal(_pData->songs.begin(), _pData->songs.end(), pData->songs.begin(), pData->songs.end(), isSame);
+	_pData = pData;
 	shareOut(*_pData);
 	++_revision;
+}
+
+void SongHistory::setData(const Data& data)
+{
+	replaceData(std::make_shared<Data>(data));
 	_bRead = true;
 	emit signalChanged();
 }
@@ -997,9 +1013,7 @@ void SongHistory::onRead(const std::shared_ptr<Data>& pData)
 			}
 		}
 	}
-	_pData = pData;
-	shareOut(*_pData);
-	++_revision;
+	replaceData(pData);
 	_bReading = false;
 	_bRead = true;
 	emit signalProgress(QString());

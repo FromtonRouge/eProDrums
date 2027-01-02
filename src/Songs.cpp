@@ -200,10 +200,7 @@ void Songs::setFilter(const SongAnalysis::Filter& filter)
 		_patternsDate = QDate();
 		emit signalChanged();
 	}
-	else
-	{
-		emit signalListChanged();
-	}
+	emit signalListChanged();
 }
 
 void Songs::setSelection(const QStringList& songIds)

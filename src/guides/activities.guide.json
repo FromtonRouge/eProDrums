@@ -1,0 +1,14 @@
+{
+	"title": "Show only what you need",
+	"description": "One display for the drum kit, the practice, YARG and the rehearsal",
+	"icon": "layout",
+	"keywords": ["activity", "display", "layout", "panels", "workspace", "too many tabs", "simple", "practice", "rehearsal", "everything"],
+	"steps": [
+		{"title": "What do you do now?", "text": "Each of these buttons shows the panels of one activity, and hides the other ones. eProDrums never changes it by itself.", "target": {"object": "activityBar"}, "icon": "layout"},
+		{"title": "Practice", "text": "Click on it: the score is in the center, with the exercises, the metronome, the mixer and your progress beside it.", "target": {"object": "buttonActivity_practice"}, "advance": "click", "icon": "score"},
+		{"title": "Make it yours", "text": "A panel is missing? Open it here. Close, move and resize the other ones: each activity remembers its own panels.", "target": {"menu": ["Windows", "Docks and Toolbars"]}, "advance": "next", "icon": "layout"},
+		{"title": "Opened by a command", "text": "Some commands open another panel, for example **Practice** in the report of a song. This one is closed again when you change the activity.", "style": "info"},
+		{"title": "Back to the first display", "text": "**Default Layout** puts the panels of this activity back in their place. The other activities do not change.", "target": {"menu": ["Windows", "Default Layout"]}, "advance": "next"},
+		{"title": "Everything", "text": "All the panels are here, as you left them.", "target": {"object": "buttonActivity_everything"}, "advance": "click", "style": "success"}
+	]
+}

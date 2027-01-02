@@ -6,7 +6,7 @@
 	"steps": [
 		{"title": "Move a panel", "text": "Drag its title or its tab to another side of the window, or outside of it. Wider than high, a panel puts its content in columns, and the mixer has vertical sliders.", "target": {"panel": "metronome"}},
 		{"title": "Show or hide", "text": "**Docks and Toolbars** has the list of the panels.", "target": {"menu": ["Windows", "Docks and Toolbars"]}, "advance": "next"},
-		{"title": "Everything back in place", "text": "**Default Layout** puts all the panels back where they were.", "target": {"menu": ["Windows", "Default Layout"]}, "advance": "next"},
+		{"title": "Everything back in place", "text": "**Default Layout** puts the panels of this activity back where they were. See the guide **Show only what you need**.", "target": {"menu": ["Windows", "Default Layout"]}, "advance": "next"},
 		{"title": "Theme", "text": "Light, dark, or the one of your system.", "target": {"menu": ["Windows", "Theme"]}, "advance": "next", "icon": "theme"}
 	]
 }

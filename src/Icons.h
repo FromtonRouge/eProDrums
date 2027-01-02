@@ -133,6 +133,9 @@ namespace Icons
 
 	QIcon get(Type type);
 
+	/// For a button which is blue when it is checked: its icon then has the color of its text, its own colors are not readable on the blue
+	QIcon getCheckable(Type type);
+
 	/// Icon of the application, with less details in the small sizes
 	QIcon getApplication();
 }

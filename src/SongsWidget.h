@@ -104,6 +104,10 @@ public:
 	/// Key of a song, see MusicKey
 	std::function<int(const QString& songId)> getSongKey;
 
+	/// @return Its tab: the songs, the setlists or the careers
+	int getPage() const;
+	void showPage(int page);
+
 	/// @param id Empty for the list of the songs
 	void showSetlist(const QString& id);
 	void updateSetlists();
@@ -162,6 +166,8 @@ private:
 private:
 	Songs*			_pSongs;
 	bool			_bUpdating;
+	int				_listRevision;		///< Plays of the list, see SongHistory::getRevision()
+	bool			_bSetlistDirty;		///< What is long to compute is only done when the page of the setlists is displayed
 	bool			_bTagPressed;	///< The mouse button was pressed on an icon of a list, and is not released yet
 
 	QTabWidget*		_pTabs;

@@ -352,6 +352,8 @@ void SongGroupsView::paintEvent(QPaintEvent*)
 SongsWidget::SongsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pSongs(pSongs),
 	_bUpdating(false),
+	_listRevision(-1),
+	_bSetlistDirty(false),
 	_bTagPressed(false),
 	_pTabs(new QTabWidget(this))
 {
@@ -367,9 +369,19 @@ SongsWidget::SongsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	pLayout->addWidget(_pTabs);
 	const auto update = [this]()
 	{
-		updateSongs();
+		if (_listRevision!=_pSongs->getHistory().getRevision()) // Not for the setlists
+		{
+			updateSongs();
+		}
 		updateSetlists();
 	};
+	connect(_pTabs, &QTabWidget::currentChanged, this, [this]()
+	{
+		if (_bSetlistDirty && _pTreeSetlist->isVisible())
+		{
+			updateSetlists();
+		}
+	});
 	connect(_pSongs, &Songs::signalChanged, this, update);
 	connect(_pSongs, &Songs::signalListChanged, this, &SongsWidget::updateSongs);
 	connect(&_pSongs->getCovers(), &SongCovers::signalLoaded, this, [this]()
@@ -1066,6 +1078,7 @@ void SongsWidget::updateSongs()
 	{
 		return;
 	}
+	_listRevision = _pSongs->getHistory().getRevision();
 	_bUpdating = true;
 	updateCombos();
 	SongAnalysis::Filter filter = _pSongs->getFilter();
@@ -1332,6 +1345,9 @@ void SongsWidget::showYargCareer(const QString& id)
 	_pCareers->showCareer(id);
 }
 
+int SongsWidget::getPage() const {return _pTabs->currentIndex();}
+void SongsWidget::showPage(int page) {_pTabs->setCurrentIndex(page);}
+
 void SongsWidget::showSetlist(const QString& id)
 {
 	_pTabs->setCurrentIndex(id.isEmpty() ? 0 : 1);
@@ -1394,8 +1410,9 @@ void SongsWidget::updateSetlists()
 		ids << pSetlist->items[i].songId;
 		bResults = bResults || pSetlist->items[i].percent>=0;
 	}
+	_bSetlistDirty = !_pTreeSetlist->isVisible();
 	std::map<QString, SongAnalysis::Song> songs;
-	if (!bResults && !ids.isEmpty())
+	if (!bResults && !ids.isEmpty() && !_bSetlistDirty)
 	{
 		SongAnalysis::Filter filter;
 		filter.kind = SongAnalysis::ALL;
@@ -1484,7 +1501,7 @@ void SongsWidget::updateSetlists()
 	updateRehearsalSong();
 
 	std::vector<SongCards::Card> cards;
-	if (!ids.isEmpty() && !bStarted && isVisible())
+	if (!ids.isEmpty() && !bStarted && !_bSetlistDirty)
 	{
 		for (const SongAnalysis::Suggestion& suggestion : SongAnalysis::findSimilar(_pSongs->getHistory().getData(), _pSongs->getProfile(), ids, MAX_SUGGESTIONS))
 		{

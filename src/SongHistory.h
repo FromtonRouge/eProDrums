@@ -209,6 +209,9 @@ public:
 	/// Another number when the songs or the plays have changed, and not only the setlists
 	int getRevision() const {return _revision;}
 
+	/// Another number when the rhythms of the songs have changed, and not only the plays
+	int getSongsRevision() const {return _songsRevision;}
+
 	/// Only for the tests and the images of the help: nothing is read
 	void setData(const Data& data);
 
@@ -274,6 +277,7 @@ private:
 	void readPractices();
 	void writeSetlist(const Setlist& setlist, int position);
 	void shareOut(Data& rData) const;
+	void replaceData(const std::shared_ptr<Data>& pData);
 	void onRead(const std::shared_ptr<Data>& pData);
 
 private:
@@ -281,6 +285,7 @@ private:
 	QString					_path;
 	std::shared_ptr<Data>	_pData;
 	int						_revision;
+	int						_songsRevision;
 	std::vector<Setlist>	_setlists;
 	std::vector<Practice>	_practices;
 	qint64					_player;		///< The current one, see Statistics

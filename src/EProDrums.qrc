@@ -17,6 +17,7 @@
     <file>doc/software-installation.html</file>
     <file>doc/songs.html</file>
     <file>doc/triggers.html</file>
+    <file>guides/activities.guide.json</file>
     <file>guides/analysis.guide.json</file>
     <file>guides/assistant.guide.json</file>
     <file>guides/backups.guide.json</file>
