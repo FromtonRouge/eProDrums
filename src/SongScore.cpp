@@ -84,7 +84,7 @@ std::vector<SongPassage::Exercise> SongScore::createExercises(const SongReport& 
 	{
 		return {};
 	}
-	const SongScore score(chart, track, SongPassage::getBarCount(chart, track));
+	const SongScore score(chart, track, SongPassage::getSongBarCount(chart, track));
 	SongResult written = report.result;
 	written.instrument = track.bElite ? int(SongResult::ELITE_DRUMS) : written.instrument; // The score has the drums of this track, whatever the pads of the player
 	const QString mode = written.getModeText().section(',', 0, 0); // Not the speed
@@ -131,10 +131,16 @@ bool SongScore::isRest(const Block& block) const
 	return block.length==1 && !block.ending && _bars[block.first].written.bEmpty;
 }
 
+/// Without the last rests
+int SongScore::getPlayedCount() const
+{
+	return int(_bars.rend()-std::find_if(_bars.rbegin(), _bars.rend(), [](const Bar& bar) {return !bar.written.bEmpty;}));
+}
+
 /// A new tempo is only written when it is really another one
 void SongScore::readTempos(const SongChart& chart)
 {
-	const int count = getBarCount();
+	const int playedCount = getPlayedCount();
 	const auto getTempo = [&](int first, int last)
 	{
 		const quint32 start = _bars[first].written.start;
@@ -143,11 +149,12 @@ void SongScore::readTempos(const SongChart& chart)
 		return seconds>0 ? 60.*(end-start)/chart.getResolution()/seconds : 120.;
 	};
 	std::vector<int> tempos;
-	for (int i=0; i<count; ++i)
+	for (int i=0; i<getBarCount(); ++i)
 	{
+		const int count = i<playedCount ? playedCount : getBarCount(); // The last rests don't change the tempo of what is played, and only one long rest is easier to read
 		const double tempo = getTempo(i, i);
 		const auto isOther = [&](double other, double limit) {return std::abs(other/tempos.back()-1)>limit;};
-		const bool bChange = tempos.empty() || isOther(tempo, TEMPO_JUMP) || (isOther(tempo, TEMPO_CHANGE) && (i+1==count || isOther(getTempo(i+1, i+1), TEMPO_CHANGE)));
+		const bool bChange = tempos.empty() || isOther(tempo, TEMPO_JUMP) || (i<playedCount && isOther(tempo, TEMPO_CHANGE) && (i+1==count || isOther(getTempo(i+1, i+1), TEMPO_CHANGE)));
 		if (bChange)
 		{
 			// The bars with the same tempo as this one
@@ -297,16 +304,17 @@ bool SongScore::isReadable(int begin, int end)
 
 void SongScore::findRepeats()
 {
-	const int count = getBarCount();
-	_same.assign(size_t(count)+1, std::vector<int>(size_t(count)+1, 0));
-	for (int i=count-1; i>=0; --i)
+	const int barCount = getBarCount();
+	_same.assign(size_t(barCount)+1, std::vector<int>(size_t(barCount)+1, 0));
+	for (int i=barCount-1; i>=0; --i)
 	{
-		for (int j=count-1; j>=0; --j)
+		for (int j=barCount-1; j>=0; --j)
 		{
 			_same[i][j] = _bars[i].key==_bars[j].key ? _same[i+1][j+1]+1 : 0;
 		}
 	}
 
+	const int count = getPlayedCount(); // The last rests never change how the other bars are written
 	double best = getCost(0, count);
 	int bestLength = 0;
 	for (int segno=0; segno<count; ++segno)
@@ -343,12 +351,17 @@ void SongScore::findRepeats()
 	if (_segno<0)
 	{
 		_blocks[0] = getBlocks(0, count);
-		return;
 	}
-	_blocks[0] = getBlocks(0, _segno);
-	_blocks[1] = getBlocks(_segno, _segno+bestLength);
-	_blocks[2] = getBlocks(_segno+bestLength, _return);
-	_blocks[3] = getBlocks(_return+bestLength, count);
+	else
+	{
+		_blocks[0] = getBlocks(0, _segno);
+		_blocks[1] = getBlocks(_segno, _segno+bestLength);
+		_blocks[2] = getBlocks(_segno+bestLength, _return);
+		_blocks[3] = getBlocks(_return+bestLength, count);
+	}
+	const Blocks& rests = getBlocks(count, barCount);
+	Blocks& rLast = _blocks[_segno<0 ? 0 : 3];
+	rLast.insert(rLast.end(), rests.begin(), rests.end());
 }
 
 int SongScore::getWrittenCount() const

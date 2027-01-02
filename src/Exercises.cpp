@@ -168,6 +168,9 @@ namespace
 		return SongPassage::removeMarks(Score::Song::remove(source)).remove(TEXTS);
 	}
 
+	/// @return true if there is the same thing to play: one of them can have more bars of rest at its end
+	bool hasSameNotes(const QString& a, const QString& b) {return SongPassage::removeLastRests(getMusic(a))==SongPassage::removeLastRests(getMusic(b));}
+
 	/// @return true if it is in these folders of "My Scores", from the first level
 	bool isIn(const ExerciseList::Node& node, const QStringList& folders)
 	{
@@ -1924,9 +1927,13 @@ QString Exercises::showWritten(const QStringList& folders, const SongPassage::Ex
 	{
 		return select(_pTemporary->id, callback);
 	}
-	if (const ExerciseList::Node* pKnown = find(key))
+	const QString music = getMusic(exercise.text);
+	for (const ExerciseList::Node* pKnown : _list.getExercises())
 	{
-		return select(pKnown->id, callback);
+		if (pKnown->getKey()==key && (!pKnown->provided.isEmpty() || getMusic(pKnown->score.source)==music)) // Not an old score without its last rests
+		{
+			return select(pKnown->id, callback);
+		}
 	}
 	if (_pTemporary)
 	{
@@ -2034,14 +2041,17 @@ QString Exercises::addWritten(const QStringList& folders, const std::vector<Song
 		ExerciseList::Node::Ptr pNode = createNode(exercise);
 		const QString key = pNode->getKey();
 		const std::vector<ExerciseList::Node*>& nodes = _list.getExercises();
-		auto it = std::find_if(nodes.begin(), nodes.end(), [&key](const ExerciseList::Node* pOther) {return pOther->getKey()==key;});
-		if (it==nodes.end())
-		{
-			// The same notes at the same place, with other words under the title: it is not added twice
-			const QString name = ExerciseList::toName(exercise.name);
-			const QString music = getMusic(exercise.text);
-			it = std::find_if(nodes.begin(), nodes.end(), [&](const ExerciseList::Node* pOther) {return pOther->name==name && isIn(*pOther, folders) && getMusic(pOther->score.source)==music;});
-		}
+		const QString name = ExerciseList::toName(exercise.name);
+		const QString music = getMusic(exercise.text);
+		const auto isKnown = [&](const ExerciseList::Node& node) {return node.getKey()==key;};
+		const auto isSamePlace = [&](const ExerciseList::Node& node) {return node.name==name && isIn(node, folders);}; // With other words under the title: it is not added twice
+		const auto isSame = [&](const ExerciseList::Node& node) {return !node.provided.isEmpty() || getMusic(node.score.source)==music;};
+		const auto isShorter = [&](const ExerciseList::Node& node) {return node.take.isEmpty() && hasSameNotes(node.score.source, exercise.text);}; // Without the last rests: they are added to it
+		const auto find = [&](const auto& isPlace, const auto& isMusic) {return std::find_if(nodes.begin(), nodes.end(), [&](const ExerciseList::Node* pOther) {return isPlace(*pOther) && isMusic(*pOther);});};
+		auto it = find(isKnown, isSame);
+		it = it!=nodes.end() ? it : find(isSamePlace, isSame);
+		it = it!=nodes.end() ? it : find(isKnown, isShorter);
+		it = it!=nodes.end() ? it : find(isSamePlace, isShorter);
 		if (it!=nodes.end())
 		{
 			ids.push_back((*it)->id);
@@ -2895,7 +2905,7 @@ QString Exercises::rewriteScore(int id, const SongPassage::Exercise& exercise, b
 		return error;
 	}
 	Score score = createNode(exercise)->score;
-	if (getMusic(score.source)==getMusic(pNode->score.source))
+	if (hasSameNotes(score.source, pNode->score.source))
 	{
 		// The statistics know a score by its text: the same notes keep the same title and the same instructions
 		for (const char* pName : {"title", "instructions"})
@@ -3085,7 +3095,7 @@ void Exercises::finishUpdate()
 bool Exercises::isSameMusic(int id, const SongPassage::Exercise& exercise) const
 {
 	const ExerciseList::Node* pNode = _list.find(id);
-	return pNode && getMusic(pNode->score.source)==getMusic(exercise.text);
+	return pNode && hasSameNotes(pNode->score.source, exercise.text);
 }
 
 QString Exercises::drawAgain(int id)

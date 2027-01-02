@@ -425,6 +425,10 @@ private:
 				const int type = status&0xF0;
 				const int pitch = get8(position++);
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
+				if (type==0x80 || type==0x90)
+				{
+					_rChart._lastNote = std::max(_rChart._lastNote, quint32(tick));
+				}
 				const bool bOther = other>=0 && pitch==_rChart._starPowerNote;
 				const bool bPhrase = bVocals && (pitch==105 || pitch==106);
 				const bool bSung = bVocals && pitch>=36 && pitch<=84;
@@ -669,6 +673,10 @@ public:
 				{
 					_rChart._resolution = std::max(1, value.toInt());
 				}
+				else if (match.captured(1)=="Offset" && _rChart._delay==0)
+				{
+					_rChart._delay = QString(value).remove('"').toDouble();
+				}
 				continue;
 			}
 			bool bTick = false;
@@ -689,7 +697,11 @@ public:
 					_rChart.addSignature(tick, words[1].toInt(), 1<<qBound(0, words.value(2, "2").toInt(), 10));
 				}
 			}
-			else if (section=="[Events]" && words.value(0)=="E")
+			if (words.value(0)=="N")
+			{
+				_rChart._lastNote = std::max(_rChart._lastNote, tick);
+			}
+			if (section=="[Events]" && words.value(0)=="E")
 			{
 				_rChart.addEvent(tick, withoutBrackets(value.mid(1).trimmed().remove('"')));
 			}
@@ -947,6 +959,18 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError, bo
 			{
 				chart._starPowerNote = 103; // Old songs
 			}
+			else if (key=="song_length")
+			{
+				chart._soundLength = std::max(0., value.toDouble()/1000);
+			}
+			else if (key=="delay" && value.toDouble()!=0)
+			{
+				chart._delay = value.toDouble()/1000;
+			}
+			else if (key=="delay_seconds" && chart._delay==0)
+			{
+				chart._delay = value.toDouble();
+			}
 			else if (key==PACKAGE_KEY && value=="true")
 			{
 				chart._drums = DRUMS_FOUR_LANES;
@@ -1118,6 +1142,20 @@ void SongChart::finish()
 	}
 
 	std::stable_sort(_events.begin(), _events.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
+
+	// A length shorter than the notes is a wrong one
+	_end = toTime(_lastNote);
+	const double soundEnd = _soundLength-_delay;
+	const auto itEnd = std::find_if(_events.rbegin(), _events.rend(), [](const auto& event) {return event.second=="end";});
+	if (itEnd!=_events.rend())
+	{
+		const double end = toTime(itEnd->first);
+		_end = _soundLength>0 && soundEnd>=_end ? std::min(end, soundEnd) : end;
+	}
+	else if (_soundLength>0)
+	{
+		_end = std::max(_end, soundEnd);
+	}
 	std::vector<std::pair<quint32, quint32>> endings;
 	bool bError = false;	// YARG ignores the endings if one of them is not finished
 	bool bLastEnding = false;

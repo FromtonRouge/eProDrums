@@ -99,6 +99,7 @@ private:
 		std::vector<Block>	blocks;	///< The first one from each bar
 	};
 
+	int getPlayedCount() const;
 	void readTempos(const SongChart& chart);
 	void findRepeats();
 	const Plan& getPlan(int end);

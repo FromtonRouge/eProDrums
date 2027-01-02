@@ -7282,6 +7282,35 @@ TEST(windowsongs, "report of the songs in the tab Song")
 	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.rExercises.getList().find(scoreId)->score.source==newSource);
+
+	// Written before the last rests of the songs: they are added, and the statistics stay. With a result on its notes, it does not change: the new one is added once
+	{
+		const auto getFullScore = [&bench]() {return bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt();};
+		const QString key = pOldScore->getKey();
+		const QString oldSource = Score::Song::remove(SongPassage::removeLastRests(newSource));
+		CHECK(oldSource!=Score::Song::remove(newSource));
+		pOldScore->score.source = oldSource;
+		CHECK_EQUAL(pOldScore->getKey().toStdString(), key.toStdString());
+		CHECK_EQUAL(getFullScore(), scoreId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		pOldScore = bench.rExercises.getList().find(scoreId);
+		CHECK(pOldScore->score.source==newSource);
+
+		pOldScore->score.source = oldSource;
+		pOldScore->take.score.source = oldSource;
+		pOldScore->take.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!pOldScore->take.isEmpty());
+		const int otherId = getFullScore();
+		CHECK(otherId!=scoreId && getFullScore()==otherId);
+		CHECK_EQUAL(getCount(), practiceCount+2);
+		CHECK(bench.rExercises.getList().find(otherId)->score.source==newSource);
+		pOldScore = bench.rExercises.getList().find(scoreId);
+		CHECK(pOldScore->score.source==oldSource);
+		pOldScore->take = ExerciseTake();
+		pOldScore->score.source = newSource;
+		CHECK(bench.rExercises.remove({otherId}).isEmpty());
+		CHECK_EQUAL(getCount(), practiceCount+1);
+	}
 	bench.use("show_view", QJsonObject{{"tab", "song"}});
 	CHECK(pDetails->isHidden());
 	const QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
@@ -17763,7 +17792,10 @@ TEST(columnswindow, "the color of the links follows the theme, also for the text
 		QPalette palette = QApplication::palette();
 		palette.setColor(QPalette::Link, color);
 		QApplication::setPalette(palette);
-		bench.wait(50);
+		for (int i=0; i<40 && count(color)==0; ++i) // The computer can be busy
+		{
+			bench.wait(50);
+		}
 		CHECK(count(color)>0);
 	}
 	CHECK_EQUAL(count(QColor(255, 0, 0)), 0);

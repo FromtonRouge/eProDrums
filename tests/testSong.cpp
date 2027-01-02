@@ -1163,6 +1163,71 @@ TEST(song, "rhythms of the exercises")
 	CHECK_EQUAL(int(SongPassage(write("  0 = TS 8\n  1518 = TS 4\n", "  0 = N 1 0\n"), SongChart::Track(), 0, 0).getText("", "", 100).count("63/32")), 0);
 }
 
+TEST(song, "the score goes on until the end of the music, when the drums stop before")
+{
+	// A bar lasts 2 s, and there are drums in 8 bars
+	const QTemporaryDir dir;
+	createSimpleChart(dir, 8);
+	QFile file(dir.filePath("notes.chart"));
+	CHECK(file.open(QIODevice::ReadOnly));
+	const QString simple = QString::fromUtf8(file.readAll());
+	file.close();
+	const auto read = [&](const QString& events, const QString& ini=QString(), const QString& others=QString(), const QString& sync=QString())
+	{
+		QString text = simple;
+		text.replace("[Events]\n{\n", "[Events]\n{\n"+events).replace("  0 = B 120000\n", "  0 = B 120000\n"+sync);
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write((text+"\n"+others).toUtf8());
+		file.close();
+		QFile iniFile(dir.filePath("song.ini"));
+		CHECK(iniFile.open(QIODevice::WriteOnly));
+		iniFile.write(("[song]\n"+ini).toUtf8());
+		iniFile.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		return chart;
+	};
+	const auto getCount = [](const SongChart& chart)
+	{
+		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+		CHECK_EQUAL(SongPassage::getBarCount(chart, track), 8);
+		return SongPassage::getSongBarCount(chart, track);
+	};
+	const QString END = "  13824 = E \"end\"\n"; // 36 s
+	CHECK_EQUAL(getCount(read(QString())), 8);
+	CHECK_EQUAL(getCount(read(END)), 18);
+	CHECK_EQUAL(getCount(read("  13900 = E \"[end]\"\n")), 19);
+	CHECK_EQUAL(getCount(read(QString(), "song_length = 25000\ndelay = 1000\n")), 12);
+	CHECK_EQUAL(getCount(read(END, "song_length = 30000\n")), 15);
+	CHECK_EQUAL(getCount(read(END, "song_length = 3000\n")), 18);		// A wrong length
+	CHECK_EQUAL(getCount(read("  768 = E \"end\"\n")), 8);
+	CHECK_EQUAL(getCount(read(QString(), QString(), "[ExpertSingle]\n{\n  7800 = N 1 0\n}\n")), 11); // Only the guitar
+	CHECK(getCount(read(QString(), "song_length = 99999999\n"))<400);
+	CHECK_EQUAL(SongPassage::getSongBarCount(read(END), SongChart::Track()), 0);
+
+	// Long rests, with the names of the parts. Without them, it is the same score as before
+	for (const QString& sync : {QString(), QString("  9216 = B 90000\n  10752 = TS 3\n"), QString("  5376 = B 127000\n  6144 = B 133000\n")})
+	{
+		const SongChart& chart = read("  7680 = E \"section The \\ last one\"\n"+END, QString(), QString(), sync);
+		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+		const QString drums = SongScore(chart, track, SongPassage::getBarCount(chart, track)).getText("Mine", "Me");
+		const QString all = SongScore(chart, track, SongPassage::getSongBarCount(chart, track)).getText("Mine", "Me");
+		CHECK(all.contains("The ") && !drums.contains("The ") && all.count("\\oneVoice R")>=2);
+		CHECK_EQUAL(SongPassage::removeLastRests(all).toStdString(), drums.toStdString());
+		CHECK_EQUAL(SongPassage::removeLastRests(drums).toStdString(), drums.toStdString());
+
+		// The last bar with drums has nothing for the feet
+		SongChart::Track hands = track;
+		hands.chords.resize(hands.chords.size()-3);
+		const QString last = SongScore(chart, hands, SongPassage::getSongBarCount(chart, hands)).getText("Mine", "Me");
+		CHECK_EQUAL(SongPassage::removeLastRests(last).toStdString(), SongScore(chart, hands, SongPassage::getBarCount(chart, hands)).getText("Mine", "Me").toStdString());
+		hands = track;
+		for (SongChart::Note& rNote : hands.chords[hands.chords.size()-4].notes) {rNote.pad = SongChart::RED;}
+		const QString noFeet = SongScore(chart, hands, SongPassage::getSongBarCount(chart, hands)).getText("Mine", "Me");
+		CHECK_EQUAL(SongPassage::removeLastRests(noFeet).toStdString(), SongScore(chart, hands, SongPassage::getBarCount(chart, hands)).getText("Mine", "Me").toStdString());
+	}
+}
+
 TEST(song, "the score of a whole song has repeats, endings and a coda")
 {
 	// Each letter is a bar in 4/4 at 120: A to F are different bars, - is empty
@@ -1228,6 +1293,17 @@ TEST(song, "the score of a whole song has repeats, endings and a coda")
 	const std::string parts = getHands(getScore("AAAAAAAA", {{0, "Intro"}, {4, "Verse 1"}}));
 	CHECK(parts.find("\"1. Intro  2. Verse 1\"")!=std::string::npos || (parts.find("\"Intro\"")!=std::string::npos && parts.find("\"Verse 1\"")!=std::string::npos));
 	CHECK_EQUAL(getScore("AAAAAAAA", {{0, "Intro"}, {3, "Verse 1"}}).getWrittenCount(), 2);
+
+	// The rests at the end never change what is before them
+	for (const QString& bars : {QString("FABCDEABCDFFEABCDEABCD"), QString("FABCDEABCDFFEABCDEABCDE"), QString("ABCAABBAABC"), QString("AB--AB--AB"), QString("AAAAB")})
+	{
+		const std::map<int, QString> parts = bars.startsWith('F') ? std::map<int, QString>{{0, "Intro"}, {1, "Verse 1"}, {10, "Bridge"}, {13, "Verse 2"}} : std::map<int, QString>();
+		const std::string drums = getScore(bars, parts).getText("Mine", "Me").toStdString();
+		for (int count : {1, 2, 10})
+		{
+			CHECK_EQUAL(SongPassage::removeLastRests(getScore(bars+QString(count, '-'), parts).getText("Mine", "Me")).toStdString(), drums);
+		}
+	}
 
 	// Verse and chorus come back after a bridge
 	const SongScore coda = getScore("FABCDEABCDFFEABCDEABCDCF", {{0, "Intro"}, {1, "Verse 1"}, {10, "Bridge"}, {13, "Verse 2"}, {22, "Outro"}});

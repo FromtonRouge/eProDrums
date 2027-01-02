@@ -287,6 +287,9 @@ public:
 	const std::vector<Section>& getSections() const {return _sections;}
 	const Hints& getHints() const {return _hints;}
 
+	/// Where the music ends, in s: the drums often stop before. Told by the file of the notes, by song.ini, or else the last note of any instrument
+	double getEnd() const {return _end;}
+
 	/// Of the main singer, in the order of the song. Empty if they were not asked
 	const std::vector<Lyric>& getLyrics() const {return _lyrics;}
 	const std::vector<Range>& getLyricPhrases() const {return _lyricPhrases;}
@@ -398,6 +401,10 @@ private:
 	Hints							_hints;
 	quint32							_endingEnd = 0;		///< Tick of the end of the first free ending
 	std::vector<std::pair<quint32, QString>> _events;
+	quint32							_lastNote = 0;		///< Tick of the last note of any instrument
+	double							_soundLength = 0;	///< In s, 0 if song.ini does not tell it
+	double							_delay = 0;			///< In s: the notes begin this time after the sound
+	double							_end = 0;
 	bool							_bLyrics = false;	///< They are asked
 	std::vector<std::pair<quint32, QString>> _rawLyrics;
 	std::vector<Hints::Part>		_rawPhrases;

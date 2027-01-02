@@ -100,6 +100,12 @@ public:
 	/// Bars until the last note of the song
 	static int getBarCount(const SongChart& chart, const SongChart::Track& track);
 
+	/// Bars until the end of the music: the band can go on without the drums. 0 if there is nothing to play
+	static int getSongBarCount(const SongChart& chart, const SongChart::Track& track);
+
+	/// @return The score of a song without the bars of rest which end it: they don't change what there is to play
+	static QString removeLastRests(const QString& text);
+
 	/// @return true if there is something to play
 	bool hasNotes(Part part) const;
 

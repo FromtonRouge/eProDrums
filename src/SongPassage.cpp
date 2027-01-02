@@ -24,6 +24,7 @@
 #include "SongHistory.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStringList>
 
 #include <algorithm>
@@ -651,6 +652,46 @@ int SongPassage::getBarCount(const SongChart& chart, const SongChart::Track& tra
 	for (; bar>0 && last.tick<getNotesEnd(chart, bar-1); --bar) {}
 	for (; last.tick>=getNotesEnd(chart, bar); ++bar) {}
 	return bar+1;
+}
+
+int SongPassage::getSongBarCount(const SongChart& chart, const SongChart::Track& track)
+{
+	const double MAX_SILENCE = 600;	// In s: the length written in the files can be wrong
+	const double MARGIN = 0.1;		// A bar which only begins with the end of the music is not written
+	int count = getBarCount(chart, track);
+	if (count>0)
+	{
+		const double end = std::min(chart.getEnd(), track.chords.back().time+MAX_SILENCE)-MARGIN;
+		while (chart.toTime(chart.getMeasureAt(count).start)<end) {++count;}
+	}
+	return count;
+}
+
+QString SongPassage::removeLastRests(const QString& text)
+{
+	// As SongScore writes them, with their names and their tempos
+	static const QRegularExpression HANDS("(?:(?:\\\\break )?(?:\\\\textMark \\\\markup \\\\bold \"[^\\n]*\"\\n\\s*)?(?:\\\\time \\S+ )?(?:\\\\tempo 4\\.? = \\d+ )?\\\\oneVoice R\\S+ \\\\voiceOne \\|\\n\\s*)+(?=\\\\bar \"\\|\\.\")");
+	const QRegularExpressionMatch match = text.contains("\\voiceOne |") ? HANDS.match(text) : QRegularExpressionMatch();
+	if (!match.hasMatch())
+	{
+		return text;
+	}
+	// The same bars for the feet: the last bar with drums can be empty there too
+	QString result = text;
+	const QString END = "|\n";
+	qsizetype end = result.lastIndexOf("}\n  >>");
+	qsizetype begin = end<0 ? -1 : result.lastIndexOf(END, end);
+	end = begin+END.size();
+	for (qsizetype i=match.captured().count(END); i>0 && begin>0; --i)
+	{
+		begin = result.lastIndexOf(END, begin-1);
+	}
+	if (begin<=match.capturedEnd())
+	{
+		return text;
+	}
+	result.remove(begin+END.size(), end-begin-END.size());
+	return result.remove(match.capturedStart(), match.capturedLength());
 }
 
 bool SongPassage::readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError)
