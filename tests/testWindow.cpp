@@ -4334,7 +4334,7 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 		QPlainTextEdit* pDescription = bench.pWindow->findChild<QPlainTextEdit*>("editDescription");
 		CHECK_EQUAL(pLabel->text().toStdString(), "Drum lessons");
 		const QList<QAction*> addProvided = bench.pWindow->findChild<QMenu*>("menuAddProvided")->actions();
-		CHECK(addProvided.size()==3 && !addProvided[0]->isEnabled() && addProvided[1]->isEnabled());
+		CHECK(addProvided.size()==4 && !addProvided[0]->isEnabled() && addProvided[1]->isEnabled());
 		CHECK_EQUAL(pTree->topLevelItemCount(), 6);
 
 		// Folder and sub-folder, with their names
@@ -9049,8 +9049,8 @@ TEST(exercisewindow, "the lists of eProDrums")
 		WindowBench bench;
 		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
 		const QList<QAction*> lists = bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions();
-		CHECK_EQUAL(int(lists.size()), 3);
-		lists[1]->trigger(); // No question: nothing has changed
+		CHECK_EQUAL(int(lists.size()), 4);
+		lists[2]->trigger(); // No question: nothing has changed
 		CHECK_EQUAL(getTitle(bench), "Rock and metal");
 		CHECK(bench.pWindow->findChild<QPlainTextEdit*>("editDescription")->toPlainText().contains("blast beat"));
 		CHECK(!rExercises.isListModified() && rExercises.getListPath().isEmpty());
@@ -9155,9 +9155,9 @@ TEST(mcpfiles, "an assistant organizes the exercises")
 
 	// The lists of eProDrums
 	const QJsonArray provided = bench.use("list_exercises")["provided_packs"].toArray();
-	CHECK_EQUAL(int(provided.size()), 3);
+	CHECK_EQUAL(int(provided.size()), 4);
 	bench.refuse("exercise_pack_file", {{"action", "open_provided"}, {"name", "Other"}});
-	bench.use("exercise_pack_file", {{"action", "open_provided"}, {"name", provided[2]}});
+	bench.use("exercise_pack_file", {{"action", "open_provided"}, {"name", provided[3]}});
 	CHECK_EQUAL(bench.use("list_exercises")["title"].toString().toStdString(), "Double pedal");
 
 	// The result of an exercise which is being played is not lost
@@ -10223,7 +10223,7 @@ TEST(exercisewindow, "all the scores of a folder are drawn in advance")
 		CHECK_EQUAL(getCount(), 25);
 
 		// Cancelled, then the whole list: only the missing ones
-		bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions()[2]->trigger();
+		bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions()[3]->trigger();
 		bench.pWindow->findChild<QAction*>("actionDrawAll")->trigger();
 		CHECK_EQUAL(pProgress->maximum(), 19);
 		for (int i=0; i<200 && getCount()<27; ++i)

@@ -679,7 +679,7 @@ TEST(exercise, "the lists of eProDrums")
 		}
 	}
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 120);
+	CHECK_EQUAL(int(files.size()), 281);
 	CHECK_EQUAL(int(used.size()), int(files.size()));
 	ExerciseList list;
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
@@ -1202,8 +1202,8 @@ TEST(report, "the goal is read in the instructions")
 			writtenCount += goal.bWritten ? 1 : 0;
 		}
 	}
-	CHECK_EQUAL(count, 120);
-	CHECK_EQUAL(writtenCount, 111);
+	CHECK_EQUAL(count, 281);
+	CHECK_EQUAL(writtenCount, 272);
 }
 
 TEST(exercise, "the exercises of eProDrums which are about what a drum kit can't do")

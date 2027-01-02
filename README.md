@@ -46,7 +46,7 @@ Features
 - **A report** shows the bars and the pads to work on.
 - **The tempo rises by itself**: faster after each right attempt, up to the goal.
 - **Statistics** of each exercise: time spent, attempts, bars that you miss. They tell when you are stuck, and what to do.
-- **120 exercises** are included: drum lessons from the first note, rock and metal, double pedal.
+- **281 exercises** are included: drum lessons from the first note, reading rhythms on the snare, rock and metal, double pedal.
 - **Your own scores**: open LilyPond drum scores, export any score as a PDF. LilyPond is free, and eProDrums can download it.
 
 ![An exercise after it was played: right notes in green, missing ones in orange, with the report](src/doc/images/readme-exercises.png)

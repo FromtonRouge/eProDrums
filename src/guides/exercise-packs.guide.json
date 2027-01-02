@@ -2,10 +2,10 @@
 	"title": "Open, write and share a pack",
 	"description": "The lessons of eProDrums, and your own list of exercises",
 	"icon": "pack",
-	"keywords": ["exercise pack", "drum lessons", "rock and metal", "double pedal", "folder", "share", "markdown", "save pack", "organize"],
+	"keywords": ["exercise pack", "drum lessons", "reading rhythms", "snare", "rock and metal", "double pedal", "folder", "share", "markdown", "save pack", "organize"],
 	"steps": [
 		{"title": "The tab Exercise Pack", "text": "A pack is a file of lessons. Click on this tab.", "target": {"text": "Exercise Pack", "in": "tabsLists"}, "advance": "click"},
-		{"title": "The button Exercise Pack", "text": "It opens the packs of eProDrums: **Drum lessons**, **Rock and metal**, **Double pedal**. It also opens and saves yours.", "target": {"object": "buttonList"}, "advance": "next"},
+		{"title": "The button Exercise Pack", "text": "It opens the packs of eProDrums: **Drum lessons**, **Reading rhythms on the snare**, **Rock and metal**, **Double pedal**. It also opens and saves yours.", "target": {"object": "buttonList"}, "advance": "next"},
 		{"title": "Organize it", "text": "Drag the exercises and the folders, **F2** renames, **Del** removes, **Ctrl+Z** cancels. Your files are never deleted.", "target": {"object": "stackExercises"}, "advance": "next"},
 		{"title": "Describe it", "text": "The pencil opens a text at the top of the pack: its goal, its order, some links.", "target": {"object": "buttonEditDescription"}, "advance": "next", "icon": "edit"},
 		{"title": "Find an exercise", "text": "Some words of its name, of its folder or of its instructions: **Ctrl+F**.", "target": {"object": "editSearch"}, "advance": "next"},
