@@ -29,6 +29,16 @@ find_library(RUBBERBAND_LIBRARY NAMES rubberband rubberband-2 REQUIRED)
 add_library(eProDrumsMusic INTERFACE)
 target_include_directories(eProDrumsMusic INTERFACE "${RUBBERBAND_INCLUDE_DIR}")
 target_link_libraries(eProDrumsMusic INTERFACE Vorbis::vorbisfile "${RUBBERBAND_LIBRARY}")
+if(NOT WIN32)
+    # A static Rubber Band needs its own libraries after it, the one of a system already has them
+    find_package(sleef CONFIG QUIET)
+    find_package(SampleRate CONFIG QUIET)
+    foreach(LIBRARY sleef::sleefdft sleef::sleef SampleRate::samplerate)
+        if(TARGET ${LIBRARY})
+            target_link_libraries(eProDrumsMusic INTERFACE ${LIBRARY})
+        endif()
+    endforeach()
+endif()
 
 # The covers of the songs are JPEG files: the plugin of Qt needs this library, but it is not copied with the other ones of vcpkg
 if(WIN32 AND DEFINED VCPKG_TARGET_TRIPLET)
