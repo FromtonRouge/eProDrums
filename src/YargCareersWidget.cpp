@@ -188,20 +188,23 @@ QWidget* YargCareersWidget::createList()
 	_pButtonOpen = addButton("buttonOpenCareer", tr("Open"), [this]() {showCareer(getSelected());});
 
 	QVBoxLayout* pLayoutList = GroupFrame::add(pLayout, "frameCareerList", QString(), 1);
-	QWidget* pHeader = new QWidget(pPage);
-	QGridLayout* pLayoutHeader = new QGridLayout(pHeader);
+	_pHeader = new QWidget(pPage);
+	_pHeader->setObjectName("headerCareers");
+	QGridLayout* pLayoutHeader = new QGridLayout(_pHeader);
 	pLayoutHeader->setContentsMargins(14, 0, 12, 0);
 	const QStringList titles = {tr("Career"), tr("Songs"), tr("Difficulty"), tr("Progress in YARG"), tr("In YARG")};
 	for (int i=0; i<COLUMN_COUNT; ++i)
 	{
-		QWidget* pCell = createCell(pLayoutHeader, i, pHeader);
+		QWidget* pCell = createCell(pLayoutHeader, i, _pHeader);
 		pCell->layout()->addWidget(createLabel(titles[i], pCell, false, true));
 	}
-	pLayoutList->addWidget(pHeader);
-	_pLabelEmpty = createLabel(tr("No career yet. A career is a way through your songs, in tiers from the easiest to the hardest: YARG 0.16 opens the next tier when you have enough stars."), pPage);
+	pLayoutList->addWidget(_pHeader);
+	_pLabelEmpty = createLabel(tr("No career yet.\n\nA career is a way through your songs, in tiers from the easiest to the hardest: YARG 0.16 opens the next tier when you have enough stars.\n\nClick on New Career...: eProDrums chooses the songs, and you change what you want."), pPage);
 	_pLabelEmpty->setObjectName("labelNoCareer");
 	_pLabelEmpty->setWordWrap(true);
-	pLayoutList->addWidget(_pLabelEmpty);
+	_pLabelEmpty->setAlignment(Qt::AlignCenter);
+	_pLabelEmpty->setContentsMargins(40, 0, 40, 0);
+	pLayoutList->addWidget(_pLabelEmpty, 1);
 	_pList = new QListWidget(pPage);
 	_pList->setObjectName("listCareers");
 	_pList->setFrameShape(QFrame::NoFrame);
@@ -376,6 +379,7 @@ void YargCareersWidget::updateList()
 	_bUpdating = false;
 	_pList->setCurrentRow(current);
 	_pList->setVisible(!careers.empty());
+	_pHeader->setVisible(!careers.empty());
 	_pLabelEmpty->setVisible(careers.empty());
 	_pLabelNotice->setVisible(!careers.empty());
 	updateButtons();

@@ -74,7 +74,8 @@ private:
 	bool						_bUpdating;
 	QStackedWidget*				_pPages;
 	QListWidget*				_pList;
-	QLabel*						_pLabelEmpty;
+	QWidget*					_pHeader;		///< Titles of the columns
+	QLabel*						_pLabelEmpty;	///< Instead of the list
 	QLabel*						_pLabelNotice;
 	QPushButton*				_pButtonDuplicate;
 	QPushButton*				_pButtonRename;

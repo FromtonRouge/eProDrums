@@ -18471,7 +18471,13 @@ TEST(windowcareers, "careers for YARG")
 	}
 	history.addPlay("Song 01", 3, 97).result.editionDirectory = edition;
 	rSongs.getHistory().setData(history.data);
-	CHECK(pCareers->findChild<QLabel*>("labelNoCareer")->isVisible());
+	{
+		// Only the explanation, in the whole frame
+		const QLabel* pEmpty = pCareers->findChild<QLabel*>("labelNoCareer");
+		const QWidget* pHeader = pCareers->findChild<QWidget*>("headerCareers");
+		CHECK(pEmpty->isVisible() && !pHeader->isVisible());
+		CHECK(pEmpty->height()>pEmpty->parentWidget()->height()/2);
+	}
 	CHECK(!pCareers->findChild<QPushButton*>("buttonOpenCareer")->isEnabled());
 
 	// A career with one click
