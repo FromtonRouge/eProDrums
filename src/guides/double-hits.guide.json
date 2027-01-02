@@ -1,0 +1,16 @@
+{
+	"title": "Remove the double hits",
+	"description": "A strong hit sends two notes: find the right settings by playing",
+	"icon": "trigger",
+	"keywords": ["retrig", "mask time", "crosstalk", "false hits", "double trigger", "vibration", "learn", "two notes"],
+	"steps": [
+		{"title": "Start first", "text": "The assistant needs your hits: this button must be green.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "Open the settings", "text": "The false hits are removed in the settings, for all the games. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Select the drum", "text": "Hit the drum or the cymbal which sends double hits, or click on its line.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Learn Double Hits", "text": "This window asks you for 12 strong hits with the metronome, then for a fast roll. It finds the smallest setting which removes the false hits and keeps your roll.", "target": {"object": "pushButtonLearn"}, "advance": "next"},
+		{"title": "What it changes", "text": "**Retrig** ignores the weak hits just after a strong one: the best choice. **Mask time** ignores every hit during a short time: only when the false hits are as strong as the real ones.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Check", "text": "The ignored hits have a red cross. Play a fast roll: no real hit must have one.", "target": {"object": "tabWidgetHits"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "The game uses the new settings after **OK**.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

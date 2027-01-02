@@ -145,6 +145,9 @@ public:
 	/// @return Measure of the drawing, from 0
 	static int getBar(const Score& score, double drawnMoment) {return score.findDrawnMeasure(drawnMoment);}
 
+	/// Same thing for a measure of the performance: a repeat is drawn once
+	static int getDrawnBar(const Score& score, int measure);
+
 	/// @return Number written on the score
 	static int getBarNumber(const Score& score, int bar) {return bar+(score.getOffset()>0 ? 0 : 1);}
 

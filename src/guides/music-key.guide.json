@@ -1,0 +1,12 @@
+{
+	"title": "Change the key of the music",
+	"description": "Lower or higher by semitones, for a singer. The score does not change",
+	"icon": "sound",
+	"keywords": ["key", "transpose", "pitch", "semitone", "tone", "singer", "higher", "lower", "capo", "tuning"],
+	"steps": [
+		{"title": "The score of a song first", "text": "Show the full score of a song, or an exercise made from it: its music must be found.", "target": {"object": "stackExercises"}, "icon": "score"},
+		{"title": "Open the small arrow", "text": "Beside **Music**. The buttons **-** and **+** change the key by one semitone, also while you play. The drums, the clicks and the tempo do not change.", "target": {"object": "buttonMusic"}, "advance": "next"},
+		{"title": "The key in letters", "text": "If you know the original key, choose it there once: eProDrums writes the key to play.", "target": {"object": "buttonMusic"}, "advance": "next", "icon": "edit"},
+		{"title": "For a whole evening", "text": "A setlist has its own keys: see the guide **Rehearse with your band**.", "target": {"object": "buttonSongs"}, "advance": "next", "style": "info"}
+	]
+}

@@ -1,0 +1,13 @@
+{
+	"title": "Connect an assistant",
+	"description": "Claude, ChatGPT or Gemini can read your results, change your settings and write exercises",
+	"icon": "assistant",
+	"keywords": ["MCP", "Claude", "ChatGPT", "Gemini", "AI", "agent", "teacher", "address", "talk"],
+	"steps": [
+		{"title": "Open the settings", "text": "The connection is in the settings. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Assistant", "text": "Click on this page.", "target": {"item": "Assistant", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Connect", "text": "Check this box. Only the programs of this computer can connect, and the address to give to your assistant is under it.", "target": {"object": "checkBoxAssistant"}, "advance": "next"},
+		{"title": "Who decides?", "text": "By default, each change of your settings is proposed to you first, in the main window. Check this box to let the assistant change them alone.", "target": {"object": "checkBoxAssistantDirect"}, "advance": "next", "style": "warning"},
+		{"title": "Keep the changes", "text": "Then ask it, for example: \"What should I work on?\", \"My hi-hat does not open\", or \"Show me how to make a setlist\".", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

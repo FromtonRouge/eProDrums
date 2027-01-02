@@ -112,7 +112,7 @@ jobs:
           sleep 5
           for REPORT in $(ls -t ~/Library/Logs/DiagnosticReports/eProDrumsTests* 2>/dev/null | head -1); do
             echo "--- $REPORT" >> "$RUNNER_TEMP/backtrace.log"
-            grep -o -E '"(asi|exception|termination|vmRegionInfo)"[^}]{0,300}' "$REPORT" | head -8 >> "$RUNNER_TEMP/backtrace.log" || true
+            python3 .github/workflows/crash.py "$REPORT" >> "$RUNNER_TEMP/backtrace.log" 2>&1 || true
           done
           cat "$RUNNER_TEMP/backtrace.log"
 

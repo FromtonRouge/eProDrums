@@ -65,6 +65,8 @@ public:
 		hiHatReason(0),
 		padType(-1),
 		inputPadType(-1),
+		element(-1),
+		sound(0),
 		_timestamp(timestamp),
 		_sentTimestamp(_timestamp),
 		_status(status),
@@ -122,6 +124,8 @@ public:
 	int		hiHatReason;	///< Why the hi-hat is in this state (HiHatPedalElement::StateReason)
 	int		padType;
 	int		inputPadType;	///< Pad which was really hit: padType changes with the conversions (hi-hat, chameleon, flams)
+	int		element;		///< Trigger::Element which was hit, -1 if it is not known
+	int		sound;			///< DrumSound::Type of the hit
 
 private:
 

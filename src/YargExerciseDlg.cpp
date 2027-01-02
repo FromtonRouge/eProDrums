@@ -478,6 +478,11 @@ QWidget* YargExerciseDlg::createYargGroup()
 	_pComboSounds = new QComboBox(pGroup);
 	_pComboSounds->setObjectName("comboYargSounds");
 	_pComboSounds->addItems({tr("Drums of YARG"), tr("Simple sounds"), tr("My sounds")});
+	const QString plugin = _pSongs->getPluginSounds().name;
+	if (!plugin.isEmpty() || _pSongs->getExerciseSounds()==Songs::PLUGIN_SOUNDS)
+	{
+		_pComboSounds->addItem(plugin.isEmpty() ? tr("Drum plugin") : tr("Drum kit of %1").arg(plugin));
+	}
 	_pComboSounds->setFocusPolicy(Qt::StrongFocus);
 	pLayoutCombo->addWidget(_pComboSounds);
 	_pButtonListen = new QPushButton(pGroup);
@@ -527,7 +532,7 @@ QWidget* YargExerciseDlg::createYargGroup()
 		if (index==SOUNDS_USER)
 		{
 			const QString sounds = _pSongs->getExerciseSounds();
-			if (sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS)
+			if (sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS || sounds==Songs::PLUGIN_SOUNDS)
 			{
 				_pButtonUseMine->menu()->exec(_pComboSounds->mapToGlobal(QPoint(0, _pComboSounds->height())));
 				updateWidgets(); // Nothing is chosen: the list shows the sounds which are used
@@ -536,7 +541,7 @@ QWidget* YargExerciseDlg::createYargGroup()
 		}
 		else
 		{
-			setSounds(index==SOUNDS_YARG ? QString() : QString(Songs::SIMPLE_SOUNDS));
+			setSounds(index==SOUNDS_YARG ? QString() : QString(index==SOUNDS_PLUGIN ? Songs::PLUGIN_SOUNDS : Songs::SIMPLE_SOUNDS));
 		}
 	});
 	connect(_pButtonListen, &QPushButton::clicked, this, [this]() {listen();});
@@ -1205,10 +1210,10 @@ void YargExerciseDlg::updateWidgets()
 	const QString check = QString("<span style=\"color:%1\">&#10003;</span> ").arg(COLOR_GOOD.name());
 	const bool bMissing = _bSoundsLoaded && !_sounds.bFound;
 	const QString sounds = _pSongs->getExerciseSounds();
-	_pComboSounds->setCurrentIndex(sounds.isEmpty() ? SOUNDS_YARG : sounds==Songs::SIMPLE_SOUNDS ? SOUNDS_SIMPLE : SOUNDS_USER);
+	_pComboSounds->setCurrentIndex(sounds.isEmpty() ? SOUNDS_YARG : sounds==Songs::SIMPLE_SOUNDS ? SOUNDS_SIMPLE : sounds==Songs::PLUGIN_SOUNDS ? SOUNDS_PLUGIN : SOUNDS_USER);
 	if (!_bSoundsLoaded)
 	{
-		_pLabelSounds->setText(tr("The sounds are being read...").toHtmlEscaped());
+		_pLabelSounds->setText((sounds==Songs::PLUGIN_SOUNDS ? tr("The plugin plays each pad once: some seconds the first time...") : tr("The sounds are being read...")).toHtmlEscaped());
 	}
 	else if (bMissing)
 	{
@@ -1222,10 +1227,10 @@ void YargExerciseDlg::updateWidgets()
 		QString text = _sounds.getText().toHtmlEscaped();
 		if (_sounds.source!=Songs::ExerciseSounds::SIMPLE)
 		{
-			text = (_sounds.missing.isEmpty() ? check : QString())+text+"<br>"+QDir::toNativeSeparators(_sounds.directory).toHtmlEscaped();
+			text = (_sounds.missing.isEmpty() ? check : QString())+text+(_sounds.directory.isEmpty() ? QString() : "<br>"+QDir::toNativeSeparators(_sounds.directory).toHtmlEscaped());
 			if (!_sounds.missing.isEmpty())
 			{
-				text += "<br>"+(_pSongs->isFilledWithYarg() && _sounds.source==Songs::ExerciseSounds::USER ? tr("The sounds of YARG are not found for them: they have the simple sounds.") : tr("They have the simple sounds.")).toHtmlEscaped();
+				text += "<br>"+(_pSongs->isFilledWithYarg() && _sounds.canBeFilled() ? tr("The sounds of YARG are not found for them: they have the simple sounds.") : tr("They have the simple sounds.")).toHtmlEscaped();
 			}
 		}
 		_pLabelSounds->setText(text);
@@ -1233,7 +1238,7 @@ void YargExerciseDlg::updateWidgets()
 	_pLabelSounds->setVisible(!bMissing);
 	_pFrameSounds->setVisible(bMissing);
 	_pButtonShowYarg->setVisible(_sounds.source==Songs::ExerciseSounds::YARG);
-	_pButtonFill->setVisible(_bSoundsLoaded && !bMissing && _sounds.source==Songs::ExerciseSounds::USER && !_sounds.missing.isEmpty() && !_pSongs->isFilledWithYarg());
+	_pButtonFill->setVisible(_bSoundsLoaded && !bMissing && _sounds.canBeFilled() && !_sounds.missing.isEmpty() && !_pSongs->isFilledWithYarg());
 	_pButtonListen->setEnabled(_bSoundsLoaded && !bMissing);
 	_pButtonListen->setText(_pPlayer->isPlaying() ? tr("Stop") : tr("Listen"));
 	_pButtonListen->setIcon(Icons::get(_pPlayer->isPlaying() ? Icons::STOP : Icons::PLAY));
@@ -1273,7 +1278,7 @@ void YargExerciseDlg::setSounds(const QString& sounds)
 void YargExerciseDlg::chooseSounds(bool bFolder)
 {
 	const QString sounds = _pSongs->getExerciseSounds();
-	const QString previous = sounds==Songs::SIMPLE_SOUNDS ? QString() : sounds;
+	const QString previous = sounds==Songs::SIMPLE_SOUNDS || sounds==Songs::PLUGIN_SOUNDS ? QString() : sounds;
 	const QString path = bFolder ? QFileDialog::getExistingDirectory(this, tr("Drum sounds"), previous)
 		: QFileDialog::getOpenFileName(this, tr("Drum sounds"), previous, tr("Sounds (*.wav *.flac *.mp3 *.opus)"));
 	if (!path.isEmpty())

@@ -37,14 +37,22 @@ struct SongInfo
 	/// Same key for "Pop Rock", "Pop-Rock" and "pop/rock"
 	static QString getStyleKey(const QString& style);
 
+	/// The names without the tags and the double spaces, as in the history of the songs
+	static QString clean(const QString& text);
+
 	/// @param data Content of a file .png_xbox: it is not a PNG image. @return Null if it can not be read
 	static QImage readXboxImage(const QByteArray& data);
+
+	/// Who has written the drums if it is known, else the charter of the song. @param bElite The notes are the ones of the Elite Drums
+	QString getCharter(bool bElite) const;
 
 	QString	title;
 	QString	artist;
 	QString	year;
 	QString	album;
-	QString	charter;	///< Who has written the notes for the game
+	QString	charter;		///< Who has written the notes for the game, often several persons
+	QString	drumCharter;	///< Who has written the drums, if the song tells it
+	QString	eliteCharter;	///< Same thing for the track of the Elite Drums
 	QString	style;		///< "Metal", as in the lists of YARG
 	int		drums = -1;	///< Difficulty of the drums from 0 to 6, -1 if it is not known
 	QImage	cover;		///< Of the album, not greater than MAX_COVER

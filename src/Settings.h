@@ -190,7 +190,16 @@ public:
 	QString setSlotShortcut(SlotShortcut id, const QKeySequence& shortcut);
 
 	DrumKitMidiMap* getDrumKitMidiMap() {return &_drumKitMidiMap;}
-	void setDrumKitMidiMap(const DrumKitMidiMap& drumKitMidiMap) {_drumKitMidiMap = drumKitMidiMap;}
+	void setDrumKitMidiMap(const DrumKitMidiMap& drumKitMidiMap);
+
+	/// Hand of the current player, kept when the same file is read again: it can have the one of another player
+	void setHand(int hand);
+
+	/// Same thing, and signalKitDefined is emitted if the hand is another one
+	void changeHand(int hand);
+
+	/// During signalKitDefined: only the hand has changed, the window of the settings keeps its changes of the drum kit
+	bool isHandChange() const {return _bHandChange;}
 
 	int getRedrawPeriod() const;
 	void setRedrawPeriod(int periodInMs);
@@ -215,4 +224,6 @@ private:
 private:
 	QSettings					_qSettings;				///< Core settings.
 	DrumKitMidiMap				_drumKitMidiMap;		///< DrumKitMidiMap midi settings.
+	int							_hand;					///< See setHand(), -1 for the one of the file
+	bool						_bHandChange;
 };

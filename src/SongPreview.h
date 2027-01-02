@@ -21,9 +21,12 @@
 
 #pragma once
 
+#include "SongInfo.h"
+
 #include <QtCore/QString>
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class QLabel;
 class QVBoxLayout;
 class Songs;
@@ -49,10 +52,12 @@ private:
 private:
 	Songs*			_pSongs;
 	QString			_songId;
+	QString			_infoPath;	///< Song of _info
+	SongInfo		_info;
 	QLabel*			_pLabelCover;
 	QLabel*			_pLabelTitle;
 	QLabel*			_pLabelInfo;
 	QLabel*			_pLabelEstimate;
 	QWidget*		_pContent;	///< Replaced each time
-	QVBoxLayout*	_pLayout;
+	ColumnFlow*		_pFlow;
 };

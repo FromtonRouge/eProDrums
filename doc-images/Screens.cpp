@@ -38,12 +38,23 @@
 #include "DoubleHitLearnDlg.h"
 #include "MinimumVelocityLearnDlg.h"
 #include "FlamLearnDlg.h"
+#include "Guide.h"
+#include "GuideBubble.h"
+#include "GuideListDlg.h"
+#include "GuideMarker.h"
 #include "ForceLearnDlg.h"
 #include "SoundDelayLearnDlg.h"
 #include "HiHatLearnDrummer.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
+#include "HitSearchWidget.h"
 #include "MainWindow.h"
+#include "MixerWidget.h"
+#include "OutputMeter.h"
+#include "PluginDlg.h"
+#include "SoundCardDlg.h"
+#include "SoundMixer.h"
+#include "SoundProgram.h"
 #include "Metronome.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
@@ -59,6 +70,11 @@
 #include "SongPlay.h"
 #include "SongReport.h"
 #include "FakeHistory.h"
+#include "LyricsWindow.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
+#include "RehearsalView.h"
+#include "SongScore.h"
 #include "PadHistory.h"
 #include "PatternsWidget.h"
 #include "WeekReport.h"
@@ -66,10 +82,18 @@
 #include "HistoryDlg.h"
 #include "ObjectiveDlg.h"
 #include "Songs.h"
+#include "PictureDlg.h"
+#include "PlayerChoice.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "RankingWidget.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
 #include "DrumSamples.h"
 #include "OpusFile.h"
+#include "YargCareers.h"
+#include "YargCareersWidget.h"
+#include "YargScores.h"
 #include "YargExerciseDlg.h"
 #include "YargExercisesPage.h"
 #include "TimingWidget.h"
@@ -85,8 +109,10 @@
 #include <QtCore/QProcess>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
+#include <QtCore/QDataStream>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTextStream>
 #include <QtCore/QTimer>
@@ -105,6 +131,7 @@
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScrollBar>
@@ -132,7 +159,7 @@ namespace
 	// Notes of the simulated drum kit
 	enum Note
 	{
-		KICK = 36, SNARE = 38, SNARE_RIM = 40, PEDAL = 44,
+		KICK = 36, SNARE = 38, SNARE_RIM = 40, SNARE_SIDE = 37, PEDAL = 44,
 		HIHAT_BOW = 42, HIHAT_EDGE = 22, HIHAT_OPEN_BOW = 46, HIHAT_OPEN_EDGE = 26,
 		TOM_1 = 48, TOM_2 = 45, FLOOR_TOM = 43,
 		SPLASH = 55, LEFT_CRASH = 49, RIGHT_CRASH = 57, CHINA = 52, RIDE = 51, RIDE_BELL = 53
@@ -307,6 +334,31 @@ namespace
 		return session;
 	}
 
+	/// The foot goes up too early in two places: two open hits in a rhythm with a closed hi-hat
+	Performance createOpenHitsSession()
+	{
+		Performance session;
+		session.movePedal(0, 40, 90, 2);
+		for (int i=0; i<128; ++i)
+		{
+			const int time = 400+i*250;
+			if (i==29 || i==86)
+			{
+				session.movePedal(time-110, 80, 2, 100).movePedal(time+80, 70, 100, 2);
+			}
+			session.hit(time, HIHAT_EDGE, i%2 ? 74 : 96);
+			if (i%4==0)
+			{
+				session.hit(time+2, KICK, 104);
+			}
+			else if (i%4==2)
+			{
+				session.hit(time+2, SNARE, 110);
+			}
+		}
+		return session;
+	}
+
 	/// Two bars with the beats of the song, the hits are played a bit early or late
 	Performance createSongWithBeats()
 	{
@@ -438,7 +490,7 @@ namespace
 			DrumKitMidiMap kit;
 			Trigger::List triggers = kit.getTriggers();
 			const std::vector<std::pair<Pad::Type, std::vector<DrumNote>>> notes = {
-				{Pad::SNARE, {DrumNote(SNARE, DrumNote::HEAD), DrumNote(SNARE_RIM, DrumNote::RIM)}},
+				{Pad::SNARE, {DrumNote(SNARE, DrumNote::HEAD), DrumNote(SNARE_RIM, DrumNote::RIMSHOT), DrumNote(SNARE_SIDE, DrumNote::CROSS_STICK)}},
 				{Pad::HIHAT, {DrumNote(HIHAT_BOW, DrumNote::BOW), DrumNote(HIHAT_OPEN_BOW, DrumNote::BOW), DrumNote(HIHAT_EDGE, DrumNote::EDGE), DrumNote(HIHAT_OPEN_EDGE, DrumNote::EDGE)}},
 				{Pad::HIHAT_PEDAL, {DrumNote(PEDAL)}},
 				{Pad::TOM1, {DrumNote(TOM_1, DrumNote::HEAD)}},
@@ -543,6 +595,7 @@ namespace
 			{
 				wait(std::max<int>(0, message.time-int(timer.elapsed())));
 				FakePortMidi::input.push_back(message);
+				FakePortMidi::input.back().time = 0; // It has just been played: no latency
 			}
 			wait(120);
 		}
@@ -715,6 +768,35 @@ namespace
 		return image;
 	}
 
+	/// Two screens beside each other, each one with its name under it
+	QImage createTwoScreens(const QImage& first, const QString& firstName, const QImage& second, const QString& secondName)
+	{
+		QImage image(1400, 500, QImage::Format_RGB32);
+		image.fill(QColor(30, 30, 30));
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setRenderHint(QPainter::SmoothPixmapTransform);
+		QFont font = painter.font();
+		font.setPixelSize(22);
+		font.setBold(true);
+		painter.setFont(font);
+		const auto draw = [&painter](int left, const QImage& screen, const QString& name)
+		{
+			const QRect frame(left, 24, 660, 376);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(QColor(92, 98, 108));
+			painter.drawRect(QRect(frame.center().x()-28, frame.bottom(), 56, 28));
+			painter.drawRoundedRect(QRect(frame.center().x()-95, frame.bottom()+26, 190, 9), 4, 4);
+			painter.drawRoundedRect(frame, 10, 10);
+			painter.drawImage(frame.adjusted(10, 10, -10, -10), screen);
+			painter.setPen(QColor(235, 235, 235));
+			painter.drawText(QRect(frame.left(), frame.bottom()+44, frame.width(), 40), Qt::AlignCenter, name);
+		};
+		draw(25, first, firstName);
+		draw(715, second, secondName);
+		return image;
+	}
+
 	class Writer
 	{
 	public:
@@ -860,7 +942,7 @@ namespace
 			widget.adjustSize();
 			wait(50);
 			const QImage image = widget.grab().toImage();
-			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), widget.findChild<QDoubleSpinBox*>("spinBoxBpm")->geometry().bottom()+8));
+			writer.save("screen-metronome-tap.png", image.copy(0, 0, image.width(), topLeft(widget, widget.findChild<QPushButton*>("pushButtonSlower"), QPoint(0, 36)).y()));
 		}
 		{
 			Metronome metronome;
@@ -871,7 +953,7 @@ namespace
 			widget.show();
 			wait(100);
 			const QImage image = widget.grab().toImage();
-			writer.save("screen-metronome-song.png", image.copy(0, 0, image.width(), widget.findChild<QComboBox*>("comboBoxBeatUnit")->geometry().bottom()+8));
+			writer.save("screen-metronome-song.png", image.copy(0, 0, image.width(), topLeft(widget, widget.findChild<QComboBox*>("comboBoxBeatUnit"), QPoint(0, 32)).y()));
 		}
 		{
 			MetronomeSoundsDlg dlg(MetronomeSounds(), nullptr);
@@ -963,7 +1045,7 @@ namespace
 
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1060, 740);
+			dialog.resize(1320, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			TriggerTableView* pTriggers = dialog.findChild<TriggerTableView*>();
@@ -979,7 +1061,7 @@ namespace
 
 			writer.save("screen-settings-triggers.png", dialog.grab().toImage(), {
 				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs"), QPoint(dialog.findChild<QPushButton*>("pushButtonSaveTriggersAs")->width()+190, 12)),
-				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonSetupNotes"), QPoint(-2, 2)),
+				topLeft(dialog, dialog.findChild<QPushButton*>("pushButtonClearNotes"), QPoint(dialog.findChild<QPushButton*>("pushButtonClearNotes")->width()+16, 12)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnWidth(0)-20, 90)),
 				topLeft(dialog, pTriggers, QPoint(pTriggers->columnViewportPosition(TriggerItemModel::COLUMN_MINIMUM_VELOCITY), 0)),
 				topLeft(dialog, pGraph, QPoint(pGraph->width()/2+60, 12))});
@@ -1026,7 +1108,7 @@ namespace
 		bench.saveTriggers();
 		writer.check(useDialog<SettingsDlg>([&]() {pActionSettings->trigger();}, [&](SettingsDlg& dialog)
 		{
-			dialog.resize(1060, 740);
+			dialog.resize(1320, 790);
 			hideDirectories(dialog);
 			selectTrigger(dialog, 0);
 			const auto grab = [&]() {return dialog.findChild<HitGraphWidget*>("widgetGraph")->grab().toImage();};
@@ -1209,6 +1291,65 @@ namespace
 		dialog.reject();
 	}
 
+	/// Guide: a step of a provided guide on a setting, and a question of an assistant
+	void createGuideImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		const QTemporaryDir dir;
+		Guide::setDirectory(dir.path()); // The last guides are not kept in the folder of the user
+		GuideMarker::setAnimated(false);
+		GuideBubble::setScreen(QRect(window.mapToGlobal(QPoint(0, 0)), window.size()));
+		Guide* pGuide = window.getGuide();
+		Guide::Document document;
+		writer.check(Guide::find("flams", document), "guide of the flams");
+		pGuide->start(document, 2);
+		const QRect panel = bench.getRect(window.findChild<QDockWidget*>("dockWidgetPadSettings"));
+		const auto grabPanel = [&]()
+		{
+			wait(400);
+			const QImage image = pGuide->grab();
+			return image.copy(QRect(panel.left()-170, panel.top()-34, panel.width()+170, 330) & image.rect());
+		};
+		writer.save("screen-guide.png", grabPanel());
+		writer.saveDark("readme-guide.png", grabPanel);
+
+		// A question, with its choices
+		Guide::Document question;
+		const QJsonObject json{{"title", "Lesson"}, {"steps", QJsonArray({QJsonObject{{"title", "Your fills"}, {"text", "Your toms come **late** at the end of the fills. What do you want to do?"}, {"icon", "assistant"},
+			{"answers", QJsonArray({"Play it slower", "Show me the bars", "Another exercise", "Stop for today"})}, {"answers_as_list", true}}})}};
+		writer.check(Guide::Document::fromJson(json, question).isEmpty(), "guide with a question");
+		pGuide->start(question);
+		wait(400);
+		writer.save("screen-guide-question.png", pGuide->getBubble()->grab().toImage());
+		pGuide->stop();
+
+		// Where the guides are
+		QMenu* pHelp = window.findChild<QMenu*>("menuHelp");
+		const QPoint corner = window.menuBar()->actionGeometry(pHelp->menuAction()).bottomLeft();
+		const QImage menu = grabMenu(&window, [&]() {pHelp->exec(window.menuBar()->mapToGlobal(corner));}, "Guides", QString());
+		const QPoint origin = window.menuBar()->mapTo(&window, corner);
+		writer.save("screen-guide-menu.png", menu.copy(QRect(origin.x()-30, 0, 620, origin.y()+270) & menu.rect()));
+
+		// The search in all the guides
+		writer.check(useDialog<GuideListDlg>([&]() {window.findChild<QAction*>("actionSearchGuide")->trigger();}, [&writer](GuideListDlg& dialog)
+		{
+			dialog.resize(800, 460);
+			dialog.setSearch("hi-hat");
+			wait(100);
+			writer.save("screen-guides.png", dialog.grab().toImage());
+			writer.saveDark("readme-guides.png", [&dialog]()
+			{
+				dialog.setSearch(QString()); // The list again, with the colors of this theme
+				dialog.setSearch("hi-hat");
+				wait(100);
+				return dialog.grab().toImage();
+			});
+		}), "window of the guides");
+		Guide::setDirectory(QString());
+		GuideMarker::setAnimated(true);
+		GuideBubble::setScreen(QRect());
+	}
+
 	void createHiHatImages(Bench& bench, Writer& writer)
 	{
 		MainWindow& window = *bench.pWindow;
@@ -1317,12 +1458,12 @@ namespace
 			bench.pWindow->findChild<QPushButton*>("buttonAnalyze")->click();
 			wait(200);
 			QWidget* pWidget = bench.pWindow->findChild<AnalysisWidget*>();
-			const QWidget* pCards = pWidget->findChild<QWidget*>("analysisCards");
+			const QWidget* pPads = pWidget->findChild<QWidget*>("labelPadHistoryTitle");
 			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "two suggestions in the analysis");
-			const auto grab = [pWidget, pCards]()
+			const auto grab = [pWidget, pPads]()
 			{
 				const QImage image = pWidget->grab().toImage();
-				return image.copy(0, 0, image.width(), std::min(image.height(), int((pCards->geometry().bottom()+10)*image.devicePixelRatio())));
+				return image.copy(0, 0, image.width(), std::min(image.height(), int(pPads->mapTo(pWidget, QPoint()).y()*image.devicePixelRatio())));
 			};
 			writer.save("screen-analysis.png", grab());
 			writer.saveDark("readme-analysis.png", grab);
@@ -1339,6 +1480,28 @@ namespace
 			}
 			bench.setTimeRange(28500, 33500);
 			writer.save("screen-analysis-graph.png", pPlot->grab().toImage());
+
+			// Search of the double hits
+			{
+				QPushButton* pFind = bench.pWindow->findChild<QPushButton*>("buttonFindHits");
+				HitResults* pFound = bench.pWindow->findChild<HitResults*>();
+				pFind->click();
+				wait(100);
+				writer.check(pFound->getItems().size()>3, "some hits are found");
+				pFound->selectNext();
+				pFound->selectNext();
+				wait(100);
+				const auto grabFound = [&]()
+				{
+					const QImage image = pWidget->grab().toImage();
+					return image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio())));
+				};
+				writer.save("screen-find-hits.png", grabFound());
+				writer.saveDark("readme-find-hits.png", grabFound);
+				writer.save("screen-find-hits-graph.png", pPlot->grab().toImage());
+				pFind->click();
+				wait(100);
+			}
 
 			// The pads of five sessions: the snare has more and more double hits, the crosstalk of the floor tom is gone
 			{
@@ -1393,6 +1556,23 @@ namespace
 				}
 			}
 			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "the suggestions of the analysis are reverted");
+
+			// Search of the open hits which are alone
+			{
+				QPushButton* pFind = bench.pWindow->findChild<QPushButton*>("buttonFindHits");
+				HitResults* pFound = bench.pWindow->findChild<HitResults*>();
+				bench.replay(createOpenHitsSession());
+				pFind->click();
+				bench.pWindow->findChild<QToolButton*>("buttonFind_open_or_closed")->click();
+				wait(100);
+				writer.check(pFound->getItems().size()==2, "two open hits are found");
+				pFound->selectNext();
+				wait(100);
+				const QImage image = pWidget->grab().toImage();
+				writer.save("screen-find-hits-hihat.png", image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio()))));
+				bench.pWindow->findChild<QToolButton*>("buttonFind_close_together")->click();
+				pFind->click();
+			}
 		}
 		pPadSettings->show();
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();
@@ -1446,10 +1626,21 @@ namespace
 		window.findChild<QAction*>("actionDefaultLayout")->trigger();
 		bench.selectPadSettings(0);
 		wait(200);
+		createGuideImages(bench, writer);
+		bench.selectPadSettings(0);
 	}
 
-	int getNote(int padType)
+	int getNote(int padType, DrumSound::Type sound=DrumSound::NORMAL)
 	{
+		switch (sound)
+		{
+		case DrumSound::RIMSHOT: return SNARE_RIM;
+		case DrumSound::CROSS_STICK: return SNARE_SIDE;
+		case DrumSound::BELL: return RIDE_BELL;
+		case DrumSound::SPLASH: return SPLASH;
+		case DrumSound::CHINA: return CHINA;
+		default: break;
+		}
 		switch (padType)
 		{
 		case Pad::SNARE: return SNARE;
@@ -1485,10 +1676,11 @@ namespace
 			int index = 0;
 			int accentCount = 0;
 			int ghostCount = 0;
+			int soundCount = 0;
 			for (const Score::Note& note : score.getNotes())
 			{
 				const double time = take.begin+i*pass+(note.moment+score.getOffset())*whole;
-				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, 0});
+				take.expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, 0, note.sound});
 				random = random*1103515245+12345;
 				const int hitTime = int(time)+int((random>>16)%25)-8;
 				if (note.hiHat!=Score::HIHAT_ANY)
@@ -1505,7 +1697,7 @@ namespace
 					// Sometimes with the wrong force
 					const int spread = int((random>>18)%30);
 					const int velocity = note.force==Score::FORCE_ACCENT ? (++accentCount%5==3 ? 85 : 120) : note.force==Score::FORCE_GHOST ? (++ghostCount%9==5 ? 82 : 30+spread/2) : note.force==Score::FORCE_ANY && accentCount+ghostCount>0 ? 80+spread/4 : 80+spread;
-					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType), velocity, QString()});
+					take.messages.push_back(MidiSession::Message{hitTime, 0x99, getNote(note.padType, note.sound!=DrumSound::NORMAL && ++soundCount%5==3 ? DrumSound::NORMAL : note.sound), velocity, QString()});
 				}
 			}
 		}
@@ -1515,7 +1707,7 @@ namespace
 
 	/// Opens an exercise, and plays it with a few errors
 	/// @param szExercise One of eProDrums, or a file .ly of this directory
-	void playExercise(MainWindow& window, Writer& writer, const char* szExercise, double tempo, int missed)
+	void playExercise(MainWindow& window, Writer& writer, const char* szExercise, double tempo, int missed, int minRight=100)
 	{
 		Exercises& rExercises = *window.findChild<Exercises*>();
 		rExercises.getPlayer().setScore(Score());
@@ -1543,7 +1735,21 @@ namespace
 		settings.reloadDrumKitMidiMap();
 		rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
 		wait(200);
-		writer.check(rPlayer.getReport().all.right>100, "hits of the exercise");
+		writer.check(rPlayer.getReport().all.right>minRight, "hits of the exercise");
+	}
+
+	/// The signs of the sounds that the games do not know, with some of them played at the wrong place
+	void createSoundsImage(MainWindow& window, Writer& writer)
+	{
+		playExercise(window, writer, "sounds.ly", 90, 0, 10);
+		window.findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = window.findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1280, 760);
+		wait(300);
+		writer.save("screen-exercises-sounds.png", pFullScreen->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		wait(100);
 	}
 
 	/// Two rich scores: the lesson with its report, and all the rhythms on the snare in full screen
@@ -1579,6 +1785,7 @@ namespace
 		wait(100);
 		writer.save("readme-exercises-full-screen.png", pFullScreen->grab().toImage());
 		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		createSoundsImage(window, writer);
 		rExercises.getPlayer().setScore(Score());
 		window.findChild<QPushButton*>("buttonLanes")->click();
 		window.findChild<QDockWidget*>("dockWidgetPadSettings")->show();
@@ -1618,6 +1825,19 @@ namespace
 		writer.check(rPlayer.getReport().all.right>80, "hits of the exercise");
 		writer.save("screen-exercises.png", window.grab().toImage());
 
+		// The menu beside the button to play
+		{
+			QWidget* pPanel = window.findChild<ExercisesWidget*>();
+			QPushButton* pPlay = window.findChild<QPushButton*>("buttonPlayExercise");
+			QMenu* pMenu = window.findChild<QMenu*>("menuPlay");
+			const QImage& image = grabMenu(pPanel, [&]() {pMenu->exec(pPlay->mapToGlobal(QPoint(0, pPlay->height())));}, QString(), window.findChild<QAction*>("actionFollowScore")->text());
+			const QWidget* pFrame = window.findChild<QWidget*>("framePlay");
+			const int top = std::max(0, pFrame->mapTo(pPanel, QPoint()).y()-4);
+			const int bottom = pPanel->height();
+			writer.check(!image.isNull(), "menu to follow the score");
+			writer.save("screen-exercise-follow.png", image.copy(0, top, pPanel->width(), std::min(bottom, pPanel->height())-top));
+		}
+
 		// Folders of the first list
 		for (const ExerciseList::Node::Ptr& pNode : rExercises.getList().getRoot().children)
 		{
@@ -1626,8 +1846,7 @@ namespace
 		window.findChild<ExerciseTree*>("treeExercises")->scrollToTop();
 		wait(100);
 		QWidget* pTab = window.findChild<ExercisesWidget*>();
-		const QWidget* pLast = window.findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-exercise-list.png", pTab->grab(QRect(0, 0, pTab->width(), pLast->geometry().bottom()+6)).toImage());
+		writer.save("screen-exercise-list.png", pTab->grab().toImage());
 
 		// The size does not depend on the screen
 		window.findChild<QAction*>("actionFullScreenScore")->trigger();
@@ -1667,6 +1886,7 @@ namespace
 		pBanner->show("The assistant proposes these settings", reason+proposal.getText());
 		wait(200);
 		writer.save("screen-exercises-proposal.png", pBanner->grab().toImage());
+		writer.saveDark("readme-proposal.png", [pBanner]() {return pBanner->grab().toImage();});
 		pBanner->hide();
 
 		rPlayer.setScore(Score());
@@ -1813,6 +2033,22 @@ namespace
 		file.open(QIODevice::WriteOnly);
 		file.write(createSongText().toUtf8());
 		file.close();
+		for (const char* pName : {"song.wav", "drums.wav"})
+		{
+			// The music of the song: a silence is enough here
+			QFile sound(dir.filePath(pName));
+			sound.open(QIODevice::WriteOnly);
+			QDataStream stream(&sound);
+			stream.setByteOrder(QDataStream::LittleEndian);
+			const quint32 SIZE = 2*48000;
+			sound.write("RIFF");
+			stream << quint32(36+SIZE);
+			sound.write("WAVEfmt ");
+			stream << quint32(16) << quint16(1) << quint16(1) << quint32(48000) << quint32(96000) << quint16(2) << quint16(16);
+			sound.write("data");
+			stream << SIZE;
+			sound.write(QByteArray(int(SIZE), 0));
+		}
 		SongChart chart;
 		writer.check(SongChart::read(dir.path(), chart), "song of the report");
 		const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
@@ -1958,6 +2194,29 @@ namespace
 		wait(300);
 		writer.save("screen-song-practice.png", bench.pWindow->grab().toImage());
 
+		// The music of the song can be heard with them
+		{
+			QToolButton* pMusic = bench.pWindow->findChild<QToolButton*>("buttonMusic");
+			QWidget* pPanel = bench.pWindow->findChild<ExercisesWidget*>();
+			writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in the exercise");
+			writer.check(pMusic->isVisibleTo(pPanel) && pMusic->isEnabled() && pMusic->isChecked(), "music of the song");
+			writer.check(!bench.pWindow->findChild<QWidget*>("sliderSongDrumsVolume")->isHidden(), "drums of the song");
+			const QWidget* pFrame = bench.pWindow->findChild<QWidget*>("framePlay");
+			const int top = std::max(0, pFrame->mapTo(pPanel, QPoint()).y()-4);
+			const QImage& panel = pPanel->grab(QRect(0, top, pPanel->width(), pPanel->height()-top)).toImage();
+			const QImage& menu = grabMenu(nullptr, [&]() {pMusic->showMenu();}, QString(), QString());
+			writer.check(!menu.isNull(), "menu of the music");
+			const QPoint position = pMusic->mapTo(pPanel, QPoint(0, pMusic->height()))-QPoint(0, top);
+			QImage image(panel.width(), std::max(panel.height(), position.y()+menu.height()+8), QImage::Format_RGB32);
+			image.fill(pPanel->palette().color(QPalette::Window));
+			{
+				QPainter painter(&image);
+				painter.drawImage(0, 0, panel);
+				painter.drawImage(std::max(0, std::min(position.x(), panel.width()-menu.width()-8)), position.y(), menu);
+			}
+			writer.save("screen-exercise-music.png", image);
+		}
+
 		// The whole song
 		rExercises.getPlayer().setScore(Score());
 		pWidget->findChild<QPushButton*>("buttonSongScore")->click();
@@ -1966,6 +2225,7 @@ namespace
 			wait(50);
 		}
 		writer.check(!rExercises.getPlayer().getScore().isEmpty(), "score of the song");
+		writer.check(!rExercises.getPlayer().getScore().getSong().isEmpty(), "bars of the song in its score, with its repeats");
 		wait(300);
 		writer.save("screen-song-score.png", bench.pWindow->grab().toImage());
 
@@ -1974,8 +2234,113 @@ namespace
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises")->raise();
 		wait(200);
 		writer.check(pExercises->isScores() && !rExercises.isListModified(), "tab of the scores");
-		const QWidget* pLast = pExercises->findChild<QPushButton*>("buttonOpenExercise");
-		writer.save("screen-my-scores.png", pExercises->grab(QRect(0, 0, pExercises->width(), pLast->geometry().bottom()+6)).toImage());
+		writer.save("screen-my-scores.png", pExercises->grab().toImage());
+
+		// The buttons of the full screen, with the volumes of the song
+		bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFullScreen = bench.pWindow->findChild<QWidget*>("scoreWindow");
+		pFullScreen->showNormal();
+		pFullScreen->resize(1280, 720);
+		pFullScreen->findChild<ScoreView*>()->setReportVisible(false, false);
+		wait(300);
+		QWidget* pBar = pFullScreen->findChild<QWidget*>("barFullScreen");
+		pBar->show();
+		wait(100);
+		writer.check(pBar->width()==pFullScreen->width() && pBar->minimumSizeHint().width()<=pBar->width(), "buttons of the full screen");
+		writer.save("screen-full-screen-bar.png", pBar->grab().toImage());
+		pFullScreen->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+
+		// The menu to play some bars in a loop
+		{
+			rExercises.getView()->setSelection(24, 31);
+			wait(100);
+			writer.save("screen-exercise-loop.png", grabMenu(nullptr, [&]() {bench.pWindow->findChild<QMenu*>("menuPlay")->exec(bench.pWindow->mapToGlobal(QPoint(20, 20)));}, QString(), QString()));
+			rExercises.getView()->setSelection(-1, -1);
+		}
+
+		// A rehearsal of this song: how it is presented, then the words of the singer
+		{
+			const QString songId = rExercises.getPlayer().getScore().getSong().id;
+			const QString path = dir.filePath("words");
+			QDir().mkpath(path);
+			QString words;
+			int tick = 192*4*8;
+			for (const char* pLine : {"Pa- per lan- terns on the wa- ter", "Car- ry me un- til the mor- ning", "Count the win- dows one by one"})
+			{
+				words += QString("  %1 = E \"phrase_start\"\n").arg(tick);
+				for (const QString& word : QString(pLine).split(' '))
+				{
+					words += QString("  %1 = E \"lyric %2\"\n").arg(tick).arg(word);
+					tick += 144;
+				}
+				words += QString("  %1 = E \"phrase_end\"\n").arg(tick);
+				tick += 96;
+			}
+			QFile wordsFile(path+"/notes.chart");
+			wordsFile.open(QIODevice::WriteOnly);
+			wordsFile.write(createSongText().replace("[Events]\n{\n", "[Events]\n{\n"+words).toUtf8());
+			wordsFile.close();
+			for (const char* pName : {"song.wav", "drums.wav", "vocals.wav", "guitar.wav"})
+			{
+				QFile::copy(dir.filePath("song.wav"), path+"/"+pName);
+			}
+
+			SongHistory songs;
+			writer.check(songs.open(dir.filePath("rehearsal.db")).isEmpty(), "setlists of the rehearsal");
+			SongHistory::Setlist setlist;
+			setlist.id = "friday";
+			setlist.name = "Friday";
+			setlist.band = QStringList{"drums", "vocals", "guitar"};
+			setlist.items.push_back({songId, "", "Seven Broken Sticks", "The Garage Cats", 195, -1, -3, 100, "Chorus twice at the end"});
+			setlist.items.push_back({"2", "", "Paper Moon", "The Lanterns", 210, -1, -5, 90, QString()});
+			songs.setSetlist(setlist);
+			QSettings mixerSettings(dir.filePath("mixer.ini"), QSettings::IniFormat);
+			SoundMixer mixer(&mixerSettings);
+			Rehearsal::Environment environment;
+			environment.pExercises = &rExercises;
+			environment.pHistory = &songs;
+			environment.pMixer = &mixer;
+			environment.findSongPath = [path](const QString&) {return path;};
+			const SongPassage::Exercise whole = SongScore::createExercises(report).front();
+			environment.createScore = [whole](const QString&, SongPassage::Exercise& rExercise, QString&)
+			{
+				rExercise = whole;
+				return QString();
+			};
+			rExercises.setSongKey(songId, MusicKey::find("Em"));
+			MusicKey::setSolfege(false);
+			QWidget* pScores = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+			pScores->showNormal();
+			pScores->resize(1280, 720);
+			Rehearsal rehearsal(environment);
+			rehearsal.getView()->getCover = [](const QString&, int size) {return QPixmap::fromImage(createCover(0).scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));};
+			writer.check(rehearsal.start("friday", 0, false).isEmpty(), "rehearsal");
+			for (int i=0; i<600 && rehearsal.getState()!=Rehearsal::READY; ++i)
+			{
+				wait(50);
+			}
+			writer.check(rehearsal.getState()==Rehearsal::READY && rehearsal.getNotRemoved().isEmpty(), "song of the rehearsal");
+			wait(200);
+			writer.save("screen-rehearsal.png", pScores->grab().toImage());
+
+			LyricsWindow* pLyrics = rehearsal.getLyricsWindow();
+			pLyrics->show();
+			pLyrics->resize(900, 420);
+			rehearsal.play(1); // Verse 1
+			wait(4200);
+			writer.check(rehearsal.getState()==Rehearsal::PLAYING, "words of the song");
+			writer.save("screen-lyrics.png", pLyrics->grab().toImage());
+			writer.saveDark("readme-rehearsal-screens.png", [pScores, pLyrics]()
+			{
+				pLyrics->resize(1280, 712);
+				wait(100);
+				return createTwoScreens(pScores->grab().toImage(), "Your screen", pLyrics->grab().toImage(), "Second screen: the lyrics for the singer");
+			});
+			pLyrics->hide();
+			rehearsal.stop();
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		}
 
 		// The real drawings of LilyPond can be written as PDF documents: all "My Scores", with its folders
 		QTemporaryDir exported;
@@ -1987,7 +2352,7 @@ namespace
 		{
 			wait(50); // LilyPond draws the other ones
 		}
-		writer.check(pdfError.isEmpty() && files.size()==5 && pdfCount==5, "PDF of the scores");
+		writer.check(pdfError.isEmpty() && files.size()==6 && pdfCount==6, "PDF of the scores");
 		for (const Exercises::ExportedScore& file : files)
 		{
 			writer.check(QFileInfo(file.path).size()>10000, "PDF document");
@@ -1998,7 +2363,7 @@ namespace
 		const std::vector<Exercises::ExportedScore> texts = rExercises.getExportedScores({ExerciseList::SCORES}, lyDir, Exercises::LILYPOND_FORMAT);
 		int lyCount = -1;
 		rExercises.exportScores(texts, Exercises::LILYPOND_FORMAT, [&lyCount](const QString&, int count) {lyCount = count;});
-		writer.check(texts.size()==5 && lyCount==5, "LilyPond texts of the scores");
+		writer.check(texts.size()==6 && lyCount==6, "LilyPond texts of the scores");
 		for (const Exercises::ExportedScore& file : texts)
 		{
 			const QFileInfo info(file.path);
@@ -2097,6 +2462,7 @@ namespace
 			hidePath(dialog.findChild<QLabel*>("labelYargSounds"));
 			hidePath(dialog.findChild<QLineEdit*>("editYargDirectory"));
 			rWriter.save("screen-yarg-exercise.png", dialog.grab().toImage());
+			rWriter.saveDark("readme-yarg-exercise.png", [&dialog]() {return dialog.grab().toImage();});
 
 			// The end of the window: how it is played, and what YARG gets
 			QScrollBar* pScrollBar = dialog.findChild<QScrollArea*>("scrollYargExercise")->verticalScrollBar();
@@ -2356,6 +2722,227 @@ namespace
 		return history.data;
 	}
 
+	/// The careers for YARG, with more invented songs
+	void createCareersImages(Bench& bench, Writer& writer)
+	{
+		YargListener::defaultDirectory = QDir::tempPath()+"/eProDrumsNoSong";
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		const QSize oldSize = bench.pWindow->size();
+		bench.pWindow->resize(1360, 900);
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		for (int i=0; i<100 && rSongs.getHistory().isReading(); ++i)
+		{
+			wait(20);
+		}
+		const QTemporaryDir dir;
+		const QString edition = dir.filePath("release");
+		QDir().mkpath(edition);
+		SongHistory::Data data = createHistory();
+		const QStringList firstWords = {"Northern", "Velvet", "Hidden", "Broken", "Golden", "Silent", "Electric", "Distant", "Crooked", "Burning"};
+		const QStringList lastWords = {"Static", "Avenue", "Signal", "Carousel", "Mirror", "Weather", "Satellite", "Kingdom"};
+		const QStringList bands = {"The Night Porters", "Amber Falls", "Wolf Parallel", "Saint Harbor", "Glass Lanterns", "Kite Season", "Little Giants", "Polar Station", "Rust and Honey", "The Late Trains"};
+		const QStringList groups = {"", " II", " Trio", " Quartet", " Project", " Revival", " Union", " Sisters"};
+		const QStringList styles = {"Rock", "Metal", "Alternative", "Punk Rock", "Pop-Rock", "Blues", "Funk"};
+		int index = 0;
+		for (const QString& first : firstWords)
+		{
+			for (const QString& last : lastWords)
+			{
+				SongHistory::Song song;
+				song.id = song.title = first+" "+last;
+				song.artist = bands[(index*7)%bands.size()]+groups[index/10];
+				song.style = styles[(index*3+index/7)%styles.size()];
+				song.drums = index%7;
+				song.tempo = 78+(index*29)%95+song.drums*8;
+				song.length = 150+(index*41)%170;
+				song.year = QString::number(1975+(index*11)%48);
+				for (int technique=0; technique<SongTechniques::COUNT; ++technique) {song.techniques.set(technique, 0);}
+				song.techniques.set(SongTechniques::FILLS, 4+song.drums*5+index*7%11);
+				song.techniques.set(SongTechniques::TRIPLETS, index%4==0 ? 60+index : 0);
+				song.techniques.set(SongTechniques::FLAMS, index%3==0 ? 10+index%9 : 0);
+				song.techniques.set(SongTechniques::BLAST_BEATS, song.drums==6 ? 80 : 0);
+				song.techniques.set(SongTechniques::DOUBLE_PEDAL, song.drums>=5 ? 100+index : 0);
+				data.songs[song.id] = song;
+				++index;
+			}
+		}
+		index = 0;
+		for (auto& rSong : data.songs)
+		{
+			const QDir songDir(dir.filePath("songs/"+QString::number(index)));
+			QDir().mkpath(songDir.path());
+			writer.check(createCover(index).save(songDir.filePath("album.png")), "cover");
+			rSong.second.path = songDir.path();
+			rSong.second.checksum = QByteArray::number(index);
+			if (rSong.second.beats.rows.empty())
+			{
+				// The usual beats, and for some songs the patterns that the user misses
+				const int drums = rSong.second.drums;
+				const std::vector<std::pair<const char*, int>> patterns = {{"0.0 0.5 24.5", 260-15*drums}, {"0.5 12.5 24.5 36.5", 25*drums}, {"0.0 0.5 24.5 36.0", index%3==0 ? 20+index%40 : 0}, {"0.1 12.1 24.2 36.2", index%5==1 ? 10+index%30 : 0}};
+				for (const auto& pattern : patterns)
+				{
+					SongBeats::Row row;
+					row.pattern = pattern.first;
+					row.speed = row.pattern.startsWith("0.0") ? SongBeats::MEDIUM : SongBeats::FAST;
+					row.count = pattern.second;
+					row.noteCount = row.count*int(row.pattern.split(' ').size());
+					row.tempo = rSong.second.tempo;
+					if (row.count>0) {rSong.second.beats.rows.push_back(row);}
+				}
+			}
+			for (SongBeats::Row& rRow : rSong.second.beats.rows) {rRow.bar = 8+index%60;}
+			++index;
+		}
+		for (SongHistory::Play& rPlay : data.plays) {rPlay.result.editionDirectory = edition;}
+		rSongs.getHistory().setData(data);
+
+		YargCareers& rCareers = rSongs.getYargCareers();
+		SongsWidget* pSongsWidget = bench.pWindow->findChild<SongsWidget*>();
+		YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
+		YargCareer model;
+		model.name = "From easy to hard";
+		model.bForMe = true;
+		const QString first = rCareers.create(model);
+		model.name = "Metal road";
+		model.criteria.moreStyles = QStringList{"Metal"};
+		model.tierCount = 4;
+		model.firstDrums = 2;
+		model.lastDrums = 6;
+		rCareers.create(model);
+		model = YargCareer();
+		model.name = "Short evening";
+		model.tierCount = 3;
+		model.songCount = 3;
+		model.lastDrums = 3;
+		model.criteria.maxLength = 4;
+		rCareers.create(model);
+
+		YargCareer career = *rCareers.find(first);
+		career.criteria.techniques[SongTechniques::FILLS] = YargCareer::WORK_ON;
+		career.criteria.techniques[SongTechniques::TRIPLETS] = YargCareer::WORK_ON;
+		career.criteria.techniques[SongTechniques::BLAST_BEATS] = YargCareer::AVOID;
+		career.criteria.moreStyles = QStringList{"Metal"};
+		career.criteria.refusedStyles = QStringList{"Funk"};
+		career.criteria.minTempo = 80;
+		career.criteria.maxTempo = 180;
+		const auto isSurprise = [&](const YargCareer::Song& song)
+		{
+			const YargCareerLevels::Level* pLevel = rCareers.getLevels().find(song.songId);
+			return pLevel && pLevel->getSurprise()>0;
+		};
+		for (int i=0; i<200; ++i) // To show it
+		{
+			rCareers.choose(career);
+			const std::vector<YargCareer::Song>& songs = rCareers.find(first)->tiers[1].songs;
+			if (std::any_of(songs.begin(), songs.end(), isSurprise)) {break;}
+		}
+		rCareers.addRefusal({QString(), QString(), "Iron Harbor"});
+		pSongsWidget->showYargCareer(first);
+		const auto grab = [&bench]() {return bench.pWindow->centralWidget()->grab().toImage();};
+		const auto click = [&](const char* szName)
+		{
+			for (QPushButton* pButton : pCareers->findChildren<QPushButton*>(szName))
+			{
+				if (pButton->isVisible())
+				{
+					pButton->click();
+					wait(200);
+					return;
+				}
+			}
+			writer.check(false, szName);
+		};
+		wait(400);
+		const QList<QAbstractButton*> tiers = pCareers->findChildren<QAbstractButton*>("buttonTier");
+		writer.check(tiers.size()>1, "tiers");
+		if (tiers.size()>1) {tiers[1]->click();}
+		wait(200);
+		writer.save("screen-career.png", grab());
+		writer.saveDark("readme-career.png", grab);
+		click("buttonCareerGame");
+		writer.save("screen-career-game.png", grab());
+		writer.saveDark("readme-career-game.png", grab);
+		click("buttonCareerChange");
+		pCareers->findChild<QPushButton*>("buttonCareerCriteria")->click();
+		wait(200);
+		writer.save("screen-career-criteria.png", grab());
+		pCareers->findChild<QPushButton*>("buttonCriteriaCancel")->click();
+
+		// Some songs played in the game
+		writer.check(rCareers.setInYarg(first, true).isEmpty(), "career in YARG");
+		career = *rCareers.find(first);
+		Scores scores(edition, true);
+		scores.addCareerTables();
+		const QDateTime now = QDateTime::currentDateTime();
+		{
+			scores.addCareerSave(1, first, {"me"}, now.addDays(-9), now, false);
+			int played = 0;
+			for (size_t tier=0; tier<3; ++tier)
+			{
+				for (size_t i=0; i<(tier==2 ? 2 : career.tiers[tier].songs.size()); ++i)
+				{
+					const YargCareer::Song& song = career.tiers[tier].songs[i];
+					for (int time=0; time<1+played%2; ++time)
+					{
+						const int percent = 985-int(tier)*25-played*3;
+						scores.add(now.addDays(int(tier)*3-9), "Song", {QString("21, 3, 1, 4, %1, %2, 0, 0, 0.%1").arg(percent).arg(1000-percent)});
+						scores.setProfile("me", "Me");
+						scores.addCompletion(1, first, song.getYargId(), played%3==0 ? 5 : 4, now);
+					}
+					++played;
+				}
+			}
+		}
+		pSongsWidget->showYargCareer(first);
+		wait(300);
+		writer.save("screen-career-progress.png", grab());
+		writer.saveDark("readme-career-progress.png", grab);
+		click("buttonCareerBack");
+		writer.save("screen-careers.png", grab());
+		SongHistory::Setlist setlist;
+		setlist.id = SongHistory::createSetlistId();
+		setlist.name = "Tonight";
+		for (size_t i=0; i<career.tiers[1].songs.size(); ++i)
+		{
+			SongHistory::Setlist::Item item;
+			item.songId = item.title = career.tiers[1].songs[i].songId;
+			setlist.items.push_back(item);
+		}
+		rSongs.getHistory().setSetlist(setlist);
+		click("buttonNewCareer");
+		pCareers->findChild<QRadioButton*>("radioTheme1")->setChecked(true);
+		wait(50);
+		writer.save("screen-career-new.png", grab());
+		writer.saveDark("readme-career-new.png", grab);
+		click("buttonCancelCareer");
+		rSongs.getHistory().removeSetlist(setlist.id);
+
+		// An easy tier: the next ones can be harder
+		model = YargCareer();
+		model.name = "Road to the stage";
+		model.bForMe = true;
+		model.songCount = 4;
+		const QString easy = rCareers.create(model);
+		writer.check(rCareers.setInYarg(easy, true).isEmpty(), "second career in YARG");
+		scores.addCareerSave(2, easy, {"me"}, now.addDays(-2), now, false);
+		for (const YargCareer::Song& song : rCareers.find(easy)->tiers[0].songs)
+		{
+			scores.add(now, "Song", {"21, 3, 1, 5, 992, 8, 0, 0, 0.992"});
+			scores.setProfile("me", "Me");
+			scores.addCompletion(2, easy, song.getYargId(), 5, now);
+		}
+		pSongsWidget->showYargCareer(easy);
+		wait(300);
+		writer.save("screen-career-adapt.png", grab());
+		writer.saveDark("readme-career-adapt.png", grab);
+		rCareers.getPictures().wait();
+		while (!rCareers.getCareers().empty()) {rCareers.remove(rCareers.getCareers()[0].id);}
+		rCareers.removeRefusal({QString(), QString(), "Iron Harbor"});
+		pSongsWidget->showSetlist(QString());
+		rSongs.getHistory().setData(SongHistory::Data());
+		bench.pWindow->resize(oldSize);
+	}
+
 	/// List of the songs, patterns and setlists
 	void createSongsImages(Bench& bench, Writer& writer)
 	{
@@ -2377,6 +2964,8 @@ namespace
 			const QDir dir(coverDir.filePath(QString::number(index)));
 			QDir().mkpath(dir.path());
 			writer.check((rSong.first=="Seven Broken Sticks" ? createCover() : createCover(index)).save(dir.filePath("album.png")), "cover");
+			QFile ini(dir.filePath("song.ini"));
+			writer.check(ini.open(QIODevice::WriteOnly) && ini.write("[song]\nalbum = Rehearsal Room\n")>0, "album");
 			rSong.second.path = dir.path();
 			++index;
 		}
@@ -2424,8 +3013,14 @@ namespace
 		writer.saveDark("readme-songs.png", [&bench]() {return bench.pWindow->grab().toImage();});
 		pTree->clearSelection();
 		pTab->showPage(SongTab::PAGE_ALL);
-		wait(200);
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSong");
+		const int dockWidth = pDock->width();
+		bench.pWindow->resizeDocks({pDock}, {430}, Qt::Horizontal); // Short lines are hard to read
+		wait(300);
 		writer.save("screen-song-patterns.png", pTab->grab().toImage());
+		writer.saveDark("readme-patterns.png", [pTab]() {return pTab->grab().toImage();});
+		bench.pWindow->resizeDocks({pDock}, {dockWidth}, Qt::Horizontal);
+		wait(200);
 
 		// The last seven days: these songs, and some exercises
 		{
@@ -2539,7 +3134,9 @@ namespace
 			pWeek->setReport(year, {"My kit"}, true);
 			wait(200);
 			const QWidget* pPatterns = pWeek->findChild<QWidget*>("chartWeekPatterns");
-			writer.save("screen-progress-year.png", pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage());
+			const auto grabYear = [&]() {return pWeek->grab(QRect(0, 0, pWeek->width(), pPatterns->mapTo(pWeek, QPoint()).y()+pPatterns->height()+8)).toImage();};
+			writer.save("screen-progress-year.png", grabYear());
+			writer.saveDark("readme-progress.png", grabYear);
 
 			// The fastest tempo of each technique in this year, invented too
 			TechniqueSpeed::Report speeds;
@@ -2570,8 +3167,13 @@ namespace
 			const QWidget* pSpeedTitle = pWeek->findChild<QWidget*>("labelWeekSpeeds");
 			const QWidget* pSpeedSongs = pWeek->findChild<QWidget*>("labelWeekSpeedSongs");
 			writer.check(pSpeedTitle->isVisible() && pSpeedSongs->isVisible() && pWeek->findChild<QWidget*>("chartWeekSpeeds")->isVisible(), "speeds of the techniques");
-			const int speedsTop = pSpeedTitle->mapTo(pWeek, QPoint()).y()-8;
-			writer.save("screen-progress-speeds.png", pWeek->grab(QRect(0, speedsTop, pWeek->width(), pSpeedSongs->mapTo(pWeek, QPoint()).y()+pSpeedSongs->height()+8-speedsTop)).toImage());
+			const auto grabSpeeds = [&]()
+			{
+				const int speedsTop = pSpeedTitle->mapTo(pWeek, QPoint()).y()-8;
+				return pWeek->grab(QRect(0, speedsTop, pWeek->width(), pSpeedSongs->mapTo(pWeek, QPoint()).y()+pSpeedSongs->height()+8-speedsTop)).toImage();
+			};
+			writer.save("screen-progress-speeds.png", grabSpeeds());
+			writer.saveDark("readme-progress-speeds.png", grabSpeeds);
 			pWeek->setSpeeds(TechniqueSpeed::Report());
 			pWeek->setObjectives(std::vector<Objective::State>());
 		}
@@ -2594,6 +3196,36 @@ namespace
 		writer.save("screen-setlist-technique.png", grab());
 		rSongs.getHistory().removeSetlist(flamsId);
 
+		// A setlist for a band
+		const QString bandId = rSongs.createSetlist("Friday with the band", {});
+		rSongs.addToSetlist(bandId, {"Ember Road", "Salt and Gravel", "Iron Harbor"});
+		{
+			SongHistory::Setlist setlist = *rSongs.getHistory().findSetlist(bandId);
+			writer.check(setlist.items.size()==3, "setlist of the band");
+			setlist.band = QStringList{"drums", "vocals", "guitar"};
+			setlist.items[0].key = -3;
+			setlist.items[0].note = "Chorus twice at the end";
+			setlist.items[1].key = 2;
+			setlist.items[1].speed = 90;
+			setlist.items[1].note = "Guitar alone for the intro";
+			rSongs.getHistory().setSetlist(setlist);
+			MusicKey::setSolfege(false);
+			rSongs.getExercises().setSongKey(setlist.items[0].songId, MusicKey::find("Em"));
+			pSongsWidget->showSetlist(bandId);
+			pSongsWidget->findChild<QTreeWidget*>("treeSetlist")->topLevelItem(0)->setSelected(true);
+		}
+		wait(200);
+		writer.save("screen-rehearsal-setlist.png", grab());
+		writer.saveDark("readme-rehearsal-setlist.png", [&]()
+		{
+			rSongs.getHistory().setSetlist(SongHistory::Setlist(*rSongs.getHistory().findSetlist(bandId))); // The list again, with the colors of this theme
+			pSongsWidget->showSetlist(bandId);
+			pSongsWidget->findChild<QTreeWidget*>("treeSetlist")->topLevelItem(0)->setSelected(true);
+			wait(200);
+			return grab();
+		});
+		rSongs.getHistory().removeSetlist(bandId);
+
 		// A setlist, with its first songs played
 		const QString id = rSongs.createSetlist("Tonight", SongAnalysis::propose(rSongs.getHistory().getData(), SongAnalysis::Filter(), SongAnalysis::SESSION, 28));
 		rSongs.startSetlist(id);
@@ -2608,6 +3240,7 @@ namespace
 		bench.pWindow->findChild<SongsWidget*>()->showSetlist(id);
 		wait(200);
 		writer.save("screen-setlist.png", grab());
+		writer.saveDark("readme-setlist.png", grab);
 
 		// The exercises of a pattern
 		bench.pWindow->findChild<SongsWidget*>()->showSetlist(QString());
@@ -2738,7 +3371,9 @@ namespace
 		widget.show();
 		wait(200);
 		const QWidget* pLast = widget.findChild<PadBarsView*>("barsStatsPads");
-		writer.save("screen-exercise-statistics.png", widget.grab(QRect(0, 0, widget.width(), pLast->geometry().bottom()+10)).toImage());
+		const auto grab = [&]() {return widget.grab(QRect(0, 0, widget.width(), pLast->geometry().bottom()+10)).toImage();};
+		writer.save("screen-exercise-statistics.png", grab());
+		writer.saveDark("readme-statistics.png", grab);
 	}
 
 	void createSessionImage(Bench& bench, Writer& writer)
@@ -2748,6 +3383,353 @@ namespace
 		bench.setTimeRange(400, 5400);
 		const QImage image = window.grab().toImage();
 		writer.save("screen-session.png", image.copy(image.width()-460, image.height()-30, 460, 30));
+	}
+
+	/// A photo for the window which crops a picture: a drum kit, not a person
+	QImage createPhoto()
+	{
+		QImage image(900, 600, QImage::Format_RGB32);
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		QLinearGradient background(0, 0, 0, 600);
+		background.setColorAt(0, QColor(58, 72, 110));
+		background.setColorAt(1, QColor(24, 27, 42));
+		painter.fillRect(image.rect(), background);
+		painter.setPen(QPen(QColor(150, 156, 170), 7));
+		painter.drawLine(230, 560, 250, 170);
+		painter.drawLine(690, 560, 660, 150);
+		painter.setPen(QPen(QColor(150, 110, 30), 3));
+		painter.setBrush(QColor(236, 190, 74));
+		painter.drawEllipse(QPointF(250, 165), 135, 24);
+		painter.drawEllipse(QPointF(660, 145), 150, 26);
+		const auto drawDrum = [&painter](const QPointF& center, double width, double height)
+		{
+			painter.setPen(QPen(QColor(90, 20, 26), 4));
+			painter.setBrush(QColor(196, 48, 54));
+			painter.drawRoundedRect(QRectF(center.x()-width/2, center.y(), width, height), 12, 12);
+			painter.setBrush(QColor(240, 238, 230));
+			painter.drawEllipse(center, width/2, width/7);
+		};
+		drawDrum(QPointF(370, 235), 150, 90);
+		drawDrum(QPointF(545, 235), 160, 95);
+		painter.setPen(QPen(QColor(90, 20, 26), 14));
+		painter.setBrush(QColor(240, 238, 230));
+		painter.drawEllipse(QPointF(455, 440), 125, 125);
+		drawDrum(QPointF(230, 380), 170, 70);
+		drawDrum(QPointF(690, 390), 180, 130);
+		return image;
+	}
+
+	/// Several players on the same drum kit, with invented names
+	void createPlayersImages(Bench& bench, Writer& writer)
+	{
+		MainWindow& window = *bench.pWindow;
+		Exercises& rExercises = *window.findChild<Exercises*>();
+		Songs& rSongs = *window.findChild<Songs*>();
+		Players& rPlayers = rExercises.getPlayers();
+		const QTemporaryDir dir;
+		const QDate today = QDate::currentDate();
+
+		// The songs of four profiles of YARG
+		const SongHistory::Data songs = createHistory();
+		FakeHistory history;
+		history.today = today;
+		history.data.songs = songs.songs;
+		const QStringList titles = {"Salt and Gravel", "Paper Engines", "Winter Radio", "Falling Upstairs"};
+		const auto addSong = [&](const char* szProfile, int title, int daysAgo, double percent, int instrument=21)
+		{
+			SongHistory::Play& rPlay = history.addPlay(titles[title], daysAgo, percent);
+			const SongHistory::Song& song = songs.songs.at(titles[title]);
+			rPlay.result.artist = song.artist;
+			rPlay.result.song = song.title+" - "+song.artist;
+			rPlay.songId = rPlay.result.song;
+			rPlay.result.instrument = instrument;
+			rPlay.result.profile = rPlay.result.profileName = szProfile;
+		};
+		for (int day=40; day>0; day -= 3)
+		{
+			addSong("Alex", day%4, day, 90-day/4.);
+			addSong("Alex Elite", day%2, day, 84-day/5., 23);
+		}
+		for (int day=33; day>0; day -= 4)
+		{
+			addSong("Sam", day%4, day, 94-day/3.);
+		}
+		addSong("Charlie", 1, 9, 71);
+		addSong("Charlie", 0, 2, 78);
+		addSong("Friends", 2, 12, 55);
+		addSong("Sam", 0, 0, 95.4);
+		rPlayers.rename(1, "Alex");
+		rSongs.use();
+		for (int i=0; i<100 && rSongs.getHistory().isReading(); ++i)
+		{
+			wait(20);
+		}
+		rSongs.getHistory().setData(history.data);
+		wait(100);
+
+		ProfilesDlg* pProfiles = window.findChild<ProfilesDlg*>();
+		writer.check(pProfiles, "question about the profiles");
+		if (pProfiles)
+		{
+			pProfiles->findChild<QComboBox*>("comboBoxProfile1")->setCurrentIndex(0); // Alex too
+			QComboBox* pLast = pProfiles->findChild<QComboBox*>("comboBoxProfile4");
+			pLast->setCurrentIndex(pLast->count()-1);
+			wait(50);
+			writer.save("screen-players-profiles.png", pProfiles->grab().toImage());
+			pProfiles->findChild<QPushButton*>("buttonProfilesOk")->click();
+		}
+		const auto setPicture = [&rPlayers](const char* szName, const char* szKey) {rPlayers.setPicture(rPlayers.find(szName)->id, Players::Picture{szKey, QString(), QRectF()});};
+		writer.check(rPlayers.getPlayers().size()==3, "players");
+		setPicture("Alex", "fox");
+		setPicture("Sam", "robot");
+		setPicture("Charlie", "cat");
+
+		// Some exercises
+		const auto play = [&](const char* szName, const char* szExercise, int daysAgo, int hour, int right, double tempo)
+		{
+			rPlayers.select(rPlayers.find(szName)->id);
+			Statistics::Attempt attempt;
+			attempt.exercise = attempt.name = szExercise;
+			attempt.date = QDateTime(today.addDays(-daysAgo), QTime(hour, 5*int(tempo)%60));
+			attempt.duration = 120;
+			attempt.goal = ExerciseGoal::read(QString(), 80);
+			attempt.played.count = 100;
+			attempt.played.right = right;
+			attempt.played.tempo = tempo;
+			attempt.played.passCount = 1;
+			writer.check(const_cast<Statistics&>(rExercises.getStatistics()).write(attempt, {}).isEmpty(), "attempt");
+		};
+		for (int day : {1, 3, 6})
+		{
+			play("Alex", "Sixteenth notes on the snare", day, 18, 97, 118-4*day);
+			play("Alex", "Paradiddles", day, 18, 96, 100);
+		}
+		play("Alex", "First rock beat", 2, 17, 93, 80);
+		play("Alex", "First rock beat", 2, 17, 95, 92);
+		play("Sam", "Sixteenth notes on the snare", 4, 20, 94, 100);
+		play("Sam", "Paradiddles", 2, 20, 97, 112);
+		play("Charlie", "First rock beat", 2, 16, 92, 84);
+		rPlayers.select(1);
+		wait(100);
+
+		// The button of the toolbar with its menu
+		QToolButton* pButton = window.findChild<QToolButton*>("buttonPlayer");
+		window.resize(1360, 760);
+		wait(100);
+		const QPoint corner = pButton->mapTo(&window, QPoint(0, pButton->height()));
+		const QImage menu = grabMenu(&window, [&]() {emit pButton->menu()->aboutToShow(); pButton->menu()->exec(pButton->mapToGlobal(QPoint(0, pButton->height())));}, "Sam", QString());
+		writer.save("screen-players-menu.png", menu.copy(QRect(corner.x()-130, corner.y()-pButton->height()-4, 470, 230) & menu.rect()));
+
+		// The page of the settings and its windows
+		{
+			QTimer::singleShot(400, &window, [&]()
+			{
+				SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+				writer.check(pDialog, "settings");
+				if (pDialog)
+				{
+					pDialog->resize(910, 520);
+					wait(100);
+					writer.save("screen-settings-players.png", pDialog->grab().toImage());
+					pDialog->reject();
+				}
+			});
+			window.findChild<QToolButton*>("buttonPlayer")->menu()->findChild<QAction*>("actionPlayers")->trigger();
+		}
+		{
+			PictureDlg dialog(rPlayers, 1, &window);
+			dialog.show();
+			wait(100);
+			writer.save("screen-player-picture.png", dialog.grab().toImage());
+		}
+		{
+			const QString photo = dir.filePath("photo.png");
+			createPhoto().save(photo);
+			PictureCropDlg dialog(rPlayers, "Alex", Players::Picture(), &window);
+			writer.check(dialog.open(photo).isEmpty(), "photo");
+			dialog.show();
+			wait(100);
+			writer.save("screen-player-crop.png", dialog.grab().toImage());
+		}
+		rPlayers.removeUnusedPictures();
+		{
+			GiveAttemptsDlg dialog(rPlayers, 1, rExercises.getStatistics(), &window);
+			dialog.resize(640, 330);
+			dialog.findChild<QTreeWidget*>("treeSessions")->topLevelItem(1)->setCheckState(0, Qt::Checked);
+			dialog.show();
+			wait(100);
+			writer.save("screen-players-give.png", dialog.grab().toImage());
+		}
+
+		// The ranking
+		QDockWidget* pDockWeek = window.findChild<QDockWidget*>("dockWidgetWeek");
+		pDockWeek->raise();
+		WeekWidget* pWeek = window.findChild<WeekWidget*>();
+		pWeek->showRanking(true);
+		wait(300);
+		int rankingBottom = 0;
+		for (const QLabel* pLabel : pWeek->getRankingWidget()->findChildren<QLabel*>())
+		{
+			rankingBottom = std::max(rankingBottom, pLabel->isVisible() ? pLabel->mapTo(pWeek, QPoint(0, pLabel->height())).y() : 0);
+		}
+		const auto grabRanking = [&]() {return pWeek->grab(QRect(0, 0, pWeek->width(), rankingBottom+16)).toImage();};
+		writer.save("screen-ranking.png", grabRanking());
+		writer.saveDark("readme-ranking.png", grabRanking);
+		pWeek->showRanking(false);
+
+		// A song played by somebody else
+		SongWidget* pSong = window.findChild<SongWidget*>();
+		window.findChild<QDockWidget*>("dockWidgetSong")->raise();
+		window.findChild<SongTab*>()->findChild<QPushButton*>("buttonThisSong")->click();
+		SongReport report;
+		report.result = history.data.plays.back().result;
+		report.result.score = 182400;
+		report.result.stars = 5;
+		report.info.cover = createCover();
+		pSong->setReport(report, -1);
+		wait(300);
+		writer.save("screen-song-players.png", window.findChild<SongTab*>()->grab().toImage());
+
+		// Before an exercise, and its report
+		bench.selectSlot(1);
+		window.findChild<QDockWidget*>("dockWidgetExercises")->raise();
+		rPlayers.select(Players::GUEST);
+		playExercise(window, writer, "1-hihat-closed-open", 80, 23, 80);
+		writer.check(rExercises.setPlayedBy(1).isEmpty(), "Played by"); // The attempt is written now
+		wait(200);
+		ExerciseReportView* pReport = window.findChild<ScoreView*>()->getReportView();
+		writer.save("screen-players-report.png", pReport->grab(QRect(0, 0, pReport->width(), 60)).toImage());
+		const auto getNow = Exercises::getNow;
+		Exercises::getNow = []() {return QDateTime::currentDateTime().addDays(1);};
+		if (!rExercises.getPlayer().isEngineRunning()) // The pads can choose only with the drum kit
+		{
+			window.findChild<QPushButton*>("pushButtonRun")->click();
+			wait(200);
+		}
+		writer.check(rExercises.getPlayer().isEngineRunning(), "drum kit for the players");
+		rExercises.play(80, 1);
+		wait(200);
+		writer.check(rExercises.isPlayerAsked(), "Who plays?");
+		if (rExercises.getPlayerChoice())
+		{
+			writer.save("screen-who-plays.png", rExercises.getPlayerChoice()->grab().toImage());
+			writer.saveDark("readme-who-plays.png", [&rExercises]() {return rExercises.getPlayerChoice()->grab().toImage();});
+		}
+		Exercises::getNow = getNow;
+	}
+
+	/// The real sound program, without any sound: the plugin is the one of the tests, with another name
+	void createMixerImages(Bench& bench, Writer& writer)
+	{
+#ifdef SOUND_PROGRAM
+		MainWindow& window = *bench.pWindow;
+		const QTemporaryDir dir;
+		const auto programPath = SoundProgram::programPath;
+		const auto pluginDirectories = SoundProgram::pluginDirectories;
+		const auto stateDirectory = SoundProgram::stateDirectory;
+		SoundProgram::programPath = []() {return QString(SOUND_PROGRAM);};
+		SoundProgram::pluginDirectories = []() {return QStringList();};
+		SoundProgram::stateDirectory = [&dir]() {return dir.path();};
+		qputenv("EPRODRUMS_SILENT_SOUND", "6");
+		qputenv("QT_PLUGIN_PATH", QT_PLUGINS_DIR);
+
+		SoundMixer* pMixer = window.findChild<SoundMixer*>();
+		SoundProgram* pProgram = window.findChild<SoundProgram*>();
+		QDockWidget* pDock = window.findChild<QDockWidget*>("dockWidgetMixer");
+		pDock->findChild<QWidget*>("frameMixerKit")->show(); // It was created without the sound program
+		pDock->findChild<QWidget*>("buttonSoundCard")->show();
+		pDock->raise();
+		pProgram->setPlugin(SoundProgram::Plugin{TEST_PLUGIN, QString(), "My Drum Plugin", "My Brand"});
+		pProgram->setCard(SoundProgram::Card{true, "My Interface"});
+		pProgram->findDevices();
+		const auto isReady = [&]() {return pProgram->getState().bPluginReady && pProgram->getState().bRunning && pProgram->getPairCount()==3;};
+		for (int i=0; i<100 && !isReady(); ++i)
+		{
+			wait(100);
+		}
+		writer.check(isReady(), "The plugin of the mixer");
+		const QStringList names = {"Speakers", "Headphones"};
+		for (int i=0; i<names.size(); ++i)
+		{
+			pProgram->setOutputName(i, names[i]);
+		}
+		pMixer->setLine(SoundMixer::KIT, SoundMixer::Line{-2, false, 0});
+		pMixer->setLine(SoundMixer::CLICK, SoundMixer::Line{-10, false, 1});
+		pMixer->setLine(SoundMixer::MUSIC, SoundMixer::Line{-4, false, 0});
+		pMixer->setLine(SoundMixer::DRUMS, SoundMixer::Line{-40, true, SoundMixer::SAME});
+		pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{-6, false, SoundMixer::SAME});
+		pMixer->setLine(SoundMixer::BASS, SoundMixer::Line{3, false, 1});
+		wait(300);
+		MixerWidget* pWidget = pDock->findChild<MixerWidget*>();
+		const QMap<QString, float> levels = {{"Kit", 0.8f}, {"Click", 0.1f}, {"Music", 0.5f}, {"Band", 0.45f}, {"Guitar", 0.2f}, {"Bass", 0.3f}, {"Keys", 0.05f}, {"Vocals", 0.35f}, {"Others", 0.1f}};
+		const auto play = [&]()
+		{
+			for (auto it=levels.begin(); it!=levels.end(); ++it)
+			{
+				pWidget->findChild<OutputMeter*>("meter"+it.key())->setPeaks(it.value(), it.value(), it.key()=="Kit" ? 1.3f : it.value());
+			}
+			pWidget->findChild<OutputMeter*>("meterOutput1")->setPeaks(0.9f, 0.8f, 1.3f);
+			pWidget->findChild<OutputMeter*>("meterOutput2")->setPeaks(0.35f, 0.3f, 0.35f);
+		};
+		play();
+		writer.save("screen-mixer.png", pWidget->grab(QRect(0, 0, pWidget->width(), std::min(pWidget->height(), pWidget->minimumSizeHint().height()+8))).toImage());
+		pDock->setFloating(true);
+		pDock->resize(1180, 330);
+		wait(300);
+		writer.check(pWidget->isVertical(), "The wide mixer");
+		play();
+		writer.save("screen-mixer-wide.png", pWidget->grab().toImage());
+		writer.saveDark("readme-mixer.png", [&]()
+		{
+			play(); // The levels went down
+			return pWidget->grab().toImage();
+		});
+		pDock->setFloating(false);
+
+		// Another tab at the bottom of the window
+		QDockWidget* pPadSettings = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+		pPadSettings->findChild<QTabBar*>("tabBarPadSettings")->setCurrentIndex(ParamItemProxyModel::TYPE_HIHAT);
+		pPadSettings->setFloating(true);
+		pPadSettings->resize(1180, 290);
+		wait(300);
+		writer.check(pPadSettings->findChild<QWidget*>("treeViewPadSettings3")->isVisible(), "The wide pad settings");
+		writer.save("screen-pad-settings-wide.png", pPadSettings->widget()->grab().toImage());
+		pPadSettings->setFloating(false);
+		pDock->raise();
+		wait(300);
+		pMixer->setSolo(SoundMixer::GUITAR, true);
+		pMixer->setSolo(SoundMixer::BASS, true);
+		wait(1800); // The previous levels go down
+		for (const char* szName : {"meterMusic", "meterBand", "meterGuitar", "meterBass"})
+		{
+			pWidget->findChild<OutputMeter*>(szName)->setPeaks(0.3f, 0.3f, 0.3f);
+		}
+		writer.save("screen-mixer-solo.png", pDock->findChild<QWidget*>("frameMixerSong")->grab().toImage());
+		pMixer->setSolo(SoundMixer::GUITAR, false);
+		pMixer->setSolo(SoundMixer::BASS, false);
+		writer.check(useDialog<PluginDlg>([&]() {pDock->findChild<QPushButton*>("buttonPluginSettings")->click();}, [&writer](PluginDlg& dialog)
+		{
+			dialog.findChild<QRadioButton*>("radioNotesGeneral")->click();
+			wait(50);
+			writer.save("screen-mixer-plugin.png", dialog.grab().toImage());
+			dialog.findChild<QRadioButton*>("radioNotesSame")->click();
+		}), "Settings of the plugin");
+		writer.check(useDialog<SoundCardDlg>([&]() {pDock->findChild<QPushButton*>("buttonSoundCard")->click();}, [&writer](SoundCardDlg& dialog)
+		{
+			wait(300);
+			writer.save("screen-mixer-card.png", dialog.grab().toImage());
+		}), "Sound card");
+		pProgram->setPlugin(SoundProgram::Plugin());
+		pProgram->setCard(SoundProgram::Card());
+		wait(300);
+		SoundProgram::programPath = programPath;
+		SoundProgram::pluginDirectories = pluginDirectories;
+		SoundProgram::stateDirectory = stateDirectory;
+#else
+		Q_UNUSED(bench);
+		Q_UNUSED(writer);
+#endif
 	}
 }
 
@@ -2766,6 +3748,9 @@ bool Screens::create(const QString& directory)
 	createHiHatImages(bench, writer);
 	createSessionImage(bench, writer);
 	createSongImage(bench, writer);
+	createCareersImages(bench, writer);
 	createSongsImages(bench, writer);
+	createPlayersImages(bench, writer);
+	createMixerImages(bench, writer);
 	return writer.isOk();
 }

@@ -1,0 +1,14 @@
+%% title: One accent in the triplets
+%% instructions: On the click, the hand of the accent changes each time. The hands alternate, the right one begins. Goal: 90 % at 70 bpm.
+\version "2.24.0"
+\score {
+  \new DrumStaff \drummode {
+    \autoBreaksOff \numericTimeSignature \time 4/4 \tempo 4 = 60 \override TextScript.font-size = #-1 \override TextScript.staff-padding = #3
+    sn4^"1" \tuplet 3/2 { sn8^"2" sn^"&" sn^"a" } \tuplet 3/2 { sn8^"3"-> sn^"&" sn^"a" } \tuplet 3/2 { sn8^"4" sn^"&" sn^"a" } | \tuplet 3/2 { sn8^"1" sn^"&" sn^"a" } \tuplet 3/2 { sn8^"2" sn^"&"-> sn^"a" } sn4^"3" \tuplet 3/2 { sn8^"4" sn^"&"-> sn^"a" } | \break
+    sn4 \tuplet 3/2 { sn8 sn sn-> } \tuplet 3/2 { sn8 sn sn } \tuplet 3/2 { sn8 sn sn-> } | \tuplet 3/2 { sn8 sn-> sn } \tuplet 3/2 { sn8 sn-> sn } \tuplet 3/2 { sn8-> sn sn } sn4 | \break
+    \tuplet 3/2 { sn8-> sn sn } \tuplet 3/2 { sn8-> sn sn } \tuplet 3/2 { sn8 sn sn-> } sn4 | sn4 \tuplet 3/2 { sn8 sn sn-> } \tuplet 3/2 { sn8 sn-> sn } \tuplet 3/2 { sn8 sn sn-> } | \break
+    \tuplet 3/2 { sn8 sn sn-> } \tuplet 3/2 { sn8-> sn sn } sn4 \tuplet 3/2 { sn8-> sn sn } | \tuplet 3/2 { sn8-> sn sn } \tuplet 3/2 { sn8 sn-> sn } \tuplet 3/2 { sn8 sn sn } sn4 |
+    \bar "|."
+  }
+  \layout { }
+}

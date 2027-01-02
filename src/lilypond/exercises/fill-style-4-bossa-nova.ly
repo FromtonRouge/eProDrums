@@ -1,5 +1,5 @@
 %% title: Bossa nova
-%% instructions: The left stick lies on the snare and hits its rim (side stick), the ride never stops, the foot plays long, short. The fills are soft, with the sound of the toms, and without any crash. Goal: 90 % at 130 bpm.
+%% instructions: The left stick lies on the snare and hits its rim (cross-stick), the ride never stops, the foot plays long, short. The fills are soft, with the sound of the toms, and without any crash. Goal: 90 % at 130 bpm.
 \version "2.24.0"
 \score {
   \new DrumStaff <<

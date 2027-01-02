@@ -184,7 +184,7 @@ QString ExerciseList::Node::load()
 
 QString ExerciseList::Node::getKey() const
 {
-	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : SongPassage::removeMarks(score.source)).toUtf8()) : "eprodrums:"+provided;
+	return provided.isEmpty() ? "score:"+getDigest((score.source.isEmpty() ? score.title : SongPassage::removeLastRests(SongPassage::removeMarks(Score::Song::remove(score.source)))).toUtf8()) : "eprodrums:"+provided;
 }
 
 Score ExerciseList::Node::getTexts() const

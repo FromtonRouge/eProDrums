@@ -23,7 +23,8 @@ function(eprodrums_add_program NAME)
     set_target_properties(${NAME} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 
     if(MSVC)
-        target_compile_options(${NAME} PRIVATE /MP /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+        target_compile_options(${NAME} PRIVATE /MP /bigobj /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
+        set_source_files_properties("${CMAKE_SOURCE_DIR}/src/Settings.cpp" PROPERTIES COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
         target_compile_definitions(${NAME} PRIVATE _SCL_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${NAME} PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
@@ -53,6 +54,7 @@ function(eprodrums_add_program NAME)
         Ogg::ogg
         Opus::opus
         eProDrumsAudio
+        eProDrumsMusic
     )
     eprodrums_copy_jpeg(${NAME})
 
@@ -68,6 +70,7 @@ eprodrums_add_program(eProDrumsTests
     FakeHistory.h
     FakeLilypond.h
     Foot.h
+    SngWriter.h
     HiHatLearnDrummer.h
     Test.h
     YargScores.h
@@ -76,6 +79,7 @@ eprodrums_add_program(eProDrumsTests
     testAnalysis.cpp
     testTraining.cpp
     testChameleon.cpp
+    testColumns.cpp
     testDoubleHitLearner.cpp
     testMinimumVelocityLearner.cpp
     testExercise.cpp
@@ -88,20 +92,39 @@ eprodrums_add_program(eProDrumsTests
     testHistory.cpp
     testIgnoredHits.cpp
     testMetronome.cpp
+    testMusic.cpp
     testMidiClock.cpp
+    testPlayers.cpp
     testReplay.cpp
     testSlotChange.cpp
     testSlots.cpp
     testSong.cpp
+    RealSoundProgram.h
+    testRehearsal.cpp
+    testSoundMixer.cpp
     testTiming.cpp
     testTriggers.cpp
     testWindow.cpp
     testYarg.cpp
+    testYargCareer.cpp
 )
+target_link_libraries(eProDrumsTests PRIVATE Vorbis::vorbisenc) # The tests of the music write their own sound files
 
-foreach(TEST_NAME advisor analysis chameleon clock doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow hihat hihatlearner hihatwindow history ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity objectives patterns replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window yarg yargexercise)
+# The real sound program, with a small drum kit
+if(TARGET eProDrumsSound)
+    target_sources(eProDrumsTests PRIVATE ${SOUND_TESTED_FILES})
+    target_include_directories(eProDrumsTests PRIVATE "${CMAKE_SOURCE_DIR}/sound" "${SOUND_ASIO_INCLUDE_DIR}")
+    target_link_libraries(eProDrumsTests PRIVATE ole32)
+    target_compile_definitions(eProDrumsTests PRIVATE SOUND_PROGRAM="$<TARGET_FILE:eProDrumsSound>" TEST_PLUGIN="$<TARGET_FILE:eProDrumsTestPlugin>")
+    add_dependencies(eProDrumsTests eProDrumsSound eProDrumsTestPlugin)
+    add_test(NAME soundprogram COMMAND eProDrumsTests soundprogram)
+    set_tests_properties(soundprogram PROPERTIES TIMEOUT 90)
+endif()
+
+foreach(TEST_NAME advisor analysis chameleon clock columns columnswindow doublehits exercise exerciseflow exercisepack exercisestats exercisewindow export flamlearner flams forcelearner graphwindow guide guidesteps hihat hihatlearner hihatwindow history hitsearch ignored mcp mcpevents mcpfiles mcpwindow metronome metronomewindow minimumvelocity mixer mixerwindow music objectives patterns players playerschange playersimport playersresults playerswindow rehearsal rehearsalwindow replay report reportmcp reportpads reportsettings reportwindow scoreview slotchange slots song sounddelaylearner tempoladder timing training triggers window windowcareers windowsongs yarg yargcareer yargexercise)
     add_test(NAME ${TEST_NAME} COMMAND eProDrumsTests ${TEST_NAME})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 30)
 endforeach()
 set_tests_properties(tempoladder exercisestats objectives PROPERTIES TIMEOUT 90 PROCESSORS 2) # Several attempts of an exercise, played in real time: a busy computer makes a note late
-set_tests_properties(yargexercise PROPERTIES TIMEOUT 90) # The sounds of several exercises are written
+set_tests_properties(playerschange playersimport playersresults playerswindow PROPERTIES TIMEOUT 60) # Several windows, one after the other
+set_tests_properties(yargexercise music guidesteps PROPERTIES TIMEOUT 90) # The sounds of several exercises are written, several exercises are played, all the guides are followed

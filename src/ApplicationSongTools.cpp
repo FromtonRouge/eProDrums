@@ -21,12 +21,22 @@
 
 #include "ApplicationTools.h"
 #include "Exercises.h"
+#include "ExercisePlayer.h"
+#include "ExercisesWidget.h"
+#include "LyricsWindow.h"
 #include "MainWindow.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
+#include "RehearsalSheet.h"
+#include "RehearsalView.h"
 #include "SongReport.h"
 #include "Songs.h"
+#include "SongMusic.h"
+#include "SoundMixer.h"
 #include "SongsWidget.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -47,6 +57,7 @@ namespace
 	const int DEFAULT_SUGGESTIONS(10);
 	const int MAX_SUGGESTIONS(50);
 	const int MAX_REASON(2000);
+	const int MAX_NOTE(200);	///< As in the window
 	const QStringList TEMPOS({"under_100", "100_to_130", "130_to_160", "over_160"});
 	const QStringList PROPOSALS({"to_work_on", "one_pattern", "nearly_perfect", "forgotten", "session", "new_songs", "technique"});
 	const QStringList LENGTHS({"under_3_min", "3_to_5_min", "over_5_min"});
@@ -59,6 +70,14 @@ namespace
 	QJsonObject boolean(const QString& description) {return QJsonObject{{"type", "boolean"}, {"description", description}};}
 	QJsonObject choice(const QStringList& values, const QString& description) {return QJsonObject{{"type", "string"}, {"enum", QJsonArray::fromStringList(values)}, {"description", description}};}
 	QJsonObject texts(const QString& description) {return QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", description}};}
+
+	/// "drums", "vocals"...
+	QJsonArray getMusicians()
+	{
+		QJsonArray keys;
+		for (int channel : Rehearsal::getChannels()) {keys.append(SoundMixer::getKey(channel));}
+		return keys;
+	}
 
 	double round1(double value) {return std::round(value*10)/10;}
 	double toPercent(double rate) {return round1(100*rate);}
@@ -219,9 +238,22 @@ namespace
 			{
 				object["percent"] = getResult(item.percent);
 			}
+			if (item.key!=0)
+			{
+				object["key_semitones"] = item.key;
+			}
+			if (item.speed!=100)
+			{
+				object["tempo_percent"] = item.speed;
+			}
+			if (!item.note.isEmpty())
+			{
+				object["note"] = item.note;
+			}
 			items.append(object);
 		}
-		QJsonObject result{{"name", setlist.name}, {"minutes", int(std::ceil(setlist.getLength()/60))}, {"followed", setlist.bStarted}, {"in_yarg", !setlist.edition.isEmpty()}, {"songs", items}};
+		QJsonObject result{{"name", setlist.name}, {"minutes", int(std::ceil(setlist.getLength()/60))}, {"followed", setlist.bStarted}, {"in_yarg", !setlist.edition.isEmpty()}, {"songs", items},
+			{"who_plays", QJsonArray::fromStringList(setlist.band)}, {"clicks_during_the_songs", setlist.bClicks}};
 		const int next = setlist.getNext();
 		if (setlist.bStarted && next>=0)
 		{
@@ -427,15 +459,18 @@ void ApplicationTools::addSongTools()
 
 	add("practice_pattern", "Shows the next exercise of a pattern of find_patterns: the pattern alone, in a groove, then the real bars of the songs. The exercises are written the first time, in the folder My Patterns of My Scores (my_scores in list_exercises): the exercise pack does not change. "
 		"Then play_exercise when the user is ready. A few minutes each day are better than one long session: find_patterns gives the days of the reviews.",
-		Exercises::createSchema(QJsonObject{{"family", text("In find_patterns")}}, {"family"}), false,
+		Exercises::createSchema(QJsonObject{{"family", text("In find_patterns")},
+			{"only_show", QJsonObject{{"type", "boolean"}, {"description", "Only shows the score of this exercise, as the button Show Score: nothing is added to My Scores"}}}}, {"family"}), false,
 		[this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {practicePattern(arguments, reply);});});
 
 	add("edit_setlist", "Setlists of eProDrums, with any song of list_songs, played or not. list: all of them. create: with these songs, or with a proposal. add, remove, move (one song, to a position from 1), rename, delete. "
 		"follow: eProDrums shows the next song and ticks each song played in YARG, the user still chooses them in YARG; stop. "
-		"send_to_yarg: it becomes a playlist of YARG, which reads it at its next start; the user must accept it, as delete.",
+		"send_to_yarg: it becomes a playlist of YARG, which reads it at its next start; the user must accept it, as delete. "
+		"set_rehearsal: for a band which plays these songs with the tool rehearse: who_plays and clicks for the whole setlist, then key_semitones, tempo_percent, note and song_key for the given songs. "
+		"rehearsal_sheet: writes the page to print for the musicians (order, keys, tempos, notes) in a PDF document.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"list", "create", "add", "remove", "move", "rename", "delete", "follow", "stop", "send_to_yarg"}, "list by default")},
+			{"action", choice({"list", "create", "add", "remove", "move", "rename", "delete", "follow", "stop", "send_to_yarg", "set_rehearsal", "rehearsal_sheet"}, "list by default")},
 			{"name", text("Name of the setlist")},
 			{"new_name", text("rename")},
 			{"songs", texts("create, add, remove, move: names or id of list_songs, in the right order")},
@@ -444,10 +479,132 @@ void ApplicationTools::addSongTools()
 			{"family", text("one_pattern: see find_patterns")},
 			{"minutes", integer("Length of the proposal, 30 by default")},
 			{"position", integer("move: from 1")},
+			{"who_plays", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}, {"enum", getMusicians()}}}, {"description", "set_rehearsal: the musicians of the band. Their sound is removed from the music of the songs"}}},
+			{"clicks", boolean("set_rehearsal: the metronome during the songs. The bar of clicks before a song is always heard")},
+			{"key_semitones", integer("set_rehearsal: the music is higher or lower for the singer, from -12 to 12. 0: original key. The score does not change")},
+			{"tempo_percent", integer("set_rehearsal: 100 is the tempo of the song, from 50 to 150")},
+			{"note", text("set_rehearsal: shown before the song, for example \"Chorus twice at the end\". Empty: no note")},
+			{"song_key", text("set_rehearsal: key of the original song if the user tells it, as C, F#, Bb or Am: the new one is then written beside it. Empty: unknown")},
+			{"path", text("rehearsal_sheet: complete path of the .pdf document. An existing file is never replaced")},
 			{"reason", reason}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {useSongs([this, arguments, reply]() {editSetlist(arguments, reply);});}, true);
 
+	add("rehearse", "For a band in a rehearsal room, often with an acoustic drum kit: the songs of a setlist one after the other. Each song is presented on the full screen, then one bar of clicks, then the score scrolls with the music, without the instruments of the musicians and in the key of the singer. "
+		"Nothing is checked and there is no result. At the end of a song, the next one is presented. Prepare the setlist with edit_setlist, set_rehearsal. "
+		"start: presents the first song, or the one of number. play: starts the song which is presented, from its beginning or from a part, only when the user is ready; with loop, this part again and again. "
+		"stop: stops the music, the song is presented again. next, previous, show: another song. end: the rehearsal is finished. state: nothing changes. The answer tells the state, the parts of the song and what is still heard.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"action", choice({"state", "start", "play", "stop", "next", "previous", "show", "end"}, "state by default")},
+			{"setlist", text("start: name of the setlist, the one which is displayed by default")},
+			{"number", integer("start, show: number of the song in the setlist, from 1")},
+			{"part", text("play: name of a part in sections. By default the last one which was chosen, \"beginning\" for the whole song")},
+			{"loop", boolean("play: this part again and again until stop. The bars of clicks between two repetitions are the setting exercises.clicks_between")},
+			{"full_screen", boolean("start: true by default")},
+			{"lyrics", boolean("The window of the lyrics for the singer, on the second screen if there is one. Also without a rehearsal")}
+		}), false, [this](const QJsonObject& arguments, const Reply& reply) {rehearse(arguments, reply);});
+
 	addYargExerciseTools();
+}
+
+void ApplicationTools::rehearse(const QJsonObject& arguments, const Reply& reply)
+{
+	Rehearsal& rRehearsal = *_pWindow->_pRehearsal;
+	const QString action = arguments["action"].toString("state");
+	const auto replyState = [this, &rRehearsal, reply]()
+	{
+		QJsonObject state = rRehearsal.toJson();
+		state["lyrics_window"] = rRehearsal.getLyricsWindow()->isVisible();
+		reply(state, QString());
+	};
+	if (arguments.contains("lyrics"))
+	{
+		arguments["lyrics"].toBool() ? rRehearsal.getLyricsWindow()->open() : rRehearsal.getLyricsWindow()->hide();
+	}
+	if (action=="start")
+	{
+		useSongs([this, arguments, reply, replyState]()
+		{
+			const std::vector<SongHistory::Setlist>& setlists = _pWindow->_pSongs->getHistory().getSetlists();
+			const QString name = arguments["setlist"].toString();
+			const QString displayed = _pWindow->_pSongs->getWidget()->getSetlist();
+			const auto it = std::find_if(setlists.begin(), setlists.end(), [&](const SongHistory::Setlist& setlist) {return name.isEmpty() ? setlist.id==displayed : setlist.name.compare(name, Qt::CaseInsensitive)==0;});
+			const int number = arguments["number"].toInt(1);
+			if (it==setlists.end() || number<1 || number>int(it->items.size()))
+			{
+				reply(QJsonObject(), it==setlists.end() ? QString("This setlist does not exist.") : QString("This setlist has %1 songs.").arg(it->items.size()));
+				return;
+			}
+			if (!_pExercises->hasLilypond())
+			{
+				reply(QJsonObject(), "LilyPond is not on this computer: the scores can not be drawn.");
+				return;
+			}
+			const QString& error = _pWindow->startRehearsal(it->id, number-1, arguments["full_screen"].toBool(true));
+			if (!error.isEmpty())
+			{
+				reply(QJsonObject(), error);
+				return;
+			}
+			replyState();
+		});
+		return;
+	}
+	if (action=="state")
+	{
+		replyState();
+		return;
+	}
+	if (!rRehearsal.isActive())
+	{
+		reply(QJsonObject(), "There is no rehearsal: use start.");
+		return;
+	}
+	const int count = int(rRehearsal.getSetlist()->items.size());
+	const int index = action=="next" ? rRehearsal.getIndex()+1 : action=="previous" ? rRehearsal.getIndex()-1 : arguments["number"].toInt(0)-1;
+	QString error;
+	if (action=="end")
+	{
+		rRehearsal.stop();
+	}
+	else if (action=="stop")
+	{
+		_pExercises->stop();
+	}
+	else if (action=="next" || action=="previous" || action=="show")
+	{
+		error = index<0 || index>=count ? QString("There is no such song: the setlist has %1 songs.").arg(count) : QString();
+		if (error.isEmpty())
+		{
+			rRehearsal.show(index);
+		}
+	}
+	else if (action=="play")
+	{
+		const QString part = arguments["part"].toString();
+		const std::vector<SongSections::Section>& sections = rRehearsal.getSections();
+		const auto it = std::find_if(sections.begin(), sections.end(), [&part](const SongSections::Section& section) {return section.name.compare(part, Qt::CaseInsensitive)==0;});
+		const bool bBeginning = part.compare("beginning", Qt::CaseInsensitive)==0;
+		if (rRehearsal.getState()!=Rehearsal::READY)
+		{
+			error = rRehearsal.getState()==Rehearsal::PLAYING ? "The song is already played." : rRehearsal.getState()==Rehearsal::PREPARING ? "LilyPond still draws the score: try again in some seconds." : rRehearsal.getProblem();
+		}
+		else if (!part.isEmpty() && !bBeginning && it==sections.end())
+		{
+			error = "This song has no such part: see sections.";
+		}
+		else
+		{
+			rRehearsal.setLoop(arguments["loop"].toBool(rRehearsal.isLoop()));
+			rRehearsal.play(part.isEmpty() ? rRehearsal.getSection() : bBeginning || it==sections.end() ? int(Rehearsal::BEGINNING) : int(it-sections.begin()));
+			error = rRehearsal.getState()==Rehearsal::PLAYING ? QString() : QString("The song can not be played: the metronome has no sound.");
+		}
+	}
+	else
+	{
+		error = QString("The action \"%1\" does not exist.").arg(action);
+	}
+	error.isEmpty() ? replyState() : reply(QJsonObject(), error);
 }
 
 /// The files of YARG are read in another thread the first time
@@ -674,6 +831,18 @@ void ApplicationTools::findPatterns(const QJsonObject& arguments, const Reply& r
 
 void ApplicationTools::practicePattern(const QJsonObject& arguments, const Reply& reply)
 {
+	if (arguments["only_show"].toBool())
+	{
+		const QString& error = _pWindow->_pSongs->showScore(arguments["family"].toString(), [this, reply](const QString& drawError)
+		{
+			reply(drawError.isEmpty() ? _pExercises->getScoreSummary() : QJsonObject(), drawError);
+		});
+		if (!error.isEmpty())
+		{
+			reply(QJsonObject(), error);
+		}
+		return;
+	}
 	const std::shared_ptr<std::vector<int>> pIds = std::make_shared<std::vector<int>>();
 	const QString& error = _pWindow->_pSongs->practice(arguments["family"].toString(), [this, reply, pIds](const QString& drawError)
 	{
@@ -826,6 +995,64 @@ void ApplicationTools::editSetlist(const QJsonObject& arguments, const Reply& re
 			[pSongs, id]() {return pSongs->sendToYarg(id);}), QString());
 		return;
 	}
+	else if (action=="set_rehearsal")
+	{
+		const QStringList band = toTexts(arguments["who_plays"]);
+		const int key = arguments["key_semitones"].toInt(0);
+		const int speed = arguments["tempo_percent"].toInt(100);
+		const QString songKey = arguments["song_key"].toString().trimmed();
+		const bool bSongs = arguments.contains("key_semitones") || arguments.contains("tempo_percent") || arguments.contains("note") || arguments.contains("song_key");
+		const auto isIn = [&setlist](const QString& songId) {return std::any_of(setlist.items.begin(), setlist.items.end(), [&songId](const SongHistory::Setlist::Item& item) {return item.songId==songId;});};
+		error = std::any_of(band.begin(), band.end(), [](const QString& musician) {return !getMusicians().contains(musician);}) ? "who_plays: this musician does not exist."
+			: std::abs(key)>SongMusic::MAX_KEY ? QString("key_semitones must be from -%1 to %1.").arg(int(SongMusic::MAX_KEY))
+			: speed<SongHistory::MIN_SPEED || speed>SongHistory::MAX_SPEED ? QString("tempo_percent must be from %1 to %2.").arg(int(SongHistory::MIN_SPEED)).arg(int(SongHistory::MAX_SPEED))
+			: !songKey.isEmpty() && MusicKey::find(songKey)==MusicKey::UNKNOWN ? QString("song_key must be a key as C, F#, Bb or Am.")
+			: bSongs && ids.isEmpty() ? QString("songs is missing: which songs of the setlist have these settings?")
+			: !std::all_of(ids.begin(), ids.end(), isIn) ? QString("One of these songs is not in the setlist.") : QString();
+		if (!error.isEmpty())
+		{
+			refuse(error);
+			return;
+		}
+		if (arguments.contains("who_plays"))
+		{
+			setlist.band = band;
+			setlist.band.removeDuplicates();
+		}
+		setlist.bClicks = arguments["clicks"].toBool(setlist.bClicks);
+		for (SongHistory::Setlist::Item& rItem : setlist.items)
+		{
+			if (ids.contains(rItem.songId))
+			{
+				rItem.key = arguments["key_semitones"].toInt(rItem.key);
+				rItem.speed = arguments["tempo_percent"].toInt(rItem.speed);
+				rItem.note = arguments["note"].toString(rItem.note).simplified().left(MAX_NOTE);
+				if (arguments.contains("song_key"))
+				{
+					_pExercises->setSongKey(rItem.songId, songKey.isEmpty() ? int(MusicKey::UNKNOWN) : MusicKey::find(songKey));
+				}
+			}
+		}
+		rHistory.setSetlist(setlist);
+		pSongs->getWidget()->showSetlist(id);
+	}
+	else if (action=="rehearsal_sheet")
+	{
+		const QFileInfo info(arguments["path"].toString());
+		if (!info.isAbsolute() || info.suffix().compare("pdf", Qt::CaseInsensitive)!=0 || info.exists() || !info.dir().exists())
+		{
+			refuse(info.exists() ? "This file already exists." : "path must be the complete path of a new .pdf file, in a folder which exists.");
+			return;
+		}
+		error = RehearsalSheet::writePdf(_pWindow->createRehearsalSheet(setlist), setlist.name, info.absoluteFilePath());
+		if (!error.isEmpty())
+		{
+			refuse(error);
+			return;
+		}
+		reply(QJsonObject{{"path", info.absoluteFilePath()}}, QString());
+		return;
+	}
 	else
 	{
 		refuse(QString("The action \"%1\" does not exist.").arg(action));
@@ -847,7 +1074,7 @@ namespace
 
 	QJsonObject soundsToJson(const Songs::ExerciseSounds& sounds)
 	{
-		const char* const SOURCES[] = {"yarg", "simple", "mine"};
+		const char* const SOURCES[] = {"yarg", "simple", "mine", "plugin"};
 		return QJsonObject{{"sounds", SOURCES[sounds.source]}, {"found", sounds.bFound}, {"folder", QDir::toNativeSeparators(sounds.directory)}, {"files", sounds.fileCount},
 			{"pads_with_simple_sounds", QJsonArray::fromStringList(sounds.missing)}, {"text", sounds.bFound ? sounds.getText() : sounds.source==Songs::ExerciseSounds::YARG ? sounds.getText() : sounds.error}};
 	}
@@ -921,7 +1148,7 @@ void ApplicationTools::addYargExerciseTools()
 			{"percentage_after_each_part", boolean("Each part is a solo for YARG, which shows the percentage of the part. true by default")},
 			{"tempo_step", integer(QString("bpm added at each repetition of a part, 0 to %1").arg(int(YargExercise::MAX_TEMPO_STEP)))},
 			{"listen_first", boolean("Each part is heard once, with nothing to play, before it is played")},
-			{"sounds", choice({"yarg", "simple"}, "Drum sounds: the ones of YARG, or the simple sounds of eProDrums. By default the ones of the settings, which can also be the own sounds of the user")},
+			{"sounds", choice({"yarg", "simple", "plugin"}, "Drum sounds: the ones of YARG, the simple sounds of eProDrums, or the drum kit of the plugin chosen in the Mixer tab, see get_mixer. By default the ones of the settings, which can also be the own sounds of the user")},
 			{"replace", text("Title of an exercise of list_yarg_exercises: it is written again with these values, and the previous one goes to the recycle bin. Its parts are kept if parts is not given")},
 			{"one_for_each", boolean("One exercise for YARG for each part, with the name of the part and its own tempo, instead of one exercise with all the parts")},
 			{"reason", reason}
@@ -1170,7 +1397,7 @@ void ApplicationTools::writeYargExercise(const QJsonObject& arguments, const Rep
 	}
 	if (recipe.title.isEmpty() || recipe.tempo<YargExercise::MIN_TEMPO || recipe.tempo>YargExercise::MAX_TEMPO || recipe.link<0 || (recipe.linkBars!=1 && recipe.linkBars!=2 && recipe.linkBars!=4)
 		|| recipe.repeatCount<1 || recipe.repeatCount>YargExercise::MAX_REPEATS || recipe.randomCount<0 || recipe.randomCount>YargExercise::MAX_RANDOM || recipe.tempoStep<0 || recipe.tempoStep>YargExercise::MAX_TEMPO_STEP
-		|| (!soundsName.isEmpty() && soundsName!="yarg" && soundsName!="simple") || (bSeparate && bReplace))
+		|| (!soundsName.isEmpty() && soundsName!="yarg" && soundsName!="simple" && soundsName!="plugin") || (bSeparate && bReplace))
 	{
 		refuse("A value is not possible: see the limits of the title, tempo, between_parts, between_bars, repeat, random_parts, tempo_step and sounds. one_for_each can't be used with replace.");
 		return;
@@ -1206,10 +1433,9 @@ void ApplicationTools::writeYargExercise(const QJsonObject& arguments, const Rep
 	}
 
 	// The sounds are read before the user is asked: nothing is written with other sounds than the chosen ones
-	const QString sounds = soundsName.isEmpty() ? pSongs->getExerciseSounds() : soundsName=="simple" ? QString(Songs::SIMPLE_SOUNDS) : QString();
-	const QString yargFolder = pSongs->getYargFolder();
-	const bool bFilled = !soundsName.isEmpty() ? false : pSongs->isFilledWithYarg();
-	QtConcurrent::run([sounds, yargFolder, bFilled]() {return Songs::readSounds(sounds, yargFolder, bFilled);}).then(this, [=](const Songs::ExerciseSounds& loaded)
+	const QString sounds = soundsName.isEmpty() ? pSongs->getExerciseSounds() : soundsName=="simple" ? QString(Songs::SIMPLE_SOUNDS) : soundsName=="plugin" ? QString(Songs::PLUGIN_SOUNDS) : QString();
+	const Songs::SoundsSource source = pSongs->getSoundsSource(sounds, soundsName.isEmpty() && pSongs->isFilledWithYarg());
+	QtConcurrent::run([source]() {return Songs::readSounds(source);}).then(this, [=](const Songs::ExerciseSounds& loaded)
 	{
 		if (!loaded.bFound)
 		{

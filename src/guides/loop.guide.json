@@ -1,0 +1,13 @@
+{
+	"title": "Repeat some bars in a loop",
+	"description": "Until you stop, with bars of clicks between the repetitions if you want",
+	"icon": "score",
+	"keywords": ["loop", "repeat", "again", "chorus", "solo", "section", "part of the song", "clicks between", "band"],
+	"steps": [
+		{"title": "A score first", "text": "Choose an exercise, or the full score of a song.", "target": {"object": "stackExercises"}, "icon": "score"},
+		{"title": "Choose the bars", "text": "Click on the first bar, then **Shift+click** on the last one.", "target": {"score": {"from_bar": 1, "to_bar": 1}}, "advance": "next"},
+		{"title": "Or a part of the song", "text": "With a song, this arrow has **Choose a Part of the Song**: the chorus, the solo...", "target": {"object": "buttonPlayMenu"}, "advance": "next"},
+		{"title": "Clicks between", "text": "**Clicks between Two Repetitions**, in the same menu: none, one bar or two bars, to start again together.", "target": {"object": "buttonPlayMenu"}, "advance": "next", "icon": "metronome"},
+		{"title": "Play in a Loop", "text": "Also there. The bars come back until you click on **Stop**, or until **Space**.", "target": {"object": "buttonPlayMenu"}, "advance": "next", "style": "success", "icon": "play"}
+	]
+}

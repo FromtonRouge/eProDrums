@@ -963,8 +963,10 @@ void ScoreView::paintEvent(QPaintEvent*)
 			const double begin = std::max(0., score.getMeasures()[measure].begin);
 			bars.insert(ExerciseReport::getBar(score, score.getDrawnMoment(begin+10*EPSILON)));
 		}
+		const bool bWhole = take.firstMeasure==0 && take.lastMeasure==score.getMeasureCount()-1;
+		const bool bOnce = _bRehearsed && _pPlayer->getPassCount()!=0;
 		// Not everything until the end. With a D.C. the first bar is not always the first one of the drawing
-		if (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure)
+		if (!bWhole && !bOnce && (_firstBar<0 || _lastBar>=0 || ExerciseReport::findPassage(score, _firstBar, -1).first!=take.firstMeasure))
 		{
 			for (const int bar : bars) {drawBars(painter, bar, bar, COLOR_PRACTICE);}
 		}
@@ -1111,7 +1113,8 @@ void ScoreView::showSystem(int system)
 	const QRectF& next = toView(_systems[std::min(system+1, int(_systems.size())-1)].staff.adjusted(0, 0, 0, 2*CURSOR_MARGIN));
 	if (current.top()<0 || next.bottom()>viewport()->height())
 	{
-		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top())-getPadding());
+		const double title = system>0 ? current.top()-toView(_systems[system].staff).top() : 0; // The name of the section can be above
+		verticalScrollBar()->setValue(verticalScrollBar()->value()+int(current.top()+title/4)-getPadding());
 	}
 }
 
@@ -1140,7 +1143,7 @@ QString ScoreView::getToolTip(const QPoint& position) const
 		}
 		if (results.size()!=notes.size() || results[i].status==ScoreMatcher::PENDING)
 		{
-			return Pad::DICT_NAMES[notes[i].padType];
+			return notes[i].sound==DrumSound::NORMAL ? Pad::DICT_NAMES[notes[i].padType] : DrumSound::getName(notes[i].sound, notes[i].padType);
 		}
 
 		const ScoreMatcher::Result& result = results[i];
@@ -1161,6 +1164,9 @@ QString ScoreView::getToolTip(const QPoint& position) const
 		case ScoreMatcher::WRONG_HIHAT:
 			text = tr("%1 instead of %2").arg(result.hit>=0 && result.hit<int(hits.size()) ? ScoreMatcher::getHiHatName(hits[result.hit].hiHat) : tr("Wrong state"),
 					ScoreMatcher::getHiHatName(notes[i].hiHat));
+			break;
+		case ScoreMatcher::WRONG_SOUND:
+			text = tr("%1: hit %2").arg(DrumSound::getName(notes[i].sound, notes[i].padType), DrumSound::getPlaceText(hits[result.hit].sound, notes[i].padType));
 			break;
 		case ScoreMatcher::TOO_LOUD:
 			text = tr("%1: too loud for a ghost note (velocity %2, less than %3 is expected)").arg(Pad::DICT_NAMES[notes[i].padType]).arg(velocity).arg(_pPlayer->getForceCheck().ghostLimit);

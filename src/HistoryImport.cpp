@@ -32,6 +32,8 @@
 #include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
 
+#include <algorithm>
+
 namespace
 {
 	const char* const STATISTICS_NAME("statistics.db");
@@ -111,6 +113,11 @@ QJsonObject HistoryImport::Result::toJson() const
 	return object;
 }
 
+bool HistoryImport::isImported(const QString& edition, const QString& importDirectory)
+{
+	return !importDirectory.isEmpty() && QDir::cleanPath(edition).startsWith(QDir::cleanPath(importDirectory)+"/", Qt::CaseInsensitive);
+}
+
 QString HistoryImport::run(const QString& archive, const ImportStatistics& importStatistics, const QStringList& savedDirectories, const QString& importDirectory, Result& rResult, bool bWrite)
 {
 	rResult = Result();
@@ -139,14 +146,27 @@ QString HistoryImport::run(const QString& archive, const ImportStatistics& impor
 	{
 		return tr("The files of %1 can't be copied.").arg(archive);
 	}
+	const auto addProfile = [](std::vector<Players::Profile>& rProfiles, const SongResult& result)
+	{
+		if (!result.profile.isEmpty() && std::none_of(rProfiles.begin(), rProfiles.end(), [&result](const Players::Profile& profile) {return profile.id==result.profile;}))
+		{
+			rProfiles.push_back(Players::Profile{result.profile, result.profileName});
+		}
+	};
 	QSet<QString> known;
 	for (const SongResult& result : SongResult::readAll(savedDirectories))
 	{
 		known.insert(result.getKey());
+		addProfile(rResult.localProfiles, result);
+		if (!isImported(result.editionDirectory, importDirectory))
+		{
+			addProfile(rResult.playedProfiles, result);
+		}
 	}
 	for (const SongResult& result : SongResult::readAll(QStringList() << songDirectory))
 	{
 		++(known.contains(result.getKey()) ? rResult.knownSongCount : rResult.songCount);
+		addProfile(rResult.profiles, result);
 	}
 
 	const auto itStatistics = std::find_if(files.begin(), files.end(), [](const std::pair<QString, QByteArray>& file) {return file.first==STATISTICS_NAME;});
@@ -159,6 +179,7 @@ QString HistoryImport::run(const QString& archive, const ImportStatistics& impor
 			return error;
 		}
 		rResult.bExercises = true;
+		Players::completeProfiles(rResult.exercises.players, rResult.profiles);
 	}
 
 	if (bWrite && rResult.songCount>0)

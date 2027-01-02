@@ -25,6 +25,8 @@
 
 #include <QtWidgets/QTreeView>
 
+#include <vector>
+
 class TreeNode;
 class QUndoStack;
 
@@ -35,8 +37,21 @@ class TreeViewParameters : public QTreeView
 {
 	Q_OBJECT
 
+signals:
+	/// In any column
+	void signalLearn(const AnyProperty::Ptr& pProperty);
+
 public:
 	TreeViewParameters(QWidget* pParent);
+
+	/**
+	 * To be called after setModel(). In a wide tab, the groups are shared between this tree and other ones, which are beside it.
+	 * @return The other trees, hidden
+	 */
+	const std::vector<TreeViewParameters*>& createColumns(int count);
+
+	/// @param count 1: everything is in this tree
+	void setColumnCount(int count);
 
 	/**
 	 * Keep an editor opened on each value, and hide the settings of the disabled groups.
@@ -45,7 +60,7 @@ public:
 	void openEditors();
 
 	/**
-	 * Select the parameter or the group having this property.
+	 * Select the parameter or the group having this property, and give the focus to its tree.
 	 * @return false if it is not displayed
 	 */
 	bool selectProperty(const AnyProperty::Ptr& pProperty, const QModelIndex& parent=QModelIndex());
@@ -56,6 +71,14 @@ public:
 private:
 	void openEditors(const QModelIndex& parent);
 
+	/// The groups from first to last-1 are in this tree
+	void showGroups(int first, int last);
+	static int countRows(const QAbstractItemModel& model, const QModelIndex& parent);
+
 	/// @param valueIndex Second column of a group
 	void updateExpanded(const QModelIndex& valueIndex);
+
+private:
+	std::vector<TreeViewParameters*>	_columns;		///< The other ones
+	int									_columnCount;	///< With this one
 };

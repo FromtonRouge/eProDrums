@@ -42,6 +42,7 @@ class DrumKitMidiMap;
 struct UserSettings;
 class QwtPlotMarker;
 class QwtPlotItem;
+class QwtScaleMap;
 
 /**
  * GraphSubWindow.
@@ -85,6 +86,31 @@ public:
 
 	/// One second around this time, with the line of the cursor on it
 	void showMoment(int time);
+
+	/**
+	 * A frame around some hits, in the middle of the graph. It stays until hideHits() or the next ones.
+	 * @param around Duration to display, in ms
+	 * @param pads Types of the pads of these hits
+	 */
+	void showHits(int begin, int end, int around, const std::vector<int>& pads, const QString& text);
+
+	/// Only the frame: the graph does not move
+	void frameHits(int begin, int end, const std::vector<int>& pads, const QString& text);
+	void hideHits();
+
+	/**
+	 * Place of a part of the graph in this widget, for a guide.
+	 * @param pads Types of the pads whose lanes are taken, empty for the full height
+	 * @return Empty if these times or these lanes are not displayed
+	 */
+	QRectF getZoneRect(int begin, int end, const std::vector<int>& pads) const;
+
+	/**
+	 * Place in this widget of the hit of one of these pads which is the closest to a time.
+	 * @param tolerance In ms, around the time
+	 * @return false if there is no such hit, or if it is not displayed
+	 */
+	bool getHitPosition(const std::vector<int>& pads, int time, int tolerance, QPointF& rPosition) const;
 
 	/**
 	 * Analyses of the session: a line with the name of each one, and the part of the session of the one which is displayed.
@@ -159,6 +185,9 @@ private:
 	virtual void keyPressEvent(QKeyEvent* pEvent);
 
 private:
+	std::pair<double, double> getLanes(const std::vector<int>& pads, const QwtScaleMap& yMap, const QRectF& canvas) const;
+
+private:
 	UserSettings*		_pUserSettings;
 
 	EProPlot*			_pPlot;
@@ -186,4 +215,5 @@ private:
 
 	QwtPlotMarker*		_pPlotMarker;
 	std::vector<QwtPlotItem*>	_analysisItems;	///< See setAnalyses()
+	QwtPlotItem*				_pFrameHits = nullptr;	///< See showHits()
 };

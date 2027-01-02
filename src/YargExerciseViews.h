@@ -28,6 +28,7 @@
 
 /**
  * The first bars of a part of an exercise for YARG on a small staff, without LilyPond.
+ * An invented fill begins with the same groove as the others: its bar with the fill is drawn instead.
  */
 class YargPartView : public QWidget
 {
@@ -41,6 +42,8 @@ public:
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 
+	/// @return Index of the first bar which is drawn
+	static size_t getFirstBar(const YargExercise::Part& part);
 	/// Only the bars which can be read in this width
 	static void paint(QPainter& rPainter, const QRectF& area, const YargExercise::Part& part, const QColor& color, const QColor& lineColor);
 

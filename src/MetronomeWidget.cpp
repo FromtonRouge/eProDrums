@@ -19,7 +19,10 @@
 // 
 // ============================================================ 
 #include "MetronomeWidget.h"
+#include "Songs.h"
 #include "ClickPatternWidget.h"
+#include "ColumnFlow.h"
+#include "GroupFrame.h"
 #include "Icons.h"
 #include "Metronome.h"
 #include "MetronomeSoundsDlg.h"
@@ -41,6 +44,7 @@
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QToolTip>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <vector>
@@ -66,13 +70,25 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 {
 	const Rhythm& rhythm = pMetronome->getUserRhythm();
 
-	QGridLayout* pLayout = new QGridLayout;
+	// What is used together is in the same frame: to play, what is played, how it sounds
+	ColumnFlow* pFlow = new ColumnFlow(this, 6); // Side by side in a wide tab
+	layout()->setContentsMargins(4, 4, 4, 4); // The frames have their own margins
+	QVBoxLayout* pFrames = pFlow->getLayout();
+	QGridLayout* pPlay = new QGridLayout;
+	GroupFrame::add(pFrames, "frameMetronomePlay")->addLayout(pPlay);
+	QGridLayout* pRhythm = new QGridLayout;
+	pFlow->addBreak();
+	GroupFrame::add(pFrames, "frameMetronomeRhythm", tr("Rhythm"))->addLayout(pRhythm);
+	QGridLayout* pSound = new QGridLayout;
+	pFlow->addBreak();
+	GroupFrame::add(pFrames, "frameMetronomeSound", tr("Sound"))->addLayout(pSound);
+	pFrames->addStretch(1);
 
 	_pButtonPlay = new QPushButton(this);
 	_pButtonPlay->setObjectName("pushButtonMetronome");
 	_pButtonPlay->setCheckable(true);
 	_pButtonPlay->setToolTip(tr("Play or stop the metronome (Ctrl+M). Its beats are displayed in the graph"));
-	pLayout->addWidget(_pButtonPlay, 0, 0, 1, 2);
+	pPlay->addWidget(_pButtonPlay, 0, 0, 1, 2);
 
 	_pSpinBoxBpm = new TempoSpinBox(this);
 	_pSpinBoxBpm->setObjectName("spinBoxBpm");
@@ -84,9 +100,9 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pButtonTap = new QPushButton(tr("Tap"), this);
 	_pButtonTap->setObjectName("pushButtonTap");
 	_pButtonTap->setToolTip(tr("Tap on the beat to find the tempo: click several times, or click once then use any key or a pad of the drum kit"));
-	pLayout->addWidget(new QLabel(tr("Tempo"), this), 5, 0);
-	pLayout->addWidget(_pSpinBoxBpm, 5, 1);
-	pLayout->addWidget(_pButtonTap, 0, 2);
+	pPlay->addWidget(new QLabel(tr("Tempo"), this), 3, 0);
+	pPlay->addWidget(_pSpinBoxBpm, 3, 1);
+	pPlay->addWidget(_pButtonTap, 0, 2);
 	_pButtonTap->installEventFilter(this);
 
 	_pTapPanel = new QWidget(this);
@@ -134,7 +150,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pTapLayout->setColumnStretch(1, 1);
 	pTapLayout->setColumnStretch(2, 1);
 	_pTapPanel->hide();
-	pLayout->addWidget(_pTapPanel, 4, 0, 1, 3);
+	pPlay->addWidget(_pTapPanel, 2, 0, 1, 3);
 	connect(_pButtonAverage, SIGNAL(clicked()), this, SLOT(onTapOptions()));
 	connect(_pButtonWhole, SIGNAL(clicked()), this, SLOT(onTapOptions()));
 	connect(_pComboBoxPause, SIGNAL(activated(int)), this, SLOT(onTapOptions()));
@@ -160,7 +176,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pLayoutTempo->addWidget(_pButtonSlower);
 	pLayoutTempo->addWidget(_pSliderBpm, 1);
 	pLayoutTempo->addWidget(_pButtonFaster);
-	pLayout->addLayout(pLayoutTempo, 6, 0, 1, 3);
+	pPlay->addLayout(pLayoutTempo, 4, 0, 1, 3);
 	showTempo();
 	connect(_pSliderBpm, &QSlider::valueChanged, this, [this](int value) {_pSpinBoxBpm->setValue(value);});
 
@@ -181,9 +197,9 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	QHBoxLayout* pLayoutSignature = new QHBoxLayout;
 	pLayoutSignature->addWidget(_pSpinBoxBeatCount, 1);
 	pLayoutSignature->addWidget(new QLabel("/", this));
-	pLayout->addWidget(new QLabel(tr("Time signature"), this), 7, 0);
-	pLayout->addLayout(pLayoutSignature, 7, 1);
-	pLayout->addWidget(_pComboBoxBeatUnit, 7, 2);
+	pRhythm->addWidget(new QLabel(tr("Time signature"), this), 0, 0);
+	pRhythm->addLayout(pLayoutSignature, 0, 1);
+	pRhythm->addWidget(_pComboBoxBeatUnit, 0, 2);
 
 	_pComboBoxBasis = new QComboBox(this);
 	_pComboBoxBasis->setObjectName("comboBoxBasis");
@@ -197,7 +213,7 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	const int basis = _pComboBoxBasis->findData(rhythm.basis);
 	_pComboBoxBasis->setCurrentIndex(basis<0 ? _pComboBoxBasis->findData(1.) : basis);
 	_bCompound = rhythm.isCompound();
-	pLayout->addWidget(_pComboBoxBasis, 5, 2);
+	pPlay->addWidget(_pComboBoxBasis, 3, 2);
 
 	_pSliderVolume = new QSlider(Qt::Horizontal, this);
 	_pSliderVolume->setObjectName("sliderVolume");
@@ -218,9 +234,9 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	QHBoxLayout* pLayoutVolume = new QHBoxLayout;
 	pLayoutVolume->addWidget(_pSliderVolume, 1);
 	pLayoutVolume->addWidget(_pLabelVolume);
-	pLayout->addWidget(_pCheckBoxSound, 10, 0);
-	pLayout->addLayout(pLayoutVolume, 10, 1);
-	pLayout->addWidget(pButtonSounds, 10, 2);
+	pSound->addWidget(_pCheckBoxSound, 0, 0);
+	pSound->addLayout(pLayoutVolume, 0, 1);
+	pSound->addWidget(pButtonSounds, 0, 2);
 
 	_pPattern = new ClickPatternWidget(this);
 	_pPattern->setObjectName("clickPattern");
@@ -229,8 +245,10 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pPatternArea->setWidgetResizable(true);
 	_pPatternArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	_pPatternArea->setWidget(_pPattern);
+	_pPatternArea->viewport()->setAutoFillBackground(false); // The color of the frame
+	_pPattern->setAutoFillBackground(false);
 	_pPatternArea->installEventFilter(this);
-	pLayout->addWidget(_pPatternArea, 8, 0, 1, 3);
+	pRhythm->addWidget(_pPatternArea, 1, 0, 1, 3);
 
 	_pLineEditPattern = new QLineEdit(this);
 	_pLineEditPattern->setObjectName("lineEditPattern");
@@ -243,9 +261,9 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pComboBoxDivision->addItem(tr("Beats x2"), 2);
 	_pComboBoxDivision->addItem(tr("Beats x3"), 3);
 	_pComboBoxDivision->addItem(tr("Beats x4"), 4);
-	pLayout->addWidget(new QLabel(tr("Pattern"), this), 9, 0);
-	pLayout->addWidget(_pLineEditPattern, 9, 1);
-	pLayout->addWidget(_pComboBoxDivision, 9, 2);
+	pRhythm->addWidget(new QLabel(tr("Pattern"), this), 2, 0);
+	pRhythm->addWidget(_pLineEditPattern, 2, 1);
+	pRhythm->addWidget(_pComboBoxDivision, 2, 2);
 
 	_pComboBoxMuting = new QComboBox(this);
 	_pComboBoxMuting->setObjectName("comboBoxMuting");
@@ -273,9 +291,9 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	pLayoutMuting->addWidget(_pSpinBoxPlayed, 1);
 	pLayoutMuting->addWidget(_pSpinBoxMuted, 1);
 	pLayoutMuting->addWidget(_pSpinBoxPercent, 1);
-	pLayout->addWidget(new QLabel(tr("Mute measures"), this), 11, 0);
-	pLayout->addWidget(_pComboBoxMuting, 11, 1, 1, 2);
-	pLayout->addLayout(pLayoutMuting, 12, 1, 1, 2);
+	pRhythm->addWidget(new QLabel(tr("Mute measures"), this), 3, 0);
+	pRhythm->addWidget(_pComboBoxMuting, 3, 1, 1, 2);
+	pRhythm->addLayout(pLayoutMuting, 4, 1, 1, 2);
 	connect(_pComboBoxMuting, SIGNAL(currentIndexChanged(int)), this, SLOT(onChanged()));
 	showMuting();
 
@@ -289,19 +307,20 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pCheckBoxStop->setObjectName("checkBoxStopWithDrums");
 	_pCheckBoxStop->setToolTip(tr("The metronome also stops when you click on Running in the main window. Play and Ctrl+M can start it again alone"));
 	_pCheckBoxStop->setChecked(true);
-	pLayout->addWidget(new QLabel(tr("Sound delay"), this), 13, 0);
-	pLayout->addWidget(_pSpinBoxDelay, 13, 1);
+	pSound->addWidget(new GroupLine(this), 1, 0, 1, 3);
+	pSound->addWidget(new QLabel(tr("Sound delay"), this), 2, 0);
+	pSound->addWidget(_pSpinBoxDelay, 2, 1);
 	_pButtonDelay = new QPushButton(tr("Use my average"), this);
 	_pButtonDelay->setObjectName("pushButtonDelay");
 	_pButtonDelay->setToolTip(tr("Play a simple rhythm, exactly on the clicks that you hear, then click here: your average becomes 0. Do not use it to hide a real delay of your hits"));
 	_pButtonLearnDelay = new QPushButton(tr("Learn..."), this);
 	_pButtonLearnDelay->setObjectName("pushButtonLearnDelay");
 	_pButtonLearnDelay->setToolTip(tr("Play on the clicks at two tempos, eProDrums finds the sound delay and tells if the value can be trusted"));
-	pLayout->addWidget(_pButtonLearnDelay, 13, 2);
-	pLayout->addWidget(_pButtonDelay, 14, 1, 1, 2);
+	pSound->addWidget(_pButtonLearnDelay, 2, 2);
+	pSound->addWidget(_pButtonDelay, 3, 1, 1, 2);
 	connect(_pButtonDelay, &QPushButton::clicked, this, &MetronomeWidget::signalAverageRequested);
 	connect(_pButtonLearnDelay, &QPushButton::clicked, this, &MetronomeWidget::signalLearnRequested);
-	pLayout->addWidget(_pCheckBoxStop, 15, 0, 1, 3);
+	pPlay->addWidget(_pCheckBoxStop, 8, 0, 1, 3);
 	const auto emitOptions = [this]() {emit signalOptionsChanged(_pSpinBoxDelay->value(), _pCheckBoxStop->isChecked());};
 	connect(_pSpinBoxDelay, &QSpinBox::valueChanged, this, emitOptions);
 	connect(_pCheckBoxStop, &QCheckBox::toggled, this, emitOptions);
@@ -311,36 +330,57 @@ MetronomeWidget::MetronomeWidget(Metronome* pMetronome, QWidget* pParent): QWidg
 	_pComboBoxClock->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); // The names can be long
 	_pComboBoxClock->setMinimumContentsLength(8);
 	_pComboBoxClock->setToolTip(tr("Midi device that gives the tempo with its midi clock, and that starts and stops the metronome"));
-	// Above the settings that it disables
-	pLayout->addWidget(new QLabel(tr("Midi clock"), this), 1, 0);
-	pLayout->addWidget(_pComboBoxClock, 1, 1, 1, 2);
+	pPlay->addWidget(new GroupLine(this), 5, 0, 1, 3);
+	pPlay->addWidget(new QLabel(tr("Midi clock"), this), 6, 0);
+	pPlay->addWidget(_pComboBoxClock, 6, 1, 1, 2);
 	_pLabelClock = new QLabel(this);
 	_pLabelClock->setObjectName("labelClock");
 	_pLabelClock->setWordWrap(true);
-	pLayout->addWidget(_pLabelClock, 2, 1, 1, 2);
+	pPlay->addWidget(_pLabelClock, 7, 1, 1, 2);
 
 	_pLabelSongTitle = new QLabel(tr("Song"), this);
 	_pLabelSong = new QLabel(this);
 	_pLabelSong->setObjectName("labelSong");
-	_pLabelSong->setTextFormat(Qt::PlainText); // The name can contain anything
+	_pLabelSong->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelSong, [this](const QString& name) {emit signalSongClicked(name);});
 	_pLabelSong->setWordWrap(true);
 	_pLabelSong->setToolTip(tr("Tempo and time signature of the last song played in YARG"));
 	_pButtonSong = new QPushButton(tr("Use"), this);
 	_pButtonSong->setObjectName("pushButtonSong");
 	_pButtonSong->setToolTip(tr("Practice this song: copy its tempo and its time signature to the metronome"));
-	pLayout->addWidget(_pLabelSongTitle, 3, 0);
-	pLayout->addWidget(_pLabelSong, 3, 1);
-	pLayout->addWidget(_pButtonSong, 3, 2);
+	pPlay->addWidget(_pLabelSongTitle, 1, 0);
+	pPlay->addWidget(_pLabelSong, 1, 1);
+	pPlay->addWidget(_pButtonSong, 1, 2);
 	connect(_pButtonSong, SIGNAL(clicked()), this, SLOT(onUseSong()));
 
-	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pComboBoxClock, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pSpinBoxDelay, _pButtonLearnDelay, _pButtonDelay, _pCheckBoxStop};
+	const std::vector<QWidget*> order = {_pButtonPlay, _pButtonTap, _pButtonSong, _pComboBoxPause, pButtonReset, _pSpinBoxBpm, _pComboBoxBasis, _pButtonSlower, _pSliderBpm, _pButtonFaster, _pComboBoxClock, _pCheckBoxStop, _pSpinBoxBeatCount, _pComboBoxBeatUnit, _pLineEditPattern, _pComboBoxDivision, _pComboBoxMuting, _pSpinBoxPlayed, _pSpinBoxMuted, _pSpinBoxPercent, _pCheckBoxSound, _pSliderVolume, pButtonSounds, _pSpinBoxDelay, _pButtonLearnDelay, _pButtonDelay};
 	for (size_t i=1; i<order.size(); ++i)
 	{
 		setTabOrder(order[i-1], order[i]);
 	}
-	pLayout->setColumnStretch(1, 1);
-	pLayout->setRowStretch(15, 1);
-	setLayout(pLayout);
+	// The same columns in the three frames
+	const std::vector<QGridLayout*> grids = {pPlay, pRhythm, pSound};
+	for (const int column : {0, 2})
+	{
+		int width = 0;
+		for (const QGridLayout* pGrid : grids)
+		{
+			for (int row=0; row<pGrid->rowCount(); ++row)
+			{
+				const QLayoutItem* pItem = pGrid->itemAtPosition(row, column);
+				const bool bAlone = pItem && pItem!=pGrid->itemAtPosition(row, 1); // Not on several columns
+				width = bAlone ? std::max(width, pItem->sizeHint().width()) : width;
+			}
+		}
+		for (QGridLayout* pGrid : grids)
+		{
+			pGrid->setColumnMinimumWidth(column, width);
+		}
+	}
+	for (QGridLayout* pGrid : grids)
+	{
+		pGrid->setColumnStretch(1, 1);
+	}
 	setClockDevices(QStringList(), QString());
 	showPattern();
 	onRunning(pMetronome->isRunning());
@@ -717,7 +757,8 @@ void MetronomeWidget::showSong()
 	const Rhythm song = _songRhythm.toRhythm();
 	const Rhythm current = readRhythm();
 	const QString text = _songRhythm.getText();
-	_pLabelSong->setText(_songName.isEmpty() ? text : _songName+"\n"+text);
+	const QString html = text.toHtmlEscaped().replace("  ", "&nbsp; ");
+	_pLabelSong->setText(_songName.isEmpty() ? html : Songs::toLink(_songName, _songName, _songName)+"<br>"+html);
 	const bool bUsed = song.bpm==current.bpm && song.basis==current.basis && song.beatCount==current.beatCount && song.beatUnit==current.beatUnit;
 	_pButtonSong->setEnabled(!bUsed && !_bExercise && _pComboBoxClock->currentIndex()<=0);
 }

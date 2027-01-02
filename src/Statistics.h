@@ -41,11 +41,23 @@ class Statistics
 	Q_DECLARE_TR_FUNCTIONS(Statistics)
 
 public:
+	static const qint64 GUEST = 0;			///< Their attempts are never written
+	static const qint64 FIRST_PLAYER = 1;	///< Has everything which was played before there were several players
+
+	/// Someone who plays on this drum kit, see Players
+	struct Player
+	{
+		qint64	id = 0;		///< Unique, also between two computers, except FIRST_PLAYER. 0 until it is written
+		QString	name;		///< Empty for the only player of a computer
+		QString	data;		///< JSON
+	};
+
 	struct Attempt
 	{
-		Attempt(): id(0), firstMeasure(0), lastMeasure(-1), duration(0), bIgnored(false) {}
+		Attempt(): id(0), player(0), firstMeasure(0), lastMeasure(-1), duration(0), bIgnored(false), bIgnoredHere(false) {}
 
 		qint64					id;
+		qint64					player;			///< 0 for a new attempt: it is written for the current player
 		QString					exercise;		///< Same key for the same score, see Exercises::getKey()
 		QString					name;
 		QDateTime				date;
@@ -57,6 +69,7 @@ public:
 		ExerciseGoal			goal;
 		ExerciseReport::Played	played;			///< No pass if it was stopped before the end
 		bool					bIgnored;		///< Comes from another computer, where it was before a "Reset the Result". See isCounted()
+		bool					bIgnoredHere;	///< Only because of a "Reset the Result" of the player who has received it: it counts again for another one
 
 		bool isPractice() const {return lastMeasure>=0;}
 	};
@@ -106,6 +119,7 @@ public:
 	struct ObjectiveRow
 	{
 		qint64		id = 0;		///< 0 until it is written
+		qint64		player = 0;	///< Same thing as for an attempt
 		QString		kind;
 		QString		name;
 		QString		data;		///< JSON
@@ -131,7 +145,12 @@ public:
 		int		doneCount = 0;		///< Exercises which are now "marked as done"
 		QDate	first;				///< Of the new attempts
 		QDate	last;
+		std::vector<Player>		players;	///< Of the file
+		std::map<qint64, int>	counts;		///< Attempts of each one of them in the file
 	};
+
+	/// Who the players of the file of another computer are here. The ones who are not in it are skipped, and a player without an id is created
+	typedef std::map<qint64, Player> PlayerMap;
 
 	static const int KEPT_BACKUPS = 10;	///< The most recent ones
 	static const int KEPT_MONTHS = 12;	///< Then the oldest one of each month
@@ -172,6 +191,26 @@ public:
 	void close();
 	bool isOpen() const {return _pDatabase!=nullptr;}
 
+	/// The first one first, never empty
+	const std::vector<Player>& getPlayers() const {return _players;}
+	const Player* findPlayer(qint64 id) const;
+
+	/// Everything which is given by the other functions is their own, if it is not said otherwise
+	/// @param id The first player if it is not known. GUEST: nothing is known, and nothing is written
+	void setPlayer(qint64 id);
+	qint64 getPlayer() const {return _player;}
+
+	/// @param[in,out] rPlayer Replaces the one with the same id, or receives its new id
+	QString writePlayer(Player& rPlayer);
+
+	/// A copy of the file is made first
+	/// @param giveTo Receives the attempts and the objectives, 0 if they are deleted
+	/// @param pChanged Another player who changes with the removal, in the same transaction: the copy which is made before still has the previous one. Can be null
+	QString removePlayer(qint64 id, qint64 giveTo, const Player* pChanged=nullptr);
+
+	/// These attempts, of any player, were played by this one. They are removed if it is the guest
+	QString giveAttempts(const std::vector<qint64>& attempts, qint64 player);
+
 	/// @param[in,out] rAttempt Replaces the previous one if it has an id, or receives its new id
 	/// @return Error message, empty if it is written
 	QString write(Attempt& rAttempt, const std::vector<Note>& notes, const std::vector<Speed>& speeds=std::vector<Speed>());
@@ -182,14 +221,15 @@ public:
 	/// The expected notes and the hits on the rests
 	std::vector<Note> getNotes(qint64 attempt) const;
 
-	/// Of all the attempts
+	/// Of all the attempts of the current player
 	std::vector<AttemptSpeed> getSpeeds() const;
 
-	/// The attempts written by a previous version: their speeds can be computed with getNotes()
+	/// The attempts of all the players which were written by a previous version: their speeds can be computed with getNotes()
 	std::vector<qint64> getAttemptsWithoutSpeeds() const;
 	QString setSpeeds(const std::map<qint64, std::vector<Speed>>& speeds);
 
-	const std::vector<ObjectiveRow>& getObjectives() const {return _objectives;}
+	const std::vector<ObjectiveRow>& getObjectives() const {return getObjectives(_player);}
+	const std::vector<ObjectiveRow>& getObjectives(qint64 player) const {return getData(player).objectives;}
 
 	/// @param[in,out] rRow Replaces the one with the same id, or receives its new id
 	QString writeObjective(ObjectiveRow& rRow);
@@ -217,19 +257,25 @@ public:
 	 * A copy of the current file is made first.
 	 * @param path File of statistics, for example the one of an export. It is not modified
 	 * @param bWrite false to know what would be added, without any change
+	 * @param players Empty: everything is for the current player, or for the first one if it is the guest
 	 * @return Error message, empty if it is done
 	 */
-	QString import(const QString& path, Import& rImport, bool bWrite=true);
+	QString import(const QString& path, Import& rImport, bool bWrite=true, const PlayerMap& players=PlayerMap());
 
 	/// All the attempts, the oldest one first
-	const std::vector<Attempt>& getAttempts() const {return _attempts;}
+	const std::vector<Attempt>& getAttempts() const {return getAttempts(_player);}
+	const std::vector<Attempt>& getAttempts(qint64 player) const {return getData(player).attempts;}
+
+	/// Also the ones of the other players
 	const Attempt* find(qint64 id) const;
 
-	Mark getMark(const QString& exercise) const;
+	Mark getMark(const QString& exercise) const {return getMark(_player, exercise);}
+	Mark getMark(qint64 player, const QString& exercise) const;
 
 	/// @return Error message, empty if they are written
 	QString setMarks(const Marks& marks);
 
+	/// Of all the players
 	/// @return 0 if there is no attempt
 	qint64 getLastId() const;
 
@@ -246,18 +292,36 @@ public:
 	/// Same as getPads(), with the notes of these attempts
 	std::vector<PadStats> getPads(const std::vector<qint64>& attempts) const;
 
+	/// @param players Who is in the copy, with the name and the data to write
 	/// @return Copy of the file for another computer, empty if there is nothing
-	QByteArray getContent() const;
+	QByteArray getContent(const std::vector<Player>& players) const;
 
 private:
+	/// What belongs to one player
+	struct PlayerData
+	{
+		std::vector<Attempt>		attempts;
+		Marks						marks;
+		std::vector<ObjectiveRow>	objectives;
+	};
+
 	Statistics(const Statistics&);
 	Statistics& operator=(const Statistics&);
 
 	/// @return false if the file is damaged
 	bool openFile(const QString& path, QString& rError);
-	void readAttempts();
+	void read();
+	const PlayerData& getData(qint64 player) const;
+	bool isEmpty() const;
 	QString getError() const;
-	QByteArray serialize() const;
+	static QString getGuestError();
+	static QByteArray serialize(sqlite3* pDatabase);
+	std::vector<AttemptSpeed> readSpeeds(bool bAllPlayers) const;
+
+	/// Without a transaction
+	bool insertPlayer(Player& rPlayer);
+	bool moveAttempt(const Attempt& attempt, qint64 player);
+	bool lowerMarks();
 
 	/// Without a transaction. @param bSpeeds The speeds are known: false for an attempt of a previous version
 	bool insert(Attempt& rAttempt, const std::vector<Note>& notes, const std::vector<Speed>& speeds, bool bSpeeds);
@@ -266,7 +330,7 @@ private:
 private:
 	sqlite3*					_pDatabase;
 	QString						_path;
-	std::vector<Attempt>		_attempts;
-	Marks						_marks;
-	std::vector<ObjectiveRow>	_objectives;
+	std::vector<Player>			_players;
+	std::map<qint64, PlayerData> _data;		///< By player
+	qint64						_player;	///< The current one
 };

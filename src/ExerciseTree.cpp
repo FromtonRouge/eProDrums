@@ -248,6 +248,21 @@ void ExerciseTree::setSkipped(const std::set<int>& ids, const QString& reason)
 	_skipReason = reason;
 }
 
+void ExerciseTree::setSounds(const std::set<int>& ids)
+{
+	if (ids==_sounds)
+	{
+		return;
+	}
+	_sounds = ids;
+	const QSignalBlocker blocker(this);
+	for (QTreeWidgetItemIterator it(this); *it; ++it)
+	{
+		updateIcon(*it);
+	}
+	updateResults(); // The tooltips
+}
+
 void ExerciseTree::updateResults()
 {
 	const QSignalBlocker blocker(this);
@@ -468,7 +483,8 @@ ExerciseTree::Totals ExerciseTree::updateFolder(QTreeWidgetItem* pFolder)
 		pItem->setText(COLUMN_RESULT, it==_results.end() ? QString() : it->second.text);
 		pItem->setIcon(COLUMN_RESULT, grade==ExerciseReport::NOT_PLAYED ? QIcon() : QIcon(ExerciseReportView::createIcon(grade, ICON_SIZE, devicePixelRatioF())));
 		pItem->setData(COLUMN_NAME, Qt::ForegroundRole, bSkipped ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant());
-		pItem->setToolTip(COLUMN_NAME, getTip(pItem, itStats==_stats.end() ? QStringList() : itStats->second.lines)+(bSkipped ? QString("<p>%1</p>").arg(_skipReason.toHtmlEscaped()) : QString()));
+		pItem->setToolTip(COLUMN_NAME, getTip(pItem, itStats==_stats.end() ? QStringList() : itStats->second.lines)
+			+(hasSound(getId(pItem)) ? QString("<p>%1</p>").arg(tr("Played with the music of its song")) : QString())+(bSkipped ? QString("<p>%1</p>").arg(_skipReason.toHtmlEscaped()) : QString()));
 		if (bSkipped)
 		{
 			continue; // Not an exercise to do
@@ -515,7 +531,7 @@ void ExerciseTree::setCurrentExercise(int id)
 
 void ExerciseTree::updateIcon(QTreeWidgetItem* pItem) const
 {
-	pItem->setIcon(0, Icons::get(isFolder(pItem) ? Icons::OPEN : _drawn.count(getId(pItem))>0 ? Icons::WAIT : pItem->data(0, ROLE_PROVIDED).toBool() ? Icons::DRUM : Icons::TEMPLATE));
+	pItem->setIcon(0, Icons::get(isFolder(pItem) ? Icons::OPEN : _drawn.count(getId(pItem))>0 ? Icons::WAIT : hasSound(getId(pItem)) ? Icons::SONG : pItem->data(0, ROLE_PROVIDED).toBool() ? Icons::DRUM : Icons::TEMPLATE));
 }
 
 void ExerciseTree::setDrawnExercises(const std::set<int>& ids)

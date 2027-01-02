@@ -1,0 +1,13 @@
+{
+	"title": "Am I early or late?",
+	"description": "Your average, your regularity, and the result of each pad",
+	"icon": "timing",
+	"keywords": ["early", "late", "average", "regularity", "milliseconds", "beat", "pad", "precision", "rushing", "dragging"],
+	"steps": [
+		{"title": "Start and the metronome", "text": "Your hits are compared with the clicks: this button must be green, and the metronome must play.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "The tab Timing", "text": "The big text is your **average**. The **regularity** tells if your hits are always at the same place: work on it first.", "target": {"panel": "timing"}},
+		{"title": "Each pad", "text": "The snare can be late and the bass drum early: this table tells it.", "target": {"object": "treeTiming"}, "advance": "next"},
+		{"title": "With a song of YARG", "text": "It works too, if the beats of YARG are in the graph. See the guide **Connect eProDrums to YARG**.", "icon": "game"},
+		{"title": "Always late by the same time?", "text": "It can be the delay of your sound card: follow the guide **The clicks are heard late**.", "style": "info"}
+	]
+}

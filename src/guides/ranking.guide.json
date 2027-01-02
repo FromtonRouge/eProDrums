@@ -1,0 +1,11 @@
+{
+	"title": "Compare the players",
+	"description": "Who has won the week, and who is the best on each song",
+	"icon": "trophy",
+	"keywords": ["ranking", "podium", "points", "family", "competition", "winner", "versus"],
+	"steps": [
+		{"title": "Ranking", "text": "In the tab **Progress**, this button compares the players for a week, a month or a year. It is there from two players.", "target": {"object": "buttonRanking"}},
+		{"title": "The points", "text": "One for each day played, each record, each goal and each objective reached. Everybody plays against their own results: a beginner can win.", "target": {"panel": "progress"}, "icon": "trophy"},
+		{"title": "You prefer without it?", "text": "Uncheck **Ranking between the players** in the settings, page **Players**.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "next", "icon": "settings"}
+	]
+}

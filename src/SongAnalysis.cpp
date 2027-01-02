@@ -31,6 +31,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 
 namespace
 {
@@ -117,17 +118,33 @@ namespace
 		std::map<QString, SongAnalysis::Place>	places;
 	};
 
-	/// The families are computed once for each pattern
-	const QString& getFamily(const QString& pattern)
+	/// A number is faster to compare than the name of a family
+	int getFamilyId(const QString& family)
 	{
-		static thread_local std::map<QString, QString> families;
+		static thread_local std::unordered_map<QString, int> ids;
+		return ids.insert({family, int(ids.size())}).first->second;
+	}
+
+	struct FamilyName
+	{
+		QString	name;
+		int		id;
+	};
+
+	/// The families are computed once for each pattern: a library has some hundreds of thousands of beats
+	const FamilyName& getFamilyName(const QString& pattern)
+	{
+		static thread_local std::unordered_map<QString, FamilyName> families;
 		auto it = families.find(pattern);
 		if (it==families.end())
 		{
-			it = families.insert({pattern, SongPattern::fromKey(pattern).getFamily()}).first;
+			const QString& name = SongPattern::fromKey(pattern).getFamily();
+			it = families.insert({pattern, FamilyName{name, getFamilyId(name)}}).first;
 		}
 		return it->second;
 	}
+
+	const QString& getFamily(const QString& pattern) {return getFamilyName(pattern).name;}
 
 	int findCause(const Family& family)
 	{
@@ -336,7 +353,7 @@ namespace
 	}
 
 	/// The rhythms of a song: family and speed, its length is 1
-	typedef std::map<std::pair<QString, int>, double> Rhythms;
+	typedef std::map<int, double> Rhythms;
 
 	Rhythms getRhythms(const SongHistory::Song& song)
 	{
@@ -347,7 +364,7 @@ namespace
 		{
 			if (!row.pattern.isEmpty())
 			{
-				rhythms[{getFamily(row.pattern), row.speed}] += row.count;
+				rhythms[getFamilyName(row.pattern).id*SongBeats::SPEED_COUNT+row.speed] += row.count;
 				sum += row.count;
 			}
 		}
@@ -869,50 +886,84 @@ SongAnalysis::Profile::Profile(const Plays& plays)
 	_patterns = findPatterns(plays);
 }
 
+double SongAnalysis::Profile::getRate(const SongBeats::Row& row, bool* pKnown) const
+{
+	const double UNKNOWN = 1.25; // A new pattern is a little harder
+	double ratio = 1;
+	bool bKnown = false;
+	if (!row.pattern.isEmpty())
+	{
+		const auto it = _families.find(getFamily(row.pattern));
+		bKnown = it!=_families.end() && it->second.notes>=MIN_SONG_NOTES;
+		ratio = bKnown ? it->second.ratios[row.speed] : UNKNOWN;
+	}
+	if (pKnown)
+	{
+		*pKnown = bKnown;
+	}
+	return std::min(1., _rates[row.speed]*ratio);
+}
+
 void SongAnalysis::Profile::estimate(Song& rSong) const
 {
 	if (!_bValid || !rSong.pSong)
 	{
 		return;
 	}
-	const double UNKNOWN = 1.25; // A new pattern is a little harder
+	auto it = _estimates.find(rSong.pSong->id);
+	if (it==_estimates.end())
+	{
+		it = _estimates.insert({rSong.pSong->id, estimate(*rSong.pSong)}).first;
+	}
+	const Estimate& result = it->second;
+	rSong.bEstimate = result.bKnown;
+	rSong.estimate = result.percent;
+	if (result.pattern>=0)
+	{
+		const WeakPattern& pattern = _patterns[size_t(result.pattern)];
+		rSong.weakFamily = pattern.family;
+		rSong.weakPoint = pattern.getName();
+		rSong.weakCount = result.count;
+	}
+}
+
+SongAnalysis::Profile::Estimate SongAnalysis::Profile::estimate(const SongHistory::Song& song) const
+{
+	Estimate result;
 	const double MIN_KNOWN = 0.6;
 	double notes = 0;
 	double known = 0;
 	double missed = 0;
-	std::map<QString, int> counts;
-	for (const SongBeats::Row& row : rSong.pSong->beats.rows)
+	std::unordered_map<int, int> counts;
+	for (const SongBeats::Row& row : song.beats.rows)
 	{
+		bool bKnown = false;
 		notes += row.noteCount;
-		double ratio = 1;
+		missed += row.noteCount*getRate(row, &bKnown);
+		known += bKnown ? row.noteCount : 0;
 		if (!row.pattern.isEmpty())
 		{
-			const QString& family = getFamily(row.pattern);
-			const auto it = _families.find(family);
-			const bool bKnown = it!=_families.end() && it->second.notes>=MIN_SONG_NOTES;
-			ratio = bKnown ? it->second.ratios[row.speed] : UNKNOWN;
-			known += bKnown ? row.noteCount : 0;
-			counts[family] += row.count;
+			counts[getFamilyName(row.pattern).id] += row.count;
 		}
-		missed += row.noteCount*std::min(1., _rates[row.speed]*ratio);
 	}
-	rSong.bEstimate = notes>0 && known>=MIN_KNOWN*notes;
-	rSong.estimate = notes>0 ? 100*(1-missed/notes) : 0;
+	result.bKnown = notes>0 && known>=MIN_KNOWN*notes;
+	result.percent = notes>0 ? 100*(1-missed/notes) : 0;
 
 	const int MIN_COUNT = 8; // Less often, the song does not help to learn it
 	double weight = 0;
-	for (const WeakPattern& pattern : _patterns)
+	for (size_t i=0; i<_patterns.size(); ++i)
 	{
-		const auto it = counts.find(pattern.family);
+		const WeakPattern& pattern = _patterns[i];
+		const auto it = counts.find(getFamilyId(pattern.family));
 		const double patternWeight = it!=counts.end() && it->second>=MIN_COUNT ? it->second*(pattern.rate-pattern.usualRate) : 0;
 		if (patternWeight>weight)
 		{
 			weight = patternWeight;
-			rSong.weakFamily = pattern.family;
-			rSong.weakPoint = pattern.getName();
-			rSong.weakCount = it->second;
+			result.pattern = int(i);
+			result.count = it->second;
 		}
 	}
+	return result;
 }
 
 int SongAnalysis::count(const SongHistory::Song& song, const QString& family)

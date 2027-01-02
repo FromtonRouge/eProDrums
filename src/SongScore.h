@@ -49,8 +49,9 @@ public:
 
 	SongScore(const SongChart& chart, const SongChart::Track& track, int barCount);
 
+	/// @param songId To play the music of the song with the score, see Score::Song. Empty without it
 	/// @return Content of a file .ly
-	QString getText(const QString& title, const QString& instructions) const;
+	QString getText(const QString& title, const QString& instructions, const QString& songId=QString()) const;
 
 	/// Bars of the song
 	int getBarCount() const {return int(_bars.size());}
@@ -98,6 +99,7 @@ private:
 		std::vector<Block>	blocks;	///< The first one from each bar
 	};
 
+	int getPlayedCount() const;
 	void readTempos(const SongChart& chart);
 	void findRepeats();
 	const Plan& getPlan(int end);
@@ -112,6 +114,7 @@ private:
 	std::vector<std::vector<int>>	_same;		///< Count of the same bars from two given ones
 	std::map<int, Plan>				_plans;		///< For each end
 	bool							_bExact;
+	std::vector<double>				_times;		///< See SongPassage::getTimes()
 
 	// The blocks: beginning, part played two times, part before the return, coda. Only the first one without a D.S.
 	Blocks							_blocks[4];

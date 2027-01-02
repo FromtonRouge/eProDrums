@@ -1,0 +1,13 @@
+{
+	"title": "What do I miss the most often?",
+	"description": "The small patterns that you miss in several songs, and how to learn them",
+	"icon": "analysis",
+	"keywords": ["patterns", "weak points", "all my songs", "today", "practice", "mix up", "reading", "colors", "spaced repetition"],
+	"steps": [
+		{"title": "All my songs", "text": "Not one song, but everything that you have played. Click here.", "target": {"object": "buttonAllSongs"}, "advance": "click"},
+		{"title": "Your patterns", "text": "Each card is a pattern of one beat that you miss more often than your other notes at the same speed. Its orange note is the one that you miss the most. About twenty songs are needed.", "target": {"panel": "song"}},
+		{"title": "Practice", "text": "Beside a pattern, **Practice** writes its exercises: alone, in a groove, then in your songs. **Show Score** only displays it.", "target": {"panel": "song"}, "icon": "score"},
+		{"title": "Today", "text": "The patterns to play today, with the ones to play again after some days. A few minutes each day are better than one long evening.", "target": {"panel": "song"}, "icon": "progress"},
+		{"title": "You mix up the pads?", "text": "Then it is a problem of reading. The guide **Make an exercise for YARG** helps to read the colors.", "target": {"panel": "song"}, "style": "info"}
+	]
+}

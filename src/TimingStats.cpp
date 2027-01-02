@@ -271,6 +271,23 @@ int TimingStats::findDivision(const std::vector<Position>& positions)
 	return result>0 ? result : DEFAULT_DIVISION;
 }
 
+std::vector<TimingStats::Difference> TimingStats::getDifferences() const
+{
+	const std::vector<Position>& positions = getPositions();
+	const int division = findDivision(positions);
+	std::vector<Difference> differences;
+	for (size_t rank=0; rank<positions.size(); ++rank)
+	{
+		int index = 0;
+		double difference = 0;
+		if (compare(positions[rank], division, index, difference))
+		{
+			differences.push_back(Difference{rank, difference*positions[rank].length/division, std::abs(difference)>MAX_DIFFERENCE});
+		}
+	}
+	return differences;
+}
+
 TimingStats::Report TimingStats::compute() const
 {
 	const std::vector<Position>& positions = getPositions();

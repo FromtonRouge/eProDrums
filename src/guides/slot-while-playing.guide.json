@@ -1,0 +1,13 @@
+{
+	"title": "Change the slot while you play",
+	"description": "With the keyboard or with a pad, without leaving the game",
+	"icon": "slots",
+	"keywords": ["shortcut", "next slot", "previous slot", "keyboard", "pad", "game", "switch"],
+	"steps": [
+		{"title": "Open the settings", "text": "Two ways, both in the settings. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Slots", "text": "The shortcuts of the keyboard are in this page. Click on it.", "target": {"item": "Slots", "in": "treeWidget"}, "advance": "click"},
+		{"title": "With the keyboard", "text": "These keys work even when the game has the focus. The name of the new slot is displayed on the screen for two seconds.", "target": {"text": "Next slot"}, "advance": "next"},
+		{"title": "With a pad", "text": "In the page **Triggers**, choose **Next slot** as the pad of something that you never hit while you play, as the rim of a tom. The game does not receive it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "Try it: the selected slot changes in the list.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

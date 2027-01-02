@@ -197,7 +197,7 @@ QString ExerciseStats::getAdvice() const
 		const Point& last = points.back();
 		if (last.percent>=goal.right && goal.tempo>0 && last.tempo<goal.tempo-0.5)
 		{
-			return tr("Your notes are right at %1 bpm, but your last %2 attempts are not faster than before: play it faster, up to the %3 bpm of the goal. \"Raise the tempo by itself\" does it for you.")
+			return tr("Your notes are right at %1 bpm, but your last %2 attempts are not faster than before: play it faster, up to the %3 bpm of the goal. \"Raise tempo\" does it for you.")
 				.arg(qRound(last.tempo)).arg(stuckCount).arg(qRound(goal.tempo));
 		}
 		return tr("Stuck at %1 bpm: your last %2 attempts are not better than before. Work on the bars that you miss the most, or play it %3 bpm slower.")

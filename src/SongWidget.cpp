@@ -20,6 +20,8 @@
 // ============================================================ 
 
 #include "SongWidget.h"
+#include "Songs.h"
+#include "ColumnFlow.h"
 #include "EProPlot.h"
 #include "MidiMessage.h"
 #include "SongBarStrip.h"
@@ -44,6 +46,7 @@
 
 namespace
 {
+	const int BAR_COLUMN_COUNT = 3; // Text about some bars, Show Score, Practice
 	const int ON_THE_BEAT(10);	// ms, green zone
 	const int MIN_RANGE(30);	// ms
 	const int GOLD_STARS(6);
@@ -506,7 +509,8 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_bRequested(false),
 	_bComparing(false),
 	_bHardSpots(false),
-	_pLayout(new QVBoxLayout(this))
+	_pFlow(new ColumnFlow(this)),
+	_pLayout(_pFlow->getLayout())
 {
 	const auto setFont = [](QLabel* pLabel, double size, bool bBold)
 	{
@@ -520,7 +524,8 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLabelSong = new QLabel(this);
 	_pLabelSong->setObjectName("labelSongName");
 	_pLabelSong->setWordWrap(true);
-	_pLabelSong->setTextFormat(Qt::PlainText);
+	_pLabelSong->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelSong, [this](const QString&) {emit signalSongClicked();});
 	setFont(_pLabelSong, 1.2, true);
 	const auto createButton = [this](const QString& name, Qt::ArrowType arrow, const QString& toolTip)
 	{
@@ -621,6 +626,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLabelAdvice->setWordWrap(true);
 	_pLabelAdvice->setTextFormat(Qt::PlainText);
 	pLayoutAdvice->addWidget(_pLabelAdvice);
+	_pFlow->addBreak();
 	_pLayout->addWidget(_pAdvice);
 
 	_pTitleCurve = addTitle(tr("Early or late, from the beginning to the end"));
@@ -662,6 +668,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	_pLayoutHardSpots = new QGridLayout();
 	_pLayoutHardSpots->setColumnStretch(0, 1);
 	pLayoutHardSpots->addLayout(_pLayoutHardSpots);
+	_pFlow->addBreak();
 	_pLayout->addWidget(_pHardSpots);
 
 	// Comparison with an older attempt
@@ -673,6 +680,7 @@ SongWidget::SongWidget(QWidget* pParent):QWidget(pParent),
 	QHBoxLayout* pLayoutCompare = new QHBoxLayout();
 	pLayoutCompare->addWidget(_pLabelCompare);
 	pLayoutCompare->addWidget(_pComboCompare, 1);
+	_pFlow->addBreak();
 	_pLayout->addLayout(pLayoutCompare);
 	_pComparison = new ComparisonFrame(this);
 	_pComparison->setObjectName("songComparison");
@@ -712,6 +720,7 @@ QLabel* SongWidget::addTitle(const QString& text)
 	pLabel->setFont(font);
 	pLabel->setWordWrap(true);
 	pLabel->setContentsMargins(0, 6, 0, 0);
+	_pFlow->addBreak(true);
 	_pLayout->addWidget(pLabel);
 	return pLabel;
 }
@@ -841,12 +850,8 @@ void SongWidget::updateHardSpots()
 		pLabel->setObjectName("labelSongHardSpot");
 		pLabel->setTextFormat(Qt::PlainText);
 		pLabel->setWordWrap(true);
-		QPushButton* pButton = new QPushButton(tr("Practice"), _pHardSpots);
-		pButton->setObjectName("buttonSongPracticeHardSpot");
-		pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
-		connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
 		_pLayoutHardSpots->addWidget(pLabel, row, 0);
-		_pLayoutHardSpots->addWidget(pButton, row, 1);
+		addBarButtons(_pLayoutHardSpots, row, firstBar, lastBar, "HardSpot");
 	}
 }
 
@@ -936,7 +941,7 @@ void SongWidget::updateComparison()
 	const auto addTitle = [this](const QString& text, const QColor& color)
 	{
 		QLabel* pLabel = new QLabel(QString("<b style=\"color:%1\">%2</b>").arg(color.name(), text.toHtmlEscaped()), _pComparison);
-		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, 2);
+		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, BAR_COLUMN_COUNT);
 	};
 	const auto addBars = [this](const SongComparison::Change& change, bool bPractice)
 	{
@@ -945,16 +950,12 @@ void SongWidget::updateComparison()
 		pLabel->setObjectName("labelSongChange");
 		pLabel->setTextFormat(Qt::PlainText);
 		pLabel->setWordWrap(true);
-		_pLayoutChanges->addWidget(pLabel, row, 0, 1, bPractice ? 1 : 2);
+		_pLayoutChanges->addWidget(pLabel, row, 0, 1, bPractice ? 1 : BAR_COLUMN_COUNT);
 		if (bPractice)
 		{
 			const int firstBar = change.firstBar;
 			const int lastBar = std::min(change.lastBar, firstBar+SongPassage::MAX_BARS-1);
-			QPushButton* pButton = new QPushButton(tr("Practice"), _pComparison);
-			pButton->setObjectName("buttonSongPracticeChange");
-			pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
-			connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
-			_pLayoutChanges->addWidget(pButton, row, 1);
+			addBarButtons(_pLayoutChanges, row, firstBar, lastBar, "Change");
 		}
 	};
 	if (!_comparison.better.empty())
@@ -977,11 +978,27 @@ void SongWidget::updateComparison()
 	{
 		QLabel* pLabel = new QLabel(tr("No bar has changed by more than one error."), _pComparison);
 		pLabel->setWordWrap(true);
-		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, 2);
+		_pLayoutChanges->addWidget(pLabel, _pLayoutChanges->rowCount(), 0, 1, BAR_COLUMN_COUNT);
 	}
 }
 
-/// One line and one button for each of the hardest bars
+/// To read some bars, or to work on them. @param szName End of the names of the buttons
+void SongWidget::addBarButtons(QGridLayout* pLayout, int row, int firstBar, int lastBar, const char* szName)
+{
+	QWidget* pParent = pLayout->parentWidget();
+	QPushButton* pButtonScore = new QPushButton(tr("Show Score"), pParent);
+	pButtonScore->setObjectName(QString("buttonSongBars")+szName);
+	pButtonScore->setToolTip(tr("Only shows the score of these bars, at the tempo of the song: nothing is added to My Scores"));
+	connect(pButtonScore, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalBars(firstBar, lastBar);});
+	pLayout->addWidget(pButtonScore, row, 1);
+	QPushButton* pButton = new QPushButton(tr("Practice"), pParent);
+	pButton->setObjectName(QString("buttonSongPractice")+szName);
+	pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
+	connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
+	pLayout->addWidget(pButton, row, 2);
+}
+
+/// One line and its buttons for each of the hardest bars
 void SongWidget::updatePassages()
 {
 	while (QLayoutItem* pItem = _pLayoutPassages->takeAt(0))
@@ -999,12 +1016,8 @@ void SongWidget::updatePassages()
 		pLabel->setObjectName("labelSongPassage");
 		pLabel->setTextFormat(Qt::PlainText);
 		pLabel->setWordWrap(true);
-		QPushButton* pButton = new QPushButton(tr("Practice"), _pAdvice);
-		pButton->setObjectName("buttonSongPractice");
-		pButton->setToolTip(tr("Adds the score of these bars to My Scores, in the folder My Songs: the hands only, then with the feet, then with the bars around them at the tempo of the song"));
-		connect(pButton, &QPushButton::clicked, this, [this, firstBar, lastBar]() {emit signalPractice(firstBar, lastBar);});
 		_pLayoutPassages->addWidget(pLabel, row, 0);
-		_pLayoutPassages->addWidget(pButton, row, 1);
+		addBarButtons(_pLayoutPassages, row, firstBar, lastBar, "");
 	}
 }
 
@@ -1051,13 +1064,16 @@ void SongWidget::updateReport()
 		pixmap.setDevicePixelRatio(ratio);
 		_pLabelCover->setPixmap(pixmap);
 	}
-	const QString charter = _report.info.charter.isEmpty() ? QString() : tr("charter: %1").arg(_report.info.charter);
+	const QString& name = _report.getCharter();
+	const QString charter = name.isEmpty() ? QString() : tr("charter: %1").arg(name);
 	const QString info = _report.info.year+(_report.info.year.isEmpty() || charter.isEmpty() ? "" : ", ")+charter;
-	_pLabelInfo->setText(info.left(1).toUpper()+info.mid(1));
-	_pLabelInfo->setVisible(!info.isEmpty());
+	QStringList lines = {_report.info.album.simplified(), info.left(1).toUpper()+info.mid(1)};
+	lines.removeAll(QString());
+	_pLabelInfo->setText(lines.join('\n'));
+	_pLabelInfo->setVisible(!lines.isEmpty());
 	_pButtonScore->setVisible(bDetailed && !_report.songPath.isEmpty());
 
-	_pLabelSong->setText(result.song);
+	_pLabelSong->setText(Songs::toLink(result.song, result.song, result.song));
 	QStringList mode(result.getModeText());
 	if (result.date.isValid())
 	{

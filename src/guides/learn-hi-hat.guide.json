@@ -1,0 +1,13 @@
+{
+	"title": "Set the hi-hat by playing",
+	"description": "eProDrums finds the positions and the speeds of your pedal",
+	"icon": "hi_hat",
+	"keywords": ["learn", "pedal", "open", "closed", "position", "foot", "wrong state", "calibration"],
+	"steps": [
+		{"title": "Start first", "text": "The assistant needs your hits: this button must be green.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "The tab Hi-hat", "text": "The hi-hat is set for the selected slot, in **Pad Settings**. Click on this tab.", "target": {"text": "Hi-hat", "in": "pad_settings"}, "advance": "click"},
+		{"title": "Learn Hi-Hat", "text": "You play 8 hits closed, 8 hits open, then closed, closed, closed, open. eProDrums tries many settings with your own hits, and shows the best ones.", "target": {"object": "pushButtonLearnHiHat"}, "advance": "next"},
+		{"title": "Apply, or Retry", "text": "Nothing changes before **Apply**. **Also find the settings of the other slots** uses the same hits for all your slots.", "icon": "hi_hat"},
+		{"title": "Some hits are still wrong?", "text": "Open hits played before the pedal moves can not be found: open the hi-hat a bit earlier. The state and its reason are written beside the mouse, on the lane **Pedal** of the graph.", "target": {"panel": "center"}, "style": "info"}
+	]
+}

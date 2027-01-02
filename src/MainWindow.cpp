@@ -20,11 +20,15 @@
 // ============================================================ 
 
 #include "MainWindow.h"
+#include "ArchiveFile.h"
 #include "DockIcons.h"
 #include "FieldFilter.h"
 #include "ProposalBanner.h"
 #include "ApplicationTools.h"
 #include "Icons.h"
+#include "Guide.h"
+#include "GuideListDlg.h"
+#include "ExerciseReport.h"
 #include "Theme.h"
 #include "TimeBar.h"
 #include "DialogAbout.h"
@@ -53,14 +57,21 @@
 #include "Songs.h"
 #include "SongsWidget.h"
 #include "SongWidget.h"
+#include "SoundProgram.h"
+#include "TabShape.h"
 #include "TimingWidget.h"
 #include "TriggerConfig.h"
 #include "Exercises.h"
 #include "ExportDlg.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "PlayersPage.h"
 #include "ExportVisit.h"
 #include "ExercisesWidget.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
+#include "LyricsWindow.h"
+#include "Rehearsal.h"
 #include "SongScore.h"
 #include "MidiClockInput.h"
 #include "FlamLearnDlg.h"
@@ -103,7 +114,6 @@
 #include <boost/algorithm/string/trim.hpp>
 namespace fs = boost::filesystem;
 
-#include <fstream>
 #include <sstream>
 #include <exception>
 #include <algorithm>
@@ -130,8 +140,10 @@ void MainWindow::toLog(const std::string& szText)
 MainWindow::MainWindow():
 	_pOldStreambuf(std::cout.rdbuf()),
 	_pSettings(new Settings()),
+	_pSongs(nullptr),
 	_pExercises(nullptr),
-	_pTools(nullptr)
+	_pTools(nullptr),
+	_pGuide(nullptr)
 {
 	qRegisterMetaType<Slot::Ptr>();
 	qRegisterMetaType<MidiMessage>();
@@ -149,16 +161,31 @@ MainWindow::MainWindow():
 	connect(pushButtonLearnHiHat, &QPushButton::clicked, this, &MainWindow::learnHiHat);
 	tabBarPadSettings->setDrawBase(false);
 	tabBarPadSettings->setExpanding(false);
+	QHBoxLayout* pLayoutPadSettings = new QHBoxLayout;
+	pLayoutPadSettings->addWidget(treeViewPadSettings);
+	for (TreeViewParameters* pColumn : treeViewPadSettings->createColumns(2))
+	{
+		pLayoutPadSettings->addWidget(pColumn);
+	}
+	gridLayout_4->addLayout(pLayoutPadSettings, 2, 0, 1, 2);
+	gridLayout_4->addWidget(pushButtonLearnHiHat, 1, 0, 1, 2);
+	new TabShape(dockWidgetPadSettings->widget(), 3, [this](int columns)
+	{
+		// The button is on the line of the tabs: one more setting is visible
+		gridLayout_4->addWidget(pushButtonLearnHiHat, columns>1 ? 0 : 1, columns>1 ? 1 : 0, 1, columns>1 ? 1 : 2);
+		gridLayout_4->setColumnStretch(0, columns>1 ? 1 : 0);
+		treeViewPadSettings->setColumnCount(columns);
+	});
 	{
 		// Same order as ParamItemProxyModel::PadSettingsType
 		const QSignalBlocker blocker(tabBarPadSettings);
-		tabBarPadSettings->addTab(tr("Hi-hat"));
-		tabBarPadSettings->addTab(tr("Crashes"));
-		tabBarPadSettings->addTab(tr("Foot splash"));
-		tabBarPadSettings->addTab(tr("Flams"));
+		tabBarPadSettings->addTab(Icons::get(Icons::HI_HAT), tr("Hi-hat"));
+		tabBarPadSettings->addTab(Icons::get(Icons::CRASHES), tr("Crashes"));
+		tabBarPadSettings->addTab(Icons::get(Icons::FOOT_SPLASH), tr("Foot splash"));
+		tabBarPadSettings->addTab(Icons::get(Icons::FLAMS), tr("Flams"));
 	}
 
-	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetTiming, Icons::TIMING},
+	new DockIcons(this, {{dockWidgetSlots, Icons::SLOTS}, {dockWidgetPadSettings, Icons::PAD_SETTINGS}, {dockWidgetMetronome, Icons::METRONOME}, {dockWidgetMixer, Icons::MIXER}, {dockWidgetTiming, Icons::TIMING},
 		{dockWidgetExercises, Icons::DRUM}, {dockWidgetSong, Icons::SONG}, {dockWidgetAnalysis, Icons::ANALYSIS}, {dockWidgetWeek, Icons::PROGRESS}, {dockWidgetUndo, Icons::UNDO},
 		{dockWidgetLogs, Icons::LOGS}});
 	actionOpen->setIcon(Icons::get(Icons::OPEN));
@@ -175,6 +202,19 @@ MainWindow::MainWindow():
 	actionQuit->setIcon(Icons::get(Icons::CLOSE));
 	actionAbout->setIcon(Icons::get(Icons::ABOUT));
 	actionAssistant->setIcon(Icons::get(Icons::HELP));
+
+	// Guides: bubbles which show how to do something
+	_pGuide = new Guide([this]() {return getGuideContext();}, this);
+	for (bool bRecent : {false, true})
+	{
+		QMenu* pMenu = new QMenu(bRecent ? tr("Recent Guides") : tr("Guides"), this);
+		pMenu->setObjectName(bRecent ? "menuRecentGuides" : "menuGuides");
+		pMenu->setIcon(Icons::get(bRecent ? Icons::RECENT_GUIDES : Icons::GUIDE));
+		pMenu->setToolTipsVisible(true);
+		menuHelp->insertMenu(actionAbout, pMenu);
+		connect(pMenu, &QMenu::aboutToShow, this, [this, pMenu, bRecent]() {fillGuideMenu(pMenu, bRecent);});
+		fillGuideMenu(pMenu, bRecent);
+	}
 	actionSettings->setIcon(Icons::get(Icons::SETTINGS));
 
 	// Undo stack creation
@@ -207,6 +247,7 @@ MainWindow::MainWindow():
 
 	pLayout->addWidget(new QLabel(tr("Buffer")));
 	_pSpinBoxInputBuffer = new QSpinBox(this);
+	_pSpinBoxInputBuffer->setObjectName("spinBoxInputBuffer");
 	_pSpinBoxInputBuffer->setToolTip(tr("Midi input buffer in milliseconds, improve specific features (Chameleon cymbal), affects the latency"));
 	_pSpinBoxInputBuffer->setMaximum(300);
 	connect(_pSpinBoxInputBuffer, SIGNAL(valueChanged(int)), this, SLOT(onInputBufferChanged(int)));
@@ -230,6 +271,9 @@ MainWindow::MainWindow():
 	toolBar->addWidget(pSpacer);
 
 	// Always visible, even if the dock is behind another one
+	_pButtonPlayer = new QToolButton(this);
+	_pActionPlayer = toolBar->addWidget(_pButtonPlayer);
+	_pActionPlayer->setVisible(false); // See createPlayers()
 	_pButtonMetronome = new QToolButton(this);
 	_pButtonMetronome->setObjectName("buttonMetronome");
 	_pButtonMetronome->setIcon(Icons::get(Icons::METRONOME));
@@ -472,6 +516,14 @@ MainWindow::MainWindow():
 			QMessageBox::warning(this, tr("Practice"), error);
 		}
 	});
+	connect(_pSongWidget, &SongWidget::signalBars, this, [this](int firstBar, int lastBar)
+	{
+		const QString& error = showSongBars(_pSongWidget->getReport(), firstBar, lastBar);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Show Score"), error);
+		}
+	});
 	connect(_pSongWidget, &SongWidget::signalScore, this, [this]()
 	{
 		const QString& error = showSongScore(_pSongWidget->getReport());
@@ -512,7 +564,7 @@ MainWindow::MainWindow():
 	connect(_pMetronome, &Metronome::signalRunning, this, &MainWindow::updateMetronomeButtons);
 	connect(_pMetronome, &Metronome::signalTempo, this, &MainWindow::updateMetronomeButtons);
 	updateMetronomeButtons();
-	connect(static_cast<ParamItemDelegate*>(treeViewPadSettings->itemDelegate()), &ParamItemDelegate::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
+	connect(treeViewPadSettings, &TreeViewParameters::signalLearn, this, [this](const AnyProperty::Ptr& pProperty)
 	{
 		// The editor can be deleted while the dialog is opened, for example if the slot changes
 		QTimer::singleShot(0, this, [this, pProperty]() {learnFlams(pProperty);});
@@ -542,9 +594,9 @@ MainWindow::MainWindow():
 		_pSettings->setMetronomeClock(deviceName);
 		updateMetronomeClock();
 	});
-	connect(&_midiEngine, &MidiEngine::signalStarted, this, &MainWindow::updateMetronomeClock);
-	connect(&_midiEngine, &MidiEngine::signalStartFailed, this, &MainWindow::updateMetronomeClock);
-	connect(&_midiEngine, &MidiEngine::signalStopped, this, &MainWindow::updateMetronomeClock);
+	connect(&_midiEngine, &MidiEngine::signalStarted, this, &MainWindow::onEngineClock);
+	connect(&_midiEngine, &MidiEngine::signalStartFailed, this, &MainWindow::onEngineClock);
+	connect(&_midiEngine, &MidiEngine::signalStopped, this, &MainWindow::onEngineClock);
 
 	// A dialog can be opened: the graph must have finished to process the click
 	connect(_pGrapSubWindow, SIGNAL(signalIgnoredHitClicked(const MidiMessage&)), this, SLOT(onIgnoredHitClicked(const MidiMessage&)), Qt::QueuedConnection);
@@ -563,7 +615,9 @@ MainWindow::MainWindow():
 	environment.getMetronomeDelay = [this]() {return _pSettings->getMetronomeDelay();};
 	environment.getPattern = [this](int beatCount, int beatUnit) {return _pMetronomeWidget->getPattern(beatCount, beatUnit);};
 	environment.getKitName = [this]() {return QFileInfo(QString::fromStdString(_pSettings->getDrumKitConfigPath().generic_string())).completeBaseName();};
+	environment.getSongs = [this]() {return _pSongs;};
 	environment.isActive = []() {return QGuiApplication::applicationState()==Qt::ApplicationActive;};
+	environment.findSongPath = [this](const QString& songId) {return _pSongs ? _pSongs->findSongPath(songId) : QString();};
 	environment.applySettings = [this](const Slot::Ptr& pSlot, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>& changes) {applySettings(pSlot, changes);};
 	_pExercises = new Exercises(environment, _pMetronome, &_midiEngine, this);
 	delete dockWidgetExercises->widget();
@@ -580,6 +634,38 @@ MainWindow::MainWindow():
 	connect(dockWidgetExercises, &QDockWidget::visibilityChanged, _pExercises, &Exercises::setTabVisible); // Also if another tab is in front of it
 	createAnalysisTab();
 	connect(_pExercises, &Exercises::signalShown, this, [this]() {showScore(true);});
+	connect(_pExercises, &Exercises::signalUpdateScore, this, [this](int id)
+	{
+		const auto update = [this, id]()
+		{
+			const QString& error = updateSongScore(id);
+			if (!error.isEmpty() && _pExercises->getPlayer().isPlaying()) // The songs were read during an exercise
+			{
+				statusbar->showMessage(error);
+			}
+			else if (!error.isEmpty())
+			{
+				QMessageBox::information(this, tr("Exercises"), error);
+			}
+		};
+		const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+		if (!pNode || !pNode->pParent || _pSongs->getHistory().isRead() || !_pSongs->findReports(Score::Song::readId(pNode->score.source), pNode->pParent->name).empty())
+		{
+			delete _pScoreRequest;
+			update();
+			return;
+		}
+		useSongs(update); // An old score only has the name of its song: it is found when the songs of YARG are read
+	});
+	_pExercises->writeFullScore = [this](int id, SongPassage::Exercise& rExercise) {return createSongScore(id, rExercise);};
+	connect(_pExercises, &Exercises::signalUpdateScores, this, [this](int folder)
+	{
+		const QString& error = updateSongScores(folder);
+		if (!error.isEmpty())
+		{
+			QMessageBox::information(this, tr("Exercises"), error);
+		}
+	});
 	connect(_pExercises, &Exercises::signalProposed, this, [this]() {showFullScreenScore(false);}); // The banner is in the main window
 	connect(_pExercises, &Exercises::signalAssistantChanged, this, [this]()
 	{
@@ -629,14 +715,34 @@ MainWindow::MainWindow():
 	layoutGraph->addWidget(_pSongs->getWidget(), 1);
 	_pSongs->getWidget()->hide();
 	createWeekTab();
+	createMixerTab();
+	createRehearsal();
 	connect(_pTimeBar, &TimeBar::signalSongs, this, &MainWindow::showSongs);
 	connect(_pSongs, &Songs::signalSetlist, this, [this](const QString& text) {statusbar->showMessage(text);});
+	connect(_pSongs, &Songs::signalChanged, _pExercises, &Exercises::updateSongs); // The songs are read after the exercises: the sound files are found now
+	_pExercises->updateSongs(); // The songs of the last time are already known, and the other ones are only read when they are needed
 	connect(_pSongs, &Songs::signalScore, this, [this](const QString& songId)
 	{
 		const QString& error = showSongScore(_pSongs->createReport(songId));
 		if (!error.isEmpty())
 		{
 			QMessageBox::warning(this, tr("Full Score"), error);
+		}
+	});
+	connect(_pSongs, &Songs::signalBars, this, [this](const QString& songId, int firstBar, int lastBar, bool bPractice)
+	{
+		SongReport report = _pSongs->createReport(songId);
+		const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(songId);
+		report.length = pSong ? pSong->length : 0;
+		const auto show = [&](int last) {return bPractice ? practiceSong(report, firstBar, last) : showSongBars(report, firstBar, last);};
+		QString error = show(lastBar);
+		if (!error.isEmpty() && lastBar>firstBar) // The song can stop after its hardest bar
+		{
+			error = show(firstBar);
+		}
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, bPractice ? tr("Practice") : tr("Show Score"), error);
 		}
 	});
 	connect(_pSongs, &Songs::signalPractice, this, [this]()
@@ -730,6 +836,7 @@ MainWindow::MainWindow():
 	restoreLayout();
 	updateMetronomeClock();
 
+	createPlayers();
 	_pTools = new ApplicationTools(this);
 	_pExercises->startSavedServer(); // Not before: an assistant must find all the tools
 
@@ -758,6 +865,10 @@ MainWindow::MainWindow():
 	pActionFullScreen->setObjectName("actionFullScreenScore");
 	pActionFullScreen->setShortcut(QKeySequence(Qt::Key_F11));
 	pActionFullScreen->setEnabled(false);
+	QAction* pActionLyrics = menuWindows->addAction(Icons::get(Icons::VOCALS), tr("Lyrics for the Singer"), this, [this]() {_pRehearsal->getLyricsWindow()->isVisible() ? _pRehearsal->getLyricsWindow()->hide() : _pRehearsal->getLyricsWindow()->open();});
+	pActionLyrics->setObjectName("actionLyrics");
+	pActionLyrics->setCheckable(true);
+	connect(menuWindows, &QMenu::aboutToShow, pActionLyrics, [this, pActionLyrics]() {pActionLyrics->setChecked(_pRehearsal->getLyricsWindow()->isVisible());});
 	connect(&_pExercises->getPlayer(), &ExercisePlayer::signalScoreChanged, this, [this, pActionFullScreen]()
 	{
 		const bool bScore = _pExercises->getPlayer().getState()!=ExercisePlayer::EMPTY;
@@ -798,6 +909,10 @@ MainWindow::~MainWindow()
 	saveRecording();
 	showFullScreenScore(false);
 
+	_pExercises->getPlayers().saveSettings();
+
+	delete _pSoundProgram; // It saves the plugin
+
 	// Before the metronome and the engine
 	delete _pTools;
 	delete _pSongs;
@@ -826,14 +941,21 @@ void MainWindow::onMidiEngineStarted()
 	_pGrapSubWindow->replot();
 	_pTimingWidget->clear();
 	forgetAnalyses(true);
+	refreshFoundHits(true);
 }
 
 void MainWindow::onMidiEngineStopped()
 {
 	saveRecording();
+	const ExercisePlayer& player = _pExercises->getPlayer();
+	const bool bFollowed = player.isPlaying() && player.isFollowed(); // It does not need the drum kit
 	if (_pSettings->isMetronomeStopped() && _pMetronome->isRunning())
 	{
-		_pMetronome->setRunning(false);
+		_bMetronomeToStop = bFollowed; // The one of the user comes back after the score, see onEngineClock()
+		if (!bFollowed)
+		{
+			_pMetronome->setRunning(false);
+		}
 	}
 }
 
@@ -882,9 +1004,11 @@ void MainWindow::on_actionOpen_triggered()
 		return;
 	}
 
-	loadUserSettings(filePath.toStdString());
-	saveGraphCurves();
-	selectLastSlot();
+	if (loadUserSettings(filePath.toStdString()))
+	{
+		saveGraphCurves();
+		selectLastSlot();
+	}
 }
 
 void MainWindow::saveGraphCurves()
@@ -892,40 +1016,45 @@ void MainWindow::saveGraphCurves()
 	_pSettings->setGraphCurves(QString::fromStdString(_userSettings.curveVisibility.to_string()));
 }
 
-void MainWindow::loadUserSettings(const std::string& szFilePath)
+bool MainWindow::loadUserSettings(const std::string& szFilePath)
 {
 	if (!fs::is_regular_file(szFilePath))
 	{
-		return;
+		return false;
 	}
 
 	const QString& error = readUserSettings(szFilePath);
 	if (!error.isEmpty())
 	{
-		QMessageBox::critical(this, "Error while loading configuration", QString("Error while loading configuration. Reason : %1").arg(error));
-		_userSettings.configSlots.clear();
-		_pSettings->setUserSettingsFile("./");
+		// The current configuration and its file have not changed
+		if (_userSettings.filePath.empty())
+		{
+			_pSettings->setUserSettingsFile("./");
+		}
+		QMessageBox::critical(this, tr("Error while loading configuration"), tr("Error while loading the configuration.\n%1\n%2").arg(QString::fromStdString(szFilePath), error));
 	}
+	return error.isEmpty();
 }
 
 QString MainWindow::readUserSettings(const std::string& szFilePath)
 {
 	Mutex::scoped_lock lock(_mutex);
 
+	const fs::path pathConfig(szFilePath);
+	UserSettings userSettings(_userSettings);
+	const QString& error = ArchiveFile::read(QString::fromStdString(szFilePath), "_userSettings", userSettings);
+	if (!error.isEmpty())
+	{
+		return error;
+	}
+	if (userSettings.configSlots.empty())
+	{
+		userSettings.configSlots.push_back(createDefaultSlot());
+	}
+
 	try
 	{
-		fs::path pathConfig(szFilePath);
-		std::ifstream ifs(pathConfig.generic_string().c_str());
-		if (!ifs.good())
-		{
-			return tr("This file can't be read");
-		}
-
-		UserSettings userSettings(_userSettings);
-		{
-			boost::archive::xml_iarchive ia(ifs);
-			ia >> boost::serialization::make_nvp("_userSettings", userSettings);
-		}
+		_pUndoStack->clear(); // The changes of the slots which are not here anymore
 		_userSettings = userSettings;
 		_userSettings.filePath = pathConfig.generic_string();
 
@@ -959,38 +1088,17 @@ void MainWindow::saveUserSettings(const std::string& szFilePath)
 
 QString MainWindow::writeUserSettings(const std::string& szFilePath, bool bCopy)
 {
-	try
-	{
-		_pGrapSubWindow->saveCurveVisibility();
+	_pGrapSubWindow->saveCurveVisibility();
 
-		fs::path pathConfig(szFilePath);
-		std::ofstream ofs(pathConfig.generic_string().c_str());
-		if (!ofs.good())
-		{
-			return tr("This file can't be written");
-		}
-		{
-			boost::archive::xml_oarchive oa(ofs);
-			oa << BOOST_SERIALIZATION_NVP(_userSettings);
-		} // The end of the archive is written by the destructor
-		ofs.close();
-		if (ofs.fail())
-		{
-			return tr("The file is not complete, the disk may be full");
-		}
-		if (bCopy)
-		{
-			return QString();
-		}
+	const QString& error = ArchiveFile::write(QString::fromStdString(szFilePath), "_userSettings", _userSettings);
+	if (error.isEmpty() && !bCopy)
+	{
+		const fs::path pathConfig(szFilePath);
 		_userSettings.filePath = pathConfig.generic_string();
 		_pSettings->setUserSettingsFile(pathConfig.generic_string());
 		updateTitle(pathConfig.filename().string().c_str());
 	}
-	catch (const std::exception& e)
-	{
-		return e.what();
-	}
-	return QString();
+	return error;
 }
 
 void MainWindow::on_actionSave_triggered()
@@ -1092,8 +1200,19 @@ QString MainWindow::findExportItems(Export::List& rItems)
 	return QString();
 }
 
-QString MainWindow::writeExport(const QString& filePath, const Export::List& items, std::vector<YargExport::Song>* pSongs)
+/// @param chosen Empty: the current player
+std::vector<qint64> MainWindow::getExportPlayers(const std::vector<qint64>& chosen) const
 {
+	const Players& players = _pExercises->getPlayers();
+	return chosen.empty() ? std::vector<qint64>{players.isGuest() ? players.getLast() : players.getCurrent()} : chosen;
+}
+
+QString MainWindow::writeExport(const QString& filePath, const Export::List& allItems, std::vector<YargExport::Song>* pSongs, const std::vector<qint64>& chosen)
+{
+	const Players& allPlayers = _pExercises->getPlayers();
+	const std::vector<qint64> players = getExportPlayers(chosen);
+	Export::List items = allItems;
+	Export::keepPlayers(items, players);
 	const auto getName = [](const fs::path& path, const QString& defaultName, const QString& suffix)
 	{
 		const QString& name = QFileInfo(QString::fromStdString(path.generic_string())).completeBaseName();
@@ -1126,7 +1245,7 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 		return e.what();
 	}
 	files.push_back(std::make_pair(QString("settings.json"), QJsonDocument(_pTools->getReport()).toJson()));
-	const QByteArray& statistics = _pExercises->getStatistics().getContent();
+	const QByteArray& statistics = _pExercises->getStatistics().getContent(allPlayers.getExported(players));
 	if (!statistics.isEmpty())
 	{
 		files.push_back(std::make_pair(QString("statistics.db"), statistics));
@@ -1147,7 +1266,12 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 			}
 		}
 		QApplication::setOverrideCursor(Qt::WaitCursor);
-		const std::vector<SongResult>& plays = YargExport::findPlays(sessions, _pYargListener->getSavedDirectories());
+		const auto isExported = [&](const SongResult& play)
+		{
+			return allPlayers.hasAllProfiles() || std::find(players.begin(), players.end(), allPlayers.getOwner(play))!=players.end();
+		};
+		std::vector<SongResult> plays = YargExport::findPlays(sessions, _pYargListener->getSavedDirectories());
+		plays.erase(std::remove_if(plays.begin(), plays.end(), [&isExported](const SongResult& play) {return !isExported(play);}), plays.end());
 		const Export::Files& songs = YargExport::create(plays, [this](const SongResult& play)
 		{
 			// Known since the song was played, or by the list of the songs
@@ -1160,7 +1284,7 @@ QString MainWindow::writeExport(const QString& filePath, const Export::List& ite
 			}
 			const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(SongHistory::getSongId(play));
 			return pSong ? pSong->path : QString();
-		}, *pSongs);
+		}, *pSongs, !allPlayers.hasAllProfiles() ? std::function<bool(const SongResult&)>(isExported) : std::function<bool(const SongResult&)>());
 		QApplication::restoreOverrideCursor();
 		files.insert(files.end(), songs.begin(), songs.end());
 	}
@@ -1252,6 +1376,8 @@ void MainWindow::on_actionExport_triggered()
 	}
 
 	ExportDlg dialog(items, tr("the configuration with all the slots, the drum kit, its triggers and the other settings"), this);
+	const auto getPlayed = [this](qint64 id) {return PlayerDialogs::getPlayedText(int(_pSongs->getHistory().getPlays(id).size()), int(_pExercises->getStatistics().getAttempts(id).size()));};
+	dialog.setPlayers(_pExercises->getPlayers(), getPlayed);
 	if (dialog.exec()!=QDialog::Accepted)
 	{
 		return;
@@ -1266,7 +1392,7 @@ void MainWindow::on_actionExport_triggered()
 		return;
 	}
 	std::vector<YargExport::Song> songs;
-	const QString& error = writeExport(filePath, dialog.getItems(), dialog.isYargSongs() ? &songs : nullptr);
+	const QString& error = writeExport(filePath, dialog.getItems(), dialog.isYargSongs() ? &songs : nullptr, dialog.getPlayers());
 	if (!error.isEmpty())
 	{
 		QMessageBox::critical(this, tr("Export Everything"), error);
@@ -1302,6 +1428,10 @@ void MainWindow::showSession(const QString& szName)
 	updateSessionLabel();
 	showScore(false);
 	forgetAnalyses(false);
+	if (getSessionId()!=_searchSession)
+	{
+		refreshFoundHits(true);
+	}
 
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
@@ -1309,6 +1439,7 @@ void MainWindow::showSession(const QString& szName)
 	_pTimingWidget->clear();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
+	refreshFoundHits(false);
 }
 
 void MainWindow::updateSessionLabel()
@@ -1358,6 +1489,7 @@ void MainWindow::onSlotRequested(int offset)
 
 void MainWindow::scheduleReplay()
 {
+	_bOnlySession = false;
 	if (!_szSessionName.isEmpty() || (_pExercises && _pExercises->getPlayer().getState()==ExercisePlayer::FINISHED))
 	{
 		_pTimerReplay->start();
@@ -1369,7 +1501,11 @@ void MainWindow::scheduleReplay()
  */
 void MainWindow::onReplayTimeout()
 {
-	_pExercises->refresh();
+	if (!_bOnlySession)
+	{
+		_pExercises->refresh();
+	}
+	_bOnlySession = false;
 	if (_szSessionName.isEmpty())
 	{
 		return;
@@ -1379,6 +1515,7 @@ void MainWindow::onReplayTimeout()
 	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
 	_pGrapSubWindow->endReplay(-1);
+	refreshFoundHits(false);
 }
 
 void MainWindow::on_actionQuit_triggered()
@@ -1581,7 +1718,6 @@ void MainWindow::showPadSetting(int padSettingsType, const AnyProperty::Ptr& pPr
 	dockWidgetPadSettings->raise();
 	tabBarPadSettings->setCurrentIndex(padSettingsType);
 	treeViewPadSettings->selectProperty(pProperty);
-	treeViewPadSettings->setFocus();
 }
 
 /// @return false if the property is not in this model
@@ -1688,7 +1824,21 @@ QString MainWindow::practiceSong(const SongReport& report, int firstBar, int las
 	}
 	dockWidgetExercises->show();
 	dockWidgetExercises->raise();
+	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), exercises, callback, pIds);
+}
+
+/// Only to read these bars: nothing is added to the list, and the tab of the song stays in front
+QString MainWindow::showSongBars(const SongReport& report, int firstBar, int lastBar, const std::function<void(const QString&)>& callback)
+{
+	QString error;
+	const std::vector<SongPassage::Exercise>& scores = SongPassage::createScore(report, firstBar, lastBar, &error);
+	if (scores.empty())
+	{
+		return error;
+	}
+	_pSongs->rememberSongPath(report);
+	return _pExercises->showSong(report.result.song, SongPassage::getBarsText(report, firstBar, lastBar), scores[0], callback);
 }
 
 /// All the song, with its repeats
@@ -1702,7 +1852,112 @@ QString MainWindow::showSongScore(const SongReport& report, const std::function<
 	}
 	dockWidgetExercises->show();
 	dockWidgetExercises->raise();
+	_pSongs->rememberSongPath(report);
 	return _pExercises->addSong(report.result.song, QString(), exercises, callback, pIds);
+}
+
+void MainWindow::useSongs(const std::function<void()>& action)
+{
+	delete _pScoreRequest;
+	statusbar->showMessage(tr("The songs of YARG are being read..."));
+	QObject* pWaiting = new QObject(this);
+	_pScoreRequest = pWaiting;
+	connect(_pSongs, &Songs::signalChanged, pWaiting, [this, pWaiting, action]()
+	{
+		if (_pSongs->getHistory().isRead())
+		{
+			_pSongs->disconnect(pWaiting);
+			pWaiting->deleteLater();
+			statusbar->clearMessage();
+			QTimer::singleShot(0, this, action);
+		}
+	});
+	_pSongs->use();
+}
+
+QString MainWindow::updateSongScores(int folder)
+{
+	if (!_pExercises->hasFullScores(folder))
+	{
+		return tr("There is no full score of a song in this folder.");
+	}
+	if (_pSongs->getHistory().isRead())
+	{
+		return _pExercises->updateScores(folder);
+	}
+	useSongs([this, folder]()
+	{
+		const QString& error = _pExercises->updateScores(folder);
+		if (!error.isEmpty()) // Nobody waits for the answer anymore
+		{
+			statusbar->showMessage(error);
+		}
+	});
+	return QString();
+}
+
+/// The score of the list can be older than the accents, the album... which eProDrums writes now
+QString MainWindow::updateSongScore(int id, const std::function<void(const QString&)>& callback)
+{
+	SongPassage::Exercise exercise;
+	const QString& error = createSongScore(id, exercise);
+	return error.isEmpty() ? _pExercises->updateScore(id, exercise, callback) : error;
+}
+
+QString MainWindow::createSongScore(int id, SongPassage::Exercise& rExercise)
+{
+	const ExerciseList::Node* pNode = _pExercises->getList().find(id);
+	if (!pNode || !_pExercises->isFullScore(id))
+	{
+		return tr("This is not the full score of a song.");
+	}
+	std::vector<SongReport> reports = _pSongs->findReports(Score::Song::readId(pNode->score.source), pNode->pParent->name);
+	if (reports.empty())
+	{
+		if (!_pSongs->getHistory().isRead())
+		{
+			_pSongs->use();
+			return tr("The songs of YARG are still being read. Try again in a moment.");
+		}
+		return tr("The song \"%1\" is not found in the folders of YARG.").arg(pNode->pParent->name);
+	}
+	// The instrument and the difficulty of this score: in its name, or in its instructions if the user has changed its name
+	const QString name = pNode->name.section('(', 1).section(')', 0, 0);
+	QString mode;
+	int modeInstrument = 0;
+	int modeDifficulty = 0;
+	for (int instrument=SongResult::FOUR_LANE_DRUMS; instrument<=SongResult::ELITE_DRUMS; ++instrument)
+	{
+		for (int difficulty=SongChart::EASY; difficulty<=SongChart::EXPERT_PLUS; ++difficulty)
+		{
+			SongResult result = reports[0].result;
+			result.instrument = instrument;
+			result.difficulty = difficulty;
+			const QString text = result.getModeText();
+			const bool bFound = text==name || (mode!=name && text.size()>mode.size() && pNode->score.instructions.contains(text+".")); // "Drums Expert" is also in "Pro Drums Expert"
+			mode = bFound ? text : mode;
+			modeInstrument = bFound ? instrument : modeInstrument;
+			modeDifficulty = bFound ? difficulty : modeDifficulty;
+		}
+	}
+	QString error;
+	for (SongReport& rReport : reports)
+	{
+		if (!mode.isEmpty())
+		{
+			rReport.result.instrument = modeInstrument;
+			rReport.result.difficulty = modeDifficulty;
+			rReport.mode = modeInstrument==SongResult::FIVE_LANE_DRUMS ? SongChart::FIVE_LANES : SongChart::PRO;
+		}
+		const std::vector<SongPassage::Exercise>& exercises = SongScore::createExercises(rReport, &error);
+		if (!exercises.empty() && (reports.size()==1 || _pExercises->isSameMusic(id, exercises[0])))
+		{
+			_pSongs->rememberSongPath(rReport);
+			rExercise = exercises[0];
+			return QString();
+		}
+	}
+	return reports.size()==1 ? error : tr("Several songs of YARG have the name \"%1\", and none of them has exactly these notes. Choose the right one in the tab Songs, then click on Full Score.").arg(pNode->pParent->name);
 }
 
 void MainWindow::showScore(bool state)
@@ -1737,14 +1992,94 @@ void MainWindow::showSongs()
 
 bool MainWindow::isSongsVisible() const {return !_pSongs->getWidget()->isHidden();}
 
+GuideTarget::Context MainWindow::getGuideContext() const
+{
+	MainWindow* pThis = const_cast<MainWindow*>(this);
+	GuideTarget::Context context;
+	context.pWindow = isFullScreenScore() ? static_cast<QWidget*>(_pScoreWindow) : pThis;
+	context.pCovered = isFullScreenScore() ? pThis : nullptr;
+	context.panels = {{"slots", dockWidgetSlots}, {"pad_settings", dockWidgetPadSettings}, {"metronome", dockWidgetMetronome}, {"mixer", dockWidgetMixer}, {"timing", dockWidgetTiming}, {"song", dockWidgetSong},
+		{"exercises", dockWidgetExercises}, {"analysis", dockWidgetAnalysis}, {"progress", dockWidgetWeek}, {"undo", dockWidgetUndo}, {"logs", dockWidgetLogs}};
+	context.pCenter = isSongsVisible() ? static_cast<QWidget*>(_pSongs->getWidget()) : _pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : _pGrapSubWindow;
+	context.pGraph = _pGrapSubWindow;
+	context.pScore = _pExercises->getView();
+	const Score& score = _pExercises->getPlayer().getScore();
+	context.firstBar = score.isEmpty() ? 1 : ExerciseReport::getBarNumber(score, 0);
+	context.showCenter = [pThis](bool bScore) {pThis->showScore(bScore);};
+	return context;
+}
+
+void MainWindow::fillGuideMenu(QMenu* pMenu, bool bRecent)
+{
+	pMenu->clear();
+	qDeleteAll(pMenu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly)); // The categories: clear() keeps them
+	const auto addOne = [this](QMenu* pParent, const Guide::Document& document)
+	{
+		QString title = document.title;
+		QAction* pAction = pParent->addAction(document.getIcon(), title.replace("&", "&&"));
+		pAction->setToolTip(document.description);
+		connect(pAction, &QAction::triggered, this, [this, document]() {_pGuide->start(document);});
+	};
+	const auto add = [pMenu, &addOne](const Guide::Documents& documents)
+	{
+		for (const Guide::Document& document : documents)
+		{
+			addOne(pMenu, document);
+		}
+	};
+	if (bRecent)
+	{
+		add(Guide::getRecent());
+	}
+	else
+	{
+		QAction* pSearch = pMenu->addAction(Icons::get(Icons::GUIDE), tr("Search a Guide..."));
+		pSearch->setObjectName("actionSearchGuide");
+		connect(pSearch, &QAction::triggered, this, [this]() {chooseGuide();});
+		pMenu->addSeparator();
+		QMenu* pCategory = nullptr;
+		for (const Guide::Document& document : Guide::getProvided())
+		{
+			if (!pCategory || pCategory->title()!=document.category)
+			{
+				pCategory = pMenu->addMenu(document.category);
+				pCategory->setToolTipsVisible(true);
+				pCategory->setIcon(document.getIcon());
+			}
+			addOne(pCategory, document);
+		}
+		const Guide::Documents saved = Guide::getSaved();
+		if (!saved.empty())
+		{
+			pMenu->addSection(tr("My guides"));
+			add(saved);
+		}
+	}
+	if (pMenu->isEmpty())
+	{
+		pMenu->addAction(tr("No guide was shown yet"))->setEnabled(false);
+	}
+}
+
+void MainWindow::chooseGuide(const QString& search)
+{
+	GuideListDlg dlg(Guide::getProvided(), Guide::getSaved(), this);
+	dlg.setSearch(search);
+	if (dlg.exec()==QDialog::Accepted)
+	{
+		_pGuide->start(dlg.getDocument());
+	}
+}
+
 bool MainWindow::isFullScreenScore() const
 {
 	return !_pScoreWindow->isHidden();
 }
 
-void MainWindow::showFullScreenScore(bool state)
+/// @param bEmpty Also without a score: the one of a rehearsal is perhaps being drawn
+void MainWindow::showFullScreenScore(bool state, bool bEmpty)
 {
-	if (state==isFullScreenScore() || (state && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
+	if (state==isFullScreenScore() || (state && !bEmpty && _pExercises->getPlayer().getState()==ExercisePlayer::EMPTY))
 	{
 		return;
 	}
@@ -1879,6 +2214,7 @@ void MainWindow::learnHiHat()
 void MainWindow::openSettings(const MidiMessage* pHit, int page)
 {
 	SettingsDlg settings(_pSettings.get(), _pHitHistory);
+	settings.setPlayersPage(new PlayersPage(*_pSongs, &settings));
 	connect(&_midiEngine, SIGNAL(signalMidiIn(const MidiMessage&)), &settings, SLOT(forwardMidiIn(const MidiMessage&)));
 	connect(&_midiEngine, &MidiEngine::signalBeat, &settings, &SettingsDlg::onBeat);
 	settings.setMetronome(_pMetronome);
@@ -1939,6 +2275,33 @@ Slot::Ptr MainWindow::getSelectedSlot() const
 	return _pSlotItemModel->index(getSelectedSlotRow(), 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
 }
 
+/// The drum kit starts or stops
+void MainWindow::onEngineClock()
+{
+	const ExercisePlayer& player = _pExercises->getPlayer();
+	if (!player.isPlaying() || !player.isFollowed())
+	{
+		updateMetronomeClock();
+		return;
+	}
+
+	// A score which is only followed goes on without the drum kit: its clicks must not begin again. The clock is read after its end
+	disconnect(_followedClock);
+	_followedClock = connect(&player, &ExercisePlayer::signalStateChanged, this, [this]()
+	{
+		if (!_pExercises->getPlayer().isPlaying())
+		{
+			disconnect(_followedClock);
+			updateMetronomeClock();
+			if (_bMetronomeToStop && !_midiEngine.isRunning() && _pMetronome->isRunning())
+			{
+				_pMetronome->setRunning(false);
+			}
+			_bMetronomeToStop = false;
+		}
+	}, Qt::QueuedConnection);
+}
+
 /**
  * Listen to the midi clock selected in the metronome. The drum kit is already opened by the engine.
  */
@@ -1997,7 +2360,7 @@ void MainWindow::resetLayout()
 {
 	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
 	setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
-	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
+	for (QDockWidget* pDock : {dockWidgetSlots, dockWidgetMetronome, dockWidgetMixer, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek, dockWidgetUndo, dockWidgetPadSettings, dockWidgetLogs})
 	{
 		pDock->setFloating(false);
 	}
@@ -2005,7 +2368,8 @@ void MainWindow::resetLayout()
 	addDockWidget(Qt::RightDockWidgetArea, dockWidgetPadSettings);
 	splitDockWidget(dockWidgetSlots, dockWidgetPadSettings, Qt::Vertical);
 	tabifyDockWidget(dockWidgetSlots, dockWidgetMetronome);
-	tabifyDockWidget(dockWidgetMetronome, dockWidgetTiming);
+	tabifyDockWidget(dockWidgetMetronome, dockWidgetMixer);
+	tabifyDockWidget(dockWidgetMixer, dockWidgetTiming);
 	tabifyDockWidget(dockWidgetTiming, dockWidgetSong);
 	tabifyDockWidget(dockWidgetSong, dockWidgetExercises);
 	tabifyDockWidget(dockWidgetExercises, dockWidgetAnalysis);
@@ -2017,6 +2381,7 @@ void MainWindow::resetLayout()
 	toolBar->show();
 	dockWidgetSlots->show();
 	dockWidgetMetronome->show();
+	dockWidgetMixer->show();
 	dockWidgetTiming->show();
 	dockWidgetSong->show();
 	dockWidgetExercises->show();
@@ -2039,7 +2404,7 @@ void MainWindow::restoreLayout()
 	const QByteArray& state = pSettings->value("windowState").toByteArray();
 	const QStringList& savedDocks = pSettings->value("windowDocks").toStringList();
 	QList<QDockWidget*> newDocks;
-	for (QDockWidget* pDock : {dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
+	for (QDockWidget* pDock : {dockWidgetMixer, dockWidgetTiming, dockWidgetSong, dockWidgetExercises, dockWidgetAnalysis, dockWidgetWeek})
 	{
 		if (!savedDocks.contains(pDock->objectName()))
 		{
@@ -2115,14 +2480,14 @@ void MainWindow::restoreLayout()
 	}
 }
 
-/// @return First session or export, or all the exercises of the dragged files, empty if there is none
+/// @return First guide, session or export, or all the exercises of the dragged files, empty if there is none
 static QStringList getDroppedFiles(const QMimeData* pData)
 {
 	QStringList paths;
 	for (const QUrl& url : pData->urls())
 	{
 		const QString path = url.toLocalFile();
-		if (url.isLocalFile() && (path.endsWith(".csv", Qt::CaseInsensitive) || path.endsWith(".zip", Qt::CaseInsensitive)))
+		if (url.isLocalFile() && (path.endsWith(".csv", Qt::CaseInsensitive) || path.endsWith(".zip", Qt::CaseInsensitive) || Guide::isGuideFile(path)))
 		{
 			return {path};
 		}
@@ -2152,7 +2517,18 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 		pEvent->accept();
 		QTimer::singleShot(0, this, [this, filePaths]() // The file explorer waits for the end of this function
 		{
-			if (Exercises::isExerciseFile(filePaths.front()))
+			if (Guide::isGuideFile(filePaths.front()))
+			{
+				// A guide is shown at once
+				Guide::Document document;
+				QString error = Guide::read(filePaths.front(), document);
+				error = error.isEmpty() ? _pGuide->start(document) : error;
+				if (!error.isEmpty())
+				{
+					QMessageBox::warning(this, tr("Guide"), error);
+				}
+			}
+			else if (Exercises::isExerciseFile(filePaths.front()))
 			{
 				_pExercises->open(filePaths);
 			}
@@ -2174,6 +2550,8 @@ void MainWindow::dropEvent(QDropEvent* pEvent)
 
 void MainWindow::closeEvent(QCloseEvent* pEvent)
 {
+	_pRehearsal->stop(); // The settings of the exercises come back
+	_pRehearsal->getLyricsWindow()->hide();
 	showFullScreenScore(false); // The application is closed with its last window
 	QSettings* pSettings = _pSettings->getQSettings();
     pSettings->setValue("geometry", saveGeometry());

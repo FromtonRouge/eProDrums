@@ -1,0 +1,12 @@
+{
+	"title": "Have I made progress?",
+	"description": "Your songs, your time, your records and your fastest tempo",
+	"icon": "progress",
+	"keywords": ["week", "month", "year", "records", "chart", "statistics", "fastest tempo", "technique", "speed", "days played"],
+	"steps": [
+		{"title": "The tab Progress", "text": "What you have done in a period, compared with the same time before.", "target": {"panel": "progress"}},
+		{"title": "The period", "text": "A week, a month, a year, or everything. The arrows go back in the time.", "target": {"object": "buttonPeriodMonth"}, "advance": "next"},
+		{"title": "The numbers", "text": "Songs, time of the exercises, days played and records. The charts are under them: leave the mouse on a point to read it.", "target": {"panel": "progress"}},
+		{"title": "Fastest tempo", "text": "For your hands, your fills and your feet: the tempo where 90 % of your notes are still right, and some songs a little faster to try.", "target": {"object": "labelWeekSpeeds"}, "advance": "next", "icon": "metronome"}
+	]
+}

@@ -9,7 +9,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1120</width>
+    <width>1320</width>
     <height>800</height>
    </rect>
   </property>
@@ -80,6 +80,59 @@
             <number>0</number>
            </property>
            <item>
+            <layout class="QHBoxLayout" name="horizontalLayoutTriggersFile">
+             <item>
+              <widget class="QPushButton" name="pushButtonOpenTriggers">
+               <property name="toolTip">
+                <string>Open the triggers of another drum kit</string>
+               </property>
+               <property name="text">
+                <string>Open...</string>
+               </property>
+               <property name="autoDefault">
+                <bool>false</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButtonSaveTriggers">
+               <property name="toolTip">
+                <string>Save these triggers in the current file. Nothing to save if the button is disabled</string>
+               </property>
+               <property name="text">
+                <string>Save</string>
+               </property>
+               <property name="autoDefault">
+                <bool>false</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButtonSaveTriggersAs">
+               <property name="toolTip">
+                <string>Save these triggers in a new file, for example for another drum kit</string>
+               </property>
+               <property name="text">
+                <string>Save As...</string>
+               </property>
+               <property name="autoDefault">
+                <bool>false</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLineEdit" name="lineEditTriggersPath">
+               <property name="readOnly">
+                <bool>true</bool>
+               </property>
+               <property name="placeholderText">
+                <string>Not saved yet</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
             <widget class="QSplitter" name="splitterTriggers">
              <property name="orientation">
               <enum>Qt::Vertical</enum>
@@ -87,131 +140,38 @@
              <property name="childrenCollapsible">
               <bool>false</bool>
              </property>
-             <widget class="QWidget" name="widgetTriggers">
+             <widget class="GroupFrame" name="widgetTriggers">
               <layout class="QVBoxLayout" name="verticalLayoutTriggerList">
                <property name="leftMargin">
-                <number>0</number>
+                <number>8</number>
                </property>
                <property name="topMargin">
-                <number>0</number>
+                <number>7</number>
                </property>
                <property name="rightMargin">
-                <number>0</number>
+                <number>8</number>
+               </property>
+               <property name="bottomMargin">
+                <number>7</number>
                </property>
                <item>
-                <layout class="QHBoxLayout" name="horizontalLayoutTriggersFile">
-                 <item>
-                  <widget class="QPushButton" name="pushButtonOpenTriggers">
-                   <property name="toolTip">
-                    <string>Open the triggers of another drum kit</string>
-                   </property>
-                   <property name="text">
-                    <string>Open...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonSaveTriggers">
-                   <property name="toolTip">
-                    <string>Save these triggers in the current file. Nothing to save if the button is disabled</string>
-                   </property>
-                   <property name="text">
-                    <string>Save</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonSaveTriggersAs">
-                   <property name="toolTip">
-                    <string>Save these triggers in a new file, for example for another drum kit</string>
-                   </property>
-                   <property name="text">
-                    <string>Save As...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QLineEdit" name="lineEditTriggersPath">
-                   <property name="readOnly">
-                    <bool>true</bool>
-                   </property>
-                   <property name="placeholderText">
-                    <string>Not saved yet</string>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                <widget class="QLabel" name="labelTriggers">
+                 <property name="font">
+                  <font>
+                   <bold>true</bold>
+                  </font>
+                 </property>
+                 <property name="text">
+                  <string>Triggers of the drum kit</string>
+                 </property>
+                </widget>
                </item>
                <item>
                 <layout class="QHBoxLayout" name="horizontalLayoutTriggers">
                  <item>
-                  <widget class="QCheckBox" name="checkBoxCC">
-                   <property name="toolTip">
-                    <string>Uncheck it if your hi-hat has no pedal which sends its position: the hi-hat is always closed, and the exercises do not check if it is open or closed</string>
-                   </property>
+                  <widget class="QLabel" name="labelNotes">
                    <property name="text">
-                    <string>Hi-Hat control CC#</string>
-                   </property>
-                   <property name="checked">
-                    <bool>true</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QSpinBox" name="spinBoxCC">
-                   <property name="toolTip">
-                    <string>Control sent by the hi-hat pedal, 4 on most of the drum kits</string>
-                   </property>
-                   <property name="maximum">
-                    <number>127</number>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <spacer name="horizontalSpacerTriggers">
-                   <property name="orientation">
-                    <enum>Qt::Horizontal</enum>
-                   </property>
-                   <property name="sizeHint" stdset="0">
-                    <size>
-                     <width>20</width>
-                     <height>20</height>
-                    </size>
-                   </property>
-                  </spacer>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonLearn">
-                   <property name="toolTip">
-                    <string>Play on the trigger selected in the list: eProDrums finds the correction of its double hits</string>
-                   </property>
-                   <property name="text">
-                    <string>Learn Double Hits...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QPushButton" name="pushButtonLearnMinimum">
-                   <property name="toolTip">
-                    <string>Play on the trigger selected in the list, then on the other ones: eProDrums finds its minimum velocity</string>
-                   </property>
-                   <property name="text">
-                    <string>Learn Min Velocity...</string>
-                   </property>
-                   <property name="autoDefault">
-                    <bool>false</bool>
+                    <string>Notes</string>
                    </property>
                   </widget>
                  </item>
@@ -241,33 +201,127 @@
                    </property>
                   </widget>
                  </item>
+                 <item>
+                  <spacer name="horizontalSpacerTriggers">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>20</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="labelFalseHits">
+                   <property name="text">
+                    <string>False hits</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonLearn">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list: eProDrums finds the correction of its double hits</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Double Hits...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="pushButtonLearnMinimum">
+                   <property name="toolTip">
+                    <string>Play on the trigger selected in the list, then on the other ones: eProDrums finds its minimum velocity</string>
+                   </property>
+                   <property name="text">
+                    <string>Learn Min Velocity...</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
                 </layout>
                </item>
                <item>
                 <widget class="TriggerTableView" name="tableViewTriggers"/>
                </item>
-              </layout>
-             </widget>
-             <widget class="QWidget" name="widgetHits">
-              <layout class="QVBoxLayout" name="verticalLayoutHits">
-               <property name="leftMargin">
-                <number>0</number>
-               </property>
-               <property name="rightMargin">
-                <number>0</number>
-               </property>
-               <property name="bottomMargin">
-                <number>0</number>
-               </property>
                <item>
-                <layout class="QHBoxLayout" name="horizontalLayoutHits">
+                <layout class="QHBoxLayout" name="horizontalLayoutHiHatControl">
                  <item>
-                  <widget class="QLabel" name="labelHits">
+                  <widget class="QCheckBox" name="checkBoxCC">
+                   <property name="toolTip">
+                    <string>Uncheck it if your hi-hat has no pedal which sends its position: the hi-hat is always closed, and the exercises do not check if it is open or closed</string>
+                   </property>
                    <property name="text">
-                    <string>Last hits</string>
+                    <string>Hi-Hat control CC#</string>
+                   </property>
+                   <property name="checked">
+                    <bool>true</bool>
                    </property>
                   </widget>
                  </item>
+                 <item>
+                  <widget class="QSpinBox" name="spinBoxCC">
+                   <property name="toolTip">
+                    <string>Control sent by the hi-hat pedal, 4 on most of the drum kits</string>
+                   </property>
+                   <property name="maximum">
+                    <number>127</number>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacerHiHatControl">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>20</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                </layout>
+               </item>
+              </layout>
+             </widget>
+             <widget class="GroupFrame" name="widgetHits">
+              <layout class="QVBoxLayout" name="verticalLayoutHits">
+               <property name="leftMargin">
+                <number>8</number>
+               </property>
+               <property name="topMargin">
+                <number>7</number>
+               </property>
+               <property name="rightMargin">
+                <number>8</number>
+               </property>
+               <property name="bottomMargin">
+                <number>7</number>
+               </property>
+               <item>
+                <widget class="QLabel" name="labelHits">
+                 <property name="font">
+                  <font>
+                   <bold>true</bold>
+                  </font>
+                 </property>
+                 <property name="text">
+                  <string>Last hits</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <layout class="QHBoxLayout" name="horizontalLayoutHits">
                  <item>
                   <widget class="QCheckBox" name="checkBoxSelectedTrigger">
                    <property name="toolTip">
@@ -817,6 +871,12 @@ Leave this field empty if YARG is on this computer. If it is on another computer
    <class>HitGraphWidget</class>
    <extends>QWidget</extends>
    <header>HitGraphWidget.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>GroupFrame</class>
+   <extends>QWidget</extends>
+   <header>GroupFrame.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

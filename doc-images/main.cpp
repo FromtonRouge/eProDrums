@@ -22,10 +22,12 @@
 #include "Diagrams.h"
 #include "Screens.h"
 #include "DrumSamples.h"
+#include "SoundProgram.h"
 #include "Exercises.h"
 #include "LearnScore.h"
 #include "Lilypond.h"
 #include "Pad.h"
+#include "ScoreMatcher.h"
 #include "YargExercise.h"
 
 #include <QtCore/QDir>
@@ -49,6 +51,25 @@
 
 namespace
 {
+	/// @param tempo Quarter notes per minute. @param late In ms, for all the hits
+	/// @return Right notes of someone who plays exactly what is written, in percent
+	double getBestPercent(const Score& score, double tempo, int late, bool bPrecise)
+	{
+		std::vector<ScoreMatcher::Expected> expected;
+		std::vector<ScoreMatcher::Hit> hits;
+		for (const Score::Note& note : score.getNotes())
+		{
+			const double toTime = 4*60000/tempo;
+			const double time = 1000+note.moment*toTime-(note.bGrace ? ScoreMatcher::GRACE_TIME : 0);
+			expected.push_back(ScoreMatcher::Expected{time, note.padType, note.hiHat, note.bGrace, note.force, note.roll>0 ? time+note.roll*toTime : 0, note.sound});
+			const int velocity = note.force==Score::FORCE_ACCENT ? 115 : (note.force==Score::FORCE_GHOST ? 30 : 80);
+			hits.push_back(ScoreMatcher::Hit{qRound(time)+late, note.padType, note.padType, velocity, note.hiHat, 0, note.sound, note.padType});
+		}
+		ScoreMatcher::Options options;
+		options.bPrecise = bPrecise;
+		return ScoreMatcher::compare(expected, hits, 1e9, options).getPercent();
+	}
+
 	/// @return What is wrong in a drawn exercise of eProDrums, empty if it can be played
 	QString checkExercise(const Score& score, const QString& name)
 	{
@@ -84,6 +105,14 @@ namespace
 		const QRegularExpressionMatch goal = QRegularExpression("Goal: 9\\d % at (\\d+) bpm").match(score.instructions);
 		const bool bReading = name.startsWith("read-") || name.startsWith("way-"); // Not to become faster
 		check(goal.hasMatch() ? goal.captured(1).toInt()+(bReading ? 1 : 0)>score.getTempo() : name.at(0).isDigit(), "no goal, or slower than the beginning");
+		for (double tempo : {score.getTempo(), goal.hasMatch() ? goal.captured(1).toDouble() : score.getTempo()})
+		{
+			for (bool bPrecise : {false, true})
+			{
+				check(getBestPercent(score, tempo, 0, bPrecise)>99.99, "errors without any mistake");
+				check(getBestPercent(score, tempo, 15, bPrecise)>99.99, "errors when it is a little late");
+			}
+		}
 		return errors.join(", ");
 	}
 
@@ -276,6 +305,7 @@ int main(int argc, char** argv)
 	QApplication::setOrganizationName("eProDrumsDocImages");
 	QApplication::setApplicationName("eProDrumsDocImages");
 	YargExercise::moveToTrash = [](const QString& path) {return QDir(path).removeRecursively();}; // Nothing of this program in the recycle bin
+	SoundProgram::programPath = []() {return QString();}; // Nor their plugins
 	DrumSamples::yargDirectory = settingsDir.filePath("No YARG"); // The sounds of the user are not read
 	DrumSamples::launcherSettings = settingsDir.filePath("No YARG/settings.json");
 

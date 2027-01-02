@@ -1,0 +1,12 @@
+{
+	"title": "Set an objective",
+	"description": "A full combo, a percentage on a song, or a folder of exercises to finish",
+	"icon": "trophy",
+	"keywords": ["objective", "goal", "target", "full combo", "percentage", "challenge", "motivation"],
+	"steps": [
+		{"title": "Open your songs", "text": "Click here.", "target": {"object": "buttonSongs"}, "advance": "click", "icon": "song"},
+		{"title": "A song", "text": "**Right-click** on one, then **Set as an Objective...**: a full combo, or a percentage.", "target": {"object": "treeSongs"}, "advance": "next", "icon": "song"},
+		{"title": "Some exercises", "text": "**Right-click** on a folder or on some exercises, then **Set as an Objective**.", "target": {"object": "stackExercises"}, "advance": "next", "icon": "score"},
+		{"title": "Follow them", "text": "At the top of the tab **Progress**, with a bar for each one. It becomes green when it is reached, and it stays reached.", "target": {"object": "labelWeekObjectives"}, "advance": "next", "style": "success"}
+	]
+}

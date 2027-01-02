@@ -322,6 +322,15 @@ ExerciseReportView::ExerciseReportView(QWidget* pParent): QFrame(pParent),
 	_pTempoSteps->setObjectName("tempoSteps");
 	_pVerdict->addWidget(_pTempoSteps, 0, Qt::AlignTop | Qt::AlignLeft);
 	pLayout->addLayout(pTop);
+	_pButtonPlayer = new QToolButton(this);
+	_pButtonPlayer->setObjectName("buttonReportPlayer");
+	_pButtonPlayer->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	_pButtonPlayer->setPopupMode(QToolButton::InstantPopup);
+	_pButtonPlayer->setIconSize(QSize(20, 20));
+	_pButtonPlayer->setFocusPolicy(Qt::NoFocus);
+	_pButtonPlayer->setToolTip(tr("Somebody else has played? Choose who: the result is counted for them, and they become the player"));
+	_pButtonPlayer->hide();
+	pTop->addWidget(_pButtonPlayer, 0, Qt::AlignTop);
 	QToolButton* pButtonClose = new QToolButton(this);
 	pButtonClose->setObjectName("buttonCloseReport");
 	pButtonClose->setIcon(Icons::get(Icons::CLOSE));

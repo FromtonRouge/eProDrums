@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 /**
@@ -258,8 +259,11 @@ namespace SongAnalysis
 		/// Enough songs were played
 		bool isValid() const {return _bValid;}
 
-		/// Fills the estimate and the weak point
+		/// Fills the estimate and the weak point. They are kept: a profile is only used with the songs of its plays
 		void estimate(Song& rSong) const;
+
+		/// Probable missed notes of a beat, from 0 to 1. @param pKnown The user has played this pattern
+		double getRate(const SongBeats::Row& row, bool* pKnown=nullptr) const;
 
 		/// The ones of findPatterns()
 		const std::vector<WeakPattern>& getPatterns() const {return _patterns;}
@@ -277,11 +281,21 @@ namespace SongAnalysis
 			double	ratios[SongBeats::SPEED_COUNT];
 		};
 
+		struct Estimate
+		{
+			bool	bKnown = false;
+			double	percent = 0;
+			int		pattern = -1;	///< Weak point, in _patterns
+			int		count = 0;
+		};
+		Estimate estimate(const SongHistory::Song& song) const;
+
 		bool						_bValid = false;
 		double						_level = 0;
 		double						_rates[SongBeats::SPEED_COUNT] = {};	///< Usual missed notes, from 0 to 1
-		std::map<QString, Family>	_families;
+		std::unordered_map<QString, Family>	_families;
 		std::vector<WeakPattern>	_patterns;
+		mutable std::unordered_map<QString, Estimate>	_estimates;	///< By song
 	};
 
 	/// A song to try, and why

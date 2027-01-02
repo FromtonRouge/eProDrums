@@ -73,6 +73,9 @@ public:
 	const ReportActions::Commands& getCommands() const {return _pActions->getCommands();}
 	ReportActions* getActions() const {return _pActions;}
 
+	/// Who has played, hidden by default. Its menu is filled by the owner of the view
+	QToolButton* getPlayerButton() const {return _pButtonPlayer;}
+
 	/// The Exercises tab is visible: it has the same buttons for the next exercise and to play again. They are only repeated here for the pads
 	/// @param tempo Chosen in the tab: to play again at this tempo, the button of the tab is enough
 	void setTab(bool bVisible, int tempo);
@@ -116,6 +119,7 @@ private:
 	QBoxLayout*		_pMain;			///< The result, then the actions: beside it or under it
 	QBoxLayout*		_pVerdict;		///< Its text, then the tempos: beside it or under it
 	TempoSteps*		_pTempoSteps;
+	QToolButton*	_pButtonPlayer;
 	QLabel*			_pLabelPercent;
 	QLabel*			_pLabelVerdict;
 	QLabel*			_pLabelText;

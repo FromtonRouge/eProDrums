@@ -143,6 +143,269 @@
 		]
 	},
 	{
+		"title": "Reading rhythms on the snare",
+		"description": "# Reading rhythms on the snare\nAll the rhythms, on the snare only. Each exercise adds **one new figure**, or two which are close, then mixes it with the ones that you already know.\n\n- Each chapter ends with a **review**. Play it first if you want: if it is right, go to the next chapter.\n- The hands alternate: right, left, right, left. From chapter 16 (double strokes, rolls, flams), the letters show the hands. A slash on the stem is a double stroke: one letter, two hits.\n- eProDrums checks the rhythm, the accents and the ghost notes, but not the hands. A hit on a rest is an error.\n- Count aloud. The first measures of a new figure show how to count it.\n- A measure is too hard? Work on it alone, slowly.",
+		"folders": [
+			{
+				"folder": "1. Half notes and quarter notes",
+				"expanded": true,
+				"exercises": [
+					"snare-01-01-half-notes",
+					"snare-01-02-quarter-notes",
+					"snare-01-03-half-notes-and-quarter-notes",
+					"snare-01-04-with-whole-notes",
+					"snare-01-05-review-1-half-notes-and-quarter-notes"
+				]
+			},
+			{
+				"folder": "2. Eighth notes",
+				"exercises": [
+					"snare-02-01-eighth-notes",
+					"snare-02-02-eighth-notes-and-quarter-notes",
+					"snare-02-03-eighth-notes-and-half-notes",
+					"snare-02-04-eighth-quarter-and-half-notes",
+					"snare-02-05-review-2-eighth-notes"
+				]
+			},
+			{
+				"folder": "3. Rests",
+				"exercises": [
+					"snare-03-01-quarter-rests",
+					"snare-03-02-quarter-rests-and-eighth-notes",
+					"snare-03-03-half-and-whole-rests",
+					"snare-03-04-review-3-rests"
+				]
+			},
+			{
+				"folder": "4. Eighth rests: between the clicks",
+				"exercises": [
+					"snare-04-01-only-on-the-beat",
+					"snare-04-02-between-the-clicks",
+					"snare-04-03-many-hits-between-the-clicks",
+					"snare-04-04-between-the-clicks-with-eighth-notes",
+					"snare-04-05-all-the-rests",
+					"snare-04-06-review-4-eighth-rests"
+				]
+			},
+			{
+				"folder": "5. Dotted notes and syncopations",
+				"exercises": [
+					"snare-05-01-dotted-half-notes",
+					"snare-05-02-dotted-quarter-note-then-eighth-note",
+					"snare-05-03-eighth-note-then-dotted-quarter-note",
+					"snare-05-04-both-dotted-figures",
+					"snare-05-05-syncopation",
+					"snare-05-06-long-syncopation",
+					"snare-05-07-review-5-dotted-notes-and-syncopations"
+				]
+			},
+			{
+				"folder": "6. Sixteenth notes: three figures",
+				"exercises": [
+					"snare-06-01-four-sixteenth-notes",
+					"snare-06-02-sixteenth-notes-and-eighth-notes",
+					"snare-06-03-one-long-two-short",
+					"snare-06-04-two-short-one-long",
+					"snare-06-05-the-three-figures",
+					"snare-06-06-the-three-figures-with-rests",
+					"snare-06-07-with-dotted-notes-and-syncopations",
+					"snare-06-08-review-6-three-figures-of-sixteenth-notes"
+				]
+			},
+			{
+				"folder": "7. Sixteenth notes: long note inside",
+				"exercises": [
+					"snare-07-01-short-long-short",
+					"snare-07-02-dotted-eighth-note-then-sixteenth-note",
+					"snare-07-03-sixteenth-note-then-dotted-eighth-note",
+					"snare-07-04-the-three-figures-with-a-long-note",
+					"snare-07-05-all-the-sixteenth-notes",
+					"snare-07-06-review-7-all-the-sixteenth-notes"
+				]
+			},
+			{
+				"folder": "8. Sixteenth rests",
+				"exercises": [
+					"snare-08-01-three-after-the-click",
+					"snare-08-02-the-second-half-of-the-beat",
+					"snare-08-03-in-the-middle-of-the-beat",
+					"snare-08-04-the-end-is-silent",
+					"snare-08-05-all-the-sixteenth-rests",
+					"snare-08-06-review-8-sixteenth-rests"
+				]
+			},
+			{
+				"folder": "9. Triplets",
+				"exercises": [
+					"snare-09-01-triplets",
+					"snare-09-02-triplets-and-eighth-notes",
+					"snare-09-03-long-and-short-triplets",
+					"snare-09-04-triplets-with-rests",
+					"snare-09-05-review-9-triplets"
+				]
+			},
+			{
+				"folder": "10. Triplets with everything",
+				"exercises": [
+					"snare-10-01-two-three-four",
+					"snare-10-02-triplets-and-the-figures-of-sixteenth-notes",
+					"snare-10-03-triplets-dotted-eighth-notes-and-short-long-short",
+					"snare-10-04-quarter-note-triplets",
+					"snare-10-05-triplets-with-rests-and-syncopations",
+					"snare-10-06-review-10-triplets-with-everything"
+				]
+			},
+			{
+				"folder": "11. Sextuplets",
+				"exercises": [
+					"snare-11-01-sextuplets",
+					"snare-11-02-triplets-and-sextuplets",
+					"snare-11-03-eighth-notes-sixteenth-notes-and-sextuplets",
+					"snare-11-04-one-long-note-in-the-sextuplet",
+					"snare-11-05-three-quick-hits",
+					"snare-11-06-sextuplets-with-rests",
+					"snare-11-07-review-11-sextuplets"
+				]
+			},
+			{
+				"folder": "12. Thirty-second notes",
+				"exercises": [
+					"snare-12-01-thirty-second-notes",
+					"snare-12-02-sixteenth-and-thirty-second-notes",
+					"snare-12-03-four-quick-hits-one-long-hit",
+					"snare-12-04-four-quick-hits-two-hits",
+					"snare-12-05-two-quick-hits-in-the-second-half",
+					"snare-12-06-two-quick-hits-in-the-first-half",
+					"snare-12-07-dotted-sixteenth-notes",
+					"snare-12-08-thirty-second-notes-with-rests",
+					"snare-12-09-review-12-thirty-second-notes"
+				]
+			},
+			{
+				"folder": "13. Everything",
+				"exercises": [
+					"snare-13-01-the-ladder",
+					"snare-13-02-the-ladder-in-any-order",
+					"snare-13-03-everything-on-the-beat",
+					"snare-13-04-everything-with-syncopations",
+					"snare-13-05-everything-with-rests",
+					"snare-13-06-the-big-review"
+				]
+			},
+			{
+				"folder": "14. Accents",
+				"exercises": [
+					"snare-14-01-accents-on-quarter-notes",
+					"snare-14-02-accents-on-eighth-notes",
+					"snare-14-03-one-accent-of-four-on-1-and-on",
+					"snare-14-04-one-accent-of-four-on-e-and-on-a",
+					"snare-14-05-the-accent-goes-around-the-beat",
+					"snare-14-06-two-accents-of-four-one-hand",
+					"snare-14-07-two-accents-of-four-both-hands",
+					"snare-14-08-three-accents-of-four",
+					"snare-14-09-all-the-accents-of-four-sixteenth-notes",
+					"snare-14-10-accents-in-short-figures",
+					"snare-14-11-accents-and-dotted-figures",
+					"snare-14-12-one-accent-in-the-triplets",
+					"snare-14-13-two-accents-in-the-triplets",
+					"snare-14-14-accents-every-three-hits",
+					"snare-14-15-accents-in-sextuplets-and-thirty-second-notes",
+					"snare-14-16-accents-between-the-clicks",
+					"snare-14-17-review-14-accents"
+				]
+			},
+			{
+				"folder": "15. Ghost notes",
+				"exercises": [
+					"snare-15-01-ghost-notes",
+					"snare-15-02-ghost-notes-and-eighth-notes",
+					"snare-15-03-ghost-notes-on-e-and-on-a",
+					"snare-15-04-ghost-notes-on-the-click-and-on",
+					"snare-15-05-two-ghost-notes-in-a-row",
+					"snare-15-06-three-ghost-notes-of-four",
+					"snare-15-07-all-the-ghost-notes-of-four-sixteenth-notes",
+					"snare-15-08-ghost-notes-in-short-figures",
+					"snare-15-09-ghost-notes-and-dotted-figures",
+					"snare-15-10-one-ghost-note-in-the-triplets",
+					"snare-15-11-two-ghost-notes-in-the-triplets",
+					"snare-15-12-ghost-notes-after-a-rest",
+					"snare-15-13-ghost-notes-in-sextuplets",
+					"snare-15-14-one-accent-three-ghost-notes",
+					"snare-15-15-two-accents-two-ghost-notes",
+					"snare-15-16-three-accents-one-ghost-note",
+					"snare-15-17-accents-and-ghost-notes-in-triplets",
+					"snare-15-18-three-forces",
+					"snare-15-19-review-15-accents-and-ghost-notes"
+				]
+			},
+			{
+				"folder": "16. Double strokes",
+				"exercises": [
+					"snare-16-01-two-hits-for-each-hand",
+					"snare-16-02-double-strokes-in-sixteenth-notes",
+					"snare-16-03-single-and-double-strokes",
+					"snare-16-04-double-strokes-in-short-figures",
+					"snare-16-05-paradiddle",
+					"snare-16-06-paradiddle-the-double-one-in-the-middle",
+					"snare-16-07-paradiddle-the-double-one-first",
+					"snare-16-08-paradiddles-single-and-double-strokes",
+					"snare-16-09-double-strokes-in-triplets",
+					"snare-16-10-double-strokes-in-sextuplets",
+					"snare-16-11-long-paradiddles-in-sextuplets",
+					"snare-16-12-review-16-double-strokes"
+				]
+			},
+			{
+				"folder": "17. Double stroke rolls",
+				"exercises": [
+					"snare-17-01-a-slash-on-the-stem",
+					"snare-17-02-from-the-double-strokes-to-the-roll",
+					"snare-17-03-five-stroke-roll",
+					"snare-17-04-five-stroke-roll-before-the-click",
+					"snare-17-05-six-stroke-roll",
+					"snare-17-06-seven-stroke-roll",
+					"snare-17-07-one-double-stroke-only",
+					"snare-17-08-long-rolls",
+					"snare-17-09-rolls-and-sixteenth-notes",
+					"snare-17-10-rolls-triplets-and-syncopations",
+					"snare-17-11-review-17-double-strokes-and-rolls"
+				]
+			},
+			{
+				"folder": "18. Flams",
+				"exercises": [
+					"snare-18-01-flams",
+					"snare-18-02-flams-and-eighth-notes",
+					"snare-18-03-flams-after-a-rest",
+					"snare-18-04-flams-in-short-figures",
+					"snare-18-05-flams-in-sixteenth-notes-on-1-and-on",
+					"snare-18-06-flams-in-sixteenth-notes-on-e-and-on-a",
+					"snare-18-07-the-flam-goes-around-the-beat",
+					"snare-18-08-flam-accents",
+					"snare-18-09-the-flam-moves-in-the-triplet",
+					"snare-18-10-flams-dotted-notes-and-syncopations",
+					"snare-18-11-flam-taps",
+					"snare-18-12-flam-paradiddle",
+					"snare-18-13-swiss-triplets",
+					"snare-18-14-flams-sextuplets-and-rolls",
+					"snare-18-15-review-18-flams"
+				]
+			},
+			{
+				"folder": "19. Everything, with the hands",
+				"exercises": [
+					"snare-19-01-accented-paradiddles",
+					"snare-19-02-paradiddles-with-ghost-notes",
+					"snare-19-03-double-strokes-with-accents-and-ghost-notes",
+					"snare-19-04-rolls-with-accents",
+					"snare-19-05-flams-with-accents-and-ghost-notes",
+					"snare-19-06-singles-doubles-and-flams",
+					"snare-19-07-the-very-big-review"
+				]
+			}
+		]
+	},
+	{
 		"title": "Rock and metal",
 		"description": "# Rock and metal\nFrom the first rock beat to the blast beat. You can play a simple beat with a fill? Then you are ready: if not, begin with the *Drum lessons*.\n\n- Start at the tempo of the score, add 5 bpm when **90 %** of the notes are right.\n- **Stop** if an arm or a leg becomes hard.\n- Most of the metal exercises need a double pedal: the pack *Double pedal* teaches it.",
 		"folders": [

@@ -21,6 +21,7 @@
 
 #include "DrumSamples.h"
 #include "FakeLilypond.h"
+#include "SoundProgram.h"
 #include "Test.h"
 #include "YargExercise.h"
 
@@ -68,6 +69,7 @@ int main(int argc, char** argv)
 	DrumSamples::yargDirectory = settingsDir.filePath("No YARG"); // The sounds of YARG of this computer are not read
 	DrumSamples::launcherSettings = settingsDir.filePath("No YARG/settings.json");
 	YargExercise::moveToTrash = [](const QString& path) {return QDir(path).removeRecursively();}; // Nothing of the tests in the recycle bin of the user
+	SoundProgram::programPath = []() {return QString();}; // Nor its plugins, nor its sound cards
 	QSettings().setValue("SongHistoryFile", settingsDir.filePath("songs.db"));
 	QSettings().setValue("LilypondProgram", QCoreApplication::applicationFilePath());
 	ScoreCache::setDirectory(settingsDir.filePath("scores"));

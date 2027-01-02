@@ -20,28 +20,98 @@
 // ============================================================ 
 
 #include "TreeViewParameters.h"
+#include "ColumnFlow.h"
 #include "ParamItemModel.h"
 #include "ParamItemDelegate.h"
 #include "Parameter.h"
 
+#include <algorithm>
+
 TreeViewParameters::TreeViewParameters(	QWidget* pParent)
 	: QTreeView(pParent)
+	, _columnCount(1)
 {
-	setItemDelegate(new ParamItemDelegate(this));
+	ParamItemDelegate* pDelegate = new ParamItemDelegate(this);
+	connect(pDelegate, &ParamItemDelegate::signalLearn, this, &TreeViewParameters::signalLearn);
+	setItemDelegate(pDelegate);
 	setEditTriggers(NoEditTriggers); // The editors are always opened, see openEditors()
 	setHeaderHidden(true);
 	setAnimated(false); // The editors do not follow
 }
 
+const std::vector<TreeViewParameters*>& TreeViewParameters::createColumns(int count)
+{
+	for (int i=0; i<count; ++i)
+	{
+		TreeViewParameters* pColumn = new TreeViewParameters(parentWidget());
+		pColumn->setObjectName(QString("%1%2").arg(objectName()).arg(i+2));
+		pColumn->setModel(model());
+		QItemSelectionModel* pOwnSelection = pColumn->selectionModel();
+		pColumn->setSelectionModel(selectionModel()); // Only one setting is selected
+		delete pOwnSelection;
+		pColumn->hide();
+		connect(pColumn, &TreeViewParameters::signalLearn, this, &TreeViewParameters::signalLearn);
+		_columns.push_back(pColumn);
+	}
+	return _columns;
+}
+
+void TreeViewParameters::setColumnCount(int count)
+{
+	_columnCount = count;
+	openEditors();
+}
+
+int TreeViewParameters::countRows(const QAbstractItemModel& model, const QModelIndex& parent)
+{
+	int count = 1;
+	for (int i=0; i<model.rowCount(parent); ++i)
+	{
+		count += countRows(model, model.index(i, 0, parent));
+	}
+	return count;
+}
+
 void TreeViewParameters::openEditors()
 {
+	// As if all the groups were expanded: a group does not change of column when it is enabled
+	std::vector<int> heights;
+	for (int i=0; i<model()->rowCount(); ++i)
+	{
+		heights.push_back(countRows(*model(), model()->index(i, 0)));
+	}
+	const std::vector<int> starts = ColumnFlow::balance(heights, 0, _columnCount);
+	const auto getStart = [&](size_t column) {return column<starts.size() ? starts[column] : int(heights.size());};
+	showGroups(0, getStart(1));
+	for (size_t i=0; i<_columns.size(); ++i)
+	{
+		_columns[i]->showGroups(getStart(i+1), getStart(i+2));
+		_columns[i]->setVisible(i+1<starts.size());
+	}
+}
+
+void TreeViewParameters::showGroups(int first, int last)
+{
 	expandAll();
-	openEditors(QModelIndex());
+	for (int i=0; i<model()->rowCount(); ++i)
+	{
+		const bool bShown = i>=first && i<last;
+		setRowHidden(i, QModelIndex(), !bShown);
+		if (bShown)
+		{
+			const QModelIndex& valueIndex = model()->index(i, 1);
+			if (!valueIndex.data(Qt::EditRole).value<Parameter>().getValue().empty()) // Some groups have no value
+			{
+				openPersistentEditor(valueIndex);
+			}
+			openEditors(model()->index(i, 0));
+		}
+	}
 
 	// The width does not change when a group is expanded
 	resizeColumnToContents(0);
 
-	for (int i=0; i<model()->rowCount(); ++i)
+	for (int i=first; i<last; ++i)
 	{
 		updateExpanded(model()->index(i, 1));
 	}
@@ -77,7 +147,18 @@ bool TreeViewParameters::selectProperty(const AnyProperty::Ptr& pProperty, const
 		if (index.sibling(i, 1).data(Qt::EditRole).value<Parameter>().getProperty()==pProperty)
 		{
 			setCurrentIndex(index);
-			scrollTo(index, PositionAtCenter);
+			QModelIndex group = index;
+			while (group.parent().isValid())
+			{
+				group = group.parent();
+			}
+			TreeViewParameters* pTree = this;
+			for (TreeViewParameters* pColumn : _columns)
+			{
+				pTree = pColumn->isRowHidden(group.row(), QModelIndex()) ? pTree : pColumn;
+			}
+			pTree->scrollTo(index, PositionAtCenter);
+			pTree->setFocus();
 			return true;
 		}
 

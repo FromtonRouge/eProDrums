@@ -20,18 +20,51 @@
 // ============================================================ 
 
 #include "Settings.h"
+#include "ArchiveFile.h"
 #include "TriggerConfig.h"
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QApplication>
+#include <QtCore/QFile>
 #include <QtCore/QStandardPaths>
 
-#include <boost/format.hpp>
-#include <fstream>
+#ifdef _WIN32
+#include <codecvt>
+#include <locale>
+#endif
 
 namespace fs = boost::filesystem;
 
-Settings::Settings()
+namespace
 {
+	/**
+	 * The texts are in UTF-8 everywhere: without this, Windows reads the names of the files with the characters of the language of the computer,
+	 * and a name with an accent is another file.
+	 */
+	void useUtf8Paths()
+	{
+#ifdef _WIN32
+		static const bool bDone = (fs::path::imbue(std::locale(std::locale::classic(), new std::codecvt_utf8_utf16<wchar_t>)), true);
+		(void)bDone;
+#endif
+	}
+
+	/// The older versions have written the files with an accent under a wrong name: they get the right one
+	void repairName(const QString& path)
+	{
+		const QString& wrong = QString::fromLocal8Bit(path.toUtf8());
+		if (wrong!=path && !QFile::exists(path) && QFile::exists(wrong))
+		{
+			QFile::rename(wrong, path);
+		}
+	}
+}
+
+Settings::Settings():_hand(-1), _bHandChange(false)
+{
+	useUtf8Paths();
+	repairName(_qSettings.value("UserSettingsFile").toString());
+	repairName(_qSettings.value("DrumKitConfigFile").toString());
+
 	// Load the drum kit midi configuration
 	loadDrumKitMidiMap(getDrumKitConfigPath());
 }
@@ -381,30 +414,40 @@ void Settings::saveDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 
 QString Settings::writeDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 {
-	try
+	const QString& error = ArchiveFile::write(QString::fromStdString(pathConfig.generic_string()), "_drumKitMidiMap", _drumKitMidiMap);
+	if (error.isEmpty())
 	{
-		std::ofstream ofs(pathConfig.generic_string().c_str());
-		if (!ofs.good())
-		{
-			return QObject::tr("This file can't be written");
-		}
-		{
-			boost::archive::xml_oarchive oa(ofs);
-			oa << BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
-		} // The end of the archive is written by the destructor
-		ofs.close();
-		if (ofs.fail())
-		{
-			return QObject::tr("The file is not complete, the disk may be full");
-		}
 		setDrumKitConfigFile(pathConfig.generic_string());
 		signalKitDefined(&_drumKitMidiMap, pathConfig);
 	}
-	catch (const std::exception& e)
+	return error;
+}
+
+void Settings::setDrumKitMidiMap(const DrumKitMidiMap& drumKitMidiMap)
+{
+	_drumKitMidiMap = drumKitMidiMap;
+	_hand = _hand<0 ? _hand : int(_drumKitMidiMap.getSelectedId());
+}
+
+void Settings::setHand(int hand)
+{
+	if (hand>=0 && hand<int(_drumKitMidiMap.getCount()))
 	{
-		return e.what();
+		_hand = hand;
+		_drumKitMidiMap.select(size_t(hand));
 	}
-	return QString();
+}
+
+void Settings::changeHand(int hand)
+{
+	const size_t previous = _drumKitMidiMap.getSelectedId();
+	setHand(hand);
+	if (_drumKitMidiMap.getSelectedId()!=previous)
+	{
+		_bHandChange = true;
+		signalKitDefined(&_drumKitMidiMap, getDrumKitConfigPath());
+		_bHandChange = false;
+	}
 }
 
 void Settings::reloadDrumKitMidiMap()
@@ -440,55 +483,39 @@ void Settings::onDrumKitLoaded(const boost::filesystem::path& pathConfig)
 	signalKitDefined(&_drumKitMidiMap, pathConfig);
 }
 
+/**
+ * After an error the current drum kit stays, but not its file if it is this one.
+ */
 void Settings::loadDrumKitMidiMap(const boost::filesystem::path& pathConfig)
 {
-	if (pathConfig.empty())
+	const QString& filePath = QString::fromStdString(pathConfig.generic_string());
+	const bool bSame = pathConfig==getDrumKitConfigPath();
+	if (!pathConfig.empty() && !filePath.endsWith('/') && !fs::is_directory(pathConfig)) // Otherwise there is no file yet
 	{
-		// Default drum kit map
-		setDrumKitConfigFile("");
-		onDrumKitLoaded(fs::path());
-	}
-	else if (fs::exists(pathConfig))
-	{
-		std::ifstream ifs(pathConfig.generic_string().c_str());
-		if (ifs.good())
+		DrumKitMidiMap drumKitMidiMap;
+		const QString& error = QFile::exists(filePath) ? ArchiveFile::read(filePath, "_drumKitMidiMap", drumKitMidiMap) : QObject::tr("This file does not exist");
+		if (error.isEmpty())
 		{
-			boost::archive::xml_iarchive ia(ifs);
-			try
+			_drumKitMidiMap = drumKitMidiMap;
+			if (_hand>=0)
 			{
-				ia >> BOOST_SERIALIZATION_NVP(_drumKitMidiMap);
-				setDrumKitConfigFile(pathConfig.generic_string());
-				onDrumKitLoaded(pathConfig);
+				setHand(bSame ? _hand : int(_drumKitMidiMap.getSelectedId())); // Another drum kit: the hand of its file
 			}
-			catch (const std::exception& e)
-			{
-				boost::format fmtMsg("Error while loading drumkit midi mapping. Reason : %s");
-				fmtMsg%e.what();
-				QMessageBox::critical(QApplication::activeWindow(),"Error while loading configuration", fmtMsg.str().c_str());
-				
-				// Default drum kit map
-				setDrumKitConfigFile("");
-				_drumKitMidiMap = DrumKitMidiMap();
-				onDrumKitLoaded(fs::path());
-			}
+			setDrumKitConfigFile(pathConfig.generic_string());
+			onDrumKitLoaded(pathConfig);
+			return;
 		}
-		else
-		{
-			// Default drum kit map
-			setDrumKitConfigFile("");
-			onDrumKitLoaded(fs::path());
-		}
-	}
-	else
-	{
-		boost::format fmtMsg("Error while loading drumkit midi mapping. Reason : %s");
-		fmtMsg%(boost::format("The file %s does not exist")%pathConfig);
-		QMessageBox::critical(QApplication::activeWindow(),"Error while loading configuration", fmtMsg.str().c_str());
 
-		// Default drum kit map
-		setDrumKitConfigFile("");
-		onDrumKitLoaded(fs::path());
+		QMessageBox::critical(QApplication::activeWindow(), QObject::tr("Error while loading configuration"),
+			QObject::tr("Error while loading the drum kit.\n%1\n%2").arg(filePath, error));
+		if (!bSame)
+		{
+			return;
+		}
 	}
+
+	setDrumKitConfigFile("");
+	onDrumKitLoaded(fs::path());
 }
 
 int Settings::getRedrawPeriod() const

@@ -81,6 +81,7 @@ public:
 	const Sent* findSent(double songTime, int pad) const;
 
 private:
+	bool tryMatch(const std::vector<YargReplay::Hit>& hits, const List& sent, int songTime);
 	/// @return Offset between the two clocks for the hits of YARG from this one, in ms. false if there is none
 	bool vote(size_t first, int minimum, int maximum, int& rOffset) const;
 	int getOffset(int time) const;
@@ -93,4 +94,6 @@ private:
 	std::vector<bool>				_used;		///< Hits of YARG which have their hit of the session
 	std::map<int, int>				_pads;
 	int								_matchedCount;
+	int								_voteHits = 0;		///< Hits of YARG used to find the offset of the clocks
+	int								_velocityVotes = 0;	///< More votes for a hit with the same velocity
 };

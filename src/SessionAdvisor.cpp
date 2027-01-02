@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <set>
 #include <tuple>
 
@@ -50,8 +51,10 @@ namespace
 	// A double hit: one or two hits just after a stronger one
 	const int CLUSTER_TIME(40);			// ms between a hit and its false hits: more is a fast note of the drummer
 	const int MASK_MARGIN(3);			// ms after the last false hit
-	const int MAX_CLUSTER(3);			// More is a buzz roll
+	const int MAX_CLUSTER(3);			// More is a buzz roll...
 	const int MAX_FALSE_LEVEL(60);		// %
+	const int BURST_INTERVAL(25);		// ms, on average: ... or the pad which vibrates, if the hits are nearer than the ones of a roll
+	const int BURST_LEVEL(30);			// % of the first hit, for all the other ones
 
 	// A freeze: nothing comes from the drum kit, then the hits played meanwhile come in the same instant
 	const int STALL_BURST_TIME(5);		// ms
@@ -59,6 +62,15 @@ namespace
 	const int MIN_STALL_SAME(3);		// Hits of the same note: a drummer can't do it, and a double hit is two hits
 	const int MIN_STALL_SILENCE(500);	// ms
 	const int STALL_BEAT_COUNT(8);		// Beats before the freeze which give their usual interval
+
+	// The same thing seen in the beats of YARG: some are late, then they come back where they would be without the freeze
+	const int MIN_LATE_BEAT(150);		// ms
+	const int BEAT_MARGIN(40);			// ms
+	const int MIN_BEAT_RETURN(30);		// ms, more than the precision of a beat: after a pause, all the beats are moved by the same time
+	const int MAX_BEAT_SILENCE(4000);	// ms
+	const int MAX_LATE_BEATS(6);
+	const int STALL_MARGIN(1000);		// ms between the hits and the beats of the same freeze
+
 	const int MIN_PERIOD_STALLS(3);
 	const int MIN_STALL_PERIOD(30000);	// ms
 	const int STALL_PERIOD_MARGIN(2000);// ms
@@ -87,7 +99,7 @@ namespace
 
 	Key getKey(const Hit& hit) {return Key(hit.time, hit.note, hit.velocity);}
 	Key getPadKey(const Hit& hit) {return Key(hit.time, hit.padType, hit.velocity);}
-	Key getPadKey(const ScoreMatcher::Hit& hit) {return Key(hit.time, hit.padType, hit.velocity);}
+	Key getPadKey(const ScoreMatcher::Hit& hit) {return Key(hit.time, hit.inputPadType, hit.velocity);}
 	bool isKept(const Hit& hit) {return hit.ignoreReason==MidiMessage::NOT_IGNORED;}
 
 	/// Settings tried with the hits of the session
@@ -153,6 +165,8 @@ namespace
 		options.bPrecise = take.bPrecise;
 		options.bNoPedal = take.bNoPedal;
 		options.bNoControl = take.bNoControl;
+		options.missingSounds = take.missingSounds;
+		options.bOneCrash = take.bOneCrash;
 		options.begin = take.begin+shift;
 		options.end = take.end+shift;
 		return ScoreMatcher::compare(expected, hits, take.end+shift+10*ScoreMatcher::WINDOW, options);
@@ -304,6 +318,15 @@ namespace
 			findLateHits();
 			findBeatOffset();
 			combine();
+			for (const SessionAdvisor::Song& song : _input.songs)
+			{
+				_result.songNames << song.name;
+			}
+			for (const SessionAdvisor::Stall& stall : _result.stalls)
+			{
+				_result.songNames << stall.song;
+			}
+			_result.songNames.removeDuplicates();
 			return _result;
 		}
 
@@ -562,15 +585,20 @@ namespace
 			std::vector<int> times;
 			QStringList sources;
 			int maxInterval = 0;
+			int longestBurst = 0;
 			for (size_t begin=0; begin<hits.size();)
 			{
 				size_t end = begin+1;
 				while (end<hits.size() && hits[end]->time-hits[end-1]->time<CLUSTER_TIME) {++end;}
-				bool bFalse = end-begin>=2 && int(end-begin)<=MAX_CLUSTER;
+				const int count = int(end-begin);
+				// Not in the history of the pads: its older sessions were counted without them
+				const bool bBurst = !_bMeasure && count>MAX_CLUSTER && hits[end-1]->time-hits[begin]->time<=BURST_INTERVAL*(count-1);
+				const int maxLevel = bBurst ? BURST_LEVEL : MAX_FALSE_LEVEL;
+				bool bFalse = count>=2 && (count<=MAX_CLUSTER || bBurst);
 				for (size_t i=begin+1; i<end && bFalse; ++i)
 				{
 					// A hit which is a note of an exercise is real, whatever its velocity
-					bFalse = 100*hits[i]->velocity<=MAX_FALSE_LEVEL*hits[begin]->velocity && _found.count(getPadKey(*hits[i]))==0;
+					bFalse = 100*hits[i]->velocity<=maxLevel*hits[begin]->velocity && _found.count(getPadKey(*hits[i]))==0;
 				}
 				for (size_t i=begin; i<end; ++i)
 				{
@@ -595,6 +623,7 @@ namespace
 				if (bFalse)
 				{
 					learner.endGroup();
+					longestBurst = bBurst ? std::max(longestBurst, count-1) : longestBurst;
 				}
 				begin = end;
 			}
@@ -632,6 +661,10 @@ namespace
 				return;
 			}
 			suggestion.evidence = tr("%1 hits follow another one by less than %2 ms, and are weaker.").arg(suggestion.count).arg(maxInterval+1);
+			if (longestBurst>0)
+			{
+				suggestion.evidence += ' '+tr("Up to %1 of them come after the same hit: no drummer plays this, the pad vibrates.").arg(longestBurst);
+			}
 			suggestion.times = times;
 			suggestion.sources = sources;
 			int removed = 0;
@@ -801,7 +834,7 @@ namespace
 		{
 			for (const SessionAdvisor::Stall& stall : _result.stalls)
 			{
-				if (time>=stall.time && time<=stall.time+STALL_BURST_TIME)
+				if (stall.bTogether && time>=stall.time && time<=stall.time+STALL_BURST_TIME)
 				{
 					return true;
 				}
@@ -842,10 +875,11 @@ namespace
 				const int silence = begin>0 ? time-kit[begin-1]->time : 0;
 				if (count>=MIN_STALL_HITS && same>=MIN_STALL_SAME && silence>=MIN_STALL_SILENCE && time>=_input.begin && time<=_input.end)
 				{
-					_result.stalls.push_back(SessionAdvisor::Stall{time, silence, count, getStallBeats(beats, time-silence, time), getSongName(time)});
+					_result.stalls.push_back(SessionAdvisor::Stall{time, silence, count, getStallBeats(beats, time-silence, time), getSongName(time), true});
 				}
 				begin = end;
 			}
+			findLateBeats();
 
 			// The same time between them, or a multiple when nothing was played during a freeze
 			const std::vector<SessionAdvisor::Stall>& stalls = _result.stalls;
@@ -858,21 +892,115 @@ namespace
 			{
 				period = std::min(period, stalls[i].time-stalls[i-1].time);
 			}
-			int periods = 0;
-			for (size_t i=1; i<stalls.size() && period>=MIN_STALL_PERIOD; ++i)
+			if (period<MIN_STALL_PERIOD)
 			{
-				const int interval = stalls[i].time-stalls[i-1].time;
-				const int multiple = (interval+period/2)/period;
-				if (std::abs(interval-multiple*period)>STALL_PERIOD_MARGIN)
+				return;
+			}
+			// The end of a freeze is not precise: compared with the average, the error does not grow with the multiples
+			std::vector<int> ranks(1, 0);
+			for (size_t i=1; i<stalls.size(); ++i)
+			{
+				ranks.push_back(ranks.back()+(stalls[i].time-stalls[i-1].time+period/2)/period);
+			}
+			const double average = double(stalls.back().time-stalls.front().time)/ranks.back();
+			for (size_t i=1; i<stalls.size(); ++i)
+			{
+				if (std::abs(stalls[i].time-stalls.front().time-ranks[i]*average)>STALL_PERIOD_MARGIN)
 				{
 					return;
 				}
-				periods += multiple;
 			}
-			if (periods>0)
+			_result.stallPeriod = int(average);
+		}
+
+		/// The hits have the time of their arrival in the computer: when only the programs stop, the beats of YARG are the only trace
+		void findLateBeats()
+		{
+			// A song, or another unit of beat, can move the beats. The count of beats is not looked at: a beat lost in a freeze changes it
+			struct Beat {int time; int part;};
+			std::vector<Beat> beats;
+			int part = 0;
+			QString unit;
+			for (const MidiSession::Message& message : _input.messages)
 			{
-				_result.stallPeriod = (stalls.back().time-stalls.front().time)/periods;
+				if (message.status==MidiSession::STATUS_SONG)
+				{
+					++part;
+				}
+				else if (message.status==MidiSession::STATUS_RHYTHM && message.text.section('/', -1)!=unit)
+				{
+					unit = message.text.section('/', -1);
+					++part;
+				}
+				else if (message.status==MidiSession::STATUS_BEAT && message.data2==MidiSession::SOURCE_YARG)
+				{
+					beats.push_back(Beat{message.time, part});
+				}
 			}
+
+			std::vector<SessionAdvisor::Stall> stalls;
+			for (size_t i=STALL_BEAT_COUNT; i<beats.size(); ++i)
+			{
+				const int origin = beats[i-1].time;
+				const int silence = beats[i].time-origin;
+				if (silence>MAX_BEAT_SILENCE || beats[i].part!=beats[i-STALL_BEAT_COUNT].part)
+				{
+					continue;
+				}
+				std::vector<int> intervals;
+				for (size_t j=i-STALL_BEAT_COUNT+1; j<i; ++j)
+				{
+					intervals.push_back(beats[j].time-beats[j-1].time);
+				}
+				const int previous = intervals.back();
+				std::sort(intervals.begin(), intervals.end());
+				const int median = intervals[intervals.size()/2];
+				int sum = 0;
+				int count = 0;
+				for (int interval : intervals)
+				{
+					if (std::abs(interval-median)<=BEAT_MARGIN)
+					{
+						sum += interval;
+						++count;
+					}
+				}
+				const int usual = (sum+count/2)/count; // More precise than the median: YARG sends its beats every 11 ms
+				// When the song slows down, the previous beat is already longer
+				if (usual<=2*BEAT_MARGIN || silence-usual<MIN_LATE_BEAT || std::abs(previous-usual)>BEAT_MARGIN)
+				{
+					continue;
+				}
+
+				int last = -1; // Last late beat
+				int lastDistance = 0; // From the place where a beat is expected
+				for (size_t j=i; j<i+MAX_LATE_BEATS && j+1<beats.size() && beats[j+1].part==beats[i].part; ++j)
+				{
+					const int time = beats[j].time-origin;
+					const int distance = std::abs(time-(time+usual/2)/usual*usual);
+					if (distance>BEAT_MARGIN)
+					{
+						last = beats[j].time;
+						lastDistance = distance;
+					}
+					else if (last>=0 && lastDistance-distance>=MIN_BEAT_RETURN && std::abs(beats[j+1].time-beats[j].time-usual)<=BEAT_MARGIN)
+					{
+						const int begin = origin+usual;
+						const bool bKnown = std::any_of(_result.stalls.begin(), _result.stalls.end(), [begin, last](const SessionAdvisor::Stall& stall)
+							{return stall.time>=begin-STALL_MARGIN && stall.time-stall.silence<=last+STALL_MARGIN;});
+						if (!bKnown && last>=_input.begin && last<=_input.end)
+						{
+							const int hits = int(std::count_if(_messages.begin(), _messages.end(), [begin, last](const MidiSession::Message& message)
+								{return message.time>=begin && message.time<=last && MidiSession::isHit(message);}));
+							stalls.push_back(SessionAdvisor::Stall{last, last-begin, hits, SessionAdvisor::Stall::BEATS_STOPPED, getSongName(last), false});
+						}
+						i = j;
+						break;
+					}
+				}
+			}
+			_result.stalls.insert(_result.stalls.end(), stalls.begin(), stalls.end());
+			std::sort(_result.stalls.begin(), _result.stalls.end(), [](const SessionAdvisor::Stall& a, const SessionAdvisor::Stall& b) {return a.time<b.time;});
 		}
 
 		/// The beats of YARG stop too when the whole computer is slowed down
@@ -934,22 +1062,30 @@ namespace
 			suggestion.id = "freezes";
 			suggestion.group = SessionAdvisor::COMPUTER;
 			suggestion.count = int(stalls.size());
-			suggestion.title = stalls.size()==1 ? tr("1 freeze: the hits stop, then come all at once") : tr("%1 freezes: the hits stop, then come all at once").arg(stalls.size());
-			std::vector<int> silences;
+			std::vector<int> silences, lateSilences;
 			QStringList dates;
 			int hits = 0;
-			int least = stalls.front().hitCount;
-			int most = least;
+			int lateHits = 0;
+			int least = std::numeric_limits<int>::max();
+			int most = 0;
 			int stopped = 0;
 			int regular = 0;
 			for (const SessionAdvisor::Stall& stall : stalls)
 			{
-				silences.push_back(stall.silence);
-				hits += stall.hitCount;
-				least = std::min(least, stall.hitCount);
-				most = std::max(most, stall.hitCount);
-				stopped += stall.beats==SessionAdvisor::Stall::BEATS_STOPPED;
-				regular += stall.beats==SessionAdvisor::Stall::BEATS_REGULAR;
+				if (stall.bTogether)
+				{
+					silences.push_back(stall.silence);
+					hits += stall.hitCount;
+					least = std::min(least, stall.hitCount);
+					most = std::max(most, stall.hitCount);
+					stopped += stall.beats==SessionAdvisor::Stall::BEATS_STOPPED;
+					regular += stall.beats==SessionAdvisor::Stall::BEATS_REGULAR;
+				}
+				else
+				{
+					lateSilences.push_back(stall.silence);
+					lateHits += stall.hitCount;
+				}
 				suggestion.times.push_back(stall.time);
 				if (!stall.song.isEmpty() && !suggestion.sources.contains(stall.song))
 				{
@@ -960,15 +1096,37 @@ namespace
 					dates << (dates.size()<MAX_STALL_DATES ? _input.start.addMSecs(stall.time).toString("HH:mm:ss") : QString("..."));
 				}
 			}
-			std::sort(silences.begin(), silences.end());
-			const QString silence = tr("%1 s").arg(silences[silences.size()/2]/1000., 0, 'f', 1);
+			const auto getMedian = [](std::vector<int>& rTimes)
+			{
+				std::sort(rTimes.begin(), rTimes.end());
+				return tr("%1 s").arg(rTimes[rTimes.size()/2]/1000., 0, 'f', 1);
+			};
+			const bool bOne = stalls.size()==1;
 			QStringList lines;
-			lines << (stalls.size()==1
-				? tr("The drum kit sent nothing for %1, then %2 hits came in the same instant.").arg(silence).arg(hits)
-				: least==most
-					? tr("%1 times, the drum kit sent nothing for about %2, then %3 hits came in the same instant: %4 hits in all.").arg(stalls.size()).arg(silence).arg(most).arg(hits)
-					: tr("%1 times, the drum kit sent nothing for about %2, then %3 to %4 hits came in the same instant: %5 hits in all.").arg(stalls.size()).arg(silence).arg(least).arg(most).arg(hits));
-			lines << tr("These hits are not played late, they are received late: the notes missed there are not yours, and no setting of eProDrums corrects it.");
+			if (!silences.empty())
+			{
+				suggestion.title = bOne ? tr("1 freeze: the hits stop, then come all at once") : tr("%1 freezes: the hits stop, then come all at once").arg(stalls.size());
+				const QString silence = getMedian(silences);
+				lines << (silences.size()==1
+					? tr("The drum kit sent nothing for %1, then %2 hits came in the same instant.").arg(silence).arg(hits)
+					: least==most
+						? tr("%1 times, the drum kit sent nothing for about %2, then %3 hits came in the same instant: %4 hits in all.").arg(silences.size()).arg(silence).arg(most).arg(hits)
+						: tr("%1 times, the drum kit sent nothing for about %2, then %3 to %4 hits came in the same instant: %5 hits in all.").arg(silences.size()).arg(silence).arg(least).arg(most).arg(hits));
+			}
+			if (!lateSilences.empty())
+			{
+				if (silences.empty())
+				{
+					suggestion.title = bOne ? tr("1 freeze: YARG stops, then goes on") : tr("%1 freezes: YARG stops, then goes on").arg(stalls.size());
+				}
+				const QString silence = getMedian(lateSilences);
+				lines << (lateSilences.size()==1
+					? tr("The beats of YARG stopped for %1. Hits played meanwhile: %2.").arg(silence).arg(lateHits)
+					: tr("%1 times, the beats of YARG stopped for about %2. Hits played meanwhile: %3.").arg(lateSilences.size()).arg(silence).arg(lateHits));
+			}
+			lines << (silences.empty()
+				? tr("YARG can receive these hits late, or lose some of them: the notes missed there are not yours, and no setting of eProDrums corrects it.")
+				: tr("These hits are not played late, they are received late: the notes missed there are not yours, and no setting of eProDrums corrects it."));
 			if (stopped>0 && regular==0)
 			{
 				lines << tr("The beats of YARG stop at the same time: the whole computer is slowed down, not only the link with the drum kit.");
@@ -1499,7 +1657,8 @@ QJsonObject SessionAdvisor::Result::toJson() const
 	QJsonArray freezes;
 	for (const Stall& stall : stalls)
 	{
-		QJsonObject object{{"at_ms", stall.time}, {"nothing_received_for_ms", stall.silence}, {"hits_received_together", stall.hitCount}, {"beats_of_yarg", BEATS[stall.beats]}};
+		QJsonObject object{{"at_ms", stall.time}, {stall.bTogether ? "nothing_received_for_ms" : "yarg_stopped_for_ms", stall.silence},
+			{stall.bTogether ? "hits_received_together" : "hits_played_meanwhile", stall.hitCount}, {"beats_of_yarg", BEATS[stall.beats]}};
 		if (!stall.song.isEmpty())
 		{
 			object["song"] = stall.song;

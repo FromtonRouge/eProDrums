@@ -25,6 +25,8 @@
 #include "Score.h"
 #include "ScoreMatcher.h"
 #include "Slot.h"
+#include "SongAudio.h"
+#include "SoundMixer.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonObject>
@@ -32,20 +34,25 @@
 #include <QtCore/QPoint>
 #include <QtCore/QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 class DrumKitMidiMap;
 class MidiEngine;
 class MidiMessage;
+class DrumSamples;
+class ScoreDrums;
+class SongMusic;
 
 /**
  * An exercise played by the user: the messages of the drum kit can be played again with other settings.
  */
 struct ExerciseTake
 {
-	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false), bNoPedal(false), bNoControl(false) {}
+	ExerciseTake(): tempo(0), begin(0), end(0), firstMeasure(0), lastMeasure(-1), bPrecise(false), bNoPedal(false), bNoControl(false), missingSounds(0), bOneCrash(false) {}
 
 	Score								score;
 	double								tempo;		///< Quarter notes per minute
@@ -53,12 +60,15 @@ struct ExerciseTake
 	int									end;
 	int									firstMeasure;	///< Of the performance, from 0
 	int									lastMeasure;	///< -1 if the whole score was played
+	int									gapCount = 0;	///< Measures with only the clicks between two repetitions
 	std::vector<ScoreMatcher::Expected>	expected;	///< All the repetitions of all the notes. The ones which were not played have no pad
 	MidiSession::List					messages;	///< Received from the drum kit
 	ScoreMatcher::ForceCheck			force;		///< Check of the accents and the ghost notes. Not saved: it is a choice of the user
 	bool								bPrecise;	///< Time allowed around each note, see ScoreMatcher::Options. Not saved either
 	bool								bNoPedal;	///< No trigger for the hi-hat pedal, see ScoreMatcher::Options. Not saved: it comes from the drum kit
 	bool								bNoControl;	///< No controller for the hi-hat pedal, see ScoreMatcher::Options. Not saved either
+	int									missingSounds;	///< Of the triggers, see ScoreMatcher::Options. Not saved either
+	bool								bOneCrash;	///< Of the triggers too, see ScoreMatcher::Options. Not saved either
 
 	bool isEmpty() const {return expected.empty();}
 
@@ -86,6 +96,12 @@ struct ExerciseTake
 	 * @return Moment of the performance
 	 */
 	double getMoment(double time, int* pPass=nullptr) const;
+
+	/// @return Measure of a hit from 1, it goes on with the repetitions but without the clicks between them. @param time In ms, same clock as begin
+	double getMeasurePosition(int time) const;
+
+	/// @return true for a hit between two repetitions: nothing is written there. @param time In ms, same clock as begin
+	bool isInGap(double time) const;
 
 	QJsonObject toJson() const;
 
@@ -149,6 +165,66 @@ public:
 	typedef std::function<QString(int beatCount, int beatUnit)> PatternFunction;
 	void setPatternFunction(const PatternFunction& getPattern) {_getPattern = getPattern;}
 
+	/**
+	 * The same notes with other comments: the place of the bars in their song, for the music of the next start().
+	 * The result which is shown keeps the times it was played with.
+	 */
+	void setSource(const QString& source);
+
+	/// @return Sound files of a song, from its id: see Score::Song. Empty if the song is not found, or has no sound
+	typedef std::function<SongAudio::Files(const QString& songId)> MusicFunction;
+	void setMusicFunction(const MusicFunction& findMusic) {_findMusic = findMusic;}
+
+	/// The music of the song is played without its drums, with an exercise which comes from a song. Used by the next start()
+	void setMusic(bool state);
+	bool isMusic() const {return _bMusic;}
+
+	/// @param volume From 0 to 1, used at once
+	void setMusicVolume(double volume);
+	double getMusicVolume() const {return _musicVolume;}
+
+	/// Volume of the drums of the song, from 0 to 1, used at once: 0 to play without them, more to hear what the drummer plays
+	void setSongDrumsVolume(double volume);
+	double getSongDrumsVolume() const {return _songDrumsVolume;}
+
+	/// The music is played with the exercise which is started
+	bool isMusicPlaying() const {return _pMusic!=nullptr && _bMusic;}
+
+	/// Sounds of the drums of the score, see setDrumsVolume(). Null: nothing is heard. Used at once
+	void setDrumSamples(const std::shared_ptr<const DrumSamples>& pSamples);
+
+	/// Volumes and outputs of the music, see SoundMixer. Used by the next exercise which is played
+	void setLevels(const std::shared_ptr<const SoundMixer::Levels>& pLevels) {_pLevels = pLevels;}
+	bool hasDrumSamples() const {return _pSamples!=nullptr;}
+
+	/// eProDrums plays the notes of the score, from 0 to 1. Used at once
+	void setDrumsVolume(double volume);
+	double getDrumsVolume() const {return _drumsVolume;}
+
+	/**
+	 * The score is only followed: there is the cursor, but nothing is compared, even if the drum kit is started. There is no result at the end.
+	 * Used by the next start()
+	 */
+	void setFollowing(bool state) {_bFollowing = state;}
+
+	/// Measures with only the clicks between two repetitions, for the next start()
+	void setGap(int measureCount) {_gapCount = std::clamp(measureCount, 0, int(MAX_GAP));}
+	int getGap() const {return _gapCount;}
+	static const int MAX_GAP = 2;
+
+	/// The clicks are only heard in the count and between the repetitions
+	void setBarClicks(bool state) {_bBarClicks = state;}
+
+	/// The count is heard even if the sound of the metronome is off: the other musicians start with it
+	void setCountHeard(bool state) {_bCountHeard = state;}
+
+	/// Key of the music of the song, in semitones from the original one. Used at once, the score does not change
+	void setKey(int semitones);
+	int getKey() const {return _key;}
+
+	/// The current exercise, or the last one, is only followed
+	bool isFollowed() const {return _bFollowed;}
+
 	/// How the accents and the ghost notes are checked. The result is computed again
 	void setForceCheck(const ScoreMatcher::ForceCheck& check);
 	const ScoreMatcher::ForceCheck& getForceCheck() const {return _force;}
@@ -160,9 +236,11 @@ public:
 	/// What the drum kit can't do is not checked. The result is computed again
 	/// @param bNoPedal No trigger is the hi-hat pedal: its notes are not counted
 	/// @param bNoControl The pedal has no midi controller: the state of the hi-hat is not checked
-	void setKit(bool bNoPedal, bool bNoControl);
+	void setKit(bool bNoPedal, bool bNoControl, int missingSounds=0, bool bOneCrash=false);
 	bool isNoHiHatPedal() const {return _bNoPedal;}
 	bool isNoHiHatControl() const {return _bNoControl;}
+	int getMissingSounds() const {return _missingSounds;} ///< See ScoreMatcher::Options
+	bool isOneCrash() const {return _bOneCrash;} ///< See ScoreMatcher::Options
 
 	/// Hit at a moment when nothing is written
 	struct RestHit
@@ -180,6 +258,10 @@ public:
 	/// The last exercise was stopped before its end by stop(), and not by its last repetition
 	bool isStopped() const {return _bStopped;}
 	Position getPosition() const;
+
+	/// @return Place in the music of the song, in s. The beginning of the bars during the clicks. -1 if the score does not come from a song
+	double getSongTime() const;
+	static double toSongTime(const Score& score, double moment);
 	int getPassCount() const {return _passCount;}	///< See start()
 
 	/// Tempo and time signature of the measure being played
@@ -220,9 +302,20 @@ private:
 	double getMeasureTime(int measure) const;	///< The measure 0 is the count
 	double getTime(int pass, double moment) const;
 	int getPassLength() const;					///< In measures
+	int getCycleLength() const {return getPassLength()+_take.gapCount;}	///< With the clicks before the next repetition
+	int getEndMeasure() const;					///< After the last repetition
+	bool isGap(int measure) const;
 	double getFirstMoment() const;
 	double getLastMoment() const;
+	void restart();
+	void keepControls();
 	void addPass();
+	void computeExpected(int pass);
+	void startMusic();
+	void updateMusicVolume();
+	void startDrums();
+	void updateCompanion();
+	void stopSounds();
 	void finish();
 	void updateReport();
 	void setState(State state);
@@ -252,7 +345,24 @@ private:
 	ScoreMatcher::ForceCheck _force;
 	bool				_bPrecise;
 	bool				_bNoPedal;
+	int					_missingSounds;
+	bool				_bOneCrash;
 	bool				_bNoControl;
 	ExerciseTake		_take;
 	std::map<int, MidiSession::Message> _controls;	///< Last position of the pedal: when it is still, it sends nothing
+	MusicFunction		_findMusic;
+	bool				_bMusic;
+	double				_musicVolume;
+	double				_songDrumsVolume;
+	std::shared_ptr<SongMusic> _pMusic;	///< Null without music
+	std::shared_ptr<const SoundMixer::Levels> _pLevels = std::make_shared<SoundMixer::Levels>();
+	std::shared_ptr<const DrumSamples> _pSamples;
+	std::shared_ptr<ScoreDrums> _pDrums;	///< Null if nothing is played, or without samples
+	double				_drumsVolume;
+	bool				_bFollowing;	///< For the next start()
+	bool				_bFollowed;
+	int					_gapCount = 0;	///< For the next start()
+	int					_key = 0;
+	bool				_bCountHeard = false;
+	bool				_bBarClicks = true;
 };

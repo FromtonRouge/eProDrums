@@ -36,8 +36,9 @@ class QMainWindow;
 class QStyle;
 
 /**
- * Icons of the panels of the main window: in their title bar, and on their tab when the names of the tabs are not cut.
- * Qt draws only a text there.
+ * Icons of the panels of the main window: in their title bar and on their tab. Qt draws only a text there.
+ * When there is no room for the names of all the tabs, only the selected one keeps its name: a cut name does not help, several panels begin with an S.
+ * The text of a tab never changes, it is only not drawn: Qt, the guides and the tools of the agents find a panel with it.
  */
 class DockIcons : public QObject
 {
@@ -50,6 +51,9 @@ public:
 	~DockIcons() override;
 
 	bool eventFilter(QObject* pObject, QEvent* pEvent) override;
+
+	/// @return True if only the selected tab shows its name
+	static bool hasIconsOnly(const QWidget* pTabBar);
 
 	/// @return The icon of a panel, null for another widget. The pointer is only compared
 	QIcon getIcon(const void* pDock) const;

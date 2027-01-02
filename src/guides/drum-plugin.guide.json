@@ -1,0 +1,13 @@
+{
+	"title": "Play a drum plugin with your pads",
+	"description": "A VST3 drum kit played by your hits, also during a game",
+	"icon": "drum",
+	"keywords": ["VST", "VST3", "Superior Drummer", "Addictive Drums", "sound", "samples", "Reaper", "hear my drums", "plugin", "notes"],
+	"steps": [
+		{"title": "Choose the plugin", "text": "The VST3 plugins of this computer are in this list. Only on Windows for now.", "target": {"object": "comboBoxPlugin"}, "advance": "next", "icon": "drum"},
+		{"title": "Its window", "text": "Choose your drum kit in the window of the plugin. If it has a list of electronic drum kits, choose your model.", "target": {"object": "buttonOpenPlugin"}, "advance": "next"},
+		{"title": "A pad plays the wrong sound?", "text": "The notes sent to the plugin are here: the ones of your drum kit, General MIDI, or your own ones. You also choose when it is heard, only in YARG for example.", "target": {"object": "buttonPluginSettings"}, "advance": "next", "icon": "settings"},
+		{"title": "With YARG", "text": "Set the volume of the drums to 0 in YARG, and its **Output Mode** to **Shared** if one of the two becomes silent.", "style": "info", "icon": "game"},
+		{"title": "The same drums in the exercises", "text": "They can also play the notes of a score: see the guide **Hear the drums of a score**.", "icon": "score"}
+	]
+}

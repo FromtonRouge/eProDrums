@@ -69,8 +69,12 @@ public:
 
 	/**
 	 * Processed with the other messages of the same millisecond, at the next wait() or send().
+	 * @param age Time since the message has arrived, in ms: more than 0 if the engine was late
 	 */
-	void queue(int status, int data1, int data2) {FakePortMidi::input.push_back(FakePortMidi::Message{0, status, data1, data2});}
+	void queue(int status, int data1, int data2, int age=0) {FakePortMidi::input.push_back(FakePortMidi::Message{age, status, data1, data2});}
+
+	/// The engine was not called since the last time: everything in the queue is read at this time
+	void wakeUp(int time) {process(time);}
 
 	/**
 	 * Without any message, the engine is called every millisecond.

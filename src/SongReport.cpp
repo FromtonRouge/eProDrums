@@ -144,7 +144,7 @@ namespace
 		path = path.isEmpty() && !pBeats ? SongReport::findSong(SongReport::getSongDirectories(result.editionDirectory), replay.songChecksum, replay.song) : path;
 		if (path.isEmpty())
 		{
-			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart and the packages for Rock Band (CON) can be read. "
+			report.problem = tr("This song was not found on this computer: only the folders with a file notes.mid or notes.chart, the songs in one file (.sng) and the packages for Rock Band (CON) can be read. "
 				"The songs of the official setlist of YARG are encrypted files (.yargsong): eProDrums can not read their notes.");
 			return report;
 		}
@@ -198,9 +198,9 @@ QString SongReport::findSong(const QStringList& directories, const QByteArray& c
 	timer.start();
 	const QString title = simplify(name);
 	QStringList others;
-	// The packages for Rock Band have any extension, or none: the known files of the other songs are not opened
+	// The packages for Rock Band have any extension, or none: the known files of the other songs are not opened. A ".sng" file is a song
 	const QStringList known = {"ini", "mid", "midi", "chart", "ogg", "opus", "mp3", "wav", "flac", "png", "jpg", "jpeg", "bmp", "gif", "mp4", "webm", "avi", "mkv", "txt", "json", "dta", "mogg",
-		"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db"};
+		"milo_xbox", "png_xbox", "yargsong", "yarground", "zip", "rar", "7z", "db"};
 	for (const QString& directory : directories)
 	{
 		if (directory.isEmpty())
@@ -259,16 +259,18 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	report.mode = std::max(0, std::min(MODE_COUNT-1, result.instrument-FIRST_DRUMS));
 
 	// Several persons can play together
-	const YargReplay::Player* pPlayer = replay.findPlayer(result.instrument, result.difficulty, result.score, result.rightCount, result.noteCount);
-	if (!pPlayer)
+	const YargReplay::Player* pFound = replay.findPlayer(result.instrument, result.difficulty, result.score, result.rightCount, result.noteCount);
+	if (!pFound)
 	{
 		report.problem = tr("The replay of this song is not the one of this result.");
 		return report;
 	}
 
-	const SongChart::Track& track = chart.getTrack(SongChart::Mode(report.mode), result.difficulty, pPlayer->bAllActivators, pPlayer->bKicks);
-	const SongPlay& play = SongPlay::compute(chart, track, *pPlayer);
-	if (track.chords.empty() || !play.isExact(*pPlayer))
+	YargReplay::Player player(*pFound);
+	const SongChart::Track& track = chart.getTrack(SongChart::Mode(report.mode), result.difficulty, player.bAllActivators, player.bKicks);
+	SongPlay::findUnisonBonus(chart, track, player);
+	const SongPlay& play = SongPlay::compute(chart, track, player);
+	if (track.chords.empty() || !play.isExact(player))
 	{
 		// Wrong numbers are worse than nothing
 		report.problem = tr("eProDrums does not find the same count of right notes as YARG in this song: it has a rule which is not known yet.");
@@ -280,7 +282,7 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	}
 	report.bDetailed = true;
 	report.longestStreak = play.longestStreak;
-	report.bKicks = pPlayer->bKicks;
+	report.bKicks = player.bKicks;
 	report.length = track.chords.back().time;
 
 	// Parts of the song. The notes before the first one are in a part without a name
@@ -563,6 +565,8 @@ QStringList SongReport::getAdvice(bool bPassages) const
 	return advice;
 }
 
+QString SongReport::getCharter() const {return info.getCharter(result.instrument==SongResult::ELITE_DRUMS);}
+
 QJsonObject SongReport::toJson() const
 {
 	QJsonObject object = result.toJson();
@@ -589,9 +593,10 @@ QJsonObject SongReport::toJson() const
 	{
 		object["album"] = info.album;
 	}
-	if (!info.charter.isEmpty())
+	const QString& charter = getCharter();
+	if (!charter.isEmpty())
 	{
-		object["charter"] = info.charter;
+		object["charter"] = charter;
 	}
 	if (!bDetailed)
 	{

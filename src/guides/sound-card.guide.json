@@ -1,0 +1,13 @@
+{
+	"title": "Sound card, ASIO and outputs",
+	"description": "A shorter delay, and the clicks in the headphones only",
+	"icon": "sound",
+	"keywords": ["ASIO", "latency", "output", "headphones", "speakers", "driver", "buffer", "several outputs", "delay"],
+	"steps": [
+		{"title": "The sound card", "text": "This button opens the choice of the sound card. Only on Windows for now.", "target": {"object": "buttonSoundCard"}, "advance": "click", "icon": "sound"},
+		{"title": "Windows", "text": "Works with every card, and with YARG at the same time.", "target": {"object": "radioWindows"}, "advance": "next"},
+		{"title": "ASIO", "text": "A shorter delay between your hit and its sound, if your card has its own driver. The buffer is in the settings of the driver: too small, it crackles.", "target": {"object": "radioAsio"}, "advance": "next"},
+		{"title": "The outputs", "text": "Give a name to each output of the card, and **Test** to find which one it is.", "target": {"object": "tableOutputs"}, "advance": "next"},
+		{"title": "Close this window", "text": "Then each line of the mixer has its own output: the clicks to your headphones and the music to the speakers, for example.", "target": {"text": "Close"}, "advance": "next", "style": "success"}
+	]
+}

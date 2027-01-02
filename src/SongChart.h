@@ -25,10 +25,12 @@
 #include <QtCore/QString>
 
 #include <array>
+#include <set>
+#include <map>
 #include <vector>
 
 /**
- * Drum part of a song of YARG: a folder with song.ini and notes.mid or notes.chart, or a song in a package for Rock Band (see ConFile). The notes are the ones that YARG gives to the player.
+ * Drum part of a song of YARG: a folder with song.ini and notes.mid or notes.chart, the same files in one file (see SngFile), or a song in a package for Rock Band (see ConFile). The notes are the ones that YARG gives to the player.
  */
 class SongChart
 {
@@ -128,6 +130,7 @@ public:
 		double				time = 0;			///< In s
 		int					phrase = -1;		///< Star power phrase
 		bool				bPhraseEnd = false;
+		bool				bUnison = false;	///< This phrase is shared with another instrument: it fills the gauge twice
 		bool				bFreeEnding = false;///< Big rock ending: the hits are free
 		std::vector<Note>	notes;
 	};
@@ -189,13 +192,22 @@ public:
 		QString	name;		///< "Verse 1"
 	};
 
+	/// Syllable of the singer, with the signs of the game: see SongLyrics
+	struct Lyric
+	{
+		double	time;		///< In s
+		QString	text;
+		double	end = -1;	///< Of its note. -1 if the file does not tell it
+	};
+
 public:
 	/**
 	 * Can be slow with a shared folder. Nothing is changed in the files.
-	 * @param path Folder of the song, or a file of a package. The first song if it is only the package
+	 * @param path Folder of the song, song in one file (see SngFile), or a file of a package. The first song if it is only the package
 	 * @param pError Why the song can not be read
+	 * @param bLyrics See getLyrics()
 	 */
-	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr);
+	static bool read(const QString& path, SongChart& rChart, QString* pError=nullptr, bool bLyrics=false);
 
 	/// In the song.ini of the copy of a song which comes from a package for Rock Band: it is read with the rules of YARG for the packages
 	static const char* const PACKAGE_KEY;
@@ -209,6 +221,9 @@ public:
 	 */
 	static QByteArray readNotes(const QString& path, QString& rFileName, bool& rbPackage);
 
+	/// @param path Folder of the song, or song in one file. @return Text of its song.ini, empty without it
+	static QString readIni(const QString& path);
+
 	/// Same checksum as in the scores and in the replays of YARG, empty if the file can not be read
 	static QByteArray computeChecksum(const QString& path);
 
@@ -218,7 +233,7 @@ public:
 	/// notes.mid, notes.midi or notes.chart, empty if the folder is not a song
 	static QString findNotes(const QString& path);
 
-	/// @param path Folder of a song, or a package: each of its songs is compared. @return Path for read(), empty if the song is not there
+	/// @param path Folder of a song, song in one file, or a package: each of its songs is compared. @return Path for read(), empty if the song is not there
 	static QString findSong(const QString& path, const QByteArray& checksum);
 
 	/**
@@ -272,11 +287,19 @@ public:
 	const std::vector<Section>& getSections() const {return _sections;}
 	const Hints& getHints() const {return _hints;}
 
+	/// Where the music ends, in s: the drums often stop before. Told by the file of the notes, by song.ini, or else the last note of any instrument
+	double getEnd() const {return _end;}
+
+	/// Of the main singer, in the order of the song. Empty if they were not asked
+	const std::vector<Lyric>& getLyrics() const {return _lyrics;}
+	const std::vector<Range>& getLyricPhrases() const {return _lyricPhrases;}
+
 private:
 	enum Lane {LANE_RED, LANE_YELLOW, LANE_BLUE, LANE_ORANGE, LANE_GREEN, LANE_KICK};
 	enum Type {PHRASE_STAR_POWER, PHRASE_FILL, PHRASE_ENDING, PHRASE_TREMOLO, PHRASE_TRILL, PHRASE_KICK_LANE};
 	enum Drums {DRUMS_UNKNOWN, DRUMS_FOUR_LANES, DRUMS_FIVE_LANES};
 	static const int DIFFICULTY_COUNT = 4; // From easy to expert
+	static const int OTHER_COUNT = 10; ///< Instruments which are not drums, see findOther()
 
 	struct RawNote
 	{
@@ -356,6 +379,10 @@ private:
 	void addEvent(quint32 tick, const QString& text);	///< Sections and endings
 	void finish();
 	Track getEliteTrack(int difficulty, bool bKicks) const;
+	/// @param name Of a midi track, or of a section of notes.chart without its difficulty. @return Index in _others, -1 for something else
+	static int findOther(const QString& name);
+	/// @return Star power phrases of the drums which are also the ones of another instrument, as YARG finds them
+	std::set<const Phrase*> findUnisons(const std::vector<Phrase>& phrases) const;
 
 	quint32 toMeasureTick(quint32 tick) const;
 
@@ -365,6 +392,7 @@ private:
 	quint32							_snap = 0;			///< Greatest distance between the notes of a chord, in ticks
 	std::array<RawTrack, DIFFICULTY_COUNT>	_tracks;
 	std::array<EliteTrack, DIFFICULTY_COUNT>	_elite;
+	std::array<std::vector<Hints::Part>, OTHER_COUNT> _others;	///< Star power of the other instruments
 	std::vector<Phrase>				_eliteLanes;		///< Rolls of all the difficulties, the type is the pad
 	std::vector<Hints::Part>		_eliteFills;		///< Only the ones of a free ending after finish()
 	std::vector<Tempo>				_tempos;
@@ -373,4 +401,14 @@ private:
 	Hints							_hints;
 	quint32							_endingEnd = 0;		///< Tick of the end of the first free ending
 	std::vector<std::pair<quint32, QString>> _events;
+	quint32							_lastNote = 0;		///< Tick of the last note of any instrument
+	double							_soundLength = 0;	///< In s, 0 if song.ini does not tell it
+	double							_delay = 0;			///< In s: the notes begin this time after the sound
+	double							_end = 0;
+	bool							_bLyrics = false;	///< They are asked
+	std::vector<std::pair<quint32, QString>> _rawLyrics;
+	std::vector<Hints::Part>		_rawPhrases;
+	std::map<quint32, quint32>		_rawVocals;			///< Notes of the singer: start and end
+	std::vector<Lyric>				_lyrics;
+	std::vector<Range>				_lyricPhrases;
 };

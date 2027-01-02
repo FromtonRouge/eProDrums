@@ -23,6 +23,7 @@
 #include "EProPlot.h"
 #include "MidiMessage.h"
 #include "Pad.h"
+#include "TabShape.h"
 
 #include <QtCore/QTimer>
 #include <QtGui/QPainter>
@@ -194,14 +195,26 @@ TimingWidget::TimingWidget(QWidget* pParent):QWidget(pParent),
 	_pTree->setMinimumHeight(60); // The other docks keep their space
 
 	QGridLayout* pLayout = new QGridLayout(this);
-	pLayout->addWidget(_pLabelAverage, 0, 0);
-	pLayout->addWidget(_pLabelRegularity, 0, 1, Qt::AlignRight|Qt::AlignVCenter);
-	pLayout->addWidget(_pDistribution, 1, 0, 1, 2);
-	pLayout->addWidget(_pTree, 2, 0, 1, 2);
-	pLayout->addWidget(_pLabelDetails, 3, 0);
-	pLayout->addWidget(pButtonClear, 3, 1, Qt::AlignRight|Qt::AlignBottom);
 	pLayout->setColumnStretch(0, 1);
-	pLayout->setRowStretch(2, 1);
+	const auto place = [=](bool bWide)
+	{
+		while (QLayoutItem* pItem = pLayout->takeAt(0))
+		{
+			delete pItem; // Not its widget
+		}
+		pLayout->addWidget(_pLabelAverage, 0, 0);
+		pLayout->addWidget(_pLabelRegularity, 0, 1, Qt::AlignRight|Qt::AlignVCenter);
+		pLayout->addWidget(_pDistribution, 1, 0, 1, 2);
+		pLayout->addWidget(_pTree, bWide ? 0 : 2, bWide ? 2 : 0, bWide ? 4 : 1, bWide ? 1 : 2); // Beside the distribution
+		pLayout->addWidget(_pLabelDetails, 3, 0);
+		pLayout->addWidget(pButtonClear, 3, 1, Qt::AlignRight|Qt::AlignBottom);
+		_pDistribution->setSizePolicy(QSizePolicy::Expanding, bWide ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+		pLayout->setRowStretch(1, bWide ? 1 : 0);
+		pLayout->setRowStretch(2, bWide ? 0 : 1);
+		pLayout->setColumnStretch(2, bWide ? 1 : 0);
+	};
+	place(false);
+	new TabShape(this, 2, [place](int columns) {place(columns>1);});
 
 	_pTimer->setSingleShot(true);
 	_pTimer->setInterval(REFRESH_PERIOD);

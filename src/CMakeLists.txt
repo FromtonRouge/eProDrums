@@ -35,6 +35,7 @@ set(EPRODRUMS_HEADERS
     AddMidiNote.h
     ApplicationTools.h
     AnyProperty.h
+    ArchiveFile.h
     AudioOutput.h
     BorderFrame.h
     BeatCurve.h
@@ -104,6 +105,8 @@ set(EPRODRUMS_HEADERS
     ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
+    HitSearch.h
+    HitSearchWidget.h
     SessionAdvisor.h
     SongEstimate.h
     AnalysisWidget.h
@@ -112,6 +115,13 @@ set(EPRODRUMS_HEADERS
     WeekWidget.h
     SlotParameter.h
     Statistics.h
+    Players.h
+    PlayerChoice.h
+    PictureDlg.h
+    PlayerDialogs.h
+    PlayersPage.h
+    Ranking.h
+    RankingWidget.h
     TimeIndex.h
     EProPlotMarker.h
     EProPlotZoomer.h
@@ -121,6 +131,7 @@ set(EPRODRUMS_HEADERS
     HiHatPedalCurve.h
     HistoryDlg.h
     HistoryImport.h
+    DrumSound.h
     HitFilter.h
     HitGraphWidget.h
     HitHistory.h
@@ -146,6 +157,22 @@ set(EPRODRUMS_HEADERS
     PatternTraining.h
     PatternView.h
     SongAnalysis.h
+    SngFile.h
+    SongAudio.h
+    SongMusic.h
+    KitNotes.h
+    LinkOutput.h
+    SampleClock.h
+    SoundLink.h
+    SoundMixer.h
+    MixerWidget.h
+    OutputMeter.h
+    PluginDlg.h
+    SoundCardDlg.h
+    SoundProgram.h
+    ScoreDrums.h
+    DrumSoundsMenu.h
+    ScreenAwake.h
     SongCards.h
     SongChart.h
     SongComparison.h
@@ -217,10 +244,40 @@ set(EPRODRUMS_HEADERS
     UndoCommand.h
     UniqueName.h
     UserSettings.h
+    VolumeField.h
     YargListener.h
     YargExercise.h
     YargExerciseDlg.h
     DockIcons.h
+    GroupFrame.h
+    LyricsWindow.h
+    Rehearsal.h
+    RehearsalSheet.h
+    RehearsalView.h
+    SongSections.h
+    SongLyrics.h
+    MusicKey.h
+    WrapLayout.h
+    ColumnFlow.h
+    TabShape.h
+    Guide.h
+    GuideBubble.h
+    GuideListDlg.h
+    GuideMarker.h
+    GuideTarget.h
+    YargCareer.h
+    YargCareerChooser.h
+    YargCareerCriteriaWidget.h
+    YargCareerFile.h
+    YargCareerGameWidget.h
+    YargCareerLevels.h
+    YargCareerNewWidget.h
+    YargCareerParts.h
+    YargCareerPictures.h
+    YargCareers.h
+    YargCareersWidget.h
+    YargCareerTraining.h
+    YargCareerView.h
     YargExercisesPage.h
     YargExerciseViews.h
     YargPlaylist.h
@@ -233,6 +290,7 @@ set(EPRODRUMS_SOURCES
     AddMidiNote.cpp
     ApplicationSongTools.cpp
     ApplicationTools.cpp
+    ApplicationYargCareerTools.cpp
     AudioOutput.cpp
     BeatCurve.cpp
     ChartView.cpp
@@ -293,10 +351,14 @@ set(EPRODRUMS_SOURCES
     ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
+    HitSearch.cpp
+    HitSearchHiHat.cpp
+    HitSearchWidget.cpp
     SessionAdvisor.cpp
     SongEstimate.cpp
     AnalysisWidget.cpp
     MainWindowAnalysis.cpp
+    MainWindowHits.cpp
     PadHistory.cpp
     MainWindowHistory.cpp
     MainWindowWeek.cpp
@@ -304,6 +366,18 @@ set(EPRODRUMS_SOURCES
     WeekWidget.cpp
     SlotParameter.cpp
     Statistics.cpp
+    Players.cpp
+    PluginSounds.cpp
+    PluginSounds.h
+    PlayerChoice.cpp
+    PictureDlg.cpp
+    PlayerDialogs.cpp
+    PlayersPage.cpp
+    Ranking.cpp
+    RankingWidget.cpp
+    MainWindowPlayers.cpp
+    ApplicationPlayerTools.cpp
+    ApplicationMixerTools.cpp
     TimeIndex.cpp
     EProPlotMarker.cpp
     EProPlotZoomer.cpp
@@ -312,6 +386,7 @@ set(EPRODRUMS_SOURCES
     HiHatPedalCurve.cpp
     HistoryDlg.cpp
     HistoryImport.cpp
+    DrumSound.cpp
     HitFilter.cpp
     HitGraphWidget.cpp
     HitHistory.cpp
@@ -366,6 +441,22 @@ set(EPRODRUMS_SOURCES
     PatternTraining.cpp
     PatternView.cpp
     SongAnalysis.cpp
+    SngFile.cpp
+    SongAudio.cpp
+    SongMusic.cpp
+    KitNotes.cpp
+    LinkOutput.cpp
+    SoundMixer.cpp
+    MainWindowMixer.cpp
+    MainWindowRehearsal.cpp
+    MixerWidget.cpp
+    OutputMeter.cpp
+    PluginDlg.cpp
+    SoundCardDlg.cpp
+    SoundProgram.cpp
+    ScoreDrums.cpp
+    DrumSoundsMenu.cpp
+    ScreenAwake.cpp
     SongCards.cpp
     SongChart.cpp
     SongComparison.cpp
@@ -403,10 +494,41 @@ set(EPRODRUMS_SOURCES
     TriggerTableView.cpp
     UniqueName.cpp
     UserSettings.cpp
+    VolumeField.cpp
     YargListener.cpp
     YargExercise.cpp
     YargExerciseDlg.cpp
     DockIcons.cpp
+    GroupFrame.cpp
+    LyricsWindow.cpp
+    Rehearsal.cpp
+    RehearsalSheet.cpp
+    RehearsalView.cpp
+    SongSections.cpp
+    SongLyrics.cpp
+    MusicKey.cpp
+    WrapLayout.cpp
+    ColumnFlow.cpp
+    TabShape.cpp
+    ApplicationGuideTools.cpp
+    Guide.cpp
+    GuideBubble.cpp
+    GuideListDlg.cpp
+    GuideMarker.cpp
+    GuideTarget.cpp
+    YargCareer.cpp
+    YargCareerChooser.cpp
+    YargCareerCriteriaWidget.cpp
+    YargCareerFile.cpp
+    YargCareerGameWidget.cpp
+    YargCareerLevels.cpp
+    YargCareerNewWidget.cpp
+    YargCareerParts.cpp
+    YargCareerPictures.cpp
+    YargCareers.cpp
+    YargCareersWidget.cpp
+    YargCareerTraining.cpp
+    YargCareerView.cpp
     YargExercisesPage.cpp
     YargExerciseViews.cpp
     YargPlaylist.cpp
@@ -439,6 +561,8 @@ qt_add_executable(eProDrums WIN32
 if(MSVC)
     target_compile_options(eProDrums PRIVATE /wd4503 /FI"${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
     target_compile_definitions(eProDrums PRIVATE _SCL_SECURE_NO_WARNINGS)
+    # Nothing replaces <codecvt>
+    set_source_files_properties(Settings.cpp PROPERTIES COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
 else()
     target_compile_options(eProDrums PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/boost_bind_compat.h")
 endif()
@@ -477,6 +601,7 @@ target_link_libraries(eProDrums PRIVATE
     Ogg::ogg
     Opus::opus
     eProDrumsAudio
+    eProDrumsMusic
 )
 
 eprodrums_copy_jpeg(eProDrums)

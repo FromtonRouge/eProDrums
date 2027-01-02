@@ -1,0 +1,13 @@
+{
+	"title": "Use the guides",
+	"description": "Find a guide, follow it, keep one, or let an assistant write it",
+	"icon": "guide",
+	"keywords": ["help", "bubble", "search", "tutorial", "how to", "recent"],
+	"steps": [
+		{"title": "A bubble and a frame", "text": "A guide shows a real button of the window. Click on it, or on **Next**. **Back** comes back to the step before, and **Esc** closes the guide.", "icon": "guide"},
+		{"title": "All the guides", "text": "Here, **Guides** has one guide or more for each feature, by category, and **Recent Guides** the last ones.", "target": {"menu": ["?"]}, "advance": "next", "icon": "help"},
+		{"title": "Search", "text": "**Search a Guide...** opens a window where you type some words, for example \"double hits\". It looks in the titles and in the text of each step.", "target": {"menu": ["?", "Guides", "Search a Guide"]}, "advance": "next", "icon": "guide"},
+		{"title": "The bubble is in the corner?", "text": "What it shows is not on the screen: a window to open, or something which needs a song or an exercise first. It goes to its place as soon as it appears.", "style": "info"},
+		{"title": "With an assistant", "text": "A connected assistant can answer \"show me where...\" with a guide, and keep it for you: see the guide **Connect an assistant**.", "icon": "assistant"}
+	]
+}

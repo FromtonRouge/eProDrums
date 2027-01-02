@@ -100,6 +100,7 @@ PadBarsView::PadBarsView(QWidget* pParent):QWidget(pParent)
 void PadBarsView::setRows(const std::vector<Row>& rows)
 {
 	_rows = rows;
+	setMouseTracking(std::any_of(rows.begin(), rows.end(), [](const Row& row) {return row.bLink;}));
 	updateGeometry();
 	update();
 }
@@ -175,6 +176,32 @@ void PadBarsView::contextMenuEvent(QContextMenuEvent* pEvent)
 	}
 }
 
+/// @return Row whose name is a link here, -1 if there is none
+int PadBarsView::getLinkAt(const QPoint& position) const
+{
+	const int row = getRowAt(position);
+	return row>=0 && _rows[size_t(row)].bLink && getNameRect(row).contains(position) ? row : -1;
+}
+
+void PadBarsView::mouseMoveEvent(QMouseEvent* pEvent)
+{
+	setCursor(getLinkAt(pEvent->position().toPoint())>=0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+void PadBarsView::mousePressEvent(QMouseEvent* pEvent)
+{
+	pEvent->setAccepted(pEvent->button()==Qt::LeftButton && getLinkAt(pEvent->position().toPoint())>=0); // Otherwise the release is not received
+}
+
+void PadBarsView::mouseReleaseEvent(QMouseEvent* pEvent)
+{
+	const int row = getLinkAt(pEvent->position().toPoint());
+	if (row>=0 && pEvent->button()==Qt::LeftButton)
+	{
+		emit signalClicked(row);
+	}
+}
+
 void PadBarsView::paintEvent(QPaintEvent*)
 {
 	QPainter painter(this);
@@ -203,8 +230,12 @@ void PadBarsView::paintEvent(QPaintEvent*)
 	{
 		const Row& row = _rows[i];
 		const int top = int(i)*rowHeight;
-		painter.setPen(ink);
+		QFont nameFont = font();
+		nameFont.setUnderline(row.bLink);
+		painter.setFont(nameFont);
+		painter.setPen(row.bLink ? palette().color(QPalette::Link) : ink);
 		painter.drawText(getNameRect(int(i)), Qt::AlignLeft|Qt::AlignVCenter, metrics.elidedText(row.name, Qt::ElideRight, nameWidth));
+		painter.setFont(font());
 
 		// The bar begins at the left, only its end is round
 		const QRectF bar(barLeft, top+(rowHeight-BAR_HEIGHT)/2., barWidth, BAR_HEIGHT);

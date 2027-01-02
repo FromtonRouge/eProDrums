@@ -21,6 +21,7 @@
 
 #include "SongInfo.h"
 #include "ConFile.h"
+#include "SngFile.h"
 #include "SongChart.h"
 
 #include <QtCore/QBuffer>
@@ -43,11 +44,7 @@ namespace
 	const int RANKS[MAX_DRUMS] = {124, 151, 178, 242, 345, 448}; // As in YARG: first rank of each difficulty
 
 	/// The names are often written with colors for the game: "<color=#ff0000>Name</color>"
-	QString clean(const QString& text)
-	{
-		static const QRegularExpression TAGS("<[^<>]*>");
-		return QString(text).remove(TAGS).simplified().left(MAX_LENGTH);
-	}
+	QString clean(const QString& text) {return SongInfo::clean(text).left(MAX_LENGTH);}
 
 	/// ", 2006" in the files .chart
 	QString cleanYear(const QString& text)
@@ -75,6 +72,14 @@ namespace
 	QImage limitSize(const QImage& image)
 	{
 		return image.width()>SongInfo::MAX_COVER || image.height()>SongInfo::MAX_COVER ? image.scaled(SongInfo::MAX_COVER, SongInfo::MAX_COVER, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
+	}
+
+	QImage readCover(QByteArray data)
+	{
+		QBuffer buffer(&data);
+		QImageReader reader(&buffer);
+		reader.setDecideFormatFromContent(true);
+		return limitSize(reader.read());
 	}
 
 	/// Lines "key = value"
@@ -105,6 +110,14 @@ namespace
 			else if (key=="charter" && rInfo.charter.isEmpty())
 			{
 				rInfo.charter = clean(value);
+			}
+			else if (key=="charter_drums" && rInfo.drumCharter.isEmpty())
+			{
+				rInfo.drumCharter = clean(value);
+			}
+			else if (key=="charter_elite_drums" && rInfo.eliteCharter.isEmpty())
+			{
+				rInfo.eliteCharter = clean(value);
 			}
 			else if (key=="genre" && rInfo.style.isEmpty())
 			{
@@ -209,6 +222,7 @@ namespace
 				rInfo.artist = clean(song.getValue("artist"));
 				rInfo.album = clean(song.getValue("album_name"));
 				rInfo.charter = clean(song.getValue("author"));
+				rInfo.eliteCharter = clean(song.getValue("elite_drums_author"));
 				rInfo.style = cleanStyle(song.getValue("genre"));
 				const Item* pRanks = song.find("rank");
 				const int rank = pRanks ? pRanks->getValue("drum").toInt() : 0;
@@ -253,9 +267,43 @@ QString SongInfo::getStyleKey(const QString& style)
 	return key.isEmpty() ? style : key;
 }
 
+QString SongInfo::clean(const QString& text)
+{
+	static const QRegularExpression TAGS("<[^<>]*>");
+	return QString(text).remove(TAGS).simplified();
+}
+
+QString SongInfo::getCharter(bool bElite) const
+{
+	const QString& drums = bElite && !eliteCharter.isEmpty() ? eliteCharter : drumCharter;
+	return drums.isEmpty() ? charter : drums;
+}
+
 SongInfo SongInfo::read(const QString& songPath, bool bCover)
 {
 	SongInfo info;
+	if (SngFile::isSong(songPath))
+	{
+		SngFile song(songPath);
+		if (!song.open())
+		{
+			return info;
+		}
+		readLines(song.getIni(), info);
+		if ((info.year.isEmpty() || info.charter.isEmpty() || info.title.isEmpty()) && song.findNotes().endsWith(".chart"))
+		{
+			const QString text = SongChart::decode(song.read(song.findNotes(), MAX_IMAGE_SIZE));
+			readLines(text.left(text.indexOf('}')), info); // Only [Song]
+		}
+		for (const char* szImage : {"album.png", "album.jpg", "album.jpeg", "album.bmp"})
+		{
+			if (bCover && info.cover.isNull() && song.contains(szImage))
+			{
+				info.cover = readCover(song.read(szImage, MAX_IMAGE_SIZE));
+			}
+		}
+		return info;
+	}
 	QString name;
 	const QString package = ConFile::split(songPath, name);
 	if (!package.isEmpty())
@@ -286,11 +334,7 @@ SongInfo SongInfo::read(const QString& songPath, bool bCover)
 	}
 	for (const QString& image : dir.entryList({"album.png", "album.jpg", "album.jpeg", "album.bmp"}, QDir::Files))
 	{
-		QByteArray data = readFile(dir.filePath(image), MAX_IMAGE_SIZE);
-		QBuffer buffer(&data);
-		QImageReader reader(&buffer);
-		reader.setDecideFormatFromContent(true);
-		info.cover = limitSize(reader.read());
+		info.cover = readCover(readFile(dir.filePath(image), MAX_IMAGE_SIZE));
 		if (!info.cover.isNull())
 		{
 			break;

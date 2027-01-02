@@ -1,0 +1,14 @@
+{
+	"title": "Read the graph",
+	"description": "The lanes, the pedal, the zoom, and what the colors say",
+	"icon": "graph",
+	"keywords": ["lanes", "classic", "zoom", "pedal curve", "velocity", "scroll", "time", "pads", "page by page"],
+	"steps": [
+		{"title": "Show the graph", "text": "Click on **Lanes**: one lane for each pad. **Classic** draws all the pads on the same scale.", "target": {"object": "buttonLanes"}, "advance": "click"},
+		{"title": "The hits", "text": "Each bar is a hit sent to the game, its height is its velocity. The pads at the top fill up with the strength of the hit.", "target": {"panel": "center"}},
+		{"title": "The pedal", "text": "In the lane **Pedal**, low is closed and high is open. Yellow is a closed hi-hat, green a half-open one, blue an open one. The mouse tells which setting decided it.", "target": {"panel": "center"}, "icon": "hi_hat"},
+		{"title": "Zoom and move", "text": "The wheel zooms on the time, a double click comes back. The middle button moves, and dragging measures a time.", "target": {"panel": "center"}},
+		{"title": "Choose what is drawn", "text": "**Right-click** on the graph: the curves, the grid, the ignored hits, the metronome and the beats of YARG.", "target": {"panel": "center"}, "icon": "edit"},
+		{"title": "How it scrolls", "text": "In the page **Curve** of the settings: the latest hit on the right, or page by page, and the seconds which are displayed.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "next", "icon": "settings"}
+	]
+}

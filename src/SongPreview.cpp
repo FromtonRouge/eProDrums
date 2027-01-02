@@ -20,13 +20,14 @@
 // ============================================================ 
 
 #include "SongPreview.h"
+#include "ColumnFlow.h"
 #include "PatternView.h"
 #include "SongCards.h"
+#include "PatternsWidget.h"
 #include "Songs.h"
 
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QVBoxLayout>
 
@@ -42,8 +43,9 @@ SongPreview::SongPreview(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pSongs(pSongs),
 	_pContent(nullptr)
 {
-	_pLayout = new QVBoxLayout(this);
-	_pLayout->setContentsMargins(0, 0, 0, 0);
+	_pFlow = new ColumnFlow(this);
+	layout()->setContentsMargins(0, 0, 0, 0);
+	QVBoxLayout* pLayoutSong = _pFlow->getLayout();
 	QHBoxLayout* pLayoutTop = new QHBoxLayout();
 	const auto createLabel = [this](const char* szName, QBoxLayout* pLayout)
 	{
@@ -71,9 +73,9 @@ SongPreview::SongPreview(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	pLayoutTexts->addWidget(pButtonScore, 0, Qt::AlignLeft);
 	pLayoutTexts->addStretch(1);
 	pLayoutTop->addLayout(pLayoutTexts, 1);
-	_pLayout->addLayout(pLayoutTop);
-	_pLabelEstimate = createLabel("labelPreviewEstimate", _pLayout);
-	_pLayout->addStretch(1);
+	pLayoutSong->addLayout(pLayoutTop);
+	_pLabelEstimate = createLabel("labelPreviewEstimate", pLayoutSong);
+	pLayoutSong->addStretch(1);
 	connect(&_pSongs->getCovers(), &SongCovers::signalLoaded, this, &SongPreview::updateCover);
 	connect(_pSongs, &Songs::signalChanged, this, &SongPreview::updateSong);
 }
@@ -96,8 +98,10 @@ void SongPreview::updateCover()
 
 void SongPreview::updateSong()
 {
+	_pFlow->reset();
 	if (_pContent)
 	{
+		_pFlow->getLayout()->removeWidget(_pContent);
 		_pContent->hide();
 		_pContent->deleteLater();
 		_pContent = nullptr;
@@ -123,8 +127,17 @@ void SongPreview::updateSong()
 	add(seconds>0, QString("%1:%2").arg(seconds/60).arg(seconds%60, 2, 10, QChar('0')));
 	add(pSong->drums>=0, tr("drums %1 of 6").arg(pSong->drums));
 	add(!pSong->year.isEmpty(), pSong->year);
-	add(!pSong->charter.isEmpty(), tr("charter: %1").arg(pSong->charter));
-	_pLabelInfo->setText(texts.join(", "));
+	if (_infoPath!=pSong->path)
+	{
+		// Not all in the history: read again only for another song
+		_infoPath = pSong->path;
+		_info = SongInfo::read(pSong->path, false);
+	}
+	QString charter = _info.getCharter(pSong->eliteNotes>0); // As the full score
+	charter = charter.isEmpty() ? pSong->charter : charter;
+	add(!charter.isEmpty(), tr("charter: %1").arg(charter));
+	const QString album = _info.album.simplified();
+	_pLabelInfo->setText((album.isEmpty() ? QString() : album+"\n")+texts.join(", "));
 
 	const SongAnalysis::Profile& profile = _pSongs->getProfile();
 	SongAnalysis::Song song;
@@ -170,20 +183,13 @@ void SongPreview::updateSong()
 		pLabel->setTextFormat(Qt::PlainText);
 		pLabel->setWordWrap(true);
 		pLayout->addWidget(pLabel, 1);
-		QPushButton* pButton = new QPushButton(tr("Practice"), pRow);
-		pButton->setObjectName("buttonPreviewPractice");
-		const QString family = pattern.family;
-		connect(pButton, &QPushButton::clicked, this, [this, family]()
-		{
-			const QString& error = _pSongs->practice(family);
-			if (!error.isEmpty())
-			{
-				QMessageBox::warning(this, tr("Practice"), error);
-			}
-		});
-		pLayout->addWidget(pButton);
+		pLayout->addLayout(PatternsWidget::createButtons(_pSongs, pattern.family, "PreviewPattern", pRow));
 		pLayoutContent->addWidget(pRow);
 	}
-	_pLayout->insertWidget(_pLayout->count()-1, _pContent);
+	QVBoxLayout* pLayoutSong = _pFlow->getLayout();
+	delete pLayoutSong->takeAt(pLayoutSong->count()-1); // The stretch stays at the end
+	_pFlow->addBreak();
+	pLayoutSong->addWidget(_pContent);
+	pLayoutSong->addStretch(1);
 	_pContent->show();
 }

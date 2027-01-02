@@ -20,14 +20,18 @@
 // ============================================================ 
 
 #include "PatternsWidget.h"
+#include "ColumnFlow.h"
 #include "Icons.h"
 #include "PatternView.h"
 #include "SongPreview.h"
 #include "SongTags.h"
+#include "Players.h"
+#include "Ranking.h"
 #include "SongWidget.h"
 
 #include <QtCore/QEvent>
 #include <QtCore/QLocale>
+#include <QtCore/QPointer>
 #include <QtCore/QSet>
 #include <QtGui/QPainter>
 #include <QtCore/QTimer>
@@ -125,6 +129,7 @@ PatternsWidget::PatternsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent)
 	_scope(Songs::SCOPE_ALL),
 	_bUpdating(false),
 	_pContent(nullptr),
+	_pFlow(nullptr),
 	_pLayoutContent(nullptr)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
@@ -207,32 +212,56 @@ QLabel* PatternsWidget::addTitle(const QString& text)
 {
 	QLabel* pLabel = createBold("labelPatternTitle", text, _pContent);
 	pLabel->setContentsMargins(0, 8, 0, 0);
+	_pFlow->addBreak(true);
 	_pLayoutContent->addWidget(pLabel);
 	return pLabel;
 }
 
-void PatternsWidget::addText(const QString& name, const QString& text)
+QLabel* PatternsWidget::addText(const QString& name, const QString& text, bool bRich)
 {
-	_pLayoutContent->addWidget(createLabel(name.toLatin1().constData(), text, false, _pContent));
+	QLabel* pLabel = createLabel(name.toLatin1().constData(), text, bRich, _pContent);
+	_pFlow->addBreak();
+	_pLayoutContent->addWidget(pLabel);
+	return pLabel;
 }
 
-QPushButton* PatternsWidget::createPracticeButton(const QString& family, QWidget* pParent)
+/// The names of the songs of a label are links, see getSongLinks()
+void PatternsWidget::connectSongs(QLabel* pLabel)
 {
-	QPushButton* pButton = new QPushButton(tr("Practice"), pParent);
-	pButton->setObjectName("buttonPatternPractice");
-	pButton->setProperty("family", family);
-	pButton->setToolTip(tr("Displays the next exercise of this pattern: alone, in a groove, then in your songs. They are in My Scores, in the folder My Patterns"));
-	connect(pButton, &QPushButton::clicked, this, [this, family]() {practice(family);});
-	return pButton;
+	Songs::connectLinks(pLabel, [this](const QString& songId) {emit _pSongs->signalSongClicked(songId);});
 }
 
-void PatternsWidget::practice(const QString& family)
+QLayout* PatternsWidget::createButtons(Songs* pSongs, const QString& family, const QString& name, QWidget* pParent)
 {
-	const QString& error = _pSongs->practice(family);
-	if (!error.isEmpty())
+	QVBoxLayout* pLayout = new QVBoxLayout();
+	pLayout->setSpacing(3);
+	pLayout->addStretch(1);
+	QPushButton* pButtonScore = new QPushButton(tr("Show Score"), pParent);
+	pButtonScore->setObjectName("button"+name+"Score");
+	pButtonScore->setToolTip(tr("Only shows the score of the next exercise of this pattern: nothing is added to My Scores"));
+	connect(pButtonScore, &QPushButton::clicked, pSongs, [pSongs, family, pWindow = QPointer<QWidget>(pParent->window())]()
 	{
-		QMessageBox::warning(this, tr("Practice"), error);
-	}
+		const QString& error = pSongs->showScore(family);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(pWindow, tr("Show Score"), error);
+		}
+	});
+	pLayout->addWidget(pButtonScore);
+	QPushButton* pButton = new QPushButton(tr("Practice"), pParent);
+	pButton->setObjectName("button"+name+"Practice");
+	pButton->setToolTip(tr("Displays the next exercise of this pattern: alone, in a groove, then in your songs. They are in My Scores, in the folder My Patterns"));
+	connect(pButton, &QPushButton::clicked, pSongs, [pSongs, family, pWindow = QPointer<QWidget>(pParent->window())]()
+	{
+		const QString& error = pSongs->practice(family);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(pWindow, tr("Practice"), error);
+		}
+	});
+	pLayout->addWidget(pButton);
+	pLayout->addStretch(1);
+	return pLayout;
 }
 
 void PatternsWidget::addTask(const Songs::Task& task)
@@ -246,7 +275,8 @@ void PatternsWidget::addTask(const Songs::Task& task)
 	pLayoutTexts->addWidget(createBold("labelTaskName", task.name, pFrame));
 	pLayoutTexts->addWidget(createLabel("labelTaskReason", task.reason, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
-	pLayout->addWidget(createPracticeButton(task.family, pFrame));
+	pLayout->addLayout(createButtons(_pSongs, task.family, "Pattern", pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -280,9 +310,11 @@ void PatternsWidget::addPattern(const SongAnalysis::WeakPattern& pattern)
 	{
 		songIds << place.songId;
 	}
-	const QString songs = getSongNames(songIds).toHtmlEscaped();
-	pLayoutTexts->addWidget(createLabel("labelPatternSongs", (pattern.songCount==1 ? tr("%1 times in 1 song").arg(pattern.count) : tr("%1 times in %2 songs").arg(pattern.count).arg(pattern.songCount))
-		+(songs.isEmpty() ? QString() : ": "+songs)+(songs.isEmpty() || trend.isEmpty() ? trend : "<br>"+trend.mid(2).trimmed()), true, pFrame));
+	const QString songs = getSongLinks(songIds);
+	QLabel* pLabelSongs = createLabel("labelPatternSongs", (pattern.songCount==1 ? tr("%1 times in 1 song").arg(pattern.count) : tr("%1 times in %2 songs").arg(pattern.count).arg(pattern.songCount))
+		+(songs.isEmpty() ? QString() : ": "+songs)+(songs.isEmpty() || trend.isEmpty() ? trend : "<br>"+trend.mid(2).trimmed()), true, pFrame);
+	connectSongs(pLabelSongs);
+	pLayoutTexts->addWidget(pLabelSongs);
 	QString cause = SongAnalysis::getCauseText(pattern.cause);
 	cause = cause.left(1).toUpper()+cause.mid(1);
 	const SongHistory::Practice* pPractice = _pSongs->findPractice(pattern.family);
@@ -293,17 +325,20 @@ void PatternsWidget::addPattern(const SongAnalysis::WeakPattern& pattern)
 	}
 	pLayoutTexts->addWidget(createLabel("labelPatternCause", cause, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
-	pLayout->addWidget(createPracticeButton(pattern.family, pFrame));
+	pLayout->addLayout(createButtons(_pSongs, pattern.family, "Pattern", pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
 /**
  * The names of the songs tell where a pattern comes from: the first ones are the ones where it is missed the most.
+ * @return Rich text, see connectSongs()
  */
-QString PatternsWidget::getSongNames(const QStringList& songIds) const
+QString PatternsWidget::getSongLinks(const QStringList& songIds) const
 {
 	const int MAX_NAMES = 3;
 	QStringList names;
+	QStringList links;
 	for (const QString& id : songIds)
 	{
 		const SongHistory::Song* pSong = _pSongs->getHistory().getData().find(id);
@@ -311,11 +346,12 @@ QString PatternsWidget::getSongNames(const QStringList& songIds) const
 		if (!name.isEmpty() && !names.contains(name))
 		{
 			names << name;
+			links << Songs::toLink(id, name, name);
 		}
 	}
-	const bool bMore = names.size()>MAX_NAMES;
-	names = names.mid(0, MAX_NAMES);
-	return names.join(", ")+(bMore ? QString(QChar(0x2026)) : QString());
+	const bool bMore = links.size()>MAX_NAMES;
+	links = links.mid(0, MAX_NAMES);
+	return links.join(", ")+(bMore ? QString(QChar(0x2026)) : QString());
 }
 
 /**
@@ -373,6 +409,7 @@ void PatternsWidget::addYargExercise()
 	pLayoutButtons->addWidget(pButtonManager);
 	pLayoutButtons->addStretch(1);
 	pLayout->addLayout(pLayoutButtons);
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -396,7 +433,8 @@ void PatternsWidget::addPractice(const SongHistory::Practice& practice)
 		: tr("Not played in your songs since then.");
 	pLayoutTexts->addWidget(createLabel("labelPracticeState", texts.join(", ")+".\n"+songs, false, pFrame));
 	pLayout->addLayout(pLayoutTexts, 1);
-	pLayout->addWidget(createPracticeButton(practice.family, pFrame));
+	pLayout->addLayout(createButtons(_pSongs, practice.family, "Pattern", pFrame));
+	_pFlow->addBreak();
 	_pLayoutContent->addWidget(pFrame);
 }
 
@@ -426,8 +464,9 @@ void PatternsWidget::updatePatterns()
 		_pContent->deleteLater(); // The button can be the one which was clicked
 	}
 	_pContent = new QWidget(this);
-	_pLayoutContent = new QVBoxLayout(_pContent);
-	_pLayoutContent->setContentsMargins(0, 0, 0, 0);
+	_pFlow = new ColumnFlow(_pContent);
+	_pContent->layout()->setContentsMargins(0, 0, 0, 0);
+	_pLayoutContent = _pFlow->getLayout();
 	QVBoxLayout* pLayout = static_cast<QVBoxLayout*>(layout());
 	pLayout->insertWidget(pLayout->count()-1, _pContent);
 
@@ -474,11 +513,11 @@ void PatternsWidget::updatePatterns()
 		QStringList texts;
 		for (size_t i=0; i<std::min(MAX_CONFUSIONS, confusions.size()); ++i)
 		{
-			const QString songs = getSongNames(confusions[i].songIds);
-			texts << tr("%1: %2 times in %3 songs").arg(confusions[i].getText()).arg(confusions[i].count).arg(confusions[i].songCount)+(songs.isEmpty() ? QString() : ": "+songs);
+			const QString songs = getSongLinks(confusions[i].songIds);
+			texts << tr("%1: %2 times in %3 songs").arg(confusions[i].getText()).arg(confusions[i].count).arg(confusions[i].songCount).toHtmlEscaped()+(songs.isEmpty() ? QString() : ": "+songs);
 		}
 		addTitle(tr("Pads that you mix up"));
-		addText("labelConfusions", texts.join('\n'));
+		connectSongs(addText("labelConfusions", texts.join("<br>"), true));
 	}
 
 	// The other ones, not missed so often anymore
@@ -548,7 +587,44 @@ SongTab::SongTab(Songs* pSongs, SongWidget* pSongWidget, QWidget* pParent):QWidg
 	_pSongWidget->layout()->setContentsMargins(0, 0, 0, 0);
 	_pTags = new SongTagsView(this);
 	_pTags->setObjectName("songTags");
+	_pBanner = new CardFrame(COLOR_GOOD, this);
+	_pBanner->setObjectName("bannerPlayer");
+	QHBoxLayout* pLayoutBanner = new QHBoxLayout(_pBanner);
+	pLayoutBanner->setContentsMargins(8, 5, 8, 5);
+	_pLabelBannerPicture = new QLabel(_pBanner);
+	pLayoutBanner->addWidget(_pLabelBannerPicture);
+	_pLabelBanner = new QLabel(_pBanner);
+	_pLabelBanner->setObjectName("labelSongPlayer");
+	_pLabelBanner->setTextFormat(Qt::RichText);
+	_pLabelBanner->setWordWrap(true);
+	pLayoutBanner->addWidget(_pLabelBanner, 1);
+	_pButtonBanner = new QPushButton(_pBanner);
+	_pButtonBanner->setObjectName("buttonSongPlayer");
+	pLayoutBanner->addWidget(_pButtonBanner);
+	connect(_pButtonBanner, &QPushButton::clicked, this, [this]()
+	{
+		const qint64 owner = _pSongs->getPlayers().getOwner(_pSongWidget->getReport().result);
+		if (owner==Players::GUEST)
+		{
+			emit _pSongs->signalPlayersRequested();
+			return;
+		}
+		const QString& error = _pSongs->getPlayers().select(owner);
+		if (!error.isEmpty())
+		{
+			QMessageBox::warning(this, tr("Players"), error);
+		}
+	});
+	pLayout->addWidget(_pBanner);
+	_pRanking = new CardFrame(COLOR_GOOD, this);
+	_pRanking->setObjectName("rankingSong");
+	_pLayoutRanking = new QGridLayout(_pRanking);
+	_pLayoutRanking->setContentsMargins(8, 6, 8, 6);
+	_pLayoutRanking->setHorizontalSpacing(8);
+	_pLayoutRanking->setVerticalSpacing(3);
+	_pLayoutRanking->setColumnStretch(2, 1);
 	pLayout->addWidget(_pSongWidget, 1);
+	pLayout->addWidget(_pRanking);
 	pLayout->addWidget(_pPreview, 1);
 	pLayout->addWidget(_pPatterns, 1);
 	pLayout->addWidget(_pTags);
@@ -562,6 +638,7 @@ SongTab::SongTab(Songs* pSongs, SongWidget* pSongWidget, QWidget* pParent):QWidg
 		}
 	});
 	connect(_pSongWidget, &SongWidget::signalReport, this, &SongTab::updateContains);
+	connect(&_pSongs->getPlayers(), &Players::signalChanged, this, &SongTab::updatePlayers);
 	connect(_pButtonSong, &QPushButton::clicked, this, [this]() {showPage(PAGE_SONG);});
 	connect(_pButtonAll, &QPushButton::clicked, this, [this]() {showPage(PAGE_ALL);});
 	connect(_pButtonSelected, &QPushButton::clicked, this, [this]() {showPage(PAGE_SELECTED);});
@@ -596,6 +673,72 @@ void SongTab::updateContains()
 	}
 	_pTags->setTechniques(pSong ? pSong->techniques : SongTechniques(), shown);
 	_pTags->setVisible(getPage()==PAGE_SONG && !shown.empty());
+	updatePlayers();
+}
+
+/// Who has played this song, and the best result of each player. Nothing with only one player
+void SongTab::updatePlayers()
+{
+	const Players& players = _pSongs->getPlayers();
+	const SongResult& result = _pSongWidget->getReport().result;
+	const bool bReport = getPage()==PAGE_SONG && _pPreview->getSong().isEmpty() && result.isValid() && !players.hasAllProfiles();
+	const qint64 owner = bReport ? players.getOwner(result) : players.getCurrent();
+	const bool bBanner = bReport && owner!=players.getCurrent();
+	if (bBanner)
+	{
+		const QString name = players.getName(owner);
+		_pLabelBannerPicture->setPixmap(players.getPixmap(owner, 28, devicePixelRatioF()));
+		const QString profile = result.profileName.isEmpty() ? tr("a profile without a name") : result.profileName;
+		const QString title = owner==Players::GUEST ? tr("Not counted: played with %1").arg(profile) : tr("Played by %1").arg(name);
+		const QString detail = owner==Players::GUEST ? tr("This profile of YARG has no player")
+			: players.isGuest() ? tr("Counted for %1, the guest is still the player").arg(name) : tr("Counted for %1, %2 is still the player").arg(name, players.getCurrentName());
+		_pLabelBanner->setText("<b>"+title.toHtmlEscaped()+"</b><br>"+detail.toHtmlEscaped());
+		_pButtonBanner->setText(owner==Players::GUEST ? tr("Players...") : tr("Switch to %1").arg(QString(name).replace("&", "&&")));
+	}
+	_pBanner->setVisible(bBanner);
+
+	while (QLayoutItem* pItem = _pLayoutRanking->takeAt(0))
+	{
+		delete pItem->widget();
+		delete pItem;
+	}
+	const Ranking::Comparison& comparison = bReport && players.isSeveral() && players.isRanking() ? Ranking::compareSong(_pSongs->getRankingInputs(), SongHistory::getSongId(result), result) : Ranking::Comparison();
+	const bool bRanking = comparison.results.size()>1;
+	if (bRanking)
+	{
+		QLabel* pTitle = new QLabel(tr("Ranking of this song, %1").arg(comparison.mode), _pRanking);
+		pTitle->setObjectName("labelSongRanking");
+		QFont font = pTitle->font();
+		font.setBold(true);
+		pTitle->setFont(font);
+		_pLayoutRanking->addWidget(pTitle, 0, 0, 1, 5);
+		int rank = 1;
+		for (size_t i=0; i<comparison.results.size(); ++i)
+		{
+			const Ranking::Result& line = comparison.results[i];
+			rank = i>0 && line.value==comparison.results[i-1].value ? rank : int(i)+1;
+			const int row = int(i)+1;
+			const auto add = [this, row](int column, const QString& text, bool bBold)
+			{
+				QLabel* pLabel = new QLabel(text, _pRanking);
+				pLabel->setTextFormat(Qt::PlainText);
+				QFont font = pLabel->font();
+				font.setBold(bBold);
+				pLabel->setFont(font);
+				_pLayoutRanking->addWidget(pLabel, row, column, column>2 ? Qt::AlignRight|Qt::AlignVCenter : Qt::AlignLeft|Qt::AlignVCenter);
+			};
+			add(0, QString::number(rank), true);
+			QLabel* pPicture = new QLabel(_pRanking);
+			pPicture->setPixmap(players.getPixmap(line.player, 22, devicePixelRatioF()));
+			_pLayoutRanking->addWidget(pPicture, row, 1);
+			add(2, players.getName(line.player), line.player==owner);
+			SongResult percent;
+			percent.percent = line.value;
+			add(3, percent.getPercentText(), true);
+			add(4, line.date==QDate::currentDate() ? tr("today") : QLocale().toString(line.date, line.date.year()==QDate::currentDate().year() ? "d MMM" : "d MMM yyyy"), false);
+		}
+	}
+	_pRanking->setVisible(bRanking);
 }
 
 void SongTab::showReport()

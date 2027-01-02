@@ -130,6 +130,9 @@ public:
 
 	void render(float* pSamples, int count, int rate, const ClickHandler& clickHandler);
 
+	/// Samples from the first click to the next sample of render(), negative before this click. Not with the midi clock
+	long long getPosition(int rate) const {return _sampleCount-(long long)(START_WAIT*rate+0.5);}
+
 	/**
 	 * Same thing with the tempo of a midi clock.
 	 * @param time When the first sample will be heard
@@ -163,6 +166,9 @@ private:
 	std::vector<Sound>	_playing;	///< The ones not finished
 	int					_startCount;	///< See MidiClock
 	double				_nextPosition;	///< Same unit as MidiClock
+	long long			_sampleCount;	///< Since the beginning, not with the midi clock
+
+	static constexpr double START_WAIT = 0.1; ///< In s: the first click must not be cut by the start of the device
 };
 
 /**
@@ -179,8 +185,10 @@ signals:
 	 * @param type See MidiSession::BeatType, BEAT_SILENT and BEAT_START
 	 */
 	void signalBeat(qint64 time, int type);
+	void signalRhythmChanged();	///< See getUserRhythm()
 	void signalRunning(bool);
 	void signalError(const QString&);
+	void signalOutputChanged();	///< While it runs, see changeOutput(): the first click comes again
 	void signalTempo(double); ///< Tempo of the midi clock, 0 if nothing is received
 
 public:
@@ -205,6 +213,29 @@ public:
 
 	const MetronomeSounds& getSounds() const {return _sounds;}
 	void setSounds(const MetronomeSounds& sounds);
+
+	/**
+	 * Adds a sound to the clicks, on the same samples: the music of a song... Called from the thread of the sound.
+	 * @param pairs Outputs, see AudioOutput
+	 * @param position Samples from the first click of the run to the first of these samples, negative before this click
+	 */
+	typedef std::function<void(const AudioOutput::Pairs& pairs, int count, long long position)> Companion;
+
+	/// Used by the runs started after it, never with the midi clock. An empty one removes it at once
+	void setCompanion(const Companion& companion);
+
+	/// Stereo output of the clicks, before they are played
+	void setPair(const AudioOutput::MonoPair& pair) {_pair = pair;}
+
+	/// Can change the samples of the clicks, before they are played. Called from the thread of the sound
+	typedef std::function<void(float* pSamples, int count)> Filter;
+	void setFilter(const Filter& filter) {_filter = filter;}
+
+	/// The clicks are heard even if the user has muted them
+	void setSoundForced(bool state);
+
+	/// The sound must be played by something else: the clicks go on, after a short silence
+	void changeOutput();
 
 	/**
 	 * With the midi clock, another device gives the tempo, starts and stops the metronome.
@@ -234,6 +265,9 @@ private:
 	void closeOutput();
 
 private:
+	AudioOutput::MonoPair			_pair;
+	Filter							_filter;
+	bool							_bSoundForced = false;
 	std::unique_ptr<AudioOutput>	_pOutput;	///< With the midi clock it is always opened: opening it takes too much time
 	bool							_bRunning;
 	bool							_bClockMode;
@@ -250,4 +284,7 @@ private:
 	MidiClock						_clock;
 	int								_run;		///< The outputs and signals of the previous runs are ignored
 	MetronomeRenderer				_renderer;
+	Companion						_companion;	///< Protected by _mutex
+	long long						_companionPosition;	///< Of the last samples of the clicks
+	bool							_bCompanionPosition;	///< false when these samples have no position: midi clock, old run
 };

@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include "Trigger.h"
+#include "DrumSound.h"
 
 #include <deque>
 #include <map>
@@ -66,6 +66,11 @@ public:
 	 * @return pad played by the trigger of this note, Pad::UNKNOWN if there is no trigger
 	 */
 	Pad::Type getPadType(int note) const;
+
+	/**
+	 * @return sound of this note, see DrumSound. The trigger is NULL if the note is unknown
+	 */
+	std::pair<const Trigger*, DrumSound::Type> getSound(int note) const;
 
 	Hit onNoteOn(int channel, int note, int velocity, int time);
 

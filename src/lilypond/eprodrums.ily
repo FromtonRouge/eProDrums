@@ -8,7 +8,7 @@
 %% The moments are in whole notes, as they are drawn: the repeats are written once.
 %%   music                     beginning of the notes of a score, then its "written" lines
 %%   written <moment> <index> <0, or the length since the drawing of a percent repeat> <1 for a grace note> <drum> <articulations>...
-%%                             "ghost", "second-hit" and "roll=<length>" are written like articulations
+%%                             "ghost", "strong", "second-hit" and "roll=<length>" are written like articulations
 %%   length <moment>
 %%   score                     beginning of the drawing of a score, then the other lines
 %%   signature <moment> <beat count> <beat unit>
@@ -57,17 +57,67 @@ ghost = #(define-music-function (music) (ly:music?)
             (else #{ \parenthesize #m #})))
     music))
 
+%% \rimshot sn: a bar through the head. It can be in a chord, or before a chord: only the snare has it
+#(set-object-property! 'epd-rimshot 'music-type? boolean?)
+#(set-object-property! 'epd-rimshot 'music-doc "Rimshot for eProDrums")
+#(define (epd-rimshot-snare! note)
+   (ly:music-set-property! note 'epd-rimshot #t)
+   note)
+rimshot = #(define-music-function (music) (ly:music?)
+   (music-map
+    (lambda (m) (if (and (music-is-of-type? m 'note-event) (epd-snare? m)) (epd-rimshot-snare! m) m))
+    music))
+
+%% \strong cymc: the accent of a crash alone, which eProDrums adds in the score of a song. It is drawn and heard, but it is not checked: its author did not
+%% write it. It can be in a chord: only the crash is louder
+#(set-object-property! 'epd-strong 'music-type? boolean?)
+#(set-object-property! 'epd-strong 'music-doc "Accent added by eProDrums")
+strong = #(define-music-function (music) (ly:music?)
+   (music-map
+    (lambda (m)
+      (if (music-is-of-type? m 'note-event)
+          (begin
+            (ly:music-set-property! m 'epd-strong #t)
+            (ly:music-set-property! m 'articulations
+                                    (append (ly:music-property m 'articulations '()) (list (make-music 'ArticulationEvent 'articulation-type 'accent))))))
+      m)
+    music))
+
+%% Signs of the Guide to Standardized Drumset Notation (Norman Weinberg): a rimshot has a bar, a cross-stick is in a circle.
+%% The size of the head does not change for LilyPond: the stem stays on it. The notes of the legend and the grace notes are smaller,
+%% their sign a little less: it must be seen
+#(define epd-head-height 1.1)
+#(define (epd-note-head grob)
+   (let* ((head (ly:note-head::print grob))
+          (event (event-cause grob))
+          (rimshot (and event (ly:event-property event 'epd-rimshot #f)))
+          (cross-stick (and event (eq? (ly:event-property event 'drum-type #f) 'sidestick))))
+     (if (not (or rimshot cross-stick))
+         head
+         (let* ((x (ly:stencil-extent head X))
+                (y (ly:stencil-extent head Y))
+                (size (/ (1+ (/ (interval-length y) epd-head-height)) 2))
+                (sign (if rimshot
+                          (make-line-stencil (* 0.12 size) (- (car x) (* 0.35 size)) (+ (cdr y) (* 0.18 size)) (+ (cdr x) (* 0.35 size)) (- (car y) (* 0.18 size)))
+                          (ly:stencil-translate (make-circle-stencil (* 0.78 size) (* 0.1 size) #f) (cons (interval-center x) (interval-center y))))))
+           (ly:make-stencil (ly:stencil-expr (ly:stencil-add head sign)) x y)))))
+
 %% @return slash, parentheses or #f
 #(define (epd-get-ghost note)
    (cond ((ly:music-property note 'epd-ghost #f) 'slash)
          ((assoc 'parenthesized (ly:music-property note 'tweaks '())) 'parentheses)
          (else #f)))
 
+%% What the legend tells separately: a ghost note or a rimshot
+#(define (epd-get-mark note)
+   (or (epd-get-ghost note) (and (ly:music-property note 'epd-rimshot #f) 'rimshot)))
+
 #(define (epd-length music) (ly:moment-main (ly:music-length music)))
 
 #(define (epd-articulations note)
-   (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
-        (ly:music-property note 'articulations '())))
+   (let ((names (map (lambda (event) (ly:music-property event 'articulation-type (ly:music-property event 'name)))
+                     (ly:music-property note 'articulations '()))))
+     (if (ly:music-property note 'epd-strong #f) (cons 'strong (delete 'accent names)) names)))
 
 %% One slash on the stem: the same hand plays two hits. With more of them it is a roll, played freely: only one note.
 %% A chord is played once: the slash is often for only one of its instruments
@@ -96,9 +146,10 @@ ghost = #(define-music-function (music) (ly:music?)
           (if grace 1 0) (ly:music-property music 'drum-type "none")
           (append
            (if (epd-get-ghost music) '(ghost) '())
+           (if (ly:music-property music 'epd-rimshot #f) '(rimshot) '())
            (if roll (list (format #f "roll=~a" (exact->inexact roll))) '())
            (if second
-               (cons 'second-hit (delete 'accent (delete 'marcato (epd-articulations music)))) ; Only the first hit is accented
+               (cons 'second-hit (delete 'strong (delete 'accent (delete 'marcato (epd-articulations music))))) ; Only the first hit is accented
                (epd-articulations music)))))
 
 %% @param shift Between the drawing and the first drawing of the note: the percent repeats are not drawn again
@@ -145,9 +196,9 @@ ghost = #(define-music-function (music) (ly:music?)
           m))
     music))
 
-%% Instruments of the scores, only once, and number of scores. The ghost notes are pairs: instrument and drawing
+%% Instruments of the scores, only once, and number of scores. The notes with a mark are pairs: instrument and mark
 #(define epd-drums '())
-#(define epd-ghosts '())
+#(define epd-marks '())
 #(define epd-score-count 0)
 %% While the legend is created
 #(define epd-legend? #f)
@@ -155,22 +206,38 @@ ghost = #(define-music-function (music) (ly:music?)
 #(define (epd-read-music music)
    (if epd-legend? music (epd-read-score music)))
 
+%% In a chord the sign of \strong belongs to the whole chord, otherwise LilyPond does not draw it
+#(define (epd-draw-strong music)
+   (music-map
+    (lambda (m)
+      (if (and (music-is-of-type? m 'event-chord)
+               (any (lambda (e) (ly:music-property e 'epd-strong #f)) (ly:music-property m 'elements))
+               (not (any (lambda (e) (eq? (ly:music-property e 'articulation-type #f) 'accent)) (ly:music-property m 'elements))))
+          (ly:music-set-property! m 'elements
+                                  (append (ly:music-property m 'elements) (list (make-music 'ArticulationEvent 'articulation-type 'accent)))))
+      m)
+    music))
+
 #(define (epd-read-score music)
    (set! epd-score-count (1+ epd-score-count))
-   (let ((music (epd-unfold (ly:music-deep-copy music)))) ; The same variable can be used several times
+   (let ((music (epd-draw-strong (epd-unfold (ly:music-deep-copy music))))) ; The same variable can be used several times
      (for-some-music
       (lambda (m)
         (if (music-is-of-type? m 'note-event)
             (begin
               (set! epd-count (1+ epd-count))
               (let* ((drum (ly:music-property m 'drum-type #f))
-                     (ghost (cons drum (epd-get-ghost m))))
+                     (mark (cons drum (epd-get-mark m))))
                 (cond ((not drum) #f)
-                      ((cdr ghost) (if (not (member ghost epd-ghosts)) (set! epd-ghosts (cons ghost epd-ghosts))))
+                      ((cdr mark) (if (not (member mark epd-marks)) (set! epd-marks (cons mark epd-marks))))
                       ((not (memq drum epd-drums)) (set! epd-drums (cons drum epd-drums)))))
               (ly:music-set-property! m 'epd-index epd-count)))
         #f)
       music)
+     (if (epd-used? 'crashcymbala) ; It is at the place of the China cymbal
+         (hashq-set! epd-style-table 'chinesecymbal '(cross #f 9)))
+     (if (epd-used? 'crashcymbalb) ; It is at the place of the splash
+         (hashq-set! epd-style-table 'splashcymbal '(cross #f 10)))
      (epd-print "music")
      (epd-walk music 0 0 #f #f)
      (epd-print "length" (exact->inexact (epd-length music)))
@@ -186,6 +253,14 @@ ghost = #(define-music-function (music) (ly:music?)
      (cond ((or (memq drum '(openhihat halfopenhihat)) (member sign '("open" "halfopen"))) 'open)
            ((or (memq drum '(closedhihat pedalhihat)) (string=? sign "stopped")) 'closed)
            (else #f))))
+
+%% A score can have its own table of the notes: the head of a cross-stick is always the one of the snare, in its circle
+#(define (epd-cross-stick-engraver context)
+   (make-engraver
+    (acknowledgers
+     ((note-head-interface engraver grob source)
+      (if (eq? (ly:event-property (ly:grob-property grob 'cause) 'drum-type #f) 'sidestick)
+          (ly:grob-set-property! grob 'style 'default))))))
 
 %% A ghost note of the hi-hat: the parentheses are around the note, not around the sign that the notation gives to it. The parentheses written around a sign are kept.
 %% Also for the legend
@@ -283,8 +358,10 @@ ghost = #(define-music-function (music) (ly:music?)
                       ((pair? weinberg) weinberg)
                       (else '()))
                 '((acousticbassdrum default #f -4)
+                  (sidestick default #f 1)
                   (crashcymbala cross #f 7)
-                  (crashcymbalb cross #f 8))))
+                  (crashcymbalb cross #f 8)
+                  (splashcymbal cross #f 8))))
      table))
 
 %% One beam for each quarter note: LilyPond joins four eighth notes, or a whole measure
@@ -312,6 +389,7 @@ ghost = #(define-music-function (music) (ly:music?)
     \Score
     \consists #epd-engraver
     \consists #epd-parentheses-engraver
+    \consists #epd-cross-stick-engraver
     timeSignatureSettings = #epd-time-settings
     \override StemTremolo.slope = #0.5
     \override StemTremolo.beam-width = #1.5
@@ -321,12 +399,13 @@ ghost = #(define-music-function (music) (ly:music?)
   \context {
     \DrumStaff
     drumStyleTable = #epd-style-table
+    \override NoteHead.stencil = #epd-note-head
   }
 }
 
 %% In the order of the legend. The names are the ones of the pads, see getPadType() in Score.cpp
 #(define epd-low-names
-   '((snare . "snare") (acousticsnare . "snare") (electricsnare . "snare") (sidestick . "side stick")
+   '((snare . "snare") (acousticsnare . "snare") (electricsnare . "snare") (sidestick . "cross-stick")
      (bassdrum . "bass drum") (acousticbassdrum . "bd left")
      (hightom . "tom 1") (himidtom . "tom 1") (lowmidtom . "tom 2") (lowtom . "tom 2") (highfloortom . "tom 3") (lowfloortom . "tom 3")
      (pedalhihat . "hi-hat pedal")))
@@ -336,22 +415,25 @@ ghost = #(define-music-function (music) (ly:music?)
      (crashcymbal . "crash") (crashcymbala . "left crash") (crashcymbalb . "right crash")
      (splashcymbal . "splash") (chinesecymbal . "china")))
 
-#(define (epd-used? drum) (or (memq drum epd-drums) (assq drum epd-ghosts)))
+#(define (epd-used? drum) (or (memq drum epd-drums) (assq drum epd-marks)))
 
-%% The usual crash is the right one if there is also a left one. With a double pedal, bd is the right foot and bda the left one
+%% The usual crash is the right one if there is also a left one, and the same for two rides. With a double pedal, bd is the right foot and bda the left one
 #(define (epd-get-name drum name)
    (cond ((and (eq? drum 'crashcymbal) (epd-used? 'crashcymbala) (not (epd-used? 'crashcymbalb))) "right crash")
+         ((and (eq? drum 'ridecymbala) (or (epd-used? 'ridecymbal) (epd-used? 'ridecymbalb))) "left ride")
+         ((and (memq drum '(ridecymbal ridecymbalb)) (epd-used? 'ridecymbala)) "right ride")
          ((and (eq? drum 'bassdrum) (epd-used? 'acousticbassdrum)) "bd right")
          (else name)))
 
 %% A closed note has usually no sign
 #(define (epd-get-legend-drum drum) (if (eq? drum 'closedhihat) 'hihat drum))
 
-#(define (epd-legend-note drum text ghost)
+#(define (epd-legend-note drum text mark)
    (let ((note (make-music 'NoteEvent 'drum-type drum 'duration (ly:make-duration 2))))
      (make-music 'EventChord 'elements
-                 (list (cond ((eq? ghost 'slash) (epd-ghost-snare! note))
-                             (ghost #{ \parenthesize #note #})
+                 (list (cond ((eq? mark 'slash) (epd-ghost-snare! note))
+                             ((eq? mark 'rimshot) (epd-rimshot-snare! note))
+                             (mark #{ \parenthesize #note #})
                              (else note))
                        (make-music 'TextScriptEvent 'direction UP 'text (make-rotate-markup 25 text))))))
 
@@ -365,9 +447,11 @@ ghost = #(define-music-function (music) (ly:music?)
              (list (epd-legend-note (epd-get-legend-drum drum) text #f))
              '())
          (append-map
-          (lambda (ghost)
-            (if (member (cons drum ghost) epd-ghosts) (list (epd-legend-note (epd-get-legend-drum drum) (string-append text " ghost") ghost)) '()))
-          '(slash parentheses)))))
+          (lambda (mark)
+            (if (member (cons drum mark) epd-marks)
+                (list (epd-legend-note (epd-get-legend-drum drum) (if (eq? mark 'rimshot) "rimshot" (string-append text " ghost")) mark))
+                '()))
+          '(slash parentheses rimshot)))))
     names))
 
 %% A small staff with the instruments of the score
@@ -408,7 +492,7 @@ ghost = #(define-music-function (music) (ly:music?)
 %% The score is already in the list, the last one is first. A score which was read before can be the legend of its author
 #(define (epd-add-legend)
    (let ((scores (ly:parser-lookup 'toplevel-scores)))
-     (if (and (= epd-score-count 1) (pair? scores) (or (pair? epd-drums) (pair? epd-ghosts)))
+     (if (and (= epd-score-count 1) (pair? scores) (or (pair? epd-drums) (pair? epd-marks)))
          (begin
            (set! epd-score-count 2) ; Only one legend
            (ly:parser-define! 'toplevel-scores (cons* (car scores) (list (make-vspace-markup 0.5)) (list (epd-create-legend)) (cdr scores)))))))

@@ -63,11 +63,11 @@ namespace
 		}
 		return unique;
 	}
+}
 
-	bool isSame(const SongResult& a, const SongResult& b)
-	{
-		return a.song==b.song && a.score==b.score && a.rightCount==b.rightCount && a.noteCount==b.noteCount && a.instrument==b.instrument && a.difficulty==b.difficulty;
-	}
+bool YargExport::isSamePlay(const SongResult& a, const SongResult& b)
+{
+	return a.song==b.song && a.score==b.score && a.rightCount==b.rightCount && a.noteCount==b.noteCount && a.instrument==b.instrument && a.difficulty==b.difficulty;
 }
 
 std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& sessions, const QStringList& directories)
@@ -97,7 +97,7 @@ std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& ses
 		// The last one: the same score twice is very rare
 		for (size_t i=all.size(); i>0; --i)
 		{
-			if (!used[i-1] && isSame(all[i-1], result))
+			if (!used[i-1] && isSamePlay(all[i-1], result))
 			{
 				used[i-1] = true;
 				break;
@@ -114,7 +114,8 @@ std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& ses
 	return plays;
 }
 
-Export::Files YargExport::create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs)
+Export::Files YargExport::create(const std::vector<SongResult>& plays, const std::function<QString(const SongResult&)>& findSong, std::vector<Song>& rSongs,
+	const std::function<bool(const SongResult&)>& isExported)
 {
 	Export::Files files;
 	rSongs.clear();
@@ -131,7 +132,7 @@ Export::Files YargExport::create(const std::vector<SongResult>& plays, const std
 	std::set<QString> editionNames;
 	for (const QString& edition : editions)
 	{
-		const QByteArray& scores = SongResult::exportScores(edition, plays);
+		const QByteArray& scores = SongResult::exportScores(edition, plays, isExported);
 		if (scores.isEmpty())
 		{
 			continue;
@@ -181,7 +182,7 @@ Export::Files YargExport::create(const std::vector<SongResult>& plays, const std
 			files.push_back(std::make_pair(songFolder+fileName, notes));
 			const QByteArray& ini = bPackage
 				? QString("[song]\nname = %1\nartist = %2\n%3 = true\n").arg(play.title.isEmpty() ? play.song : play.title, play.artist, SongChart::PACKAGE_KEY).toUtf8()
-				: read(path+"/song.ini", MAX_INI_SIZE);
+				: SongChart::readIni(path).toUtf8().left(MAX_INI_SIZE);
 			if (!ini.isEmpty())
 			{
 				files.push_back(std::make_pair(songFolder+"song.ini", ini));

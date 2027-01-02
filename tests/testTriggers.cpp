@@ -24,6 +24,7 @@
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
 #include "HitHistoryItemModel.h"
+#include "ScoreMatcher.h"
 #include "TriggerConfig.h"
 #include "TriggerItemModel.h"
 
@@ -114,6 +115,32 @@ TEST(triggers, "retrig: the real hits are kept")
 TEST(triggers, "mask time")
 {
 	CHECK_EQUAL(play(createCrashKit(), {{1000, LEFT_BOW, 60}, {1019, LEFT_BOW, 127}, {1020, LEFT_BOW, 100}}), Velocities{60, 100});
+}
+
+TEST(triggers, "the hits played while the window is busy are not masked")
+{
+	Player player(createSlot(), 0, createCrashKit(60, 200, 40));
+	std::vector<int> times;
+	QObject::connect(&player.engine, &MidiEngine::signalMidiIn, [&times](const MidiMessage& message) {times.push_back(message.getTimestamp());});
+	for (int i=0; i<8; ++i)
+	{
+		player.queue(0x99, LEFT_BOW, 100, 900-100*i);
+	}
+	player.wakeUp(2000);
+	CHECK_EQUAL(player.takeVelocities(), Velocities(8, 100));
+	CHECK_EQUAL(times.size(), size_t(8));
+	for (int i=0; i<8; ++i)
+	{
+		CHECK(std::abs(times[i]-(1100+100*i))<=5); // The time of the computer goes on during the test
+	}
+
+	// Never before what is already played, nor after now
+	player.queue(0x99, LEFT_BOW, 100, 5000);
+	player.queue(0x99, LEFT_BOW, 100, -50);
+	player.wakeUp(2500);
+	CHECK_EQUAL(times.size(), size_t(10));
+	CHECK(times[8]>=times[7]);
+	CHECK_EQUAL(times[9], 2500);
 }
 
 TEST(triggers, "minimum velocity")
@@ -312,6 +339,70 @@ TEST(triggers, "file of the triggers")
 	CHECK(loaded.load(SAMPLES_DIR "/simulated-hits.triggers").isEmpty()); // Older version, without the minimum velocity
 	CHECK(std::all_of(loaded.triggers.begin(), loaded.triggers.end(), [](const Trigger& trigger) {return trigger.minimumVelocity==0;}));
 	CHECK(loaded.hasInputNotes());
+	CHECK(std::all_of(loaded.triggers.begin(), loaded.triggers.end(), [](const Trigger& trigger) {return trigger.element==Trigger::getDefaultElement(trigger.name, trigger.padType);})); // Without the element
+}
+
+TEST(triggers, "element and zones: what the games do not know")
+{
+	CHECK_EQUAL(int(Trigger("China Cymbal", Pad::RIGHT_CRASH).element), int(Trigger::CHINA));
+	CHECK_EQUAL(int(Trigger("My splash", Pad::LEFT_CRASH).element), int(Trigger::SPLASH));
+	CHECK_EQUAL(int(Trigger("China Cymbal", Pad::RIDE).element), int(Trigger::RIDE)); // The exercises already count it as a ride
+	CHECK_EQUAL(int(Trigger("Next", Pad::NEXT_SLOT).element), int(Trigger::OTHER));
+
+	// The element follows the pad and the name until the user chooses it
+	TriggerItemModel model;
+	model.setTriggers({Trigger("New trigger")});
+	const auto getElement = [&model]() {return int(model.getTriggers()[0].element);};
+	model.setData(model.index(0, TriggerItemModel::COLUMN_PAD), int(Pad::RIGHT_CRASH));
+	CHECK_EQUAL(getElement(), int(Trigger::CRASH));
+	model.setData(model.index(0, TriggerItemModel::COLUMN_NAME), "China");
+	CHECK_EQUAL(getElement(), int(Trigger::CHINA));
+	model.setData(model.index(0, TriggerItemModel::COLUMN_ELEMENT), int(Trigger::SPLASH));
+	model.setData(model.index(0, TriggerItemModel::COLUMN_PAD), int(Pad::RIDE));
+	CHECK_EQUAL(getElement(), int(Trigger::SPLASH));
+
+	// In the file
+	Trigger snare("Snare");
+	for (const DrumNote& note : {DrumNote(38, DrumNote::HEAD), DrumNote(40, DrumNote::RIMSHOT), DrumNote(37, DrumNote::CROSS_STICK)}) {snare.inputNotes.insert(note);}
+	Trigger china("White cymbal", Pad::RIGHT_CRASH);
+	china.element = Trigger::CHINA;
+	china.inputNotes.insert(DrumNote(52));
+	const QTemporaryDir dir;
+	CHECK(TriggerConfig(4, {snare, china}).save(dir.filePath("kit.triggers")).isEmpty());
+	TriggerConfig loaded;
+	CHECK(loaded.load(dir.filePath("kit.triggers")).isEmpty());
+	CHECK_EQUAL(int(loaded.triggers[1].element), int(Trigger::CHINA));
+	CHECK_EQUAL(int(loaded.triggers[0].inputNotes.at(2).hitZone), int(DrumNote::CROSS_STICK));
+	CHECK_EQUAL(DrumSound::getMissing(loaded.triggers), 1<<DrumSound::BELL | 1<<DrumSound::SPLASH);
+	Trigger splash("Splash", Pad::LEFT_CRASH);
+	splash.inputNotes.insert(DrumNote(52)); // The note of the China: it never comes from here
+	Trigger bell("Bell", Pad::NEXT_SLOT);
+	bell.element = Trigger::RIDE;
+	bell.inputNotes.insert(DrumNote(53, DrumNote::BELL));
+	CHECK_EQUAL(DrumSound::getMissing({snare, china, splash, bell}), 1<<DrumSound::BELL | 1<<DrumSound::SPLASH);
+
+	// The hits have their sound, the game receives the same notes
+	DrumKitMidiMap kit;
+	kit.setTriggers(loaded.triggers);
+	Player player(createSlot(), 0, kit);
+	std::vector<int> sounds;
+	QObject::connect(&player.engine, &MidiEngine::signalMidiOut, &player.engine, [&sounds](const MidiMessage& message)
+	{
+		ScoreMatcher::Hit hit;
+		if (ScoreMatcher::read(message, hit)) {sounds.push_back(hit.sound);}
+	});
+	int time = 0;
+	for (int note : {38, 40, 37, 52}) {player.hitNote(time += 1000, note);}
+	CHECK_EQUAL(sounds, {DrumSound::NORMAL, DrumSound::RIMSHOT, DrumSound::CROSS_STICK, DrumSound::CHINA});
+	CHECK_EQUAL(player.takeNotes(), {Pad::NOTE_SNARE, Pad::NOTE_SNARE, Pad::NOTE_SNARE, Pad::NOTE_RIGHT_CRASH});
+
+	// A second snare is a snare for the exercises, even if it plays a tom in the games
+	MidiMessage message(0, 0x90, 38, 100);
+	message.inputPadType = message.padType = Pad::TOM3;
+	message.element = Trigger::SNARE;
+	ScoreMatcher::Hit read;
+	CHECK(ScoreMatcher::read(message, read));
+	CHECK_EQUAL(read.padType, int(Pad::SNARE));
 }
 
 TEST(triggers, "the first trigger having a note wins")

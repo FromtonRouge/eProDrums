@@ -101,6 +101,11 @@ namespace
 		case Icons::PLAY: return {"", NONE, "", NONE, "M7 4.5v15l12.5-7.5z", GREEN};
 		case Icons::STOP: return {"", NONE, "", NONE, "M6.5 6h11a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5z", RED};
 		case Icons::METRONOME: return {"M9 3.5h6l4 17h-14z", ORANGE, "M6.3 15h11.4", ORANGE, "M11.4 14.4l7.4-9.6 1.4 1.1-7.4 9.6z", RED};
+		case Icons::MIXER: return {"", NONE, "M5.5 3.5v17 M12 3.5v17 M18.5 3.5v17", GRAY, "M3 13h5v4h-5z M9.5 6h5v4h-5z M16 11h5v4h-5z", BLUE};
+		case Icons::SOUND: return {"M3.5 9h3.5l5-4.5v15l-5-4.5h-3.5z", BLUE, "M15.5 9a4.5 4.5 0 0 1 0 6 M18.3 6.3a8.2 8.2 0 0 1 0 11.4", BLUE, "", NONE};
+		case Icons::MUTED: return {"M3.5 9h3.5l5-4.5v15l-5-4.5h-3.5z", RED, "M16 9.5l5 5 M21 9.5l-5 5", RED, "", NONE};
+		case Icons::SOLO: return {"", NONE, "M4.8 14.5v-2.3a7.2 7.2 0 0 1 14.4 0v2.3", GRAY, "M3.2 13.6h3.3a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1.3a2 2 0 0 1-2-2z M20.8 13.6h-3.3a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h1.3a2 2 0 0 0 2-2z", GRAY};
+		case Icons::SOLO_ON: return {"M5 1.5h14a3.5 3.5 0 0 1 3.5 3.5v14a3.5 3.5 0 0 1-3.5 3.5h-14a3.5 3.5 0 0 1-3.5-3.5v-14a3.5 3.5 0 0 1 3.5-3.5z", ORANGE, "M6.2 13.6v-1.6a5.8 5.8 0 0 1 11.6 0v1.6", ORANGE, "M5 12.8h2.6a.8.8 0 0 1 .8.8v4a.8.8 0 0 1-.8.8h-1a1.6 1.6 0 0 1-1.6-1.6z M19 12.8h-2.6a.8.8 0 0 0-.8.8v4a.8.8 0 0 0 .8.8h1a1.6 1.6 0 0 0 1.6-1.6z", ORANGE};
 		case Icons::TRIGGER: return {"M12 13a8.5 3.8 0 1 0 0 7.6 8.5 3.8 0 0 0 0-7.6z", BLUE, "M12 9v-5.5 M6.8 9.8l-3-4 M17.2 9.8l3-4", ORANGE, "", NONE};
 		case Icons::DRUM: return {"M3.5 10.5v6.5c0 2 3.8 3.5 8.5 3.5s8.5-1.5 8.5-3.5v-6.5c0 2-3.8 3.5-8.5 3.5s-8.5-1.5-8.5-3.5z", RED, "M20.5 10.5c0 2-3.8 3.5-8.5 3.5s-8.5-1.5-8.5-3.5 3.8-3.5 8.5-3.5 8.5 1.5 8.5 3.5z", RED, "M19.9 2.6l1.1 1.4-8.1 6.9a1.3 1.3 0 0 1-1.6-2z", ORANGE};
 		case Icons::GRAPH: return {"", NONE, "M4 4v16h16", GRAY, "M7.5 10h2v8h-2z M12 6h2v12h-2z M16.5 12h2v6h-2z", TEAL};
@@ -123,6 +128,13 @@ namespace
 		case Icons::ANALYSIS: return {"M4.5 10.5a6 6 0 1 0 12 0 6 6 0 1 0 -12 0z", PURPLE, "M15 15l5 5", PURPLE, "", NONE};
 		case Icons::PROGRESS: return {"M6.5 18l4-5 3 2.5 6-7.5v10z", BLUE, "M4 4v16h16", GRAY, "", NONE};
 		case Icons::LOGS: return {"M5.5 3.5h13v17h-13z", GRAY, "M8.5 8h7 M8.5 12h7 M8.5 16h4", BLUE, "", NONE};
+		case Icons::GUIDE: return {"M5 3.5h10.5l3.5 3-3.5 3h-10.5z M19 11.5h-10.5l-3.5 3 3.5 3h10.5z", ORANGE, "M12 9.5v2 M12 17.5v4 M8.5 21.5h7", GRAY, "", NONE};
+		case Icons::RECENT_GUIDES: return {"M5 3.5h10.5l3.5 3-3.5 3h-10.5z", ORANGE, "M8 9.5v12 M5 21.5h6 M16.5 15.2v2.8l1.9 1.2", BLUE, "M16.5 12.3a5.7 5.7 0 1 0 0 11.4 5.7 5.7 0 0 0 0-11.4z M16.5 13.9a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2z", BLUE};
+		case Icons::HI_HAT: return {"M2.6 9.8l6.8-2.4a2.7 2.7 0 0 1 5.2 0l6.8 2.4z M2.6 14.2l6.8 2.4a2.7 2.7 0 0 0 5.2 0l6.8-2.4z", ORANGE, "M12 1.8v3.4 M12 18.8v3.4", GRAY, "", NONE};
+		case Icons::CRASHES: return {"M2 13.8c3.4-4.2 13.4-8.6 20-8.8c-3.4 4.2-13.4 8.6-20 8.8z", GREEN, "M12.6 11.5v10.3 M8.2 21.8h8.8 M4 4.2l2 2.2 M9.2 2l.8 2.8", GRAY, "", NONE};
+		case Icons::FOOT_SPLASH: return {"M3.4 6.4h17.2l-6.1 2.6h-5z", ORANGE, "M12 2v4 M12 9.4v4", GRAY,
+			"M4 21.8c-.9 0-1.4-.7-1.1-1.5l1.5-4.4c.3-.9 1.2-1.4 2.1-1.1l2.1.6c.8.2 1.4.6 2.1 1.1l2.5 1.8c.8.5 1.7.7 2.6.7h3.2c1.4 0 2.4 1 2.4 2.1 0 .4-.3.7-.7.7z", BLUE};
+		case Icons::FLAMS: return {"", NONE, "M7.4 14.5v-7.5 M4.8 11.8l5.2-3.2 M18.6 17.5v-14 M5.5 18.6c2 3 6.5 3.4 9 1.8", RED, "M3.7 14.9a2.1 1.7 0 1 0 4.2 0 2.1 1.7 0 1 0 -4.2 0z M11.8 17a3.6 2.8 0 1 0 7.2 0 3.6 2.8 0 1 0 -7.2 0z", RED};
 		case Icons::FILLS: return {"M2.5 6a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0 -5.6 0z M7.6 11.3a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0 -6.8 0z M13.4 17a4.2 4.2 0 1 0 8.4 0 4.2 4.2 0 1 0 -8.4 0z", RED, "", NONE, "", NONE};
 		case Icons::FILLS_WITH_KICK: return {"M2 6a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0 -5.6 0z M4.4 14.6a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0 -6.8 0z", RED,
 			"M15.4 16.6h4.9", RED, "M17.2 6c2.6 -0.2 4 2.2 3.8 5.2c-0.2 2.6 -1.2 3.6 -1.1 5.8c0.1 2.4 -0.6 4 -2.5 4c-1.9 0 -2.7 -1.6 -2.7 -4c0 -2.4 -1.2 -3.6 -1.2 -6c0 -3 1.5 -4.8 3.7 -5z", RED};
@@ -148,7 +160,17 @@ namespace
 		case Icons::SHUFFLE: return {"", NONE, "M6.2 19v-8.5 M20.2 19v-8.5 M6.2 11h14 M10.8 1.8h4.6l-2.6 2.5c3.4-.2 3.6 4 .4 4-1.3 0-2.2-.5-2.6-1.3 M12 15.4l2.4 2 -2.4 2", PURPLE,
 			"M1.8 19.4a2.5 2 0 1 0 5.0 0 2.5 2 0 1 0 -5.0 0z M15.8 19.4a2.5 2 0 1 0 5.0 0 2.5 2 0 1 0 -5.0 0z", PURPLE};
 		case Icons::NOT_IN_4_4: return {"M12 12.6a2.4 2.1 0 1 0 0 4.2 2.4 2.1 0 1 0 0-4.2z M12 16.8a3 2.5 0 1 0 0 5 3 2.5 0 1 0 0-5z", PURPLE, "M7.6 2.2h8.8l-5 8.4", PURPLE, "", NONE};
+		case Icons::PLAYERS: return {"M8.5 4a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z M2.5 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2z", BLUE, "", NONE, "M16.5 5.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z M15.3 13h2.2a4 4 0 0 1 4 4v2h-5.2v-1.5a6 6 0 0 0-2.2-4.3z", ORANGE};
+		case Icons::TROPHY: return {"M7 3.5h10v6a5 5 0 0 1-10 0z", ORANGE, "M7 5.5h-3.5v1.5a3.5 3.5 0 0 0 3.8 3.4 M17 5.5h3.5v1.5a3.5 3.5 0 0 1-3.8 3.4 M12 14.5v4 M8 20h8", ORANGE, "", NONE};
 		case Icons::HARD_TO_READ: return {"M1.8 12c2.6-4.6 6.2-6.9 10.2-6.9s7.6 2.3 10.2 6.9c-2.6 4.6-6.2 6.9-10.2 6.9s-7.6-2.3-10.2-6.9z", PURPLE, "", NONE, "M8.7 12a3.3 3.3 0 1 0 6.6 0 3.3 3.3 0 1 0 -6.6 0z", PURPLE};
+		case Icons::KICK_DRUM: return {"M12 3a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6z", RED, "M5.8 17.2l-2.3 4 M18.2 17.2l2.3 4", RED, "M12 8.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z", RED};
+		case Icons::SNARE_DRUM: return {"M2.5 8.5v7c0 2 4.2 3.6 9.5 3.6s9.5-1.6 9.5-3.6v-7c0 2-4.2 3.6-9.5 3.6s-9.5-1.6-9.5-3.6z", RED, "M21.5 8.5c0 2-4.2 3.6-9.5 3.6s-9.5-1.6-9.5-3.6 4.2-3.6 9.5-3.6 9.5 1.6 9.5 3.6z M7.3 11.8v6.4 M12 12.4v6.4 M16.7 11.8v6.4", RED, "", NONE};
+		case Icons::BAND: return {"M4.5 3.5h15a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z", GREEN, "M3.5 8.2h17", GREEN, "M12 10.2a4.1 4.1 0 1 0 0 8.2 4.1 4.1 0 0 0 0-8.2z", GREEN};
+		case Icons::GUITAR: return {"M10.9 9.2c-1.5-.9-2.9-.1-3.3 1-.4 1.2-1.2 1.6-2.5 1.9-2.7.7-3.8 3.6-2.1 6.3.6 1 1.5 1.9 2.5 2.5 2.7 1.7 5.6.6 6.3-2.1.3-1.3.7-2.1 1.9-2.5 1.1-.4 1.9-1.8 1-3.3z", ORANGE, "M8.6 15.4l9.6-9.6", ORANGE, "M16.6 4.8l2.8-3 2.9 2.9-3 2.8z", ORANGE};
+		case Icons::BASS: return {"M11.8 11.2l-3-3.2c-1.6.6-1.4 2.4-1.2 3.7.2 1.4-.9 1.7-2.3 2.3-2.5 1.1-2.9 3.6-1.3 5.6 2 2.4 5 2.4 6.2-.1.6-1.3.9-2.5 2.3-2.3 1.3.2 3.1.4 3.7-1.2z", PURPLE, "M8 16.2l12.4-12.4 M16.4 4.4l1.6 1.6 M18.8 2l1.6 1.6 M18.2 8l1.6 1.6", PURPLE, "", NONE};
+		case Icons::KEYS: return {"M3.5 5h17a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z", BLUE, "M8.8 13v6 M15.2 13v6", BLUE, "M7.2 5h3.2v8.5h-3.2z M13.6 5h3.2v8.5h-3.2z", BLUE};
+		case Icons::VOCALS: return {"M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0v-5a3.5 3.5 0 0 1 3.5-3.5z", TEAL, "M5.3 11a6.7 6.7 0 0 0 13.4 0 M12 17.7v3.6 M8.5 21.3h7", TEAL, "", NONE};
+		case Icons::OTHER_SOUNDS: return {"", NONE, "M3.5 10v4 M7.8 6.5v11 M12 3.5v17 M16.2 7.5v9 M20.5 10.5v3", GRAY, "", NONE};
 		default: return {"", NONE, "", NONE, "", NONE};
 		}
 	}

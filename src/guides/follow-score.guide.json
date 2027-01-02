@@ -1,0 +1,12 @@
+{
+	"title": "Follow a score without being judged",
+	"description": "For an acoustic drum kit, or only to read",
+	"icon": "play",
+	"keywords": ["acoustic", "cursor", "read", "no result", "sight reading", "follow", "play along"],
+	"steps": [
+		{"title": "Choose an exercise", "text": "Its score takes the place of the graph. No electronic drum kit is needed.", "target": {"object": "stackExercises"}, "icon": "score"},
+		{"title": "Open the small arrow", "text": "Beside the button to play.", "target": {"object": "buttonPlayMenu"}, "advance": "click"},
+		{"title": "Follow the Score", "text": "You have the cursor and the clicks, but nothing is checked: no color, no report, no statistics.", "target": {"menu": ["Follow the Score"]}},
+		{"title": "Start", "text": "The button and the key **Space** keep this choice. The same menu brings back **Play the Exercise**.", "target": {"object": "buttonPlayExercise"}}
+	]
+}

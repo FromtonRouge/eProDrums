@@ -1,0 +1,15 @@
+{
+	"title": "Several players on one drum kit",
+	"description": "Each player has their own results, songs and objectives",
+	"icon": "players",
+	"keywords": ["family", "profile", "guest", "who plays", "picture", "friend", "children", "switch player"],
+	"steps": [
+		{"title": "Open the settings", "text": "The players are in the settings. If you play alone, there is nothing to do.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Players", "text": "Click on this page.", "target": {"item": "Players", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Add the players", "text": "**Add**, then type a name. A click on the picture changes it. The profiles of YARG beside it tell whose songs they are.", "target": {"object": "tablePlayers"}, "advance": "next"},
+		{"title": "Who plays?", "text": "After a pause, eProDrums asks who plays before an exercise: hit the pad under your picture. Here you change the pause, or remove the question.", "target": {"object": "checkBoxAskPlayer"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "Then the button of the player is at the top of the window, beside the metronome.", "target": {"text": "OK"}, "advance": "click", "style": "success"},
+		{"title": "Change the player", "text": "Click on it: the results of this player take the place of yours everywhere. **Guest** is for a friend: nothing is counted.", "target": {"object": "buttonPlayer"}, "advance": "next", "icon": "players"},
+		{"title": "It was not me", "text": "**Played by**, at the top of the report of an exercise, gives the attempt to the right player. Later, use **Give Attempts to Another Player...** in the settings.", "style": "info"}
+	]
+}

@@ -55,6 +55,16 @@
     },
     "libogg",
     "opus",
+    "libvorbis",
+    "rubberband",
+    {
+      "name": "asiosdk",
+      "platform": "windows"
+    },
+    {
+      "name": "vst3sdk",
+      "platform": "windows"
+    },
     "boost-filesystem",
     "boost-serialization",
     "boost-thread",

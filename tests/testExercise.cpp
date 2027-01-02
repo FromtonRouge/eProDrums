@@ -469,6 +469,54 @@ TEST(exercise, "precise timing: the window of each note is the one of the Precis
 	CHECK_EQUAL(ScoreMatcher::compare(fast, late, 10000).all.right, 8);
 }
 
+TEST(exercise, "rimshot, cross-stick, bell, splash and China: the right place of the pad")
+{
+	const auto sound = [](ScoreMatcher::Expected expected, DrumSound::Type type) {expected.sound = type; return expected;};
+	const auto play = [](ScoreMatcher::Hit played, DrumSound::Type type) {played.sound = type; return played;};
+	const int RIGHT = ScoreMatcher::RIGHT, WRONG = ScoreMatcher::WRONG_SOUND;
+
+	// The score reads them
+	Score score;
+	CHECK_EQUAL(score.load("<svg/>", "music\nwritten 0.0 1 0.0 0 snare rimshot\nwritten 0.25 2 0.0 0 sidestick\nwritten 0.5 3 0.0 0 ridebell\nwritten 0.75 4 0.0 0 splashcymbal\nwritten 0.75 5 0.0 0 chinesecymbal\n"
+		"written 0.75 6 0.0 0 snare ghost\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.25\nnote 3 0.5\nnote 4 0.75\nnote 5 0.75\nnote 6 0.75\n").toStdString(), "");
+	std::vector<int> sounds;
+	for (const Score::Note& scoreNote : score.getNotes()) {sounds.push_back(scoreNote.sound);}
+	CHECK_EQUAL(sounds, {DrumSound::RIMSHOT, DrumSound::CROSS_STICK, DrumSound::BELL, DrumSound::SPLASH, DrumSound::CHINA, DrumSound::NORMAL});
+
+	// Everything is written: each hit must be at its place
+	const std::vector<ScoreMatcher::Expected> expected = {sound(note(1000, Pad::RIDE), DrumSound::BELL), note(1500, Pad::RIDE), sound(note(2000, Pad::SNARE), DrumSound::RIMSHOT), note(2500, Pad::SNARE),
+		sound(note(3000, Pad::SNARE), DrumSound::CROSS_STICK), sound(note(3500, Pad::RIGHT_CRASH), DrumSound::CHINA), note(4000, Pad::RIGHT_CRASH)};
+	const std::vector<ScoreMatcher::Hit> hits = {hit(1000, Pad::RIDE), play(hit(1500, Pad::RIDE), DrumSound::BELL), hit(2000, Pad::SNARE), play(hit(2500, Pad::SNARE), DrumSound::RIMSHOT),
+		play(hit(3000, Pad::SNARE), DrumSound::RIM), hit(3510, Pad::RIGHT_CRASH), play(hit(4000, Pad::RIGHT_CRASH), DrumSound::CHINA)};
+	ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, 10000);
+	CHECK_EQUAL(getStatuses(report), {WRONG, WRONG, WRONG, RIGHT, WRONG, WRONG, WRONG});
+	QStringList errors;
+	for (const ScoreMatcher::SoundError& error : report.soundErrors) {errors << error.getText();}
+	CHECK_EQUAL(errors.join(", ").toStdString(), "Bell: 1 on the bow, Ride: 1 on the bell, Rimshot: 1 on the head, Cross-stick: 1 on the rim, China: 1 on the crash, Crash: 1 on the China");
+	CHECK_EQUAL(report.all.average, 10./7); // They are on time, or not
+	CHECK(report.extraHits.empty() && report.missingSounds.empty());
+
+	// The triggers do not have them: as before
+	ScoreMatcher::Options options;
+	options.missingSounds = DrumSound::getMissing(Trigger::List());
+	report = ScoreMatcher::compare(expected, {hit(1000, Pad::RIDE), hit(1500, Pad::RIDE), hit(2000, Pad::SNARE), hit(2500, Pad::SNARE), hit(3000, Pad::SNARE), hit(3500, Pad::RIGHT_CRASH), hit(4000, Pad::RIGHT_CRASH)}, 10000, options);
+	CHECK_EQUAL(report.all.right, 7);
+	CHECK_EQUAL(int(report.missingSounds.size()), 4); // Not the splash: it is not in the score
+	CHECK_EQUAL(DrumSound::getMissingText(DrumSound::CHINA).toStdString(), "No China in your triggers: it is counted as a crash.");
+
+	// The score of a song never writes them: all the sounds of the pad are right
+	const std::vector<ScoreMatcher::Expected> song = {note(1000, Pad::SNARE), note(1500, Pad::RIDE), note(2000, Pad::RIGHT_CRASH)};
+	report = ScoreMatcher::compare(song, {play(hit(1000, Pad::SNARE), DrumSound::CROSS_STICK), play(hit(1500, Pad::RIDE), DrumSound::BELL), play(hit(2000, Pad::RIGHT_CRASH), DrumSound::SPLASH)}, 10000);
+	CHECK_EQUAL(report.all.right, 3);
+
+	// Two cymbals together, in any order, and a vibration nearer than the real hit
+	const std::vector<ScoreMatcher::Expected> together = {note(1000, Pad::RIGHT_CRASH), sound(note(1000, Pad::RIGHT_CRASH), DrumSound::CHINA), sound(note(2000, Pad::RIDE), DrumSound::BELL)};
+	report = ScoreMatcher::compare(together, {play(hit(995, Pad::RIGHT_CRASH), DrumSound::CHINA), hit(1004, Pad::RIGHT_CRASH), hit(2001, Pad::RIDE), play(hit(2010, Pad::RIDE), DrumSound::BELL)}, 10000);
+	CHECK_EQUAL(report.all.right, 3);
+	CHECK_EQUAL(report.notes[1].hit, 0);
+	CHECK_EQUAL(report.extraHits, {2});
+}
+
 TEST(exercise, "what the drum kit can't do with its hi-hat pedal is not checked")
 {
 	const std::vector<ScoreMatcher::Expected> expected = {note(1000, Pad::HIHAT, Score::HIHAT_CLOSED), note(1000, Pad::HIHAT_PEDAL), note(1500, Pad::HIHAT, Score::HIHAT_OPEN),
@@ -503,6 +551,65 @@ TEST(exercise, "what the drum kit can't do with its hi-hat pedal is not checked"
 	CHECK_EQUAL(report.counts[ScoreMatcher::PENDING], 0);
 	CHECK(report.pads.count(Pad::HIHAT_PEDAL)==0 && report.pads.at(Pad::HIHAT).right==3);
 	CHECK(report.extraHits.empty() && report.restHits.empty()); // A pedal which is hit anyway is not an error
+}
+
+TEST(exercise, "with only one crash, two crashes written together are a hi-hat and a crash, as in Rock Band")
+{
+	const double LATE = 3*3600*1000; // The engine can run for hours
+	const std::vector<ScoreMatcher::Expected> expected = {note(LATE, Pad::RIGHT_CRASH), note(LATE, Pad::LEFT_CRASH), note(LATE+1000, Pad::LEFT_CRASH), note(LATE+1000, Pad::SNARE), note(LATE+2000, Pad::RIGHT_CRASH), note(LATE+2000, Pad::HIHAT, Score::HIHAT_CLOSED),
+		note(LATE+3000, Pad::LEFT_CRASH), note(LATE+3000, Pad::RIGHT_CRASH)};
+	const auto at = [LATE](int time, int padType, Score::HiHat hiHat=Score::HIHAT_ANY) {return hit(int(LATE)+time, padType, hiHat);};
+	const std::vector<ScoreMatcher::Hit> hits = {at(0, Pad::RIGHT_CRASH), at(5, Pad::HIHAT, Score::HIHAT_OPEN), at(1000, Pad::RIGHT_CRASH), at(1000, Pad::SNARE), at(2000, Pad::RIGHT_CRASH), at(2000, Pad::HIHAT, Score::HIHAT_CLOSED), at(3000, Pad::RIGHT_CRASH)};
+	const ScoreMatcher::Report usual = ScoreMatcher::compare(expected, hits, LATE+10000);
+	CHECK(usual.all.count==8 && usual.all.right==6 && !usual.bOneCrash);
+
+	ScoreMatcher::Options options;
+	options.bOneCrash = true;
+	ScoreMatcher::Report report = ScoreMatcher::compare(expected, hits, LATE+10000, options);
+	CHECK_EQUAL(getStatuses(report), {ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::RIGHT, ScoreMatcher::MISSING, ScoreMatcher::RIGHT});
+	CHECK(report.all.count==8 && report.all.right==7 && report.bOneCrash && report.extraHits.empty());
+	CHECK_EQUAL(report.notes[1].hit, 1); // The hi-hat, open or closed
+	CHECK_EQUAL(report.pads.at(Pad::HIHAT).count, 3);
+	CHECK(!ScoreMatcher::compare({expected[2], expected[3], expected[4], expected[5]}, hits, LATE+10000, options).bOneCrash); // Never two crashes together
+
+	// From the drum kit: a left crash written alone is the right crash, never the hi-hat
+	for (int pad : {int(Pad::RIGHT_CRASH), int(Pad::HIHAT)})
+	{
+		Player player(createSlot());
+		std::vector<ScoreMatcher::Hit> played;
+		QObject::connect(&player.engine, &MidiEngine::signalMidiOut, [&played](const MidiMessage& message)
+		{
+			ScoreMatcher::Hit hit;
+			if (ScoreMatcher::read(message, hit)) {played.push_back(hit);}
+		});
+		player.hit(1000, pad);
+		CHECK_EQUAL(getStatuses(ScoreMatcher::compare({note(1000, Pad::LEFT_CRASH)}, played, 10000, options)), {pad==Pad::HIHAT ? ScoreMatcher::WRONG_PAD : ScoreMatcher::RIGHT});
+	}
+
+	// The hi-hat is already written: it is hit only once
+	report = ScoreMatcher::compare({expected[0], expected[1], note(LATE, Pad::HIHAT)}, hits, LATE+10000, options);
+	CHECK_EQUAL(getStatuses(report), {ScoreMatcher::RIGHT, ScoreMatcher::PENDING, ScoreMatcher::RIGHT});
+	CHECK_EQUAL(report.all.count, 2);
+
+	// The triggers: a cymbal with two zones is one crash, the splash is another one
+	const auto trigger = [](Pad::Type pad, Trigger::Element element, const std::vector<int>& midiNotes)
+	{
+		Trigger result;
+		result.padType = pad;
+		result.element = element;
+		for (int midiNote : midiNotes) {result.inputNotes.insert(DrumNote(midiNote));}
+		return result;
+	};
+	const Trigger snare = trigger(Pad::SNARE, Trigger::SNARE, {38});
+	const Trigger crash = trigger(Pad::RIGHT_CRASH, Trigger::CRASH, {49, 55});
+	const Trigger hiHat = trigger(Pad::HIHAT, Trigger::HIHAT, {42});
+	CHECK(DrumSound::isOneCrash({snare, hiHat, crash}));
+	CHECK(!DrumSound::isOneCrash({snare, hiHat}));
+	CHECK(!DrumSound::isOneCrash({snare, crash})); // Nothing for the other one
+	CHECK(!DrumSound::isOneCrash({snare, hiHat, crash, trigger(Pad::RIDE, Trigger::SPLASH, {57})}));
+	CHECK(DrumSound::isOneCrash({hiHat, crash, trigger(Pad::LEFT_CRASH, Trigger::CRASH, {})})); // Without a note it is never hit
+	CHECK(DrumSound::isOneCrash({hiHat, crash, trigger(Pad::LEFT_CRASH, Trigger::CRASH, {49})}));
+	CHECK(DrumSound::isOneCrash({hiHat, trigger(Pad::RIDE, Trigger::CHINA, {52})}));
 }
 
 TEST(exercise, "hits on the rests")
@@ -572,7 +679,7 @@ TEST(exercise, "the lists of eProDrums")
 		}
 	}
 	const QStringList& files = Exercises::getProvidedFiles();
-	CHECK_EQUAL(int(files.size()), 120);
+	CHECK_EQUAL(int(files.size()), 281);
 	CHECK_EQUAL(int(used.size()), int(files.size()));
 	ExerciseList list;
 	CHECK(!list.readProvidedList("Other").isEmpty() && !list.addProvided("Other"));
@@ -1095,8 +1202,8 @@ TEST(report, "the goal is read in the instructions")
 			writtenCount += goal.bWritten ? 1 : 0;
 		}
 	}
-	CHECK_EQUAL(count, 120);
-	CHECK_EQUAL(writtenCount, 111);
+	CHECK_EQUAL(count, 281);
+	CHECK_EQUAL(writtenCount, 272);
 }
 
 TEST(exercise, "the exercises of eProDrums which are about what a drum kit can't do")
@@ -1276,6 +1383,17 @@ TEST(report, "the bars with the errors, and the advice")
 	for (int i=1; i<32; i+=2) {snares.insert(i);}
 	CHECK(createReport(take, snares, createGoal(90, 120), 30).advice[0].startsWith("Snare: none of the 16 notes"));
 
+	// It works, but the user hits another place
+	ExerciseTake crossSticks = take;
+	std::vector<ScoreMatcher::Hit> heads;
+	for (ScoreMatcher::Expected& rNote : crossSticks.expected)
+	{
+		rNote.sound = rNote.padType==Pad::SNARE ? DrumSound::CROSS_STICK : DrumSound::NORMAL;
+		heads.push_back(hit(int(rNote.time), rNote.padType));
+	}
+	const QString place = ExerciseReport(crossSticks, heads, crossSticks.compare(heads), createGoal(90, 120)).advice[0];
+	CHECK(place.startsWith("Snare: often the right pad") && place.contains("Cross-stick: 16 on the head"));
+
 	// The bars of the drawing, played several times
 	const Score repeated = createBeat(3, "repeat 1.0 start 2\nrepeat 2.0 end 1\n");
 	CHECK_EQUAL(repeated.getMeasureCount(), 4);
@@ -1303,6 +1421,47 @@ TEST(report, "the bars with the errors, and the advice")
 	CHECK_EQUAL(first.bars[0].count, 1);
 	CHECK_EQUAL(first.bars[1].count, 4);
 	CHECK(ExerciseReport::findMeasures(pickup, 1, 2)==std::make_pair(1, 2));
+}
+
+TEST(report, "the sound stops for a moment during an exercise")
+{
+	for (int shift : {0, 40, 300, 2000})
+	{
+		FakeAudioOutput::Installer installer;
+		Metronome metronome;
+		MidiEngine engine;
+		DrumKitMidiMap kit = createKit();
+		engine.onDrumKitLoaded(&kit, "");
+		engine.onSlotChanged(createSlot());
+		engine.start("in", "out", 0, 1);
+		ExercisePlayer player(&metronome, &engine);
+		player.setScore(createBeat(8));
+		player.start(120, 1);
+		const auto wait = []()
+		{
+			QEventLoop loop;
+			QTimer::singleShot(80, &loop, &QEventLoop::quit);
+			loop.exec();
+		};
+
+		// The count and the first bar, then all the clicks are later
+		const long long start = PortMidiLibrary::now()-4500000000LL;
+		FakeAudioOutput* pOutput = FakeAudioOutput::pInstance.load();
+		pOutput->play(48000*4, start);
+		wait();
+		const size_t count = player.getTake().expected.size();
+		CHECK_EQUAL(count, player.getScore().getNotes().size());
+		pOutput->play(48000*3, start+4000000000LL+shift*1000000LL);
+		wait();
+		CHECK_EQUAL(player.getTake().expected.size(), count);
+		std::map<double, double> times; // By moment
+		for (size_t i=0; i<count; ++i) {times[player.getScore().getNotes()[i].moment] = player.getTake().expected[i].time;}
+		CHECK(std::abs(times.at(3)-times.at(2)-2000)<2); // A bar is 2 s
+		CHECK(std::abs(times.at(2)-times.at(0)-4000-shift)<2);
+		CHECK(std::abs(times.at(7)-times.at(2)-10000)<2);
+		player.stop();
+		engine.stop();
+	}
 }
 
 TEST(report, "some measures are played in a loop")
@@ -1357,7 +1516,7 @@ TEST(report, "the statistics are kept in a database")
 	{
 		Statistics statistics;
 		CHECK_EQUAL(statistics.open(path).toStdString(), "");
-		CHECK(statistics.getAttempts().empty() && statistics.getContent().isEmpty());
+		CHECK(statistics.getAttempts().empty() && statistics.getContent(statistics.getPlayers()).isEmpty());
 		Statistics::Attempt second = createAttempt("b", now, 9);
 		CHECK_EQUAL(statistics.write(second, notes).toStdString(), "");
 		Statistics::Attempt old = createAttempt("a", now.addDays(-3), 5, 2);
@@ -1396,7 +1555,7 @@ TEST(report, "the statistics are kept in a database")
 	CHECK(statistics.getPads(now.date().addDays(-10), "c").empty());
 
 	// The copy of Export Everything is a complete file
-	const QByteArray content = statistics.getContent();
+	const QByteArray content = statistics.getContent(statistics.getPlayers());
 	CHECK(content.startsWith("SQLite format 3"));
 	QFile copy(dir.filePath("copy.db"));
 	CHECK(copy.open(QIODevice::WriteOnly));
@@ -1515,7 +1674,7 @@ TEST(exercisestats, "time, attempts, best result, stuck and to play again")
 	const ExerciseStats slow = create(attempts);
 	CHECK(slow.bStuck && slow.stuckCount==3 && slow.grade==ExerciseReport::ALMOST);
 	CHECK(slow.getAdvice().startsWith("Your notes are right at 80 bpm, but your last 3 attempts are not faster than before") && slow.getAdvice().contains("100 bpm"));
-	CHECK(!slow.getAdvice().contains("slower") && slow.getAdvice().contains("Raise the tempo by itself"));
+	CHECK(!slow.getAdvice().contains("slower") && slow.getAdvice().contains("Raise tempo"));
 	add(0, 8, -1, 1, 80);	// Not right anymore
 	CHECK(create(attempts).getAdvice().startsWith("Stuck at 80 bpm") && create(attempts).getAdvice().contains("slower"));
 
@@ -1616,19 +1775,20 @@ TEST(report, "a file of statistics which can't be read is never lost")
 	CHECK(statistics.open(path).contains("newer"));
 	CHECK(!statistics.isOpen() && !statistics.write(attempt, {}).isEmpty());
 	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).size(), 2);
-	CHECK(executeSql(path, "PRAGMA user_version=3"));
+	CHECK(executeSql(path, "PRAGMA user_version=4"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK_EQUAL(int(statistics.getAttempts().size()), 1);
 
 	// Written by the first version, which had no marks, then by the second one, which had no speeds: a copy is made before the file is changed
 	statistics.close();
+	const char* const VERSION_3 = "DROP TABLE players; DROP TABLE player_marks; ALTER TABLE attempts DROP COLUMN player; CREATE TABLE marks (exercise TEXT PRIMARY KEY, done INTEGER NOT NULL, last_ignored INTEGER NOT NULL);";
 	const char* const VERSION_2 = "DROP TABLE speeds; DROP TABLE objectives; ALTER TABLE attempts DROP COLUMN ignored; ALTER TABLE attempts DROP COLUMN speeds;";
-	CHECK(executeSql(path, VERSION_2) && executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
+	CHECK(executeSql(path, VERSION_3) && executeSql(path, VERSION_2) && executeSql(path, "DROP TABLE marks") && executeSql(path, "PRAGMA user_version=1"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK_EQUAL(int(statistics.getBackups().size()), 1);
 	CHECK_EQUAL(int(statistics.getAttemptsWithoutSpeeds().size()), 1);
 	statistics.close();
-	CHECK(executeSql(path, VERSION_2) && executeSql(path, "PRAGMA user_version=2"));
+	CHECK(executeSql(path, VERSION_3) && executeSql(path, VERSION_2) && executeSql(path, "PRAGMA user_version=2"));
 	CHECK(statistics.open(path).isEmpty());
 	CHECK(statistics.getObjectives().empty() && statistics.getAttempts().size()==1 && !statistics.getAttempts()[0].bIgnored);
 	CHECK(!statistics.getMark("a").bDone);
@@ -2022,6 +2182,8 @@ TEST(report, "the fastest speed with right notes is known for each technique")
 	addSong("Known", 160, true);
 	addSong("Too fast", 190, false);
 	addSong("Other", 0, false);
+	addSong("Known, other charter", 160, false);
+	data.songs["Known, other charter"].title = "Known"; // The same song is proposed once
 	report = TS::create(plays, today.addDays(-6), today, "Kit", {}, &data, &songs);
 	QStringList names;
 	for (const TS::SongLine& song : report.levels[TS::CYMBALS].songs)

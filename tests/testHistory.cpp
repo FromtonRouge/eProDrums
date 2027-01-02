@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 
+#include "SngWriter.h"
 #include "SongHistory.h"
 #include "SongPassage.h"
 #include "SongReport.h"
@@ -359,7 +360,7 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	CHECK(!chart.getScoreTrack(SongChart::PRO, SongChart::HARD).bElite);
 	const QString text = SongPassage(chart, track, 0, 3, {{0.5, SongChart::YELLOW_CYMBAL}, {1.5, SongChart::YELLOW}, {2.5, SongChart::YELLOW}}).getText("", "", 100);
 	const QString orange = "\\tweak color \"#f07800\" ";
-	CHECK(text.contains("hhc8 hhc8 <"+orange+"hhc \\ghost sn>8 hhc8 hhc8 hhc8 <"+orange+"hho sn>8-> hho8 |"));
+	CHECK(text.contains("hhc8 hhc8 <"+orange+"hhc \\ghost sn>8 hhc8 hhc8 hhc8 <"+orange+"hho \\strong sn>8-> hho8 |"));
 	CHECK(text.contains("cymca4 \\acciaccatura sn8 "+orange+"sn4 tomh16 tomml16 tomfl16 tomfl16 <cymr cymc>8 hh8 |"));
 	CHECK(text.contains("sn16 sn16 sn16 sn16"));
 	CHECK(text.contains("hho8 hhc16"));
@@ -392,6 +393,13 @@ TEST(song, "track of the Elite Drums: the drums of a real kit")
 	report.info.charter = "Me";
 	const std::vector<SongPassage::Exercise>& described = SongScore::createExercises(report);
 	CHECK(!described.empty() && described[0].text.contains("%% instructions: The album. Charter: Me. Elite Drums Expert.\n"));
+	report.info.drumCharter = "Drummer";
+	const std::vector<SongPassage::Exercise>& credited = SongScore::createExercises(report);
+	CHECK(!credited.empty() && credited[0].text.contains("Charter: Drummer. Elite Drums Expert.\n"));
+	report.info.eliteCharter = "Elite drummer"; // The score has the notes of this track
+	const std::vector<SongPassage::Exercise>& elite = SongScore::createExercises(report);
+	CHECK(!elite.empty() && elite[0].text.contains("Charter: Elite drummer. Elite Drums Expert.\n"));
+	CHECK(report.getCharter()=="Drummer"); // Played with the pads of the Pro Drums
 
 	// What it tells about the song, without any guess
 	const SongTechniques techniques = SongTechniques::compute(chart);
@@ -475,7 +483,7 @@ TEST(song, "score of the four lanes: the cymbals and the flams are read in the m
 	const QString orange = "\\tweak color \"#f07800\" ";
 	CHECK(text.contains("hhc8 hho8 cymr8 cymca8 cymc8 cymr8 <cymca cymc>8 cymr8 |"));
 	CHECK(text.contains("\\acciaccatura sn8 "+orange+"sn4-> <sn tomh>4 \\acciaccatura tomml8 tomml4 <tomml tomfl>4 |"));
-	CHECK(text.contains("r4 \\acciaccatura sn8 sn4 <hhc cymc>4 r4 |"));
+	CHECK(text.contains("r4 \\acciaccatura sn8 sn4 <hhc \\strong cymc>4 r4 |"));
 	CHECK(text.contains("tomh4 <sn tomh>4 tomh4 r4 |"));
 	CHECK_EQUAL(SongTechniques::compute(chart).get(SongTechniques::FLAMS), 2); // On the snare only
 
@@ -651,6 +659,25 @@ TEST(song, "midi file which goes on with the last status after a text")
 	QString error;
 	CHECK(!SongChart::read(dir.path(), damaged, &error));
 	CHECK(error.contains("damaged"));
+}
+
+TEST(song, "the notes around the ones of the pads are not read")
+{
+	// The last one of Expert is 100, the second bass drum of Expert is 95. 107 would be the one of another difficulty
+	const auto count = [](const std::vector<int>& pitches)
+	{
+		MidiEvents events;
+		for (int i=0; i<int(pitches.size()); ++i)
+		{
+			const char on[] = {char(0x90), char(pitches[i]), 100};
+			const char off[] = {char(0x80), char(pitches[i]), 0};
+			events.push_back({i*240, QByteArray(on, 3)});
+			events.push_back({i*240+60, QByteArray(off, 3)});
+		}
+		return int(readMidi(createMidi(events)).getTrack(SongChart::PRO, SongChart::EXPERT).chords.size());
+	};
+	CHECK_EQUAL(count({96, 97, 98, 99, 100}), 5);
+	CHECK_EQUAL(count({96, 97, 107, 98, 107, 107, 99, 107, 100, 107}), 5);
 }
 
 TEST(patterns, "techniques of a song: hands")
@@ -1079,6 +1106,21 @@ TEST(history, "all the songs played, with their beats")
 	CHECK_EQUAL(missedCount, data.plays[0].result.noteCount-data.plays[0].result.rightCount);
 	CHECK(noteCount>=data.plays[0].result.noteCount);
 
+	// A play which was not counted as YARG with the rules of an older version is read again, not with the ones of now
+	const auto writeProblem = [&database, &data](const char* szVersion)
+	{
+		sqlite3* pDatabase = nullptr;
+		CHECK_EQUAL(sqlite3_open(database.toUtf8().constData(), &pDatabase), SQLITE_OK);
+		const QString& query = QString("UPDATE plays SET problem='a rule is not known', beats='', version=%1 WHERE key='%2'").arg(szVersion, data.plays[0].result.getKey());
+		CHECK_EQUAL(sqlite3_exec(pDatabase, query.toUtf8().constData(), nullptr, nullptr, nullptr), SQLITE_OK);
+		CHECK_EQUAL(sqlite3_changes(pDatabase), 1);
+		sqlite3_close(pDatabase);
+	};
+	writeProblem("(SELECT MAX(version) FROM plays)"); // The one of the problem of another play
+	CHECK(!SongHistory::read(database, {edition}).plays[0].bRead);
+	writeProblem("1");
+	CHECK(SongHistory::read(database, {edition}).plays[0].bRead);
+
 	// Nothing is read again, even without the replays
 	QDir(edition+"/scores/replays").removeRecursively();
 	const SongHistory::Data& again = SongHistory::read(database, {edition});
@@ -1300,6 +1342,50 @@ TEST(history, "nothing is forgotten when a file can not be read")
 	CHECK(read().find(data.plays[0].songId)->path.isEmpty());
 }
 
+TEST(history, "a song in one file is one of the songs of the folders")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	const QString edition = yarg+"/release";
+	const QString database = dir.filePath("songs.db");
+	Scores scores(edition, true);
+	setSongFolder(edition, dir.filePath("songs"));
+	CHECK(QDir().mkpath(dir.filePath("songs/pack")));
+	QFile notes(SONGS+"/four lanes/notes.mid");
+	CHECK(notes.open(QIODevice::ReadOnly));
+	const QString path = dir.filePath("songs/pack/Nobody - One file.sng");
+	CHECK(SngWriter::save(path, {{"name", "One file"}, {"artist", "Nobody"}, {"genre", "Rock"}, {"pro_drums", "True"}}, {{"notes.mid", notes.readAll()}, {"song.opus", QByteArray(1000, 's')}}));
+	CHECK(SngWriter::save(dir.filePath("songs/pack/Empty.sng"), {{"name", "Empty"}}, {}));
+	QFile other(dir.filePath("songs/pack/Text.sng"));
+	CHECK(other.open(QIODevice::WriteOnly) && other.write("Not a song")>0);
+	other.close();
+
+	QStringList steps;
+	const auto watch = [&steps](const QString& text) {steps << text; return true;};
+	SongHistory::Data data = SongHistory::read(database, {yarg}, watch);
+	CHECK_EQUAL(int(data.songs.size()), 1);
+	const QString id = QString::fromLatin1(SongChart::computeChecksum(SONGS+"/four lanes").toHex());
+	const SongHistory::Song* pSong = data.find(id);
+	CHECK(pSong!=nullptr);
+	if (pSong)
+	{
+		CHECK_EQUAL(pSong->path.toStdString(), path.toStdString());
+		CHECK_EQUAL(pSong->title.toStdString(), std::string("One file"));
+		CHECK_EQUAL(pSong->artist.toStdString(), std::string("Nobody"));
+		CHECK(pSong->hasNotes() && pSong->tempo>0 && pSong->length>0);
+	}
+
+	// Read once, found again by its id, forgotten when it is deleted
+	steps.clear();
+	CHECK_EQUAL(int(SongHistory::read(database, {yarg}, watch).songs.size()), 1);
+	CHECK(!steps.join(' ').contains("One file"));
+	SongHistory history;
+	CHECK(history.open(database).isEmpty());
+	CHECK_EQUAL(history.findPath(id).toStdString(), path.toStdString());
+	CHECK(QFile::remove(path));
+	CHECK(SongHistory::read(database, {yarg}, watch).songs.empty());
+}
+
 TEST(history, "the first version of the file is still read")
 {
 	const QTemporaryDir dir;
@@ -1391,4 +1477,64 @@ TEST(history, "setlists, drum kits and practiced patterns are kept")
 	CHECK(!history.findSetlist(id)->bStarted); // Finished
 	history.removeSetlist(id);
 	CHECK(history.getSetlists().empty());
+}
+
+/// Expected from the engine of YARG, asked with the same tracks
+TEST(history, "the phrases of a midi file shared with another instrument are the ones of YARG")
+{
+	typedef std::vector<std::pair<int, int>> Phrases; // First and last tick
+	const Phrases drumPhrases{{1920, 3840}, {5760, 7680}, {9600, 11520}};
+	const auto read = [&drumPhrases](const std::vector<std::pair<QByteArray, Phrases>>& tracks, int pitch=116)
+	{
+		MidiEvents drums;
+		for (int beat=0; beat<32; ++beat)
+		{
+			addMidiNote(drums, 480*beat, 97);
+		}
+		for (const auto& phrase : drumPhrases)
+		{
+			addMidiNote(drums, phrase.first, 116, phrase.second-phrase.first);
+		}
+		QByteArray data = createMidi(drums);
+		for (const auto& track : tracks)
+		{
+			MidiEvents events;
+			for (const auto& phrase : track.second)
+			{
+				addMidiNote(events, phrase.first, pitch, phrase.second-phrase.first);
+			}
+			const QByteArray& other = createMidi(events);
+			// Its second track, with another name
+			const QByteArray content = other.mid(other.lastIndexOf("MTrk")+8+4+12).prepend(track.first).prepend(char(track.first.size())).prepend(QByteArray("\x80\x80\x00\xFF\x03", 5));
+			const int size = int(content.size());
+			data += QByteArray("MTrk")+char(0)+char(0)+char(size>>8)+char(size&0xFF)+content;
+			data[11] = char(data[11]+1);
+		}
+		const SongChart& chart = readMidi(data);
+		std::string text;
+		int phrase = -1;
+		for (const SongChart::Chord& chord : chart.getTrack(SongChart::PRO, SongChart::EXPERT).chords)
+		{
+			if (chord.phrase!=phrase && chord.bUnison)
+			{
+				text += std::to_string(chord.phrase);
+			}
+			phrase = chord.phrase;
+		}
+		return text;
+	};
+	const Phrases first{{1920, 3840}};
+	const Phrases last{{9600, 11520}};
+	CHECK_EQUAL(read({}), "");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART BASS", last}}), "02");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART BASS", drumPhrases}}), "0"); // A copy of the drums
+	CHECK_EQUAL(read({{"PART GUITAR", first}}, 103), ""); // Solos
+	CHECK_EQUAL(read({{"PART VOCALS", first}}), "");
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", {}}, {"PART REAL_KEYS_X", first}}), "0");
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", first}, {"PART REAL_KEYS_X", first}, {"PART REAL_KEYS_H", last}}), "02"); // One phrase, not two
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", {{5640, 9000}}}, {"PART REAL_KEYS_X", {{5640, 9000}}}}), "");
+	CHECK_EQUAL(read({{"T1 GEMS", first}, {"PART GUITAR", last}}), "2");
+	CHECK_EQUAL(read({{"PART GUITAR", last}, {"T1 GEMS", first}}), "2");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART GUITAR", last}}), "2");
+	CHECK_EQUAL(read({{"PART BASS", first}, {"PART BASS", last}}), "0");
 }

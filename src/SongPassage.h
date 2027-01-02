@@ -80,19 +80,31 @@ public:
 	 */
 	static std::vector<Exercise> createExercises(const SongReport& report, int firstBar, int lastBar, QString* pError=nullptr);
 
+	/// Only to read these bars, at the tempo of the song. @return One score, or none with an error
+	static std::vector<Exercise> createScore(const SongReport& report, int firstBar, int lastBar, QString* pError=nullptr);
+
 	/// The song is read again, with the notes of this difficulty: the ones of the Elite Drums if the song has them. @return false if it is not possible
 	static bool readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError=nullptr);
+
+	/// Id of the song in the library, see SongHistory::getSongId()
+	static QString getSongId(const SongReport& report);
 
 	/// "Bars 20 to 23 (Chorus 1)", the name of the part is only known for the hardest bars of the report
 	static QString getBarsText(const SongReport& report, int firstBar, int lastBar);
 
-	/// Without the color of the missed notes: they are not the same ones each time that the song is played
+	/// Without the color of the missed notes, which are not the same ones each time that the song is played, and without the accents which the author did not write
 	static QString removeMarks(const QString& text);
 
 	static const int MAX_BARS = 16;
 
 	/// Bars until the last note of the song
 	static int getBarCount(const SongChart& chart, const SongChart::Track& track);
+
+	/// Bars until the end of the music: the band can go on without the drums. 0 if there is nothing to play
+	static int getSongBarCount(const SongChart& chart, const SongChart::Track& track);
+
+	/// @return The score of a song without the bars of rest which end it: they don't change what there is to play
+	static QString removeLastRests(const QString& text);
 
 	/// @return true if there is something to play
 	bool hasNotes(Part part) const;
@@ -103,8 +115,19 @@ public:
 	/// Quarter notes per minute in the song, on average
 	double getTempo() const {return _tempo;}
 
-	/// @param tempo Written in the score. @return Content of a file .ly
-	QString getText(const QString& title, const QString& instructions, int tempo, Part part=PART_ALL) const;
+	/**
+	 * @param tempo Written in the score
+	 * @param songId To play the music of the song with the exercise, see Score::Song. Empty without it
+	 * @param songTempo Tempo of the exercise at which the bars last as long as in the song
+	 * @return Content of a file .ly
+	 */
+	QString getText(const QString& title, const QString& instructions, int tempo, Part part=PART_ALL, const QString& songId=QString(), double songTempo=0) const;
+
+	/// In s in the song: beginning of each bar and end of the last one. Empty without a song
+	const std::vector<double>& getTimes() const {return _times;}
+
+	/// Comments of a score for the music of its song, empty if something is missing
+	static QString writeSong(const QString& songId, double songTempo, const std::vector<double>& times, size_t barCount);
 
 	/// Written notes of a bar, the feet are the second voice. A very long bar of the song is written as several ones
 	struct WrittenBar
@@ -122,12 +145,15 @@ public:
 	std::vector<WrittenBar> getWrittenBars() const;
 
 private:
+	static std::vector<Exercise> create(const SongReport& report, int firstBar, int lastBar, bool bScore, QString* pError);
+
 	struct Hit
 	{
 		double		position;		///< In units, from the beginning of the bar
 		QStringList	drums;			///< For LilyPond
 		QStringList	graces;			///< Drums of a flam: a small note before this one
 		bool		bAccent;
+		QStringList	accents;		///< Drums which are louder than the others of this chord
 
 		QString write(const QString& length) const;
 	};
@@ -148,9 +174,11 @@ private:
 	};
 
 	Hits quantize(const Hits& hits, const Bar& bar);
+	void addCrashAccents();
 	static QString write(const Bar& bar, const Hits& hits, char rest);
 
 	std::vector<Bar>	_bars;
+	std::vector<double>	_times;
 	double				_tempo;
 	bool				_bExact;
 };

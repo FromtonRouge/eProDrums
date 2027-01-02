@@ -20,8 +20,11 @@
 // ============================================================ 
 
 #include "SongPassage.h"
+#include "Score.h"
+#include "SongHistory.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStringList>
 
 #include <algorithm>
@@ -37,6 +40,7 @@ namespace
 
 	const double SAME_TIME = 1e-4;		// s
 	const char* const MISSED_MARK = "\\tweak color \"#f07800\" ";
+	const char* const STRONG_MARK = "\\strong "; // See eprodrums.ily
 	const double START_TEMPO = 0.6;		// Of the song
 	const int TEMPO_STEP = 5;
 	const int MIN_TEMPO = 40;
@@ -275,6 +279,10 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 					const QString drum = track.bElite ? getEliteDrum(note) : getDrum(note, track.bFiveLanes);
 					Hit& rHit = bFoot ? foot : hand;
 					rHit.drums << QString(bMissed ? MISSED_MARK : "")+(note.bGhost && !bFoot ? "\\ghost " : "")+drum;
+					if (note.bAccent)
+					{
+						rHit.accents << rHit.drums.back();
+					}
 					rHit.bAccent = rHit.bAccent || note.bAccent;
 					if (note.bFlam && (!bFoot || note.pad==SongChart::KICK)) // On the bass drum: the two pedals
 					{
@@ -293,6 +301,7 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 			bar.hands = quantize(hands, bar);
 			bar.feet = quantize(feet, bar);
 			_bars.push_back(bar);
+			_times.push_back(chart.toTime(bar.start));
 			_bExact = _bExact && (bSameLength || (hands.empty() && feet.empty()));
 			notesBegin = notesEnd;
 		}
@@ -301,7 +310,30 @@ SongPassage::SongPassage(const SongChart& chart, const SongChart::Track& track, 
 		quarters += length;
 		minutes += length/chart.getTempo(measure.start);
 	}
+	if (!track.bElite) // Its author has written the accents of a real kit
+	{
+		addCrashAccents();
+	}
 	_tempo = minutes>0 ? quarters/minutes : 120;
+	if (!_bars.empty())
+	{
+		_times.push_back(chart.toTime(_bars.back().end));
+	}
+}
+
+/// A bar which is not written, because it is too short, makes the bar before a bit longer: the music is never cut
+QString SongPassage::writeSong(const QString& songId, double songTempo, const std::vector<double>& times, size_t barCount)
+{
+	const bool bOrdered = std::adjacent_find(times.begin(), times.end(), [](double first, double second) {return second<=first;})==times.end();
+	if (songId.simplified().isEmpty() || songTempo<=0 || barCount==0 || times.size()!=barCount+1 || !bOrdered)
+	{
+		return QString();
+	}
+	Score::Song song;
+	song.id = songId.simplified();
+	song.tempo = songTempo;
+	song.times = times;
+	return song.write();
 }
 
 SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
@@ -341,6 +373,40 @@ SongPassage::SongPassage(const std::vector<PatternBar>& bars, double tempo):
 		bar.hands = quantize(toHits(hands), bar);
 		bar.feet = quantize(toHits(feet), bar);
 		_bars.push_back(bar);
+	}
+	addCrashAccents();
+}
+
+/// A crash alone is an accent of the music, and its author rarely writes it. Several ones, one after the other, are a rhythm: they do not have it
+void SongPassage::addCrashAccents()
+{
+	struct Crash
+	{
+		double	position;
+		Hit*	pHit;
+	};
+	const auto isCrash = [](const QString& drum) {return drum.endsWith("cymc") || drum.endsWith("cymca");};
+	std::vector<Crash> crashes;
+	double start = 0;
+	for (Bar& rBar : _bars)
+	{
+		for (Hit& rHit : rBar.hands)
+		{
+			if (std::any_of(rHit.drums.begin(), rHit.drums.end(), isCrash))
+			{
+				crashes.push_back(Crash{start+rHit.position, &rHit});
+			}
+		}
+		start += rBar.length;
+	}
+	for (size_t i=0; i<crashes.size(); ++i)
+	{
+		const bool bAlone = (i==0 || crashes[i].position-crashes[i-1].position>QUARTER) && (i+1==crashes.size() || crashes[i+1].position-crashes[i].position>QUARTER);
+		if (bAlone)
+		{
+			const QStringList& drums = crashes[i].pHit->drums;
+			std::copy_if(drums.begin(), drums.end(), std::back_inserter(crashes[i].pHit->accents), [&isCrash](const QString& drum) {return isCrash(drum) && !drum.contains("\\ghost");});
+		}
 	}
 }
 
@@ -411,6 +477,7 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 					rHit.drums << drum;
 				}
 			}
+			rHit.accents << hit.accents;
 			for (const QString& drum : hit.graces)
 			{
 				if (!rHit.graces.contains(drum))
@@ -432,9 +499,18 @@ SongPassage::Hits SongPassage::quantize(const Hits& hits, const Bar& bar)
 
 QString SongPassage::Hit::write(const QString& length) const
 {
+	// The sign of an accent belongs to the whole chord: the drums which are louder are marked. A drum alone with an accent of the author only has the sign
+	QStringList written = drums;
+	for (QString& rDrum : written)
+	{
+		if (accents.contains(rDrum) && (drums.size()>1 || !bAccent))
+		{
+			rDrum.prepend(STRONG_MARK);
+		}
+	}
 	// The length is written after the name of the drum, before a sign
 	const auto join = [](const QStringList& names) {return names.size()>1 || names.join(' ').endsWith("open") ? "<"+names.join(' ')+">" : names.join(' ');};
-	return (graces.isEmpty() ? QString() : "\\acciaccatura "+join(graces)+"8 ")+join(drums)+length+(bAccent ? "->" : "")+" ";
+	return (graces.isEmpty() ? QString() : "\\acciaccatura "+join(graces)+"8 ")+join(written)+length+(bAccent ? "->" : "")+" ";
 }
 
 QString SongPassage::write(const Bar& bar, const Hits& hits, char rest)
@@ -512,7 +588,7 @@ QString SongPassage::write(const Bar& bar, const Hits& hits, char rest)
 	return text;
 }
 
-QString SongPassage::getText(const QString& title, const QString& instructions, int tempo, Part part) const
+QString SongPassage::getText(const QString& title, const QString& instructions, int tempo, Part part, const QString& songId, double songTempo) const
 {
 	const auto writeVoice = [&](bool bHands, char rest)
 	{
@@ -547,7 +623,7 @@ QString SongPassage::getText(const QString& title, const QString& instructions, 
 	{
 		voices += QString("    \\new DrumVoice \\drummode {\n    \\stemDown \\autoBreaksOff \\numericTimeSignature %1    \\bar \"|.\"\n    }\n").arg(writeVoice(false, 'r'));
 	}
-	return QString("%% title: %1\n%% instructions: %2\n\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n%3  >>\n  \\layout { }\n}\n").arg(title, instructions, voices);
+	return QString("%% title: %1\n%% instructions: %2\n%4\\version \"2.26.0\"\n\\score {\n  \\new DrumStaff <<\n%3  >>\n  \\layout { }\n}\n").arg(title, instructions, voices, writeSong(songId, songTempo, _times, _bars.size()));
 }
 
 std::vector<SongPassage::WrittenBar> SongPassage::getWrittenBars() const
@@ -562,7 +638,7 @@ std::vector<SongPassage::WrittenBar> SongPassage::getWrittenBars() const
 
 QString SongPassage::removeMarks(const QString& text)
 {
-	return QString(text).remove(MISSED_MARK);
+	return QString(text).remove(MISSED_MARK).remove(STRONG_MARK);
 }
 
 int SongPassage::getBarCount(const SongChart& chart, const SongChart::Track& track)
@@ -576,6 +652,46 @@ int SongPassage::getBarCount(const SongChart& chart, const SongChart::Track& tra
 	for (; bar>0 && last.tick<getNotesEnd(chart, bar-1); --bar) {}
 	for (; last.tick>=getNotesEnd(chart, bar); ++bar) {}
 	return bar+1;
+}
+
+int SongPassage::getSongBarCount(const SongChart& chart, const SongChart::Track& track)
+{
+	const double MAX_SILENCE = 600;	// In s: the length written in the files can be wrong
+	const double MARGIN = 0.1;		// A bar which only begins with the end of the music is not written
+	int count = getBarCount(chart, track);
+	if (count>0)
+	{
+		const double end = std::min(chart.getEnd(), track.chords.back().time+MAX_SILENCE)-MARGIN;
+		while (chart.toTime(chart.getMeasureAt(count).start)<end) {++count;}
+	}
+	return count;
+}
+
+QString SongPassage::removeLastRests(const QString& text)
+{
+	// As SongScore writes them, with their names and their tempos
+	static const QRegularExpression HANDS("(?:(?:\\\\break )?(?:\\\\textMark \\\\markup \\\\bold \"[^\\n]*\"\\n\\s*)?(?:\\\\time \\S+ )?(?:\\\\tempo 4\\.? = \\d+ )?\\\\oneVoice R\\S+ \\\\voiceOne \\|\\n\\s*)+(?=\\\\bar \"\\|\\.\")");
+	const QRegularExpressionMatch match = text.contains("\\voiceOne |") ? HANDS.match(text) : QRegularExpressionMatch();
+	if (!match.hasMatch())
+	{
+		return text;
+	}
+	// The same bars for the feet: the last bar with drums can be empty there too
+	QString result = text;
+	const QString END = "|\n";
+	qsizetype end = result.lastIndexOf("}\n  >>");
+	qsizetype begin = end<0 ? -1 : result.lastIndexOf(END, end);
+	end = begin+END.size();
+	for (qsizetype i=match.captured().count(END); i>0 && begin>0; --i)
+	{
+		begin = result.lastIndexOf(END, begin-1);
+	}
+	if (begin<=match.capturedEnd())
+	{
+		return text;
+	}
+	result.remove(begin+END.size(), end-begin-END.size());
+	return result.remove(match.capturedStart(), match.capturedLength());
 }
 
 bool SongPassage::readSong(const SongReport& report, SongChart& rChart, SongChart::Track& rTrack, QString* pError)
@@ -600,6 +716,17 @@ bool SongPassage::readSong(const SongReport& report, SongChart& rChart, SongChar
 }
 
 std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport& report, int firstBar, int lastBar, QString* pError)
+{
+	return create(report, firstBar, lastBar, false, pError);
+}
+
+std::vector<SongPassage::Exercise> SongPassage::createScore(const SongReport& report, int firstBar, int lastBar, QString* pError)
+{
+	return create(report, firstBar, lastBar, true, pError);
+}
+
+/// @param bScore See createScore()
+std::vector<SongPassage::Exercise> SongPassage::create(const SongReport& report, int firstBar, int lastBar, bool bScore, QString* pError)
 {
 	std::vector<Exercise> exercises;
 	const auto fail = [&](const QString& error)
@@ -646,7 +773,10 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 	{
 		const QString section = bars.contains('(') ? bars.section('(', 1).section(')', 0, -2) : QString();
 		QStringList texts((section.isEmpty() ? song : QString("%1, %2").arg(song, section))+'.');
-		texts << instructions;
+		if (!instructions.isEmpty())
+		{
+			texts << instructions;
+		}
 		if (!score.isExact())
 		{
 			texts << tr("The rhythm of the song is irregular here: some notes are written on the nearest usual division of the beat.");
@@ -656,9 +786,20 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 			texts << tr("Written with the track of the Elite Drums of the song: the drums of a real kit.");
 		}
 		texts << tr("Orange: the notes that you missed in the song.") << tr("Goal: 90 % at %1 bpm.").arg(songTempo);
-		const QString title = QString("%1: %2").arg(SongReport::getBarsText(firstBar, lastBar, QString()), name.toLower());
-		exercises.push_back({QString("%1. %2").arg(exercises.size()+1).arg(name), score.getText(title, texts.join(' '), tempo, part), tempo, REPEAT_COUNT});
+		const QString barsText = SongReport::getBarsText(firstBar, lastBar, QString());
+		if (bScore)
+		{
+			exercises.push_back({name, score.getText(barsText, texts.join(' '), tempo, part, getSongId(report), songTempo), tempo, 1});
+			return;
+		}
+		const QString title = QString("%1: %2").arg(barsText, name.toLower());
+		exercises.push_back({QString("%1. %2").arg(exercises.size()+1).arg(name), score.getText(title, texts.join(' '), tempo, part, getSongId(report), songTempo), tempo, REPEAT_COUNT});
 	};
+	if (bScore)
+	{
+		add(passage, bars, QString(), songTempo, PART_ALL);
+		return exercises;
+	}
 	if (passage.hasNotes(PART_HANDS) && passage.hasNotes(PART_FEET))
 	{
 		add(passage, tr("Hands only"), tr("Slowly at first: the feet come later. When it is easy, use Play Faster."), slowTempo, PART_HANDS);
@@ -667,6 +808,11 @@ std::vector<SongPassage::Exercise> SongPassage::createExercises(const SongReport
 			tr("All the notes of these bars, slowly at first. When it is easy, use Play Faster until the tempo of the song."), slowTempo, PART_ALL);
 	add(inSong, tr("In the song"), tr("At the tempo of the song, with the bars before and after: arrive in the passage and leave it without a stop."), songTempo, PART_ALL);
 	return exercises;
+}
+
+QString SongPassage::getSongId(const SongReport& report)
+{
+	return SongHistory::getSongId(report.result);
 }
 
 QString SongPassage::getBarsText(const SongReport& report, int firstBar, int lastBar)

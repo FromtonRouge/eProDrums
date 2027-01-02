@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en_US" lang="en_US">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <title>Mixer and drum plugin</title>
+  <link rel="stylesheet" type="text/css" href="style/eProDrums.css" />
+</head>
+<body>
+<h1>Mixer and drum plugin</h1>
+<p>The tab <b>Mixer</b> has the volume of each sound of eProDrums, and the drum plugin that your hits play. You do not need another program to hear your drum kit.</p>
+<p align="center"><img src="images/screen-mixer.png" alt="Tab Mixer: the drum kit and its plugin, the metronome, the notes of a score, the music of the song with its instruments, and the sound card" /></p>
+<p>If the tab is wider than high, for example at the bottom of the window, its sliders become vertical, as on a real mixer:</p>
+<p align="center"><img src="images/screen-mixer-wide.png" alt="The same mixer in a wide tab: one strip for each sound, with a vertical slider and its level" /></p>
+<ul>
+<li>The <b>loudspeaker</b> mutes a sound, and its volume is kept.</li>
+<li><b>Double click</b> on the slider of a volume to put it back to 0 dB.</li>
+<li>To <b>type</b> a volume, click on its number, or start to type when its slider is selected. Then <b>Enter</b>, or <b>Esc</b> to keep the previous one. If you forget the minus, 12 is -12 dB: no volume is higher than +6 dB.</li>
+<li>The <b>headphones</b> are the solo: only this sound is heard, even if it is muted. Several sounds can be solo together. The volumes of the silent ones are gray, <b>your hits</b> and the clicks too. The solo of <b>All</b>, <b>Drums</b> or <b>Band</b> is for everything in it. Click again to hear everything. A solo is not kept when you close eProDrums.</li>
+<li><b>Click</b>, <b>Notes</b>, <b>All</b> and <b>Drums</b> are the same volumes as in the tabs <a href="graph-sessions.html#metronome">Metronome</a> and <a href="graph-sessions.html#song-music">Exercises</a>.</li>
+<li><b>Score</b> is for the notes of a score played by eProDrums, with the button <a href="exercises.html#hear-drums">Drums</a>. All the drum sounds are about as loud: the ones of YARG, yours, or the ones of your plugin.</li>
+<li><b>Music of the Song</b> is for the songs played by eProDrums: Practice and Full Score. The instruments are only separate if the song has a file for each one. Otherwise the whole song, its drums too, is in <b>Others</b>. YARG has its own volumes.</li>
+<li>The arrow beside <b>Drums</b> shows the kick, the snare and the other drums: some songs have a file for each one.</li>
+<li><b>Band</b> is everything but the drums: change its volume, mute it or send it to another output at once. Each instrument under it keeps its own volume, which is added to the one of the band.</li>
+<li>The list at the end of each line is the <b>output</b> of the sound. In a wide tab, its name is short: <b>1-2</b>, or <b>= Band</b> for the same one as the band. It is only there if your sound card has several ones, see <a href="#card">below</a>.</li>
+</ul>
+<p align="center"><img src="images/screen-mixer-solo.png" alt="The guitar and the bass are solo: their headphones are orange, and the volumes of the other instruments are gray" /></p>
+<h3><a name="level"></a>Is it too loud?</h3>
+<p>The thin bar along each volume is the level of this sound. <b>Output</b> shows the level of everything that eProDrums plays, left and right, with one line for each output that you use. YARG is not in it.</p>
+<ul>
+<li>Green is right, orange is loud, red is near the limit. The number is the loudest sound of the last moments: 0 dB is the limit of the sound card.</li>
+<li>A bar with a <b>red end</b>: this sound alone went over the limit.</li>
+<li><b>Clip</b> in red, in <b>Output</b>: everything together went over the limit, and it crackles. <b>Clip +3 dB</b> tells to lower a volume by 3 dB: the one with the longest bar, most of the time <b>My hits</b>. Each sound can be right, and the sum too loud. It stays there, so you also see it after a song in YARG.</li>
+<li>Both go away when you change a volume, or when you click on a bar.</li>
+<li>A plugin can be too loud inside, before the mixer: look at its own meters too.</li>
+</ul>
+<h3><a name="plugin"></a>Play a drum plugin</h3>
+<p>Only on Windows for now. A plugin is a program for musicians with the recorded sounds of real drum kits, for example Superior Drummer or Addictive Drums. eProDrums plays the <b>VST3</b> ones, in 64 bits.</p>
+<ol>
+<li>Choose it in the list <b>Plugin</b>. The plugins installed in the usual folder of Windows are found the first time that you see this tab. After an installation, use <b>Search Again</b>.</li>
+<li>Click on <b>Open...</b> and choose your drum kit in the window of the plugin. If the plugin has a list of electronic drum kits, choose your model there. Everything that you change is saved, and comes back at the next start.</li>
+<li>Hit your pads. If one of them plays the wrong sound, see <a href="#notes">the notes</a>.</li>
+</ol>
+<p>The false hits that eProDrums <a href="triggers.html">removes</a> are not heard either. The other settings do not change the sound: the plugin receives the notes of your drum kit, not the ones of the game.</p>
+<p>If the plugin crashes, eProDrums and your game go on, and the plugin is started again.</p>
+<h3><a name="yarg"></a>Hear it while you play in YARG</h3>
+<ol>
+<li>In YARG, set the volume of the <b>drums</b> to 0. Otherwise you hear the drums of the song and yours.</li>
+<li>If YARG becomes silent, or the plugin: one of them keeps the sound card for itself. In the sound settings of YARG, set <b>Output Mode</b> to <b>Shared</b>. In eProDrums, choose the sound of Windows, or another output with ASIO.</li>
+<li>Close the program which played the plugin before, such as Reaper: both would play your hits.</li>
+</ol>
+<h3><a name="notes"></a>The notes of the plugin</h3>
+<p><b>Settings...</b>, beside the plugin:</p>
+<p align="center"><img src="images/screen-mixer-plugin.png" alt="Settings of the plugin: the notes that it receives, and when it is heard" /></p>
+<ul>
+<li><b>The ones of my drum kit</b>: the plugin knows your model. It is the best choice, with all the zones of your pads.</li>
+<li><b>General MIDI</b>: for a plugin without a list of drum kits. eProDrums finds each note from your <a href="triggers.html">triggers</a>.</li>
+<li><b>My own notes</b>: type the note of each pad.</li>
+<li><b>When is it heard?</b> For example only in YARG, if your drum module already has its sound for the rest.</li>
+</ul>
+<h3><a name="card"></a>Sound card, ASIO and outputs</h3>
+<p align="center"><img src="images/screen-mixer-card.png" alt="Window of the sound card: Windows or ASIO, the name of the card, its delay and the names of its outputs" /></p>
+<ul>
+<li><b>Windows</b> works with every card, and with YARG at the same time.</li>
+<li><b>ASIO</b> has a shorter delay between your hit and its sound, if your card has its own ASIO driver. <b>Its Settings...</b> opens the window of the driver: a smaller buffer is faster, but too small it crackles. With some drivers, the other programs are silent as long as ASIO is used.</li>
+<li><b>The delay</b> in this window is the one of eProDrums and of the card. The ones of your drum module and of the plugin are added to it.</li>
+<li><b>Names of the outputs</b>: a card with several outputs can send the clicks to your headphones and the music to your speakers. Give a name to each one, and use <b>Test</b> to find it. Then choose the output of each sound in the tab.</li>
+</ul>
+<p>If the card is disconnected, the sounds of eProDrums go to the default one, and a line under the plugin tells it.</p>
+<h3><a name="exercises"></a>The same drum kit in the exercises</h3>
+<p>The plugin can also play the notes of a <a href="exercises.html#hear-drums">score</a>, and the drums of an <a href="songs.html#yarg-exercise">exercise for YARG</a>: choose <b>Drum Kit of</b> your plugin in <b>Sounds</b>.</p>
+<ul>
+<li>The first time, and after each change in the plugin, it plays each pad several times, from soft to strong. Nothing is heard, and it can last a minute with a big drum kit.</li>
+<li>It is the drum kit chosen in the window of the plugin. After a change there, come back to eProDrums, even without closing this window: the new drum kit replaces the other one as soon as it is ready.</li>
+<li>The note of each pad is the one of your triggers.</li>
+<li>These sounds belong to the author of the plugin: keep the exercises for yourself.</li>
+</ul>
+<p>An <a href="exercises.html#assistant">assistant</a> can do all of this too: "The guitar is too loud", "Send the clicks to my headphones", "I only want to hear the bass", "My ride plays the wrong sound".</p>
+</body>
+</html>

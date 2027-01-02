@@ -27,6 +27,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <set>
 #include <functional>
 
 namespace
@@ -36,6 +37,8 @@ namespace
 	const size_t ACCENT_NOTES(6);			// The nearest ones
 	const double DOUBLE_TRIGGER_TIME(90);	// ms, after a right hit on the same pad
 	const double CROSSTALK_TIME(50);		// ms, around a hit on another pad
+	const float WRONG_SOUND_COST(0.5f);		// Between two hits at nearly the same time, the one with the right sound
+	const double SAME_NOTE_TIME(1);			// ms, notes written together
 
 	/// Hits of one instrument with its notes
 	struct Lane
@@ -48,7 +51,7 @@ namespace
 	 * Best pairs without crossing: a missing note or an extra hit costs more than any pair in the window.
 	 */
 	void match(const std::vector<ScoreMatcher::Expected>& expected, const std::vector<double>& windows, const std::vector<ScoreMatcher::Hit>& hits, const int* pNotes, int noteCount,
-			const int* pHits, int hitCount, std::vector<ScoreMatcher::Result>& rResults, std::vector<char>& rUsed)
+			const int* pHits, int hitCount, const std::function<bool(int, int)>& isRightSound, std::vector<ScoreMatcher::Result>& rResults, std::vector<char>& rUsed)
 	{
 		enum Step {STEP_NOTE, STEP_HIT, STEP_PAIR};
 		const int width = hitCount+1;
@@ -70,10 +73,14 @@ namespace
 					step = STEP_HIT;
 				}
 				const float difference = float(std::abs(hits[pHits[j-1]].time-note.time)/windows[pNotes[i-1]]);
-				if (difference<=1 && previous[j-1]+difference<=cost)
+				if (difference<=1)
 				{
-					cost = previous[j-1]+difference;
-					step = STEP_PAIR;
+					const float pairCost = previous[j-1]+difference+(isRightSound(pNotes[i-1], pHits[j-1]) ? 0 : WRONG_SOUND_COST);
+					if (pairCost<=cost)
+					{
+						cost = pairCost;
+						step = STEP_PAIR;
+					}
 				}
 				current[j] = cost;
 				steps[size_t(i)*width+j] = step;
@@ -140,7 +147,23 @@ bool ScoreMatcher::read(const MidiMessage& message, Hit& rHit)
 
 	rHit.time = int(message.getTimestamp());
 	rHit.padType = getInstrument(message.inputPadType);
+	rHit.inputPadType = message.inputPadType;
 	rHit.sentPadType = message.padType;
+	rHit.sound = DrumSound::Type(message.sound);
+	switch (message.element) // What the user really hits can play another pad in the games
+	{
+	case Trigger::CRASH:
+	case Trigger::SPLASH:
+	case Trigger::CHINA:
+		rHit.padType = Pad::RIGHT_CRASH;
+		break;
+	case Trigger::RIDE:
+		rHit.padType = Pad::RIDE;
+		break;
+	case Trigger::SNARE:
+		rHit.padType = Pad::SNARE;
+		break;
+	}
 	rHit.velocity = message.getValue();
 	rHit.ignoreReason = message.getIgnoreReason();
 	rHit.hiHat = Score::HIHAT_ANY;
@@ -163,6 +186,11 @@ bool ScoreMatcher::read(const MidiMessage& message, Hit& rHit)
 	return true;
 }
 
+bool ScoreMatcher::isRightSound(DrumSound::Type expected, DrumSound::Type played, int writtenSounds)
+{
+	return expected==played || (expected==DrumSound::NORMAL && (played==DrumSound::RIMSHOT || (writtenSounds & 1<<played)==0));
+}
+
 /// Without the half-open mode in the slot, a hi-hat a bit open is open
 bool ScoreMatcher::isRightHiHat(Score::HiHat expected, Score::HiHat played)
 {
@@ -174,7 +202,7 @@ bool ScoreMatcher::isRightHiHat(Score::HiHat expected, Score::HiHat played)
  */
 void ScoreMatcher::checkForce(const std::vector<Expected>& expected, const std::vector<Hit>& hits, const ForceCheck& check, Report& rReport)
 {
-	const auto isPlayed = [&rReport](size_t i) {return rReport.notes[i].status==RIGHT || rReport.notes[i].status==WRONG_HIHAT;};
+	const auto isPlayed = [&rReport](size_t i) {return rReport.notes[i].status==RIGHT || rReport.notes[i].status==WRONG_HIHAT || rReport.notes[i].status==WRONG_SOUND;};
 	std::map<int, std::vector<size_t>> lanes; // Notes without a mark, by instrument
 	std::map<int, bool> ghosts;
 	for (size_t i=0; i<expected.size(); ++i)
@@ -341,22 +369,62 @@ std::vector<double> ScoreMatcher::getWindows(const std::vector<Expected>& expect
 	return windows;
 }
 
+bool ScoreMatcher::keepOneCrash(std::vector<Expected>& rNotes)
+{
+	std::map<qint64, std::vector<size_t>> crashes; // By time, in microseconds
+	std::set<qint64> hiHats;
+	const auto getKey = [](const Expected& note) {return qRound64(1000*note.time);};
+	for (size_t i=0; i<rNotes.size(); ++i)
+	{
+		if (Pad::isCrash(rNotes[i].padType)) {crashes[getKey(rNotes[i])].push_back(i);}
+		if (getInstrument(rNotes[i].padType)==Pad::HIHAT) {hiHats.insert(getKey(rNotes[i]));}
+	}
+
+	// The right one stays, or the one which has a sound of the drum kit
+	const auto getRank = [&rNotes](size_t i) {return 2*int(rNotes[i].sound!=DrumSound::NORMAL)+int(rNotes[i].padType==Pad::RIGHT_CRASH || rNotes[i].padType==Pad::RIGHT_CHAMELEON_CRASH);};
+	bool bChanged = false;
+	for (const auto& together : crashes)
+	{
+		const std::vector<size_t>& indexes = together.second;
+		const size_t kept = *std::max_element(indexes.begin(), indexes.end(), [&getRank](size_t a, size_t b) {return getRank(a)<getRank(b);});
+		for (const size_t index : indexes)
+		{
+			if (index!=kept)
+			{
+				rNotes[index].padType = hiHats.insert(together.first).second ? int(Pad::HIHAT) : int(Pad::UNKNOWN); // The hi-hat can be hit only once
+				rNotes[index].hiHat = Score::HIHAT_ANY;
+				rNotes[index].sound = DrumSound::NORMAL;
+				bChanged = true;
+			}
+		}
+	}
+	return bChanged;
+}
+
 ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, const std::vector<Hit>& allHits, double now, const Options& options)
 {
-	// What the drum kit can't do is not checked: without a pedal its notes are like the ones of an unknown instrument, without its controller the hi-hat has no state
+	// What the drum kit can't do is not checked: without a pedal its notes are like the ones of an unknown instrument, without its controller the hi-hat has no state, two crashes together need the hi-hat if there is only one
+	Report report;
+	int writtenSounds = 0;
+	for (const Expected& note : score) {writtenSounds |= note.padType>=0 && note.sound!=DrumSound::NORMAL ? 1<<note.sound : 0;}
+	for (int sound=DrumSound::RIMSHOT; sound<DrumSound::WRITTEN_COUNT; ++sound)
+	{
+		if ((writtenSounds & options.missingSounds & 1<<sound)!=0) {report.missingSounds.push_back(DrumSound::Type(sound));}
+	}
 	std::vector<Expected> changed;
-	if (options.bNoPedal || options.bNoControl)
+	if (options.bNoPedal || options.bNoControl || options.bOneCrash || !report.missingSounds.empty())
 	{
 		changed = score;
 		for (Expected& rNote : changed)
 		{
 			rNote.padType = options.bNoPedal && rNote.padType==Pad::HIHAT_PEDAL ? int(Pad::UNKNOWN) : rNote.padType;
 			rNote.hiHat = options.bNoControl ? Score::HIHAT_ANY : rNote.hiHat;
+			rNote.sound = (options.missingSounds & 1<<rNote.sound)!=0 ? DrumSound::NORMAL : rNote.sound;
 		}
+		report.bOneCrash = options.bOneCrash && keepOneCrash(changed);
 	}
 	const std::vector<Expected>& expected = changed.empty() ? score : changed;
 
-	Report report;
 	report.notes.resize(expected.size(), Result{MISSING, -1, 0});
 
 	std::map<int, Lane> lanes;
@@ -380,6 +448,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 		}
 	}
 
+	const auto isRightNote = [&](int note, int hit) {return isRightSound(expected[note].sound, allHits[hit].sound, writtenSounds);};
 	const std::vector<double> windows = getWindows(expected, options.bPrecise);
 	std::vector<char> used(allHits.size(), 0);
 	for (auto& rLane : lanes)
@@ -410,9 +479,24 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 					break;
 				}
 			}
-			match(expected, windows, allHits, rNotes.data()+note, int(noteEnd-note), hits.data()+hit, int(hitEnd-hit), report.notes, used);
+			match(expected, windows, allHits, rNotes.data()+note, int(noteEnd-note), hits.data()+hit, int(hitEnd-hit), isRightNote, report.notes, used);
 			note = noteEnd;
 			hit = hitEnd;
+		}
+
+		// Two cymbals written together, like a crash and a China: which one is hit first does not matter
+		for (size_t i=0; i<rNotes.size(); ++i)
+		{
+			for (size_t j=i+1; j<rNotes.size() && expected[rNotes[j]].time-expected[rNotes[i]].time<SAME_NOTE_TIME; ++j)
+			{
+				Result& rA = report.notes[rNotes[i]];
+				Result& rB = report.notes[rNotes[j]];
+				const auto countRight = [&](int hitOfA, int hitOfB) {return int(hitOfA>=0 && isRightNote(rNotes[i], hitOfA))+int(hitOfB>=0 && isRightNote(rNotes[j], hitOfB));};
+				if (countRight(rB.hit, rA.hit)>countRight(rA.hit, rB.hit))
+				{
+					std::swap(rA, rB);
+				}
+			}
 		}
 	}
 
@@ -444,6 +528,23 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 		if (rResult.hit>=0)
 		{
 			rResult.status = instrument!=Pad::HIHAT || isRightHiHat(note.hiHat, allHits[rResult.hit].hiHat) ? RIGHT : WRONG_HIHAT;
+			if (!isRightNote(int(i), rResult.hit))
+			{
+				rResult.status = WRONG_SOUND;
+				const DrumSound::Type played = allHits[rResult.hit].sound;
+				const auto it = std::find_if(report.soundErrors.begin(), report.soundErrors.end(), [&](const SoundError& error)
+				{
+					return error.instrument==instrument && error.expected==note.sound && error.played==played;
+				});
+				if (it==report.soundErrors.end())
+				{
+					report.soundErrors.push_back(SoundError{instrument, note.sound, played, 1});
+				}
+				else
+				{
+					++it->count;
+				}
+			}
 		}
 		else if (note.time+WINDOW>now)
 		{
@@ -487,7 +588,7 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 		}
 		const int instrument = getInstrument(expected[i].padType);
 		const bool bRight = result.status==RIGHT;
-		const bool bFound = bRight || result.status==WRONG_HIHAT || result.status==TOO_LOUD || result.status==TOO_SOFT;
+		const bool bFound = bRight || result.status==WRONG_HIHAT || result.status==WRONG_SOUND || result.status==TOO_LOUD || result.status==TOO_SOFT;
 		const bool bTimed = !expected[i].bGrace && bFound; // Nobody plays a grace note at an exact time
 		addStats(report.all, bRight, bTimed, result.difference);
 		addStats(report.pads[instrument], bRight, bTimed, result.difference);
@@ -510,6 +611,12 @@ ScoreMatcher::Report ScoreMatcher::compare(const std::vector<Expected>& score, c
 	return report;
 }
 
+QString ScoreMatcher::SoundError::getText() const
+{
+	const QString& name = expected==DrumSound::NORMAL && !Pad::isCrash(instrument) ? Pad::DICT_NAMES[instrument] : DrumSound::getName(expected, instrument);
+	return QString("%1: %2 %3").arg(name).arg(count).arg(DrumSound::getPlaceText(played, instrument));
+}
+
 QString ScoreMatcher::getRestKey()
 {
 	return "on a rest";
@@ -517,7 +624,7 @@ QString ScoreMatcher::getRestKey()
 
 QString ScoreMatcher::getStatusKey(Status status)
 {
-	static const char* const KEYS[] = {"pending", "right", "wrong hi-hat state", "other pad", "removed by eProDrums", "missing", "too loud", "not loud enough"};
+	static const char* const KEYS[] = {"pending", "right", "wrong hi-hat state", "other pad", "removed by eProDrums", "missing", "too loud", "not loud enough", "wrong sound"};
 	return KEYS[status];
 }
 

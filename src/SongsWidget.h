@@ -25,6 +25,8 @@
 
 #include <QtWidgets/QWidget>
 
+#include <functional>
+
 class QComboBox;
 class QLabel;
 class QButtonGroup;
@@ -34,7 +36,10 @@ class QPushButton;
 class QTabWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QSpinBox;
+class KeyControl;
 class SongCards;
+class YargCareersWidget;
 class Songs;
 
 /**
@@ -70,6 +75,14 @@ class SongsWidget : public QWidget
 {
 	Q_OBJECT
 
+signals:
+	/// @param index First song
+	void signalRehearse(const QString& setlistId, int index);
+	void signalPrintRehearsal(const QString& setlistId);
+
+	/// See MusicKey
+	void signalSongKey(const QString& songId, int key);
+
 public:
 	SongsWidget(Songs* pSongs, QWidget* pParent);
 
@@ -88,8 +101,21 @@ public:
 		COLUMN_COUNT
 	};
 
+	/// Key of a song, see MusicKey
+	std::function<int(const QString& songId)> getSongKey;
+
 	/// @param id Empty for the list of the songs
 	void showSetlist(const QString& id);
+	void updateSetlists();
+
+	/// @param id See YargCareer
+	void showYargCareer(const QString& id);
+
+	/// The list of the songs, with this one selected
+	void showInList(const QString& songId);
+
+	/// What can be done with one song: its score, a setlist, an objective
+	void fillSongMenu(QMenu* pMenu, const QString& songId);
 
 	/// @return Id of the setlist displayed, empty if there is none
 	QString getSetlist() const;
@@ -103,13 +129,20 @@ public:
 protected:
 	void showEvent(QShowEvent* pEvent) override;
 	bool eventFilter(QObject* pObject, QEvent* pEvent) override;
+	void changeEvent(QEvent* pEvent) override;
 
 private:
+	void updateColors();
 	QWidget* createSongsPage();
 	QWidget* createSetlistsPage();
 	void updateSongs();	///< Only when it is visible
 	void updateCombos();
-	void updateSetlists();
+	QWidget* createBand(QWidget* pParent);
+	void updateBand();
+	QWidget* createRehearsalSong(QWidget* pParent);
+	void updateRehearsalSong();
+	void changeSelectedItem(const std::function<void(SongHistory::Setlist::Item&)>& change);
+	void saveNote();
 	void updateNextCover();
 	void updateSuggestions();
 	void updateSearch();		///< Songs to add to the setlist
@@ -129,9 +162,12 @@ private:
 private:
 	Songs*			_pSongs;
 	bool			_bUpdating;
+	int				_listRevision;		///< Plays of the list, see SongHistory::getRevision()
+	bool			_bSetlistDirty;		///< What is long to compute is only done when the page of the setlists is displayed
 	bool			_bTagPressed;	///< The mouse button was pressed on an icon of a list, and is not released yet
 
 	QTabWidget*		_pTabs;
+	YargCareersWidget*	_pCareers;
 	QButtonGroup*	_pButtonsKind;		///< See SongAnalysis::Kind
 	QLineEdit*		_pEditSearch;
 	QComboBox*		_pComboStyle;
@@ -153,6 +189,16 @@ private:
 	SongGroupsView*	_pTempos;
 
 	QComboBox*		_pComboSetlist;
+	QPushButton*	_pButtonRehearse = nullptr;
+	QPushButton*	_pButtonSheet;
+	QWidget*		_pBand;
+	QWidget*		_pRehearsalSong = nullptr;	///< Settings of the selected song
+	KeyControl*		_pRehearsalKey;
+	QComboBox*		_pRehearsalSongKey;
+	QSpinBox*		_pRehearsalSpeed;
+	QLineEdit*		_pRehearsalNote;
+	QString			_rehearsalSetlistId;
+	QString			_rehearsalSongId;
 	QPushButton*	_pButtonStart;
 	QPushButton*	_pButtonSend;
 	QPushButton*	_pButtonRename;

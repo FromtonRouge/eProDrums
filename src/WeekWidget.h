@@ -33,7 +33,10 @@ class PadBarsView;
 class QButtonGroup;
 class QComboBox;
 class QLabel;
+class Players;
+class QPushButton;
 class QToolButton;
+class RankingWidget;
 
 /**
  * Tab Progress: what was done in a week, a month, a year or since the beginning, with its charts. See WeekReport.
@@ -51,8 +54,23 @@ signals:
 	/// The user does not want this objective anymore
 	void signalObjectiveRemoved(qint64 id);
 
+	/// The user has clicked on the name of a song: what can be done with it is asked
+	void signalSongClicked(const QString& songId);
+
+	/// Same thing for some exercises, by their keys: the next one to play is displayed
+	void signalExerciseClicked(const QStringList& keys);
+
+	/// Same thing for a pattern: its score is displayed
+	void signalPatternClicked(const QString& family);
+
 public:
-	explicit WeekWidget(QWidget* pParent=nullptr);
+	explicit WeekWidget(const Players& players, QWidget* pParent=nullptr);
+
+	/// The choice between the progress of the user and the ranking of the players. Not displayed with only one player
+	void setRankingVisible(bool bVisible);
+	void showRanking(bool state);
+	bool isRankingShown() const;
+	RankingWidget* getRankingWidget() const {return _pRanking;}
 
 	/**
 	 * @param kits Drum kits of the songs and of the exercises: the choice is hidden if there is only one
@@ -77,9 +95,14 @@ private:
 
 	void request(int period, int ago);
 	void updateCharts(bool bSongs);
+	void connectSongs(QLabel* pLabel);
 
 private:
 	WeekReport				_report;
+	QWidget*				_pModes;
+	QPushButton*			_pButtonRanking;
+	QWidget*				_pBody;				///< Everything under the period
+	RankingWidget*			_pRanking;
 	QButtonGroup*			_pPeriods;
 	QToolButton*			_pButtonPrevious;
 	QToolButton*			_pButtonNext;

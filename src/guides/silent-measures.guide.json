@@ -1,0 +1,12 @@
+{
+	"title": "Keep the tempo alone",
+	"description": "The metronome is silent during some measures: are you still on the beat after them?",
+	"icon": "metronome",
+	"keywords": ["mute measures", "silent", "gap", "inner clock", "random", "timing"],
+	"steps": [
+		{"title": "Mute measures", "text": "**Regularly**: some measures played, then some silent ones. **Randomly**: you never know which one is next.", "target": {"object": "comboBoxMuting"}, "advance": "next"},
+		{"title": "Begin easy", "text": "Two measures played and two silent ones, then more silent ones.", "target": {"object": "comboBoxMuting"}, "advance": "next"},
+		{"title": "Play", "text": "The first measure is always played.", "target": {"object": "pushButtonMetronome"}, "icon": "play"},
+		{"title": "Your result", "text": "When **Start** is green, at the top, the tab **Timing** compares your hits with and without the sound: you see if you go faster when nothing is heard.", "target": {"panel": "timing"}, "icon": "timing"}
+	]
+}

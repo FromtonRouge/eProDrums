@@ -21,6 +21,7 @@
 
 #include "SongHistory.h"
 #include "ConFile.h"
+#include "SngFile.h"
 #include "SongInfo.h"
 #include "SongPassage.h"
 #include "SongReport.h"
@@ -47,6 +48,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 
@@ -54,17 +56,24 @@ using namespace Sqlite;
 
 namespace
 {
-	const int VERSION(4);			// PRAGMA user_version
+	const int VERSION(5);			// PRAGMA user_version
 	const int BEATS_VERSION(1);		// To change with SongBeats::compute(): the replays and the songs are read again
+	const int RULES_VERSION(100*BEATS_VERSION+1);	// To change with the rules of YARG in SongPlay: only the plays which were not counted as YARG are read again
 	const int LIBRARY_VERSION(100*BEATS_VERSION+6);	// To change with SongTechniques::compute(): only the songs are read again
+	const qint64 FIRST_PLAYER(1);	// See Statistics
 	const int BUSY_TIMEOUT(5000);	// ms, the other thread writes for a short time
 
 	/// Each file with songs, or without any: it is only read again when it changes
 	const char* const LIBRARY_TABLES(
 		"CREATE TABLE library_files (path TEXT PRIMARY KEY, size INTEGER NOT NULL, time INTEGER NOT NULL, version INTEGER NOT NULL);"
 		"CREATE TABLE library (path TEXT PRIMARY KEY, file TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, style TEXT NOT NULL, year TEXT NOT NULL, charter TEXT NOT NULL, drums INTEGER NOT NULL, tempo REAL NOT NULL, length REAL NOT NULL, beats TEXT NOT NULL, techniques TEXT NOT NULL, elite INTEGER NOT NULL);"
-		"CREATE INDEX library_file ON library (file);"
-		"PRAGMA user_version=4;");
+		"CREATE INDEX library_file ON library (file);");
+	/// Added by the version 5: several players. What was practiced before belongs to the first one
+	const char* const PLAYER_TABLES(
+		"CREATE TABLE player_practices (player INTEGER NOT NULL, family TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (player, family));"
+		"INSERT INTO player_practices (player, family, content) SELECT 1, family, content FROM practices;"
+		"DROP TABLE practices;"
+		"PRAGMA user_version=5;");
 	const char* const TABLES(
 		"CREATE TABLE plays (key TEXT PRIMARY KEY, version INTEGER NOT NULL, problem TEXT NOT NULL, song_path TEXT NOT NULL, beats TEXT NOT NULL);"
 		"CREATE TABLE kits (play TEXT PRIMARY KEY, kit TEXT NOT NULL);"
@@ -338,9 +347,9 @@ namespace
 
 		void addPlace(const QString& place, bool bFolder, std::vector<File>& rNews, std::set<QString>& rSeen)
 		{
-			// Any file without a usual extension can be a package for Rock Band
+			// Any file without a usual extension can be a package for Rock Band. A ".sng" file is a song in one file
 			static const QSet<QString> KNOWN = {"ini", "mid", "midi", "chart", "ogg", "opus", "mp3", "wav", "flac", "aiff", "png", "jpg", "jpeg", "bmp", "gif", "webp", "mp4", "webm", "avi", "mkv", "mpeg", "ogv", "txt", "json", "dta", "mogg",
-				"milo_xbox", "png_xbox", "sng", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll",
+				"milo_xbox", "png_xbox", "yargsong", "yarground", "zip", "rar", "7z", "db", "rpp", "exe", "dll",
 				"dat", "eof", "reapeaks", "rpp-bak", "yargup", "ds_store", "xml", "log", "bak", "tmp", "pdf", "html", "url", "lnk"};
 			if (!bFolder && KNOWN.contains(QFileInfo(place).suffix().toLower()))
 			{
@@ -372,7 +381,7 @@ namespace
 		{
 			QStringList paths(place);
 			QString name;
-			if (!ConFile::split(place, name).isEmpty())
+			if (!SngFile::isSong(place) && !ConFile::split(place, name).isEmpty())
 			{
 				paths.clear();
 				ConFile file(place);
@@ -489,8 +498,12 @@ namespace
 				bOk = transaction.isStarted();
 				if (bOk && version<VERSION)
 				{
-					// The songs are read again
-					bOk = execute(pDatabase, version==0 ? TABLES : "DROP TABLE IF EXISTS songs; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS library; DROP TABLE IF EXISTS library_files;") && execute(pDatabase, LIBRARY_TABLES) && transaction.commit();
+					if (version<4)
+					{
+						// The songs are read again
+						bOk = execute(pDatabase, version==0 ? TABLES : "DROP TABLE IF EXISTS songs; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS library; DROP TABLE IF EXISTS library_files;") && execute(pDatabase, LIBRARY_TABLES);
+					}
+					bOk = bOk && execute(pDatabase, PLAYER_TABLES) && transaction.commit();
 					version = bOk ? VERSION : version;
 				}
 			}
@@ -539,10 +552,39 @@ double SongHistory::Setlist::getLength() const
 	return length;
 }
 
+double SongHistory::Setlist::getPercent(const Progress& progress, const QString& songId)
+{
+	const auto it = progress.percents.find(songId);
+	return it==progress.percents.end() ? -1 : it->second;
+}
+
+void SongHistory::Setlist::setPlayer(qint64 previous, qint64 player)
+{
+	Progress& rPrevious = progress[previous];
+	rPrevious = Progress();
+	rPrevious.bStarted = bStarted;
+	for (const Item& item : items)
+	{
+		if (item.percent>=0)
+		{
+			rPrevious.percents[item.songId] = item.percent;
+		}
+	}
+	const Progress next = progress[player];
+	progress.erase(player);
+	bStarted = next.bStarted;
+	for (Item& rItem : items)
+	{
+		rItem.percent = getPercent(next, rItem.songId);
+	}
+}
+
 SongHistory::SongHistory(QObject* pParent):QObject(pParent),
 	_pDatabase(nullptr),
 	_pData(std::make_shared<Data>()),
 	_revision(0),
+	_songsRevision(0),
+	_player(FIRST_PLAYER),
 	_bReading(false),
 	_bRead(false),
 	_bNextAll(false),
@@ -574,11 +616,33 @@ QString SongHistory::open(const QString& path)
 	_pDatabase = openDatabase(path, error);
 	_setlists.clear();
 	_practices.clear();
+	_player = FIRST_PLAYER; // See setPlayer()
 	if (!_pDatabase)
 	{
 		return tr("The history of the songs can't be read in %1: %2").arg(path, error);
 	}
+	execute(_pDatabase, "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, content TEXT NOT NULL)"); // The older versions of eProDrums ignore it
 	readSetlists();
+	readPractices();
+	return QString();
+}
+
+QString SongHistory::findPath(const QString& songId) const
+{
+	const Song* pSong = _pData->find(songId);
+	if (pSong && !pSong->path.isEmpty())
+	{
+		return pSong->path;
+	}
+	if (_pDatabase && !songId.isEmpty())
+	{
+		Statement statement(_pDatabase, "SELECT path FROM library WHERE id=? LIMIT 1");
+		statement << songId;
+		if (statement.next())
+		{
+			return statement.toText(0);
+		}
+	}
 	return QString();
 }
 
@@ -686,8 +750,8 @@ SongHistory::Data SongHistory::read(const QString& path, const QStringList& dire
 			indexes[data.plays[i].result.getKey()] = i;
 		}
 		std::vector<bool> known(data.plays.size(), false);
-		Statement statement(pDatabase, "SELECT key, problem, song_path, beats FROM plays WHERE version=?");
-		statement << BEATS_VERSION;
+		Statement statement(pDatabase, "SELECT key, problem, song_path, beats FROM plays WHERE version=CASE problem WHEN '' THEN ? ELSE ? END");
+		statement << BEATS_VERSION << RULES_VERSION;
 		while (statement.next())
 		{
 			const auto it = indexes.find(statement.toText(0));
@@ -728,7 +792,7 @@ SongHistory::Data SongHistory::read(const QString& path, const QStringList& dire
 			continue; // The next time
 		}
 		(Statement(pDatabase, "INSERT OR REPLACE INTO plays (key, version, problem, song_path, beats) VALUES (?, ?, ?, ?, ?)")
-			<< rPlay.result.getKey() << BEATS_VERSION << rPlay.problem << song.path << (rPlay.bRead ? ::toString(rPlay.beats) : QString(""))).execute();
+			<< rPlay.result.getKey() << (rPlay.bRead ? BEATS_VERSION : RULES_VERSION) << rPlay.problem << song.path << (rPlay.bRead ? ::toString(rPlay.beats) : QString(""))).execute();
 	}
 	sqlite3_close(pDatabase);
 	return data;
@@ -766,12 +830,167 @@ void SongHistory::refresh(const QStringList& directories, bool bAll)
 	QtConcurrent::run([path, directories, progress, bSearch, missing]() {return std::make_shared<Data>(read(path, directories, progress, bSearch, missing));}).then(this, [this](const std::shared_ptr<Data>& pData) {onRead(pData);});
 }
 
+void SongHistory::replaceData(const std::shared_ptr<Data>& pData)
+{
+	const auto isSame = [](const std::pair<const QString, Song>& a, const std::pair<const QString, Song>& b)
+	{
+		const std::vector<SongBeats::Row>& rows = a.second.beats.rows;
+		const std::vector<SongBeats::Row>& others = b.second.beats.rows;
+		return a.first==b.first && std::equal(rows.begin(), rows.end(), others.begin(), others.end(), [](const SongBeats::Row& row, const SongBeats::Row& other)
+		{
+			return row.count==other.count && row.tempo==other.tempo && row.noteCount==other.noteCount && row.pattern==other.pattern;
+		});
+	};
+	_songsRevision += !std::equal(_pData->songs.begin(), _pData->songs.end(), pData->songs.begin(), pData->songs.end(), isSame);
+	_pData = pData;
+	shareOut(*_pData);
+	++_revision;
+}
+
 void SongHistory::setData(const Data& data)
 {
-	_pData = std::make_shared<Data>(data);
-	++_revision;
+	replaceData(std::make_shared<Data>(data));
 	_bRead = true;
 	emit signalChanged();
+}
+
+/// Each play goes to the one who has played it. The plays are moved: they can be thousands, with their beats
+void SongHistory::shareOut(Data& rData) const
+{
+	if (!_getOwner && rData.others.empty())
+	{
+		return;
+	}
+	std::vector<Play> plays = std::move(rData.plays);
+	for (auto& rOther : rData.others)
+	{
+		std::move(rOther.second.begin(), rOther.second.end(), std::back_inserter(plays));
+	}
+	std::stable_sort(plays.begin(), plays.end(), [](const Play& a, const Play& b) {return a.result.date<b.result.date;});
+	rData.plays.clear();
+	rData.others.clear();
+	for (Play& rPlay : plays)
+	{
+		const qint64 owner = _getOwner ? _getOwner(rPlay.result) : _player;
+		(owner==_player ? rData.plays : rData.others[owner]).push_back(std::move(rPlay));
+	}
+}
+
+void SongHistory::setPlayer(qint64 player, const std::function<qint64(const SongResult&)>& getOwner)
+{
+	_getOwner = getOwner;
+	if (player!=_player)
+	{
+		for (Setlist& rSetlist : _setlists)
+		{
+			rSetlist.setPlayer(_player, player);
+		}
+		_player = player;
+		readPractices();
+	}
+	shareOut(*_pData);
+	++_revision;
+	emit signalChanged();
+}
+
+void SongHistory::removePlayer(qint64 player, qint64 giveTo)
+{
+	for (size_t i=0; i<_setlists.size(); ++i)
+	{
+		Setlist& rSetlist = _setlists[i];
+		const auto it = rSetlist.progress.find(player);
+		if (it==rSetlist.progress.end())
+		{
+			continue;
+		}
+		const Setlist::Progress removed = it->second;
+		rSetlist.progress.erase(it);
+		if (giveTo!=0)
+		{
+			if (giveTo!=_player)
+			{
+				rSetlist.setPlayer(_player, giveTo);
+			}
+			const bool bFollowed = removed.bStarted && !rSetlist.bStarted; // The older results of the receiver are not the ones of this start
+			for (Setlist::Item& rItem : rSetlist.items)
+			{
+				const double percent = Setlist::getPercent(removed, rItem.songId);
+				rItem.percent = bFollowed ? percent : std::max(rItem.percent, percent);
+			}
+			rSetlist.bStarted = (rSetlist.bStarted || removed.bStarted) && rSetlist.getNext()>=0;
+			if (giveTo!=_player)
+			{
+				rSetlist.setPlayer(giveTo, _player);
+			}
+		}
+		writeSetlist(rSetlist, int(i));
+	}
+	if (_pDatabase)
+	{
+		if (giveTo!=0)
+		{
+			(Statement(_pDatabase, "UPDATE OR IGNORE player_practices SET player=? WHERE player=?") << giveTo << player).execute();
+		}
+		(Statement(_pDatabase, "DELETE FROM player_practices WHERE player=?") << player).execute();
+	}
+	readPractices();
+	emit signalChanged();
+}
+
+const std::vector<SongHistory::Play>& SongHistory::getPlays(qint64 player) const
+{
+	static const std::vector<Play> EMPTY;
+	if (player==_player)
+	{
+		return _pData->plays;
+	}
+	const auto it = _pData->others.find(player);
+	return it==_pData->others.end() ? EMPTY : it->second;
+}
+
+const SongHistory::Play* SongHistory::findLastPlay(const std::function<bool(const Play&)>& accept) const
+{
+	const Play* pLast = nullptr;
+	const auto search = [&](const std::vector<Play>& plays)
+	{
+		const auto it = std::find_if(plays.rbegin(), plays.rend(), accept);
+		pLast = it!=plays.rend() && (!pLast || it->result.date>pLast->result.date) ? &*it : pLast;
+	};
+	search(_pData->plays);
+	for (const auto& other : _pData->others) {search(other.second);}
+	return pLast;
+}
+
+std::vector<SongHistory::Profile> SongHistory::getProfiles(const std::function<bool(const Play&)>& accept) const
+{
+	std::map<QString, Profile> profiles;
+	std::map<QString, QDateTime> dates;
+	const auto add = [&](const std::vector<Play>& plays)
+	{
+		for (const Play& play : plays)
+		{
+			if (play.result.profile.isEmpty() || (accept && !accept(play)))
+			{
+				continue;
+			}
+			Profile& rProfile = profiles[play.result.profile];
+			QDateTime& rDate = dates[play.result.profile];
+			rProfile.id = play.result.profile;
+			if (!play.result.profileName.isEmpty() && (!rDate.isValid() || play.result.date>=rDate))
+			{
+				rProfile.name = play.result.profileName;
+				rDate = play.result.date;
+			}
+			++rProfile.playCount;
+			rProfile.eliteCount += play.result.instrument==SongResult::ELITE_DRUMS;
+		}
+	};
+	add(_pData->plays);
+	for (const auto& other : _pData->others) {add(other.second);}
+	std::vector<Profile> result;
+	for (const auto& profile : profiles) {result.push_back(profile.second);}
+	std::stable_sort(result.begin(), result.end(), [](const Profile& a, const Profile& b) {return a.playCount>b.playCount;});
+	return result;
 }
 
 void SongHistory::onRead(const std::shared_ptr<Data>& pData)
@@ -794,8 +1013,7 @@ void SongHistory::onRead(const std::shared_ptr<Data>& pData)
 			}
 		}
 	}
-	_pData = pData;
-	++_revision;
+	replaceData(pData);
 	_bReading = false;
 	_bRead = true;
 	emit signalProgress(QString());
@@ -846,6 +1064,12 @@ void SongHistory::readSetlists()
 		setlist.bStarted = object["started"].toBool();
 		setlist.edition = object["edition"].toString();
 		setlist.technique = SongTechniques::fromKey(object["technique"].toString());
+		if (object.contains("band")) // Not in the old ones
+		{
+			setlist.band.clear();
+			for (const QJsonValue& value : object["band"].toArray()) {setlist.band << value.toString();}
+		}
+		setlist.bClicks = object["clicks"].toBool();
 		for (const QJsonValue& value : object["songs"].toArray())
 		{
 			Setlist::Item item;
@@ -855,12 +1079,34 @@ void SongHistory::readSetlists()
 			item.artist = value["artist"].toString();
 			item.length = value["length"].toDouble();
 			item.percent = value["percent"].toDouble(-1);
+			item.key = std::clamp(value["key"].toInt(), -12, 12);
+			item.speed = std::clamp(value["speed"].toInt(100), MIN_SPEED, MAX_SPEED);
+			item.note = value["note"].toString();
 			setlist.items.push_back(item);
+		}
+
+		// The values above are the ones of the first player, as before there were several of them
+		const QJsonObject players = object["players"].toObject();
+		for (auto itPlayer=players.begin(); itPlayer!=players.end(); ++itPlayer)
+		{
+			Setlist::Progress& rProgress = setlist.progress[itPlayer.key().toLongLong()];
+			rProgress.bStarted = itPlayer.value().toObject()["started"].toBool();
+			const QJsonObject percents = itPlayer.value().toObject()["percents"].toObject();
+			for (auto itSong=percents.begin(); itSong!=percents.end(); ++itSong) {rProgress.percents[itSong.key()] = itSong.value().toDouble();}
 		}
 		_setlists.push_back(setlist);
 	}
+}
 
-	Statement practices(_pDatabase, "SELECT family, content FROM practices");
+void SongHistory::readPractices()
+{
+	_practices.clear();
+	if (!_pDatabase || _player==0)
+	{
+		return;
+	}
+	Statement practices(_pDatabase, "SELECT family, content FROM player_practices WHERE player=?");
+	practices << _player;
 	while (practices.next())
 	{
 		const QJsonObject object = toObject(practices.toText(1));
@@ -904,17 +1150,68 @@ void SongHistory::setSetlist(const Setlist& setlist)
 	{
 		*it = setlist;
 	}
+	writeSetlist(setlist, int(it-_setlists.begin()));
+	emit signalChanged();
+}
+
+void SongHistory::writeSetlist(const Setlist& current, int position)
+{
+	if (!_pDatabase)
+	{
+		return;
+	}
+	Setlist setlist = current; // The first player has the usual values, see readSetlists()
+	if (_player!=FIRST_PLAYER)
+	{
+		setlist.setPlayer(_player, FIRST_PLAYER);
+	}
+	QJsonObject players;
+	for (const auto& player : setlist.progress)
+	{
+		QJsonObject percents;
+		for (const auto& percent : player.second.percents)
+		{
+			if (setlist.contains(percent.first)) {percents[percent.first] = percent.second;}
+		}
+		if (player.first!=0 && (player.second.bStarted || !percents.isEmpty())) // Nothing is kept for the guest
+		{
+			players[QString::number(player.first)] = QJsonObject{{"started", player.second.bStarted}, {"percents", percents}};
+		}
+	}
 	QJsonArray songs;
 	for (const Setlist::Item& item : setlist.items)
 	{
-		songs.append(QJsonObject{{"id", item.songId}, {"checksum", QString::fromLatin1(item.checksum.toHex())}, {"title", item.title}, {"artist", item.artist}, {"length", item.length}, {"percent", item.percent}});
+		QJsonObject song{{"id", item.songId}, {"checksum", QString::fromLatin1(item.checksum.toHex())}, {"title", item.title}, {"artist", item.artist}, {"length", item.length}, {"percent", item.percent}};
+		if (item.key!=0 || item.speed!=100 || !item.note.isEmpty())
+		{
+			song["key"] = item.key;
+			song["speed"] = item.speed;
+			song["note"] = item.note;
+		}
+		songs.append(song);
 	}
+	(Statement(_pDatabase, "INSERT OR REPLACE INTO setlists (id, position, content) VALUES (?, ?, ?)") << setlist.id << position
+		<< ::toString(QJsonObject{{"name", setlist.name}, {"started", setlist.bStarted}, {"edition", setlist.edition}, {"technique", SongTechniques::getKey(setlist.technique)}, {"songs", songs}, {"players", players},
+			{"band", QJsonArray::fromStringList(setlist.band)}, {"clicks", setlist.bClicks}})).execute();
+}
+
+QByteArray SongHistory::getDocument(const QString& id) const
+{
+	if (!_pDatabase)
+	{
+		return QByteArray();
+	}
+	Statement statement(_pDatabase, "SELECT content FROM documents WHERE id=?");
+	statement << id;
+	return statement.next() ? statement.toText(0).toUtf8() : QByteArray();
+}
+
+void SongHistory::setDocument(const QString& id, const QByteArray& content)
+{
 	if (_pDatabase)
 	{
-		(Statement(_pDatabase, "INSERT OR REPLACE INTO setlists (id, position, content) VALUES (?, ?, ?)") << setlist.id << int(it-_setlists.begin())
-			<< ::toString(QJsonObject{{"name", setlist.name}, {"started", setlist.bStarted}, {"edition", setlist.edition}, {"technique", SongTechniques::getKey(setlist.technique)}, {"songs", songs}})).execute();
+		(Statement(_pDatabase, "INSERT OR REPLACE INTO documents (id, content) VALUES (?, ?)") << id << QString::fromUtf8(content)).execute();
 	}
-	emit signalChanged();
 }
 
 void SongHistory::removeSetlist(const QString& id)
@@ -930,16 +1227,25 @@ void SongHistory::removeSetlist(const QString& id)
 QString SongHistory::onResult(const SongResult& result)
 {
 	const QString songId = getSongId(result);
+	const qint64 owner = _getOwner ? _getOwner(result) : _player;
 	QString id;
 	const std::vector<Setlist> setlists = _setlists;
 	for (Setlist setlist : setlists)
 	{
+		if (owner!=_player)
+		{
+			setlist.setPlayer(_player, owner);
+		}
 		const auto it = std::find_if(setlist.items.begin(), setlist.items.end(), [&songId](const Setlist::Item& item) {return item.songId==songId;});
 		if (setlist.bStarted && it!=setlist.items.end())
 		{
 			it->percent = std::max(it->percent, result.percent);
 			setlist.bStarted = setlist.getNext()>=0;
 			id = setlist.id;
+			if (owner!=_player)
+			{
+				setlist.setPlayer(owner, _player);
+			}
 			setSetlist(setlist);
 		}
 	}
@@ -962,9 +1268,9 @@ void SongHistory::setPractice(const Practice& practice)
 	{
 		scores.append(QJsonObject{{"name", exercise.name}, {"text", exercise.text}, {"tempo", exercise.tempo}, {"repeat", exercise.repeatCount}});
 	}
-	if (_pDatabase)
+	if (_pDatabase && _player!=0)
 	{
-		(Statement(_pDatabase, "INSERT OR REPLACE INTO practices (family, content) VALUES (?, ?)") << practice.family << ::toString(QJsonObject{{"pattern", practice.pattern}, {"note", practice.note},
+		(Statement(_pDatabase, "INSERT OR REPLACE INTO player_practices (player, family, content) VALUES (?, ?, ?)") << _player << practice.family << ::toString(QJsonObject{{"pattern", practice.pattern}, {"note", practice.note},
 			{"date", practice.date.toString(Qt::ISODate)}, {"rate", practice.rate}, {"usual_rate", practice.usualRate}, {"tempo", practice.tempo}, {"cause", practice.cause}, {"exercises", QJsonArray::fromStringList(practice.exercises)}, {"scores", scores}})).execute();
 	}
 	emit signalChanged();

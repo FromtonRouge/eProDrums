@@ -25,6 +25,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
+#include <unordered_map>
 
 namespace
 {
@@ -181,16 +183,22 @@ std::vector<Statistics::Speed> TechniqueSpeed::fromBeats(const SongBeats& beats)
 	std::vector<Statistics::Speed> speeds;
 	for (const SongBeats::Row& row : beats.rows)
 	{
-		const SongPattern pattern = SongPattern::fromKey(row.pattern);
-		const SongPattern::Notes& notes = pattern.getNotes();
-		if (notes.empty() || row.count<=0)
+		// The same patterns come back in all the songs: they are only read once
+		static thread_local std::unordered_map<QString, std::vector<Hit>> patterns;
+		auto it = patterns.find(row.pattern);
+		if (it==patterns.end())
+		{
+			it = patterns.insert({row.pattern, std::vector<Hit>()}).first;
+			const SongPattern pattern = SongPattern::fromKey(row.pattern);
+			for (const SongPattern::Note& note : pattern.getNotes())
+			{
+				it->second.push_back(Hit{double(note.position)/SongPattern::BEAT, getSongGroup(note.pad), false});
+			}
+		}
+		const std::vector<Hit>& hits = it->second;
+		if (hits.empty() || row.count<=0)
 		{
 			continue;
-		}
-		std::vector<Hit> hits;
-		for (const SongPattern::Note& note : notes)
-		{
-			hits.push_back(Hit{double(note.position)/SongPattern::BEAT, getSongGroup(note.pad), false});
 		}
 		const std::vector<Class>& classes = classify(hits, row.tempo);
 		for (size_t i=0; i<hits.size(); ++i)
@@ -439,6 +447,9 @@ TechniqueSpeed::Report TechniqueSpeed::create(const Plays& plays, const QDate& f
 			{
 				return a.speed!=b.speed ? a.speed<b.speed : a.bPlayed!=b.bPlayed ? a.bPlayed : a.name.compare(b.name, Qt::CaseInsensitive)<0;
 			});
+			// The same song can be there twice, from two charters: the first one is enough
+			std::set<QString> names;
+			level.songs.erase(std::remove_if(level.songs.begin(), level.songs.end(), [&names](const SongLine& song) {return !names.insert(song.name.simplified().toCaseFolded()).second;}), level.songs.end());
 			if (level.songs.size()>size_t(MAX_SONGS))
 			{
 				level.songs.resize(size_t(MAX_SONGS));

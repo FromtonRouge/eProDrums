@@ -13,13 +13,32 @@
 
 <h2>Play an exercise</h2>
 <ol>
-<li>Click on <b>Start</b>, as for a game. Without the drum kit, the score only moves with the metronome.</li>
+<li>Click on <b>Start</b>, as for a game. Without an electronic drum kit, <a href="#follow">follow the score</a>.</li>
 <li>Open the tab <b>Exercises</b>, behind the slots, and choose an exercise. Its score takes the place of the graph.</li>
 <li>Choose the tempo, and how many times the score is played. With 0 it is played until you click on Stop.</li>
 <li>Click on <b>Play the Exercise</b>, or press <b>Space</b> when the score is visible. The metronome counts one measure, 4, 3, 2, 1, then you play. The blue line shows where you are.</li>
-<li><b>Next</b> and <b>Previous</b> open the other exercises, in the order of the pack.</li>
+<li>The two arrows beside it open the <b>previous</b> and the <b>next</b> exercise, in the order of the pack.</li>
 </ol>
 <p>During the exercise, the <a href="graph-sessions.html">metronome</a> shows the tempo and the time signature of the exercise. You can't change them there, and your own ones come back at the end. The <b>clicks</b> are yours: sounds, volume, and pattern for this time signature. You can change them during an exercise, and you hear it at once. If you hear the clicks late, set the <a href="graph-sessions.html#sound-delay">sound delay</a> first.</p>
+
+<h3><a name="follow"></a>Only follow the score</h3>
+<p>To read a score out of curiosity, or to play it on an <b>acoustic drum kit</b>: open the small arrow beside <b>Play the Exercise</b>, then <b>Follow the Score</b>. You have the cursor and the clicks, but nothing is checked: no color, no report, and nothing in your statistics. At the end, the score has no color: the errors of your last attempt are not displayed again.</p>
+<p align="center"><img src="images/screen-exercise-follow.png" alt="The menu beside the button to play: Play the Exercise, Follow the Score, Play in YARG" /></p>
+<ul>
+<li>The button keeps your choice, and the key <b>Space</b> too. To come back, choose <b>Play the Exercise</b> in the same menu.</li>
+<li>The tempo, the number of times, the bars that you select, the music of a song and the full screen are the same. Only <b>Raise tempo</b> can't be used: it needs your result.</li>
+<li>The screen stays on while a score is played.</li>
+</ul>
+
+<h3><a name="hear-drums"></a>Hear the drums of the score</h3>
+<p>Click on <b>Drums</b>, under the tempo: eProDrums plays the notes of the score with the clicks, at any tempo, with the accents and the ghost notes. You know how a rhythm sounds before you play it. It also works while you play the exercise. Nothing is sent to the game.</p>
+<ul>
+<li>The small arrow beside <b>Drums</b> opens their volume and their sounds. They can be changed while you play. The <a href="mixer.html">mixer</a> has this volume too, in <b>Score</b>.</li>
+<li><b>Sounds</b> chooses the drum sounds: the ones of <b>YARG</b>, if the game is on this computer, the <b>simple sounds</b> of eProDrums, <b>your own sounds</b>, or the drum kit of <a href="mixer.html#exercises">your plugin</a>. They are also the ones of an <a href="songs.html#yarg-exercise">exercise for YARG</a>. If they are not found, a line tells that you hear the simple sounds.</li>
+<li>There is one sound for each pad: a splash or a China sounds like the crash, a bell like the ride, and a cross-stick like a soft snare. The <b>open hi-hat</b> has its own sound, made from the hi-hat and the crash. With a plugin, it is the one of the plugin: if your note of the hi-hat always sounds closed there, eProDrums uses the note of the open one (46). In your own sounds, it is the file <tt>hihat open</tt>.</li>
+<li>The fast hits on the <b>snare</b> and on the <b>toms</b> are played as with two hands: louder on the beat, a bit softer between the beats, and never exactly the same. In your own sounds, the files <tt>snare light 1</tt>, <tt>snare light 2</tt>, <tt>tom1 light 1</tt>... are these softer hits. Without them, eProDrums makes them from the normal ones. The accents and the ghost notes of the score do not change.</li>
+<li>With an exercise which comes from a song, the <a href="graph-sessions.html#song-music">real drums of the song</a> have their own slider, behind the arrow of <b>Music</b>.</li>
+</ul>
 
 <h3><a name="first-bar"></a>Begin at any bar</h3>
 <p>A song is long, and you want to play its end:</p>
@@ -30,12 +49,21 @@
 </ul>
 <p>You have a result and a report as usual, but the color of the exercise in the list does not change: it is not played completely.</p>
 
+<h3><a name="loop"></a>Repeat some bars in a loop</h3>
+<p>A passage resists, alone or with your band? Select its bars, then open the small arrow beside the button to play and choose <b>Play in a Loop</b>: the bars come back until you click on <b>Stop</b>.</p>
+<p align="center"><img src="images/screen-exercise-loop.png" alt="The menu beside the button to play, with the loop and the parts of the song" /></p>
+<ul>
+<li><b>Clicks between Two Repetitions</b>, in the same menu: none, one bar or two bars of clicks, to breathe and to start again together. The music of the song is silent during these bars.</li>
+<li><b>Choose a Part of the Song</b>: in the score of a whole song, one click selects the chorus or the solo. No need to look for its bars.</li>
+<li>It also works on the full screen, and with <b>Follow the Score</b>.</li>
+</ul>
+
 <h2><a name="full-screen"></a>Read the score from the drum kit</h2>
 <p>Press <b>F11</b>, or click on the button at the end of the time bar: the score takes the full screen, and the notes are larger. It moves by itself while you play.</p>
 <p align="center"><img src="images/screen-exercises-full-screen.png" alt="Score on the full screen, with its legend" /></p>
 <ul>
 <li>At the top left is the number of the exercise in its folder, for example 3 / 7.</li>
-<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo (<b>-5</b> and <b>+5</b> to change it quickly), stop, and leave the full screen. They disappear after two seconds, and the score does not move.</li>
+<li><b>Move the mouse</b> to see the buttons at the bottom: previous exercise, tempo (<b>-5</b> and <b>+5</b> to change it quickly), stop, and leave the full screen. With an exercise which comes from a song, the volumes of its <a href="graph-sessions.html#song-music">music and of its drums</a> are there too. They disappear after two seconds, and the score does not move.<br><img src="images/screen-full-screen-bar.png" alt="Buttons of the full screen: play, previous and next exercise, tempo, volumes of the music and of the drums of the song" /></li>
 <li>Between two exercises, a small panel shows the goal and the pads to hit to play or to go on.</li>
 <li>The key <b>Space</b> starts and stops the exercise, also in the main window when the score is visible. The mouse wheel moves the score.</li>
 <li>Press <b>Esc</b> or F11 to go back to the main window.</li>
@@ -53,7 +81,7 @@
 <li><b>Play Faster</b> is in this list when the exercise is too easy. Before the goal, with 98 % or more, it skips some tempos. When the goal is reached, it adds 5 bpm each time, as long as you want: the exercise stays green, even if you miss some notes at a faster tempo.</li>
 </ul>
 <h3><a name="tempo-ladder"></a>Let the tempo rise by itself</h3>
-<p>The report tells you the next tempo after each attempt. Check <b>Raise the tempo by itself</b>, under the tempo, and eProDrums follows this advice for you: you play, it chooses the tempo and starts again, and you stay behind the drum kit.</p>
+<p>The report tells you the next tempo after each attempt. Click on <b>Raise tempo</b>, under the tempo, and eProDrums follows this advice for you: you play, it chooses the tempo and starts again, and you stay behind the drum kit.</p>
 <ul>
 <li>An exercise that you have never played starts <b>slowly</b>, at 70 % of the tempo of its goal. An exercise that you have already played starts at the tempo that its last report advised. This tempo is written in the field when you open the exercise, and you can change it before you start.</li>
 <li>After each attempt, a line says what comes next, for example <b>100 % at 75 bpm: now faster, 80 bpm</b>. The count starts again by itself after a short pause. Meanwhile, the button <b>Play</b> is a button <b>Stop</b>.</li>
@@ -72,7 +100,9 @@
 <ul>
 <li>Your <b>best attempt</b> gives the color: an exercise which is done stays green. An exercise stopped before the end, or only some of its bars, does not change it.</li>
 <li>You know an exercise already? Right-click on it, or on a folder, <b>Mark as Done</b>: it becomes green without playing it. If you play it later, you see your result and it stays green.</li>
-<li><b>Play in YARG...</b>, in the same menu: these exercises become an <a href="songs.html#yarg-exercise">exercise for YARG</a>, to read them on the highway.</li>
+<li><b>Play in YARG...</b>, in the same menu: these exercises become an <a href="songs.html#yarg-exercise">exercise for YARG</a>, to read them on the highway. For the exercise which is displayed, it is also in the small arrow beside <b>Play the Exercise</b>.</li>
+<li><b>Statistics...</b> and <b>Print...</b>, in the same menu: they display this exercise first.</li>
+<li>An exercise with a green <b>music note</b> comes from a song whose sound files are found: it can be <a href="graph-sessions.html#song-music">played with the music</a>.</li>
 <li><b>Set as an Objective</b>, in the same menu: all the exercises of the folder, or the ones which are selected, are to do. The tab Progress <a href="progress.html#objectives">counts the ones which are done</a>.</li>
 <li><b>Reset the Result</b>, in the same menu: the exercise, or all the ones of a folder, are not played anymore, and you begin again. Your attempts stay in the file of the <a href="#statistics">statistics</a>, but the <a href="#exercise-statistics">statistics of the exercise</a> begin again too.</li>
 <li>Each folder shows how many of its exercises are done. Leave the mouse on an exercise or on a folder to read its <a href="#exercise-statistics">attempts and its time</a>.</li>
@@ -87,9 +117,9 @@
 <li>The <b>snare</b> closes the report, to see the whole score. Tom 3 opens it again.</li>
 </ul>
 <p>Your last hits must not be commands: the pads wait almost two seconds at the end of an exercise. A circle on the selected line shows the seconds, and the mouse already works. Then the report says <b>Pads ready</b>. They stay ready as long as you want, but only while eProDrums is the active window. They do nothing while you play.</p>
-<p>To use other pads, click on <b>Pads...</b> in the <b>Exercises</b> tab. To never use them, uncheck <b>Commands from the drum kit</b>: when you see the <b>Exercises</b> tab, the report does not repeat its buttons <b>Play the Exercise</b> and <b>Next</b> anymore.</p>
+<p>The choices are in <b>Options...</b>, at the bottom of the <b>Exercises</b> tab. To use other pads, click on <b>Pads...</b> there. To never use them, uncheck <b>Commands from the drum kit</b>: when you see the <b>Exercises</b> tab, the report does not repeat its buttons <b>Play the Exercise</b> and <b>Next</b> anymore.</p>
 <h3><a name="statistics"></a>Your statistics</h3>
-<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one. You read it in three places: the <a href="#exercise-statistics">statistics of each exercise</a>, the <a href="#report">report</a> at the end of an exercise, and the tab <a href="progress.html">Progress</a> for all your exercises and your songs together.</p>
+<p>eProDrums keeps each attempt and each of its notes in a file on your computer, <code>statistics.db</code> (SQLite). It is never in the packs that you share. It is only copied by <a href="graph-sessions.html#export">Export Everything</a>, and an <a href="#assistant">assistant</a> can read it if you connect one. You read it in three places: the <a href="#exercise-statistics">statistics of each exercise</a>, the <a href="#report">report</a> at the end of an exercise, and the tab <a href="progress.html">Progress</a> for all your exercises and your songs together. If other persons play on your drum kit, <a href="players.html">each player has their own results</a>.</p>
 <h3><a name="backups"></a>Copies of your statistics</h3>
 <p>This file is months of work: eProDrums copies it by itself. <b>Once a day</b>, when it starts, it writes a copy in the folder <code>backups</code> next to the file, if something was played since the last copy. It keeps the 10 most recent copies, then the oldest one of each month, for 12 months. A copy is also made before the file is changed by a new version of eProDrums, before a copy is restored and before an <a href="graph-sessions.html#import-history">export is added</a>.</p>
 <p align="center"><img src="images/screen-backups.png" alt="Window Backups and Import: the list of the copies of the statistics with their dates and their sizes, the buttons Copy Now, Restore and Open the Folder, and Add an Export for what was played on another computer" /></p>
@@ -109,7 +139,7 @@
 <li>The box beside the search shows only the exercises which are <b>Stuck</b> or <b>To play again</b>: see <a href="#stuck">below</a>.</li>
 </ul>
 <h4>In the window Statistics</h4>
-<p>The button <b>Statistics</b>, under the list, opens a window for the exercise which is displayed. It is not in your way: it stays open while you play, it follows the exercise that you choose, and it counts each attempt as soon as it is finished. <b>Esc</b> closes it, and its place is kept for the next time.</p>
+<p>Right-click on an exercise, then <b>Statistics...</b>: its window opens. It is not in your way: it stays open while you play, it follows the exercise that you choose, and it counts each attempt as soon as it is finished. <b>Esc</b> closes it, and its place is kept for the next time.</p>
 <p align="center"><img src="images/screen-exercise-statistics.png" alt="Statistics of an exercise: time spent, attempts, best result, tempo and right notes of each attempt, bars and pads which are missed" /></p>
 <ul>
 <li><b>Time spent</b> and <b>Attempts</b> count everything: the whole exercise, its bars played alone and the attempts stopped before the end. Under them, the days when you have played it, and the attempts of the <b>whole exercise</b>: only these ones, played until the end, give its result.</li>
@@ -122,7 +152,7 @@
 <h4><a name="stuck"></a>Stuck, or to play again</h4>
 <p>A message appears above the charts in two cases, with what to do:</p>
 <ul>
-<li><b>Stuck</b>: the exercise is not done, and your last 3 whole attempts are not better than before: an older attempt was as fast, with as many right notes. Work on the bars that you miss the most with <b>Practice</b>, or play it 10 bpm slower. If your notes are right but always at the same tempo under the goal, the message says to play faster instead: check <a href="#tempo-ladder">Raise the tempo by itself</a>.</li>
+<li><b>Stuck</b>: the exercise is not done, and your last 3 whole attempts are not better than before: an older attempt was as fast, with as many right notes. Work on the bars that you miss the most with <b>Practice</b>, or play it 10 bpm slower. If your notes are right but always at the same tempo under the goal, the message says to play faster instead: click on <a href="#tempo-ladder">Raise tempo</a>.</li>
 <li><b>To play again</b>: the exercise is done, but you have not played it for 30 days. Play it once to keep it.</li>
 </ul>
 <p>A faster attempt is always a progress, even with less right notes: an exercise is never stuck while its tempo rises. An exercise that you have <b>marked as done</b> is never stuck.</p>
@@ -138,32 +168,48 @@
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Color</th><th>Meaning</th></tr>
 <tr><td>Green</td><td>The right pad, at most 70 ms before or after the note, and the right state of the hi-hat. It is the window of the default profile of YARG</td></tr>
-<tr><td>Red</td><td>The hi-hat was closed instead of open, or open instead of closed; or another pad was hit; or your hit was removed by the settings</td></tr>
+<tr><td>Red</td><td>The hi-hat was closed instead of open, or open instead of closed; or another pad was hit; or your hit was removed by the settings; or the right pad was hit <a href="#sounds">at the wrong place</a>, for example the bow of the ride instead of its bell</td></tr>
 <tr><td>Orange</td><td>No hit</td></tr>
 <tr><td>Purple</td><td>The right pad at the right time, but too loud for a ghost note, or not loud enough for an accent. See <a href="#force">below</a></td></tr>
 <tr><td>Red cross</td><td>You have hit a pad where nothing is written, for example on a rest. The cross is at the place and at the height of your hit</td></tr>
 </table>
 <ul>
-<li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b>: they are only displayed at the end.</li>
-<li><a name="no-pedal"></a>What your drum kit can't do with its <b>hi-hat pedal</b> is not checked. It comes from the <a href="triggers.html">page Triggers</a> of the settings, there is nothing to choose in the exercises:<ul><li>if <b>Hi-Hat control CC#</b> is unchecked, the hi-hat has no pedal which sends its position: a hit on the hi-hat is right if the note is closed, half-open or open;</li><li>if no trigger is the hi-hat pedal, or if it has no note, the notes of the pedal are not counted in the result.</li></ul>A line under the options of the <b>Exercises</b> tab tells it. The scores do not change. An exercise of eProDrums which is about it, for example <b>Hi-hat: foot</b> without a pedal, is gray in the list: <b>Next Exercise</b> and <b>Previous Exercise</b> skip it, and it is not counted in its folder. You can still open it. Your own scores are never skipped.</li>
-<li><a name="precise"></a>For a stricter check, check <b>Precise timing, as the Precision profile of YARG</b> in the <b>Exercises</b> tab. A hit is then right at most 65 ms before or after its note when the notes are far from each other, and this time goes down to 25 ms when they are near: about 32 ms for notes every 75 ms. The colors of your last hits change at once, but the results which are already saved stay the same.</li>
+<li>The colors change while you play. If they disturb you, uncheck <b>Colors while playing</b> in <b>Options...</b>: they are only displayed at the end.</li>
+<li><a name="no-pedal"></a>What your drum kit can't do with its <b>hi-hat pedal</b> is not checked. It comes from the <a href="triggers.html">page Triggers</a> of the settings, there is nothing to choose in the exercises:<ul><li>if <b>Hi-Hat control CC#</b> is unchecked, the hi-hat has no pedal which sends its position: a hit on the hi-hat is right if the note is closed, half-open or open;</li><li>if no trigger is the hi-hat pedal, or if it has no note, the notes of the pedal are not counted in the result.</li></ul>A line in <b>Options...</b> tells it. The scores do not change. An exercise of eProDrums which is about it, for example <b>Hi-hat: foot</b> without a pedal, is gray in the list: the two arrows beside the button to play skip it, and it is not counted in its folder. You can still open it. Your own scores are never skipped.</li>
+<li><a name="precise"></a>For a stricter check, check <b>Precise timing</b> in <b>Options...</b>: it is the Precision profile of YARG. A hit is then right at most 65 ms before or after its note when the notes are far from each other, and this time goes down to 25 ms when they are near: about 32 ms for notes every 75 ms. The colors of your last hits change at once, but the results which are already saved stay the same.</li>
 <li>On the score, o is open. A note without a sign is closed. The sign + is only on the first closed note after an open one, to keep the score easy to read. A closed note accepts only a closed hi-hat. A half-open note also accepts an open one.</li>
 <li>While you play, a number on the cursor counts the bars which are played several times: <b>2/4</b> is the second time of four, also in the endings of the repeat. After a D.S. or a D.C., it begins again at 1. With <b>x 3</b>, a second number in a white frame counts the times of the whole passage. The cursor stops at the repeat bar, then goes back to the right place.</li>
 <li>A <b>slash on the stem</b> of a note is a double stroke: the same hand plays two hits, and both are checked. Only the first one carries the accent. With two slashes or more, it is a free roll: only its first hit is checked, and the next ones are free.</li>
 <li>A bar with a repeat is played several times: at the end, a note is green only if it was right each time.</li>
-<li>The two crashes are the same instrument for the result. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
+<li>The two crashes are the same instrument for the result. If your <a href="triggers.html">triggers</a> have only one crash, a crash written alone is played on it, even the left one. Two crashes written together are played as in Rock Band, on the yellow and green cymbals: hit your hi-hat for the left one and your crash for the right one. A pad which is not on your drum kit, for example a cowbell, is ignored.</li>
 <li>If you change a setting, a slot or the buffer, the <b>same hits are used again</b> and the colors change at once. Nothing to play again.</li>
 </ul>
+<h3><a name="sounds"></a>Rimshot, cross-stick, bell, splash and China</h3>
+<p>The games do not know these sounds, but a score can write them, and the result checks them. eProDrums knows them from the <a href="triggers.html">page Triggers</a> of the settings: the <b>Element</b> of each trigger, and the zone of each note.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
+<tr><th>Sound</th><th>In your triggers</th><th>In the score</th><th>Sign</th></tr>
+<tr><td>Rimshot</td><td>Element Snare, zone Rimshot</td><td><code>\rimshot sn</code></td><td>A bar through the head</td></tr>
+<tr><td>Cross-stick</td><td>Element Snare, zone Cross-stick</td><td><code>ss</code></td><td>The head in a circle</td></tr>
+<tr><td>Bell of the ride</td><td>Element Ride, zone Bell</td><td><code>rb</code></td><td>A diamond</td></tr>
+<tr><td>Splash</td><td>Element Splash</td><td><code>cyms</code></td><td>A cross, on the second line above the staff</td></tr>
+<tr><td>China</td><td>Element China</td><td><code>cymch</code></td><td>A cross, just above the crash, or above the splash if the score also has a left crash</td></tr>
+</table>
+<ul>
+<li>The signs are the ones of Norman Weinberg, like the rest of the score. The result tells what you have hit, for example <b>Bell: 2 on the bow</b>.</li>
+<li>A sound that your triggers do not have is not checked: a China is then counted as a crash, a cross-stick as a snare. A line in <b>Options...</b> of the <b>Exercises</b> tab tells it.</li>
+<li>A note without a sign accepts all the sounds of its pad, unless the same score also writes this sound: with bells in the score, a ride without a sign must be played on the bow. A rimshot is always right for a snare.</li>
+</ul>
+<p align="center"><img src="images/screen-exercises-sounds.png" alt="Score with rimshots, cross-sticks, bells, a splash and a China: the notes played at the wrong place are red" /></p>
 <h3><a name="force"></a>Accents, ghost notes and rests</h3>
 <ul>
 <li>A <b>ghost note</b> must be soft: its velocity must be under 64. This limit can be changed.</li>
 <li>An <b>accent</b> must be at least 20 % louder than your hits around it on the same pad, on the notes without a mark. This percentage can be changed.</li>
-<li>The force of the other notes is never checked. To check nothing, uncheck <b>Check the accents and the ghost notes</b> in the <b>Exercises</b> tab.</li>
+<li>The force of the other notes is never checked. To check nothing, uncheck <b>Accents and ghost notes</b> in the <b>Exercises</b> tab.</li>
 <li>If your normal hits already have the maximum velocity (127), nobody can play an accent louder: these accents are not checked, and the report says it. Lower the gain or the sensitivity of this pad in your drum module: a normal hit is good around 80 or 90.</li>
 <li>A hit <b>on a rest</b> is an error in the result and in its bar, like a missing note. Some other hits are tolerated: a pad which triggers two times just after a right hit, the vibrations of another pad, the foot on the hi-hat, and the hits of a free roll. The report counts them in <b>Extra hits</b>.</li>
 </ul>
 <h4><a name="force-learn"></a>Learn the two values by playing</h4>
-<p>The two values are below <b>Check the accents and the ghost notes</b>, in the <b>Exercises</b> tab. They are used for all the exercises. If you change them, the colors of your last hits change at once, but the results which are already saved stay the same. To find the ones of your drum kit, click on Start in the main window, then on <b>Learn...</b>:</p>
+<p>The two values are below <b>Accents and ghost notes</b>, in <b>Options...</b> of the <b>Exercises</b> tab. They are used for all the exercises. If you change them, the colors of your last hits change at once, but the results which are already saved stay the same. To find the ones of your drum kit, click on Start in the main window, then on <b>Learn...</b>:</p>
 <ol>
 <li>Click on <b>Start</b>. The metronome counts 4, 3, 2, 1, then play the snare on all the clicks: <b>an accent on the loud clicks</b>, a normal hit on the soft ones. A small score shows what to play, and its blue cursor follows the metronome.</li>
 <li>Stop, the metronome counts again, then play a normal hit on the loud clicks, and <b>a ghost note on the soft ones</b>.</li>
@@ -174,7 +220,7 @@
 <p align="center"><img src="images/screen-force-learn.png" alt="Result of the learning: the two values are dashed lines" /></p>
 
 <h2><a name="settings"></a>Find better settings</h2>
-<p>The hi-hat is open on the score and in your foot, but red in the result? Click on <b>Find Hi-hat Settings</b>. eProDrums tries many positions and speeds of the pedal with the hits that you have just played, and shows the ones that give the most right notes:</p>
+<p>The hi-hat is open on the score and in your foot, but red in the result? Open <b>Details</b>, beside the result in the <b>Exercises</b> tab, and click on <b>Find Hi-hat Settings</b>. eProDrums tries many positions and speeds of the pedal with the hits that you have just played, and shows the ones that give the most right notes:</p>
 <p align="center"><img src="images/screen-exercises-proposal.png" alt="Settings proposed after an exercise" /></p>
 <p><b>Apply</b> changes the selected slot. <b>Do Not Change</b> keeps your settings. You can also apply, then use <b>Edit</b>, <b>Undo</b>. The detections of the hi-hat are not enabled or disabled: if nothing is better, eProDrums says it, and the errors that are left come from your foot.</p>
 <p>To set the hi-hat for the first time, use <a href="hi-hat.html#learn">Learn Hi-Hat</a>. Then an exercise is the best way to check the result.</p>
@@ -185,6 +231,7 @@
 <table cellpadding="6" cellspacing="0" border="1" style="margin-top:8px; margin-bottom:8px;">
 <tr><th>Pack</th><th>For whom</th></tr>
 <tr><td><b>Drum lessons</b></td><td>From the first note to complete songs: <b>Read a drum score</b>, the levels 1 and 2, <b>Find your way in a score</b> (repeats, endings, D.S., coda), and a folder of <b>Fills</b>. Its first folder, <b>Check your kit</b>, is optional: it shows if the settings follow your hits</td></tr>
+<tr><td><b>Reading rhythms on the snare</b></td><td>You want to read any rhythm, on the snare only: 19 chapters, from the half notes to the rolls and the flams, with the rests, the accents and the ghost notes. One new figure at a time, mixed with the ones that you already know. Each chapter ends with a <b>review</b>: play it first if you want, and go to the next chapter if it is right</td></tr>
 <tr><td><b>Rock and metal</b></td><td>You can already play a beat and a fill: rock, hard rock, punk, big fills, then metal up to the blast beat</td></tr>
 <tr><td><b>Double pedal</b></td><td>From the first steps of the left foot to the speed</td></tr>
 </table>
@@ -203,7 +250,7 @@
 <h2><a name="list"></a>Organize your exercises</h2>
 <p>The exercises are in <b>folders</b> and sub-folders, as you like. For example a pack to improve the hi-hat, or one folder for each band. You can change the packs of eProDrums too: the original ones are always in the menu.</p>
 <ul>
-<li>Right-click on a folder, then <b>New Folder</b>, to add a folder in it. To add it at the first level, choose <b>New Root Folder</b> on a folder of the first level, or right-click on the empty part of the list.</li>
+<li>Click on <b>Add</b>, <b>New Folder</b>, or right-click on a folder, to add a folder in it. To add it at the first level, choose <b>New Root Folder</b> on a folder of the first level, or right-click on the empty part of the list.</li>
 <li><b>Drag</b> an exercise or a folder to move it. Several ones can be selected with Ctrl or Shift.</li>
 <li>Right-click on a line to add scores there, rename it (<b>F2</b>) or remove it from the pack (<b>Del</b>). Your files are never deleted.</li>
 <li>A mistake? <b>Ctrl+Z</b> cancels the last change in the folders, <b>Ctrl+Y</b> does it again: an exercise which was removed comes back at its place.</li>
@@ -217,7 +264,7 @@
 <li>the folder <b>Assistant</b>: the scores written by an <a href="#assistant">assistant</a>.</li>
 </ul>
 <p align="center"><img src="images/screen-my-scores.png" alt="The tab My Scores, with the bars and the full score of a song" /></p>
-<p>So the pack never changes by itself: its name gets a star only when you change the pack. To add a score to the pack on purpose, display the pack, then click on <b>Add Scores...</b> or right-click on a folder and choose <b>Add Scores Here...</b></p>
+<p>So the pack never changes by itself: its name gets a star only when you change the pack. To add a score to the pack on purpose, display the pack, then click on <b>Add</b>, <b>Add Scores...</b>, or right-click on a folder and choose <b>Add Scores Here...</b></p>
 <p>Folders, search, results and Ctrl+Z work in the same way in the two tabs. Next and Previous stay in the list of the exercise which is displayed. The first time, the folders My Songs, My Patterns and Assistant that the previous versions had put in your pack go to My Scores, with their results.</p>
 <h3><a name="export-scores"></a>Get a score as a file</h3>
 <p>Right-click on an exercise, then <b>Export the Score</b>: <b>LilyPond Text (.ly)</b> to change it or to use it in another program, or <b>PDF Document</b> to print it or to send it. With several exercises selected, or with a folder, you choose a folder of your computer: there is one file for each exercise, with its name, and each folder of the list is a sub-folder. The file of a score of a song begins with the name of the song, then its bars: <code>Song - Artist - Full score (Pro Drums Expert).pdf</code>, <code>Song - Artist - Bars 54 to 56 (Verse 2) - 1. Hands only.pdf</code>. The PDF documents are made by LilyPond, with pages of the A4 size: it takes about two seconds for each score, and you can do something else meanwhile. If a score contains a program that you have not accepted yet, eProDrums asks you before LilyPond reads it.</p>
@@ -244,7 +291,7 @@
 </ul>
 
 <h2><a name="lilypond"></a>Use your own scores</h2>
-<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Add Scores...</b>, or drop one or several files on the main window. Dropped files go to <a href="#my-scores">My Scores</a>, and Add Scores... adds them to the list which is displayed. The repeats, the D.S. and the codas are played in the right order.</p>
+<p>eProDrums opens the drum scores written for <b>LilyPond</b> (files <code>.ly</code>): click on <b>Add</b>, <b>Add Scores...</b>, or drop one or several files on the main window. Dropped files go to <a href="#my-scores">My Scores</a>, and Add Scores... adds them to the list which is displayed. The repeats, the D.S. and the codas are played in the right order.</p>
 <ul>
 <li>LilyPond is a free program that draws the scores. If it is not on your computer, eProDrums can download it (about 46 MB, from the site of its authors), or use the one that you already have. The exercises of eProDrums need it too.</li>
 <li>eProDrums needs LilyPond 2.26 or newer. If yours is older, the button <b>Use Another LilyPond...</b> is in the place of the score: download the right version, or choose another one. Yours stays on your computer.</li>
@@ -253,9 +300,9 @@
 <li>The time signature and the tempo can change in the score: the metronome follows them. The tempo that you choose is the one of the beginning, the other ones change in the same proportion.</li>
 <li>If there are several scores in the file, only the longest one is used.</li>
 <li>A LilyPond score can contain a program. eProDrums warns you before it opens such a file, or draws such a score in the pack of someone else: accept only your own scores, or the ones that come from someone you trust.</li>
-<li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
+<li>The scores use the notation of <b>Norman Weinberg</b>, the usual one for the drums. The crash is on the first line above the staff, and the left crash is just above it. A rimshot has a bar and a cross-stick is in a circle. The eighth notes are joined two by two. If your file chooses another notation (<code>drumStyleTable</code>) or its own beams, it is kept.</li>
 <li>eProDrums adds a <b>legend</b> above the score, with the pads that are used. If your file already has one, nothing is added.</li>
-<li><b>Print...</b> prints the score. To get it as a PDF file or as a LilyPond file, see <a href="#export-scores">Get a score as a file</a>.</li>
+<li>Right-click on an exercise, then <b>Print...</b>, to print its score. To get it as a PDF file or as a LilyPond file, see <a href="#export-scores">Get a score as a file</a>.</li>
 </ul>
 <p>A small exercise is easy to write. The notes alone are enough, eProDrums adds the rest:</p>
 <pre>hhc8 hhc hhc hhc hhc hhc hhc hho</pre>
@@ -266,12 +313,13 @@
 <tr><td>Toms 1, 2 and 3</td><td><code>tomh</code>, <code>tomml</code>, <code>tomfl</code></td><td>Left crash, right crash</td><td><code>cymca</code>, <code>cymc</code></td></tr>
 <tr><td>Ride</td><td><code>cymr</code></td><td>Flam on the snare</td><td><code>\acciaccatura sn8 sn4</code></td></tr>
 <tr><td>Ghost note on the snare</td><td><code>\ghost sn</code></td><td>Ghost note on another pad</td><td><code>\ghost tomh</code></td></tr>
+<tr><td>Rimshot, cross-stick</td><td><code>\rimshot sn</code>, <code>ss</code></td><td>Bell of the ride, splash, China</td><td><code>rb</code>, <code>cyms</code>, <code>cymch</code></td></tr>
 </table>
 <p>A <b>double stroke</b> is written with <code>sn16:32</code>, <code>sn8:16</code> or <code>sn4:8</code>: one slash on the stem, two hits. In a chord, the slash is only drawn: its notes are played once.</p>
-<p>A <b>ghost note</b> is a very soft hit. It is a small slash on the snare, and a note in parentheses on the other pads. The result checks that it is <a href="#force">soft</a>, and not removed by your settings. An <b>accent</b> is written with <code>sn-&gt;</code>. <code>\ghost</code> is a command of eProDrums: LilyPond alone does not know it. If your file has its own one, it is kept.</p>
+<p>A <b>ghost note</b> is a very soft hit. It is a small slash on the snare, and a note in parentheses on the other pads. The result checks that it is <a href="#force">soft</a>, and not removed by your settings. An <b>accent</b> is written with <code>sn-&gt;</code>. <code>\ghost</code> and <code>\rimshot</code> are commands of eProDrums: LilyPond alone does not know them. A score that you save as a file contains them. If your file has its own one, it is kept.</p>
 
 <h2><a name="save"></a>Keep a result</h2>
-<p><b>Save Result...</b> writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Add Scores...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
+<p><b>Save...</b>, beside the result, writes the score and your hits in one file (<code>.exercise</code>). Open it later with <b>Add</b>, <b>Add Scores...</b>, or drop it on the main window, also on a computer without a drum kit: you can still change the settings and see what it gives.</p>
 
 <h2><a name="assistant"></a>Connect an assistant</h2>
 <p>An assistant like Claude, ChatGPT or Gemini can help you to find your settings. You explain your problem, for example "my open notes are sometimes closed". The assistant shows an exercise in eProDrums, you play it, then the assistant reads the result, tries some settings with your hits and proposes the good ones.</p>
@@ -287,6 +335,7 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <h3><a name="assistant-tools"></a>What it can do</h3>
 <p>The assistant can use all the features of eProDrums. For example, ask it:</p>
 <ul>
+<li>"Show me where the flams are set", or "show me how to make an exercise for YARG." It answers in the window, with <a href="guides.html">bubbles on what it explains</a>, and it can ask you a question there.</li>
 <li>"Look at the session of yesterday evening: why were some of my snare hits removed?" It reads the recorded sessions, and tries other settings with the same hits, up to 50 values of a setting at once.</li>
 <li>"Analyze what I have just played, and apply what is safe." It gets the same suggestions as the tab <a href="graph-sessions.html#analysis">Analysis</a>, and applies them after your agreement.</li>
 <li>"Export what I have played this evening." It writes one file with the sessions, the results and the settings, as <a href="graph-sessions.html#export">Export Everything</a>.</li>
@@ -311,10 +360,13 @@ gemini mcp add --transport http eprodrums http://127.0.0.1:47800/mcp</pre>
 <li>"What do I miss the most in my songs?" It reads the <a href="songs.html#patterns">patterns</a> of all the songs that you have played, and shows the exercises.</li>
 <li>"Which songs that I have never played would help me with my bass drum?" See <a href="songs.html#new-songs">Find new songs to play</a>.</li>
 <li>"Prepare a setlist of 40 minutes with metal songs to work on, and send it to YARG." See <a href="songs.html#setlists">Setlists</a>.</li>
+<li>"Make a career for YARG with my songs of the nineties, without any double pedal, and with triplets to work on." See <a href="songs.html#careers">Careers for YARG</a>.</li>
+<li>"Saturday we rehearse these five songs, the second one two semitones lower: prepare the setlist and its page to print." See <a href="songs.html#rehearsal">Rehearse with your band</a>.</li>
 <li>"Write an exercise for YARG with the pads that I mix up, and with my exercise of paradiddles." See <a href="songs.html#yarg-exercise">Exercise for YARG</a>. It can also read your result part by part after you played it, and remove the exercises that you master.</li>
 <li>"Be my drum teacher." It looks at your results, chooses the next exercise or writes one for you, waits until you have played it, then tells you what to improve.</li>
 <li>"What did I work on this month, and which pad must I improve?" It reads your <a href="#statistics">statistics</a>.</li>
 <li>"How much time did I spend on this exercise, and why am I stuck?" It reads the <a href="#exercise-statistics">statistics of the exercise</a>: attempts, progress, the bars and the pads that you miss, and it can make you play these bars alone. It also sees in the list which exercises are stuck or to play again, and it can open the window Statistics for you.</li>
+<li>"Sam plays now", or "Who wins this week?" See <a href="players.html">Several players</a>.</li>
 <li>"How does the buffer work?" It reads this help.</li>
 </ul>
 <p>Three requests are ready to use, if your assistant can display them (<i>prompts</i>). In Claude Code for example, type <code>/</code> then <code>eprodrums</code>:</p>

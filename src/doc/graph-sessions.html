@@ -115,9 +115,9 @@
 <p>At the end of a song, the tab <b>Song</b> comes in front of the other tabs. If you prefer to keep the tab that you were looking at, open the settings, page <b>YARG</b>, and uncheck <b>Show the tab Song</b>.</p>
 <p align="center"><img src="images/screen-song.png" alt="Tab Song: result, advice, curve, last attempts, pads and parts of the song" /></p>
 <ul>
-<li>The <b>cover</b> of the album, the <b>year</b> and the <b>charter</b> (who has written the notes for the game) come from the files of the song, if they are there.</li>
+<li>The <b>album</b> and its <b>cover</b>, the <b>year</b> and the <b>charter</b> (who has written the drums for the game if the song tells it, else all its authors) come from the files of the song, if they are there.</li>
 <li>The <b>stars</b> are the ones of YARG. They are gold only for the gold stars.</li>
-<li><b>To work on</b>: the bars with the most errors, each one with a button <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
+<li><b>To work on</b>: the bars with the most errors, each one with the buttons <b>Show Score</b> and <b>Practice</b>, and your timing if you are often early or late. The bars are counted from the beginning of the song.</li>
 <li>The <b>curve</b> shows if you are late (at the top) or early (at the bottom) during the song. The dashed line is your <b>average</b> in the whole song, with its value at the top: if it is far from the middle, see the <a href="#beat-offset">offset of the beats</a>. Below, each red line is a missed note and each yellow line an extra hit: put the mouse on them to read the bar and the pad.</li>
 <li><b>Your last attempts</b> are the ones of the same song, with the same difficulty and the same speed. You can <a href="#song-compare">compare</a> one of them with the song displayed.</li>
 <li>The <b>tables</b> give the result of each pad and of each part of the song.</li>
@@ -127,7 +127,7 @@
 <p>Drums and Pro Drums have all these details, and the 5-lane drums too. There is only the result, with the reason below it:</p>
 <ul>
 <li>for the <b>Elite Drums</b>;</li>
-<li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, and the packages for Rock Band (CON files). It can not read the <tt>.sng</tt> files, nor the <tt>.yargsong</tt> files: the songs of the official setlist of YARG are encrypted. If YARG is on another computer, its songs must have the same path on this one;</li>
+<li>if the song is not found: eProDrums looks for it in the song folders of the settings of YARG. It can read the folders with a file <tt>notes.mid</tt> or <tt>notes.chart</tt>, the songs in one file (<tt>.sng</tt>) and the packages for Rock Band (CON files). It can not read the <tt>.yargsong</tt> files: the songs of the official setlist of YARG are encrypted. If YARG is on another computer, its songs must have the same path on this one;</li>
 <li>if eProDrums does not find the same count of right notes as YARG, for example after a change of the rules of the game: it prefers to display nothing instead of wrong numbers.</li>
 </ul>
 
@@ -145,15 +145,16 @@
 
 <h3><a name="song-hard-spots"></a>Hard spots: the bars that you miss each time</h3>
 <p>The bars of <b>To work on</b> are the ones of one attempt: an error there can be bad luck. When you have played a song at least twice, the orange box <b>Hard spots</b>, under your last attempts, reads the replays of your other attempts and lists the bars which have an error in <b>most of them</b>:</p>
-<p align="center"><img src="images/screen-song-hard-spots.png" alt="Hard spots of a song: a strip with all the bars of the song, darker where more attempts have an error, then the bars with an error in each of the four attempts, each one with a button Practice" /></p>
+<p align="center"><img src="images/screen-song-hard-spots.png" alt="Hard spots of a song: a strip with all the bars of the song, darker where more attempts have an error, then the bars with an error in each of the four attempts, each one with the buttons Show Score and Practice" /></p>
 <ul>
 <li>The <b>strip</b> shows all the bars of the song in one line, from the first one at the left. A bar without any error is gray. The more of your attempts have an error in a bar, the stronger its blue. The names of the parts of the song are under it, and the hard spots have a line and their bar number above. Leave the mouse on a bar to read its number, its part and its count of attempts.</li>
 <li>A bar is listed when it has a missed note or an extra hit in about two attempts out of three, and in two attempts at least. The bars which follow each other in the same part of the song are together. There are five lines at most, the most frequent first.</li>
-<li><b>Practice</b> <a href="#song-practice">makes exercises</a> with these bars.</li>
+<li><b>Show Score</b> only shows these bars. <b>Practice</b> <a href="#song-practice">makes exercises</a> with them.</li>
 <li>When no bar is listed, your errors are not at the same places: no passage is harder than the others for you.</li>
 <li>Only the attempts with a replay and with the same notes are counted, as for the comparison.</li>
 </ul>
 <h3><a name="song-practice"></a>Practice the bars that you miss</h3>
+<p>Only want to read some bars? <b>Show Score</b> displays them at the tempo of the song, with its music. Nothing is added to your list, and the results are not recorded. To keep this score, click on <b>Add to My Scores</b> above it.</p>
 <p>Click on <b>Practice</b> beside some bars: eProDrums writes their score, with the notes of the song, and shows the first exercise. The exercises are in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>, a tab of your exercises; your pack does not change:</p>
 <ol>
 <li><b>Hands only</b>, slowly.</li>
@@ -181,7 +182,7 @@
 <p>The notes that you have missed on the pads of the game are still orange: a missed cymbal is the cymbal of the score at the same time, and a missed tom is its tom. The songs played with five lanes keep their own track.</p>
 
 <h3><a name="song-score"></a>Score of the whole song</h3>
-<p>The button <b>Full Score</b>, under the name of the song, writes all its drums: the names of its parts, its tempo and the legend of the drum kit. LilyPond needs about 20 seconds to draw it. The score is in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>: play it, print it, or <a href="exercises.html#export-scores">get it as a PDF or LilyPond file</a>.</p>
+<p>The button <b>Full Score</b>, under the name of the song, writes all its drums: the names of its parts, its tempo and the legend of the drum kit. When the band goes on without the drums, the last bars are rests until the end of the music. LilyPond needs about 20 seconds to draw it. The score is in the folder <b>My Songs</b> of <a href="exercises.html#my-scores">My Scores</a>: play it, print it, or <a href="exercises.html#export-scores">get it as a PDF or LilyPond file</a>.</p>
 <p align="center"><img src="images/screen-song-score.png" alt="Score of a song with its parts and its repeats" /></p>
 <p>The bars that come back are written once:</p>
 <ul>
@@ -196,7 +197,35 @@
 <li>each cymbal is the one that he hits: closed or open hi-hat, ride, left crash or right crash;</li>
 <li>his two hands on the same drum are a flam: one note with a grace note, on the snare or on a tom.</li>
 </ul>
-<p>Without these moves, a cymbal is the usual one of its color: hi-hat on yellow, ride on blue, crash on green. And the snare with the yellow tom is a flam, except when your other hand plays a rhythm on the toms. It is the same in the bars to practice. A score made before this version is not changed: click again on <b>Full Score</b> or on <b>Practice</b>.</p>
+<p>Without these moves, a cymbal is the usual one of its color: hi-hat on yellow, ride on blue, crash on green. And the snare with the yellow tom is a flam, except when your other hand plays a rhythm on the toms. It is the same in the bars to practice. A score made before this version is not changed: right-click on a full score in <b>My Scores</b>, then <b>Write This Score Again from the Song</b>. For all of them at once, right-click on the folder <b>My Songs</b>, then <b>Write the Full Scores of This Folder Again from the Songs</b>: the ones which change are then drawn in the background, about 20 seconds each, and you can do something else meanwhile. A score with a result on its notes stays as it is: reset its result first. For the bars to practice, click again on <b>Practice</b>.</p>
+<p>A <b>crash alone</b> has an accent, because a drummer plays it loud. Several crashes one after the other, a beat apart or less, do not have it. This accent is heard with the drums of the score, but the result does not check it. A song with a track for the Elite Drums only has the accents of its author.</p>
+
+<h3><a name="song-music"></a>Music of the song</h3>
+<p>The bars to practice and the score of the whole song are played with the music of the song. In the panel <a href="exercises.html">Exercises</a>, the button <b>Music</b> appears under the tempo when the exercise comes from a song:</p>
+<p align="center"><img src="images/screen-exercise-music.png" alt="Music of the song, and the volume of its drums" /></p>
+<ul>
+<li><b>Music</b>: click on it to hear the song with the exercise. The small arrow beside it opens the volumes. All the sound files of the song are played together, except the one of the crowd. The <a href="mixer.html">mixer</a> has the volume of each instrument.</li>
+<li><b>Drums of the song</b>: at the left, you are the only drummer. Higher, you hear what the drummer of the song plays, compared with the rest of the music. Everything can be changed while you play.</li>
+<li><b>From any bar</b>: select some bars in the score, the music begins there. During the count, you hear the bar before.</li>
+<li><b>At any tempo</b>: slower or faster, the music keeps its pitch. At the tempo of the song, it is the sound of the files, unchanged.</li>
+<li>The <b>clicks</b> of the metronome follow the song: each bar lasts as long as in the song, even where its tempo moves a bit.</li>
+<li>When the exercise is repeated, the music comes back to the first bar with it, after one or two bars of clicks <a href="exercises.html#loop">if you want them</a>.</li>
+</ul>
+<h3><a name="song-key"></a>Change the key of the music</h3>
+<p>The song is too high for the singer? In the small arrow beside <b>Music</b>, the buttons <b>-</b> and <b>+</b> move the music by one semitone, up to 12 semitones (6 tones) lower or higher.</p>
+<ul>
+<li>Only the music changes: its tempo, its drums, the clicks and the score stay the same.</li>
+<li>eProDrums keeps the key of each song.</li>
+<li><b>Key of the song</b>: if a musician tells you the original key, choose it once. eProDrums then writes the key to play, for example <i>E minor &rarr; C# minor</i>. It can not find the original key alone.</li>
+<li>The further from the original, the less natural the voices and the guitars are. To play with a band, see <a href="songs.html#rehearsal">Rehearse with your band</a>.</li>
+</ul>
+<p>What is needed:</p>
+<ul>
+<li>the song with its sound files, in its folder or in one <tt>.sng</tt> file: Ogg (Vorbis or Opus), MP3, WAV or FLAC. A song in a package for Rock Band, or of the official setlist of YARG (<tt>.yargsong</tt>), has no music here;</li>
+<li>a song with only one sound file has its drums in it: they can't be removed, and the line tells it;</li>
+<li>an exercise made before this version does not know its song: click again on <b>Practice</b> or on <b>Full Score</b>, it keeps its results. In the list, a green note shows the scores which can be played with their music.</li>
+</ul>
+<p>The files of the song are only read, where they are: nothing is copied, and an exported score has no music.</p>
 
 <h2><a name="metronome"></a>Practice with the metronome</h2>
 <p>The top of the window always shows its tempo and its time signature: click on them to see all the settings, or on the arrow to play it. The settings are in a dock behind the slots. You can move it with the mouse, so that it stays visible, or close it: the metronome goes on without it.</p>
@@ -267,7 +296,7 @@
 <p>The changes are heard at once if the metronome is playing.</p>
 
 <h3><a name="midi-clock"></a>Follow the tempo of another device</h3>
-<p>A sequencer, a drum module or a music software can send its tempo with the <b>midi clock</b>. Select its midi device in <b>Midi clock</b>, below Play: it gives the tempo to the metronome, starts it and stops it. The tempo and Tap cannot be used until you select <b>Off</b> again.</p>
+<p>A sequencer, a drum module or a music software can send its tempo with the <b>midi clock</b>. Select its midi device in <b>Midi clock</b>, below the tempo: it gives the tempo to the metronome, starts it and stops it. The tempo and Tap cannot be used until you select <b>Off</b> again.</p>
 <p align="center"><img src="images/screen-metronome-clock.png" alt="Metronome with a midi clock" /></p>
 <ul>
 <li>The device must send its midi clock: look for "MIDI clock" or "sync" in its settings. For a software on the same computer, send the clock to a loopMIDI port, and select this port in the metronome. Do not use the port of the game.</li>
@@ -324,18 +353,18 @@
 <li>Each card says <b>what was seen</b>, then the setting with its value before and after.</li>
 <li>The green line is the check: before a value is proposed, eProDrums plays <b>the same hits</b> again with it. A value which removes real notes, or which gives a worse result in your exercises and your songs, is not proposed.</li>
 <li><b>Apply</b> changes the setting, and <b>Revert</b> puts the previous value back. Only the settings of the slot are also in the list of Undo: for the triggers, the sound delay and the offset of the beats, use Revert.</li>
-<li><b>Show</b> displays one of the hits in the graph, and the next one at each click.</li>
+<li><b>Show</b> lists the hits of the card under it and displays one of them in the graph, the next one at each click.</li>
 <li><b>Ignore</b> moves the card to the bottom: it is not counted anymore, also in the next analyses. <b>Restore</b> brings it back.</li>
 <li><b>Apply All</b> applies all the settings at once. They were also tried all together: a card which makes the result worse with the others says it, and is left out.</li>
 </ul>
 <p>What is looked for:</p>
 <ul>
-<li><b>Double hits</b>: one or two weak hits less than 40 ms after a stronger one on the same pad. The mask time, the retrig window and the retrig level of the <a href="triggers.html">trigger</a> are proposed. If no value removes them without removing real notes, the card only tells you to look at the drum module.</li>
+<li><b>Double hits</b>: one or two weak hits less than 40 ms after a stronger one on the same pad. The mask time, the retrig window and the retrig level of the <a href="triggers.html">trigger</a> are proposed. If no value removes them without removing real notes, the card only tells you to look at the drum module. A <b>burst</b> is also found: more than two very weak hits after the same strong one, each one less than 25 ms after the previous one. No drummer plays this, the pad vibrates.</li>
 <li><b>Very weak hits</b> at the same time as a much stronger hit on another pad: the vibrations go from one pad to the other. The minimum velocity of the trigger is proposed.</li>
 <li><b>All your hits early or late</b> by the same time. With the metronome it is the <a href="#sound-delay">sound delay</a>; with a song of YARG it is the <a href="#beat-offset">offset of the beats</a>, which only moves the beats in eProDrums.</li>
 <li><b>Wrong state of the hi-hat</b>: closed when the score or the song asks for an open one, or the opposite. The settings of the <a href="hi-hat.html">hi-hat</a> of the slot are searched with your hits. If no setting gives more right notes, the card says that it comes from the foot.</li>
 <li><b>Pads often at the maximum</b> (127): the accents can't be told from the other hits. There is no setting for it in eProDrums: lower the gain or the sensitivity of these pads on the drum module.</li>
-<li><a name="freezes"></a><b>Freezes</b>: nothing comes from the drum kit for half a second or more, then five hits or more come in the same instant, with three hits of the same pad. No drummer plays that: the computer, or its link with the drum kit, was stopped meanwhile, and the hits arrive late. The card <b>On the computer</b> is red:<ul><li>the notes missed there are not yours, and no setting of eProDrums corrects it. These hits are left out of the other cards;</li><li>if the beats of YARG stop at the same time, the whole computer is slowed down. If they go on, look at the link with the drum kit: cable, Bluetooth, driver;</li><li>if the freezes come back at a regular time, the card gives it, for example every 10 min: look for a program which does something at this period;</li><li>with a session of today, or an automatic recording, the card gives the time of the computer for each freeze: compare it with the event log of your system. <b>Show</b> displays them in the graph.</li></ul></li>
+<li><a name="freezes"></a><b>Freezes</b>: nothing comes from the drum kit for half a second or more, then five hits or more come in the same instant, with three hits of the same pad. No drummer plays that: the computer, or its link with the drum kit, was stopped meanwhile, and the hits arrive late. A freeze is also found when <b>the beats of YARG</b> stop, then go on where they would be without it: your hits have their right time in the session, but YARG receives them late, or loses some of them. The card <b>On the computer</b> is red:<ul><li>the notes missed there are not yours, and no setting of eProDrums corrects it. Hits which come in the same instant are left out of the other cards;</li><li>if the beats of YARG stop at the same time, the whole computer is slowed down. If they go on, look at the link with the drum kit: cable, Bluetooth, driver;</li><li>if the freezes come back at a regular time, the card gives it, for example every 10 min: look for a program which does something at this period;</li><li>with a session of today, or an automatic recording, the card gives the time of the computer for each freeze: compare it with the event log of your system. <b>Show</b> displays them in the graph.</li></ul></li>
 </ul>
 <h3><a name="analysis-parts"></a>One part of the session at a time</h3>
 <p>Each click on Analyze looks at what was played <b>since the previous analysis</b>. A dashed line with its name and its time is added in the graph, and the part of the analysis which is displayed has a lighter background:</p>
@@ -353,6 +382,31 @@
 <li><b>Songs of YARG</b>: for example "91.2 % in YARG, about 96.4 %". It is an estimate: the hits are converted again with the new settings, then counted with the rules of YARG. It is displayed only if the same computation with your current settings gives exactly the result of YARG.</li>
 </ul>
 <p>For the songs, eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the song must have ended while eProDrums was running: a session opened later has no song. A song played at another speed is not counted. All of this was tested with written sessions: compare the estimate with your next result in YARG before you trust it.</p>
+
+<h3><a name="find-hits"></a>Find some hits yourself</h3>
+<p>To look at something that you have noticed, or to check what a setting removes, click on <b>Find Hits</b>. Choose what you look for: only its own fields are displayed, and the list changes at once.</p>
+<p align="center"><img src="images/screen-find-hits.png" alt="Search of the hits which are close together, with its results" /></p>
+<ul>
+<li><b>Close together</b>: several hits of the same trigger, each one just after the previous one. Double hits, flams, rolls.</li>
+<li><b>Weak</b> and <b>Strong</b>: ghost notes and false hits, or the pads which are often at 127.</li>
+<li><b>Removed</b>: the hits that the game did not receive, with the setting which removed them. To check that a mask time does not remove real notes.</li>
+<li><b>Two pads together</b>: two triggers nearly at the same time. With a low velocity, it is a vibration which goes from one pad to the other; otherwise, two hands which are not together.</li>
+<li><b>Alone</b>: no other hit before nor after. A foot which rests on a pedal, for example.</li>
+<li><b>Early or late</b>: far from the nearest note of the beats, in a song of YARG or with the metronome. The notes are found from your hits: a hit <i>between two notes</i> can also be a note of another rhythm.</li>
+<li><b>Error in YARG</b>: the missed notes and the extra hits of the songs which were played until their end. eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the replay that YARG has saved. It also works with an older session. A song that eProDrums does not count exactly as YARG is left out, and a line under the list says it.</li>
+</ul>
+<p>The searches of the second group are only about the <b>hi-hat</b>:</p>
+<p align="center"><img src="images/screen-find-hits-hihat.png" alt="Search of the open hits which are alone among closed ones" /></p>
+<ul>
+<li><b>Open or closed</b>: in <b>Hits</b>, choose <i>One alone among the others</i> to find an open hit in the middle of closed ones, or the opposite. An open hit which comes back at the same interval is a part of the rhythm: it is not listed. <i>Near the limit</i> gives the hits whose pedal was near the position which opens the hi-hat in your settings (0 is closed, 127 is open): the same movement can give an open hit or a closed one. You can also list all the open hits, all the half-open ones or all the closed ones, with the setting which decided.</li>
+<li><b>False pedal hit</b>: the pedal sends a hit but the foot did not go down, or stayed up, or two hits for only one movement.</li>
+<li><b>Hole in a run</b>: in regular hits, one is missing. Nothing is listed if another cymbal is played there, or if the hole comes back at the same interval. If a setting has removed the hit, the result says which one.</li>
+<li><b>Uneven hands</b>: in a fast run, one hit in two is weaker. Your drum kit does not say which hand has played: one hand which accents one hit in two gives the same result.</li>
+</ul>
+<p>What your drum kit can't send is grayed: without the position of the pedal, <b>Open or closed</b> is not possible. The last two searches work with all the drum kits.</p>
+<p>Each result has its time, a small drawing of its hits, the song and the bar. Click on a result, or use the two arrows: the graph moves to it and its hits are in a white frame. The name of the song is a link.</p>
+<p align="center"><img src="images/screen-find-hits-graph.png" alt="Two hits of the bass drum in a white frame in the graph" /></p>
+<p>All the searches look at the hits <b>sent to the game with the current settings</b>, except Removed. Change a setting of a replayed session, and the list changes with it. In <b>In</b>, choose the whole session, the analysis which is displayed or a song.</p>
 
 <h3><a name="pad-history"></a>Pads, from one session to the next</h3>
 <p>A pad which wears out, a cable which moves or a setting changed on the drum module is hard to see in one evening. Each time a session is <a href="#sessions">recorded</a>, eProDrums counts the hits of each trigger, its double hits, its very weak false hits and its hits at 127, and keeps these numbers. At the bottom of the tab <b>Analysis</b>, the last session is compared with the ones before:</p>
@@ -389,6 +443,7 @@
 <li><b>statistics.db</b>: all your attempts of the <a href="exercises.html#statistics">exercises</a>;</li>
 <li><a name="export-yarg"></a><b>the songs played in YARG</b> in these sessions, in the folder <code>Yarg</code>: their scores with your previous attempts, their replays, and their notes without the sound. It is what is needed for the <a href="#song-report">report of each song</a>: which notes were missed, and where. A song without replay in YARG, or which is not found in the folders of YARG, has no report: the message at the bottom of the window says how many songs are complete.</li>
 </ul>
+<p>With <a href="players.html#computers">several players</a>, choose whose results are in the file.</p>
 <h3><a name="open-export"></a>Open an export</h3>
 <p>On the other computer, menu File, then <b>Open Export...</b>, or drop the file .zip on the main window. A second eProDrums opens with everything of the export, as on the computer where it was written:</p>
 <ul>

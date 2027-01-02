@@ -23,11 +23,14 @@
 #include "ExercisePlayer.h"
 #include "ExerciseReportView.h"
 #include "ExerciseStats.h"
+#include "Export.h"
 #include "Lilypond.h"
 #include "ExerciseList.h"
 #include "McpServer.h"
+#include "ScreenAwake.h"
 #include "SettingsProposal.h"
 #include "SongPassage.h"
+#include "SongSections.h"
 #include "Statistics.h"
 #include "Objective.h"
 
@@ -43,12 +46,18 @@
 #include <utility>
 #include <vector>
 
+class DrumSoundsMenu;
+class SoundMixer;
 class ExerciseStatsWidget;
+class PlayerChoice;
+class Players;
 class ExercisesWidget;
 class ProposalBanner;
 class ScoreView;
 class QDialog;
+class QMenu;
 class QSettings;
+class Songs;
 
 /**
  * The exercises: provided ones, scores of the user and the ones of an assistant (see McpServer).
@@ -65,6 +74,12 @@ signals:
 	/// The score must be visible
 	void signalShown();
 
+	/// The user wants the full score of a song to be written again, see updateScore()
+	void signalUpdateScore(int id);
+
+	/// The same for all the ones of a folder, see updateScores()
+	void signalUpdateScores(int folder);
+
 	/// The user must answer in the banner
 	void signalProposed();
 
@@ -77,6 +92,9 @@ signals:
 	/// One was added or removed, see Objective
 	void signalObjectivesChanged();
 
+	/// Key of the music or key of the song, see MusicKey
+	void signalKeyChanged(const QString& songId);
+
 public:
 	/// What the exercises need from the application
 	struct Environment
@@ -88,6 +106,8 @@ public:
 		std::function<int()>									getMetronomeDelay;
 		ExercisePlayer::PatternFunction							getPattern;		///< Clicks of the metronome
 		std::function<QString()>								getKitName;		///< For the statistics
+		std::function<QString(const QString&)>					findSongPath;	///< Folder of a song from its id, for the music of its exercises. Can be empty
+		std::function<Songs*()>									getSongs;		///< For the sounds of the drums. Can be empty, or return null
 		std::function<bool()>									isActive;		///< The user looks at eProDrums, not at the game
 		std::function<void(const Slot::Ptr&, const std::vector<std::pair<AnyProperty::Ptr, AnyProperty::Value>>&)> applySettings; ///< With an undo
 	};
@@ -96,6 +116,29 @@ public:
 	virtual ~Exercises();
 
 	ExercisePlayer& getPlayer() {return _player;}
+	DrumSoundsMenu* getSoundsMenu() const {return _pMenuSounds;}
+
+	/// The volumes of the music are also in the mixer
+	void setMixer(SoundMixer* pMixer);
+
+	/// Key of the music of a song, in semitones from the original one
+	int getMusicKey(const QString& songId) const;
+	void setMusicKey(int semitones);	///< Of the song which is displayed
+
+	/// Key in which a song is written, as the user has told it. @return MusicKey::UNKNOWN if they have not
+	int getSongKey(const QString& songId) const;
+	void setSongKey(const QString& songId, int key);
+
+	/// The song of a rehearsal: its key is the one of the setlist
+	struct RehearsedSong
+	{
+		QString	songId;	///< Empty without a rehearsal
+		int		key = 0;
+	};
+	void setRehearsal(const RehearsedSong& song);
+	void onPluginSaved(); ///< The user has perhaps chosen another drum kit in it
+	bool isScreenAwake() const {return _screen.isActive();}
+
 	ExercisesWidget* getWidget() const {return _pWidget;}
 	ScoreView* getView() const {return _pView;}
 	ProposalBanner* getBanner() const {return _pBanner;}
@@ -161,12 +204,30 @@ public:
 	 */
 	QString addSong(const QString& song, const QString& bars, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr);
 
+	/**
+	 * Only shows the score of some bars of a song, see isTemporary(): the list does not change, except if the user adds it. Then it goes in the same folder as with addSong().
+	 * If this score is already in the list, it is displayed.
+	 */
+	QString showSong(const QString& song, const QString& bars, const SongPassage::Exercise& exercise, const Callback& callback=Callback());
+
 	/// Same thing in the folder "My Patterns"
 	/// @param bSelect false if the first exercise must not be displayed
 	QString addPattern(const QString& name, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback=Callback(), std::vector<int>* pIds=nullptr, bool bSelect=true);
 
+	/// Same thing as showSong() for an exercise of addPattern()
+	QString showPattern(const QString& name, const SongPassage::Exercise& exercise, const Callback& callback=Callback());
+
 	/// @param key See ExerciseList::Node::getKey(). @return Null if it is not in the list anymore
 	const ExerciseList::Node* find(const QString& key) const;
+
+	/// @return Key of the exercise with this name or this title, the last played one if there are several. Empty if there is none
+	QString findKey(const QString& name) const;
+
+	/// @return Id of the first of these exercises which is not done and that the drum kit can play, or of the first one. ExerciseList::ROOT if none is in the list
+	int findNext(const QStringList& keys) const;
+
+	/// Also for an exercise which was removed from the list: its results are kept
+	bool isDone(const SongPassage::Exercise& exercise) const;
 
 	/// The exercises are green, even if they are not played. The folders are accepted
 	QString setDone(const std::vector<int>& ids, bool bDone);
@@ -178,6 +239,14 @@ public:
 	QString undo();
 	QString redo();
 	QString addProvided(const QString& title);
+	/// The same full score, written by this version of eProDrums with the files of the song as they are now. Its results stay if its notes are the same
+	QString updateScore(int id, const SongPassage::Exercise& exercise, const Callback& callback);
+	/// Writes a full score again, from the files of its song: set by the main window. @return The error
+	std::function<QString(int id, SongPassage::Exercise& rExercise)> writeFullScore;
+	/// The same for all the full scores of a folder, one after the other. Nothing is written while the user plays. The ones which change are drawn in the background
+	QString updateScores(int folder);
+	bool hasFullScores(int folder) const;
+	bool isSameMusic(int id, const SongPassage::Exercise& exercise) const;
 	QString drawAgain(int id);								///< The errors of LilyPond are shown to the user
 	QString drawFolder(int id);								///< In the background, with a progress bar: the scores which are not drawn yet, ExerciseList::ROOT for the whole list
 	QString openList(const QString& path);					///< The current list is lost if it is not saved
@@ -201,6 +270,35 @@ public:
 	/// The drum kit has changed. What it can't do with its hi-hat pedal is not checked in the exercises: see ScoreMatcher::Options
 	void updateKit();
 
+	/// What can be heard with the exercise which is shown: the sound files of its song are searched
+	void updateMusic();
+
+	/// The songs of the user are known, or have changed
+	void updateSongs();
+
+	/// Parts of the song which is displayed, empty if its chart is not found
+	const std::vector<SongSections::Section>& getSections() const;
+
+	/// All the commands to play use this part, until the user chooses other bars
+	/// @param index In getSections(), -1 for the whole song
+	void selectSection(int index);
+	int getSelectedSection() const {return _section;}
+
+	/// Of the performance, chosen on the score or with selectSection(). -1 if everything is played
+	std::pair<int, int> getSelectedMeasures() const;
+
+	/// Scores which are not in the list, drawn in the background: they are then displayed at once
+	void prepareScores(const std::vector<SongPassage::Exercise>& exercises);
+
+	/// Used in the place of the button to play during a rehearsal. @param bLoop Until Stop. @return true if it has done something
+	std::function<bool(bool bLoop)> playInstead;
+
+	/// @return true if this exercise comes from a song whose sound files are found
+	bool hasSound(const ExerciseList::Node& node) const;
+
+	/// Sound files of a song, empty if they are not found
+	SongAudio::Files findMusic(const QString& songId) const;
+
 	/// @return true if Next Exercise skips it: an exercise of the pack which is about what the drum kit can't do
 	bool isOutOfReach(const ExerciseList::Node& node) const;
 
@@ -212,10 +310,11 @@ public:
 	bool isSourceChanged() const;
 
 	/// Only from the bar chosen by the user if there is one, see ScoreView::setSelection()
-	void play(int tempo, int repeatCount);
+	/// @param bFollow The score is only followed, see ExercisePlayer::setFollowing()
+	void play(int tempo, int repeatCount, bool bFollow=false);
 
 	/// Only some measures of the performance, several times
-	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT);
+	void practice(int firstMeasure, int lastMeasure, int tempo, int repeatCount=PRACTICE_COUNT, bool bFollow=false);
 
 	static const int PRACTICE_COUNT = 4;
 
@@ -241,6 +340,9 @@ public:
 	/// @return Tempo where the tempo ladder begins this exercise: ExerciseReport::getLadderStart() the first time, then the step after its last attempt. 0 if it is not known
 	int getLadderTempo(const ExerciseList::Node& node) const;
 
+	/// Tempo of the exercise if it is played now: the one of the field is not the one of the tempo ladder when the button follows the score
+	int getPlayTempo() const;
+
 	/// Next and previous exercises of the list, without the ones which are hidden by the search
 	/// @return ExerciseList::ROOT if there is none
 	int getNext() const {return getNeighbor(1);}
@@ -255,8 +357,35 @@ public:
 	/// For the tests: their windows are never active
 	void setActiveFunction(const std::function<bool()>& isActive) {_environment.isActive = isActive;}
 
-	/// All the attempts of the user
+	/// All the attempts of the players
 	const Statistics& getStatistics() const {return _statistics;}
+
+	/// Who plays on this drum kit: what is displayed is the one of the current player
+	Players& getPlayers() const {return *_pPlayers;}
+
+	/// The options of the exercises which each player finds again, see Players::setSettingFunctions()
+	QJsonObject getPlayerSettings() const;
+	void applyPlayerSettings(const QJsonObject& settings);
+
+	/**
+	 * Somebody else has played the exercise which is displayed: its result is counted for them, and they become the current player.
+	 * @param player Players::GUEST: it is not counted
+	 * @return Error message, empty if it is done
+	 */
+	QString setPlayedBy(qint64 player);
+
+	/// @return Id of the attempt which is displayed, 0 if it is not in the statistics
+	qint64 getRecordedId() const {return _recordedId;}
+
+	/// @return true while the exercise waits for the answer to "Who plays?"
+	bool isPlayerAsked() const {return _pPlayerChoice!=nullptr;}
+	PlayerChoice* getPlayerChoice() const {return _pPlayerChoice;}
+
+	/// The next exercise starts without the question: the player is known
+	void skipPlayerQuestion();
+
+	/// Time now, changed by the tests of the pause
+	static std::function<QDateTime()> getNow;
 
 	/// Copy of the statistics, see Statistics::backup(). @param pPath Receives the path of the copy, empty if the last copy is the same file
 	QString backupStatistics(QString* pPath=nullptr);
@@ -281,7 +410,7 @@ public:
 	QString restoreStatistics(const QString& backupPath);
 
 	/// The attempts of another computer are added, see Statistics::import()
-	QString importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite=true);
+	QString importStatistics(const QString& path, Statistics::Import& rImport, bool bWrite=true, const Statistics::PlayerMap& players=Statistics::PlayerMap());
 
 	/// Best attempt of an exercise
 	struct Progress
@@ -414,8 +543,8 @@ public:
 	/// @return true if LilyPond writes the documents of exportScores()
 	bool isExporting() const {return bool(_pExport);}
 
-	/// @return Title and content of the last result of each exercise, same content as the files of save()
-	std::vector<std::pair<QString, QByteArray>> getResults() const;
+	/// @return Last result of each exercise and of each player, same content as the files of save()
+	std::vector<::Export::Result> getResults() const;
 
 	/// Folder of the last opened exercise or of the last saved result, empty if there is none
 	QString getDirectory() const;
@@ -456,13 +585,14 @@ public:
 
 	/// The last exercises played with the drum kit, with their names: what should have been played is known, for the analysis of the session
 	const std::vector<std::pair<QString, ExerciseTake>>& getPlayedTakes() const {return _playedTakes;}
-	void addPlayedTake(const QString& name, const ExerciseTake& take);
+	void addPlayedTake(const QString& name, const ExerciseTake& take, const QString& key=QString());
 
 	/// The user sees the buttons of the Exercises tab: the report does not need the same ones
 	void setTabVisible(bool state);
 
 	/// The settings of the slot have changed: the hits of the last result are converted again
-	void refresh();
+	/// @param bRecordBetter A better result with the present settings replaces the one of the statistics
+	void refresh(bool bRecordBetter=true);
 
 private:
 	/// Where a new score is added
@@ -517,6 +647,8 @@ private:
 	void updatePracticeButton();	///< Of this window: not while an exercise is played, or while the tempo ladder waits
 
 	/// @param folders From the first level, they are created if they do not exist
+	static ExerciseList::Node::Ptr createNode(const SongPassage::Exercise& exercise);
+	QString showWritten(const QStringList& folders, const SongPassage::Exercise& exercise, const Callback& callback);
 	QString addWritten(const QStringList& folders, const std::vector<SongPassage::Exercise>& exercises, const Callback& callback, std::vector<int>* pIds, bool bSelect=true);
 
 	/// What Undo restores
@@ -540,8 +672,11 @@ private:
 	void resetDialog(const std::vector<int>& ids);
 	void updateUndo();
 	void updateNeighbors();
+	void updateKitLimits();
 	void showModified();
 	void clearUndo();
+	void clearMarkUndo();
+	std::vector<ExerciseList::Node*> getResultNodes() const;
 	int getNeighbor(int step) const;
 	void goTo(int id);
 	ExerciseList::Node* findNode(int id) const;
@@ -553,16 +688,21 @@ private:
 	void updateResults();
 	void updateReport(bool bScroll=true);
 	void updateSelection();
+	void createMusicKeys();
+	void updateKey();
+	void fillSections(QMenu* pMenu);
 	void updateCommands();
 
 	bool isTabVisible() const;
-	std::pair<int, int> getSelectedMeasures() const;
 	void recordAttempt(const ExerciseReport& report, qint64 id);
 	void openStatistics();
 	void work();
 	void playAgain();
 	void playFaster();	///< The exercise is too easy at this tempo
-	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure);
+	void start(int tempo, int repeatCount, int firstMeasure, int lastMeasure, bool bFollow=false);
+	void createDrums();
+	void updateDrums();
+	bool isDrumsHeard() const;
 	bool continueLadder(const ExerciseReport& report);	///< @return true if another attempt follows
 	void playLadderStep();
 	void stopLadder();
@@ -577,6 +717,14 @@ private:
 	ReportActions::Commands getDrumCommands() const;
 	void useCommand(DrumCommand command);
 	void onDrumHit(const MidiMessage& message);
+	void onPlayerChanged();
+	void swapTakes();
+	void forgetGivenTakes();
+	void updatePlayer();
+	bool isPlayerQuestionNeeded() const;
+	void askPlayer(const std::function<void()>& start);
+	void moveResults(qint64 removed, qint64 giveTo);
+	void closePlayerChoice();
 	void onForceCheck();
 	void learnForce();
 	void showProgress(const QString& name);
@@ -588,6 +736,7 @@ private:
 	void onDrawn(const Score& score, const QString& error);
 	void drawLater(const ExerciseList::Node& node);
 	void cancelScore();
+	void updateSounds();
 	void updateDrawn();
 	bool isTrusted(const ExerciseList::Node& node) const;
 
@@ -599,7 +748,7 @@ private:
 	int getAssistantFolder();
 	int getFolder(const QString& name, int parent=ExerciseList::ROOT);	///< Created if it does not exist
 	QString getStatisticsName(const ExerciseList::Node& node) const;
-	void keepResult(const ExerciseTake& take);
+	void keepResult(const ExerciseTake& take, qint64 player, qint64 attemptId);
 	void keepResults(const ExerciseList::Node& node);
 	void restoreList();
 	void restorePack();
@@ -637,6 +786,11 @@ private:
 
 private:
 	Environment			_environment;
+	RehearsedSong		_rehearsal;
+	mutable QString		_sectionsSource;	///< Score whose parts are known
+	mutable std::vector<SongSections::Section>	_sections;
+	int					_section;			///< See selectSection()
+	bool				_bSelectingSection;
 	Lilypond			_lilypond;
 	Lilypond			_folderLilypond;	///< Only for drawFolder(): the user can open another exercise meanwhile
 	Lilypond			_requestLilypond;	///< Only for requestScore()
@@ -664,6 +818,25 @@ private:
 	std::unique_ptr<Export>	_pExport;
 	QJsonObject			_lastExport;			///< Result of the last documents, for an assistant which has not waited
 	QStringList			_notDrawn;
+
+	/// Full scores to write again, see updateScores()
+	struct Update
+	{
+		std::vector<int>	ids;
+		size_t				index;		///< Of the next one
+		std::vector<int>	changed;
+		int					sameCount;	///< They are already as this version writes them
+		QStringList			played;		///< Songs: their last result is shown on their notes
+		QJsonObject			errors;		///< Of the other songs
+	};
+	std::unique_ptr<Update>	_pUpdate;
+	QString				_updateText;		///< What was done, shown until the end of the drawings
+	bool				_bUpdateRight;		///< All of them
+	QJsonObject			_lastUpdate;		///< For an assistant
+	QString rewriteScore(int id, const SongPassage::Exercise& exercise, bool* pChanged=nullptr);
+	void updateNext();
+	void finishUpdate();
+
 	bool				_bSkipped;				///< The current one of these scores is cancelled
 	std::set<int>		_trustedIds;			///< Scores with a program, accepted by the user
 	ExercisePlayer		_player;
@@ -674,8 +847,11 @@ private:
 	ProposalBanner*		_pBanner;
 	QWidget*			_pParent;
 	ExerciseList		_list;
+	bool				_bUndoBlocked = false;	///< The list is not changed by its commands, see clearMarkUndo()
 	ExerciseList::Nodes	_removed;		///< They can come back with Undo
 	ExerciseList::Node::Ptr _pTemporary;
+	mutable std::map<QString, std::pair<QString, bool>>	_sounds;	///< By id of song: its place, and whether it has sound files
+	QStringList				_temporaryFolders;		///< Where it goes if the user adds it, in "My Scores". Empty: with the scores of the assistant
 	QUndoStack			_undoStack;
 	int					_descriptionSession;	///< From 1
 	int					_revision;		///< See ListState
@@ -692,8 +868,17 @@ private:
 	QString				_message;		///< In the place of the score
 	std::function<void()> _messageAction;
 	std::function<void()> _otherAction;
-	std::vector<ExerciseTake> _oldResults;	///< Of the exercises which are not in the list anymore
+
+	/// For Export Everything, see keepResult()
+	struct OldResult
+	{
+		qint64			player;
+		ExerciseTake	take;
+		qint64			attemptId;	///< 0 if it is not in the statistics: the player does not change
+	};
+	std::vector<OldResult>	_oldResults;	///< Of the exercises which are not in the list anymore, and the ones which are replaced
 	std::vector<std::pair<QString, ExerciseTake>> _playedTakes;	///< See getPlayedTakes()
+	std::map<QString, QString> _playedKeys;	///< By name, see findKey(): the same bars of two songs have the same title
 	std::vector<File>	_files;			///< Not opened yet
 	QStringList			_fileErrors;
 	bool				_bOpening;
@@ -704,9 +889,28 @@ private:
 	MidiEngine*			_pEngine;
 	Metronome*			_pMetronome;
 	Statistics			_statistics;
+	Players*			_pPlayers;
+
+	/// Last results of an exercise for another player
+	struct OtherTake
+	{
+		QString			key;		///< Of the exercise
+		int				exercise;	///< Id of its node: the same score can be twice in the list
+		ExerciseTake	take;
+		qint64			attemptId;
+	};
+	std::map<qint64, std::vector<OtherTake>>	_otherTakes;	///< By player
+	qint64				_takesPlayer;		///< Whose results are in the list
+	qint64				_recordedId;		///< Attempt of the result which is displayed, also for some bars. 0 if it is not written
+	bool				_bKeepDisplay;		///< The result which is displayed is given to another player
+	PlayerChoice*		_pPlayerChoice;		///< Null if nothing is asked
+	QElapsedTimer		_choiceTime;		///< Since it is displayed
+	QDateTime			_lastPlayed;		///< Last time that the player was known, not valid at the beginning
 	mutable std::map<QString, ExerciseGoal> _providedGoals;	///< Of the exercises of eProDrums
 	bool				_bReportClosed;		///< By the user
 	bool				_bRecordBetter;		///< The same hits with better settings replace the result
+	mutable QString				_musicId;		///< Song of _musicFiles
+	mutable SongAudio::Files	_musicFiles;	///< Only kept when they are found
 	bool				_bTabVisible;
 	bool				_bReady;			///< The user has asked for the next exercise: it is not played yet
 
@@ -719,6 +923,11 @@ private:
 		int	firstMeasure;
 		int	lastMeasure;	///< -1 for the whole exercise
 	};
+	SoundMixer*			_pMixer = nullptr;
+	int					_heardDrumsVolume = 0;	///< In percent, before they were muted in the mixer
+	DrumSoundsMenu*		_pMenuSounds = nullptr;	///< Sounds of the drums of the score
+	ScreenAwake			_screen;
+
 	bool				_bLadder;			///< Choice of the user
 	bool				_bLadderRunning;
 	int					_ladderStuck;		///< Attempts in a row at the same tempo which are not right

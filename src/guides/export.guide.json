@@ -1,0 +1,13 @@
+{
+	"title": "Take everything to another computer",
+	"description": "One file with what you have played and your settings",
+	"icon": "export",
+	"keywords": ["zip", "export everything", "open export", "send", "share", "study", "help", "another computer", "usb key"],
+	"steps": [
+		{"title": "Export Everything", "text": "Menu **File**, then this line.", "target": {"menu": ["File", "Export Everything"]}},
+		{"title": "What is in it", "text": "The sessions and the results of the last 12 hours are already checked. Your configuration, your drum kit and your statistics are always in the file.", "target": {"object": "treeExport"}, "advance": "next"},
+		{"title": "The songs of YARG", "text": "Their scores, their replays and their notes, without the sound. Uncheck it if the file is for someone who should not have them.", "target": {"object": "checkBoxYargSongs"}, "advance": "next", "icon": "song"},
+		{"title": "Write the file", "text": "One file .zip.", "target": {"object": "buttonExport"}, "advance": "next", "style": "success"},
+		{"title": "On the other computer", "text": "**File**, **Open Export...**, or drop the file on the window: a second eProDrums opens with everything. Nothing is changed in the one of this computer.", "icon": "open"}
+	]
+}

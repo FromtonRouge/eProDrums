@@ -68,11 +68,7 @@ namespace
 		const QDateTime local = date.toLocalTime();
 		return getOrigin().msecsTo(QDateTime(local.date(), local.time(), QTimeZone::UTC))*TICKS;
 	}
-	QDateTime fromTicks(qint64 ticks)
-	{
-		const QDateTime date = getOrigin().addMSecs(ticks/TICKS);
-		return QDateTime(date.date(), date.time());
-	}
+	QDateTime fromTicks(qint64 ticks) {return SongResult::fromTicks(ticks);}
 
 	QString toText(sqlite3_stmt* pStatement, int column)
 	{
@@ -156,19 +152,19 @@ namespace
 		sqlite3_finalize(pStatement);
 	}
 
-	/// Columns of a result, the first versions of YARG do not have the last one
+	/// Columns of a result, the first versions of YARG do not have the last ones
 	const char* const COLUMNS = "g.Date, g.SongName, g.SongArtist, g.ReplayFileName, g.SongSpeed, p.Instrument, p.Difficulty, p.Score, p.Stars, p.NotesHit, p.NotesMissed, p.Percent, p.IsFc, g.Id, p.Id";
 	enum Column {COLUMN_DATE, COLUMN_TITLE, COLUMN_ARTIST, COLUMN_REPLAY, COLUMN_SPEED, COLUMN_INSTRUMENT, COLUMN_DIFFICULTY, COLUMN_SCORE, COLUMN_STARS, COLUMN_RIGHT, COLUMN_MISSED, COLUMN_PERCENT, COLUMN_FULL_COMBO,
-		COLUMN_GAME, COLUMN_PLAYER, COLUMN_CHECKSUM};
+		COLUMN_GAME, COLUMN_PLAYER, COLUMN_CHECKSUM, COLUMN_PROFILE, COLUMN_PROFILE_NAME};
 
 	/// @param end What follows the dates and the instruments. @return Null if the scores can not be read
 	sqlite3_stmt* prepare(sqlite3* pDatabase, const char* szEnd, const QDateTime& from, const QDateTime& to)
 	{
 		sqlite3_stmt* pStatement = nullptr;
-		for (const char* szChecksum : {"g.SongChecksum", "NULL"})
+		for (const char* szOthers : {"g.SongChecksum, p.PlayerId, (SELECT Name FROM Players WHERE Id=p.PlayerId)", "g.SongChecksum, p.PlayerId, NULL", "g.SongChecksum, NULL, NULL", "NULL, NULL, NULL"})
 		{
 			const QString sql = QString("SELECT %1, %2 FROM GameRecords g JOIN PlayerScores p ON p.GameRecordId=g.Id"
-				" WHERE g.Date BETWEEN ? AND ? AND p.Instrument BETWEEN ? AND ? AND IFNULL(p.IsReplay, 0)=0 ORDER BY %3").arg(COLUMNS, szChecksum, szEnd);
+				" WHERE g.Date BETWEEN ? AND ? AND p.Instrument BETWEEN ? AND ? AND IFNULL(p.IsReplay, 0)=0 ORDER BY %3").arg(COLUMNS, szOthers, szEnd);
 			if (sqlite3_prepare_v2(pDatabase, sql.toUtf8().constData(), -1, &pStatement, nullptr)==SQLITE_OK)
 			{
 				sqlite3_bind_int64(pStatement, 1, toTicks(from));
@@ -201,6 +197,8 @@ namespace
 		result.percent = getPercent(pStatement, COLUMN_RIGHT);
 		result.bFullCombo = sqlite3_column_int(pStatement, COLUMN_FULL_COMBO)!=0;
 		result.checksum = QByteArray(reinterpret_cast<const char*>(sqlite3_column_blob(pStatement, COLUMN_CHECKSUM)), sqlite3_column_bytes(pStatement, COLUMN_CHECKSUM));
+		result.profile = toText(pStatement, COLUMN_PROFILE).toLower();
+		result.profileName = toText(pStatement, COLUMN_PROFILE_NAME);
 		result.editionDirectory = directory;
 		return result;
 	}
@@ -295,6 +293,12 @@ namespace
 	}
 }
 
+QDateTime SongResult::fromTicks(qint64 ticks)
+{
+	const QDateTime date = getOrigin().addMSecs(ticks/TICKS);
+	return QDateTime(date.date(), date.time());
+}
+
 QStringList SongResult::getEditions(const QString& directory)
 {
 	QStringList directories;
@@ -314,7 +318,7 @@ std::vector<SongResult> SongResult::readAll(const QStringList& directories)
 	return readRows(directories, [](sqlite3_stmt* pStatement, SongResult& rResult) {rResult.replayPath = findReplay(pStatement, rResult.editionDirectory);});
 }
 
-QByteArray SongResult::exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays)
+QByteArray SongResult::exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays, const std::function<bool(const SongResult&)>& isExported)
 {
 	QByteArray content;
 	sqlite3* pSource = nullptr;
@@ -346,7 +350,30 @@ QByteArray SongResult::exportScores(const QString& editionDirectory, const std::
 			" (SELECT 1 FROM GameRecords k WHERE k.Id IN (SELECT Id FROM KeptPlays) AND k.SongName IS g.SongName AND k.SongArtist IS g.SongArtist);"
 			"DELETE FROM PlayerScores WHERE GameRecordId NOT IN (SELECT Id FROM KeptGames);"
 			"DELETE FROM GameRecords WHERE Id NOT IN (SELECT Id FROM KeptGames);"
-			"DROP TABLE KeptPlays; DROP TABLE KeptGames; VACUUM;", nullptr, nullptr, nullptr)==SQLITE_OK;
+			"DROP TABLE KeptPlays; DROP TABLE KeptGames;", nullptr, nullptr, nullptr)==SQLITE_OK;
+		if (bOk && isExported)
+		{
+			// The other players: their scores, on any instrument, and their names
+			QStringList ids;
+			sqlite3_stmt* pRows = prepare(pCopy, "g.Date", QDateTime(QDate(2000, 1, 1), QTime(0, 0)), QDateTime::currentDateTime().addYears(1));
+			while (pRows && sqlite3_step(pRows)==SQLITE_ROW)
+			{
+				if (isExported(readRow(pRows, editionDirectory)))
+				{
+					ids << QString::number(sqlite3_column_int64(pRows, COLUMN_PLAYER));
+				}
+			}
+			sqlite3_finalize(pRows);
+			bOk = sqlite3_exec(pCopy, QString("DELETE FROM PlayerScores WHERE Id NOT IN (%1); DELETE FROM GameRecords WHERE Id NOT IN (SELECT GameRecordId FROM PlayerScores);").arg(ids.join(",")).toUtf8().constData(),
+				nullptr, nullptr, nullptr)==SQLITE_OK;
+			sqlite3_stmt* pPlayers = nullptr;
+			if (bOk && sqlite3_prepare_v2(pCopy, "SELECT Id, Name FROM Players LIMIT 1", -1, &pPlayers, nullptr)==SQLITE_OK) // Not in the first versions of YARG
+			{
+				sqlite3_finalize(pPlayers);
+				bOk = sqlite3_exec(pCopy, "DELETE FROM Players WHERE Id NOT IN (SELECT PlayerId FROM PlayerScores WHERE PlayerId IS NOT NULL)", nullptr, nullptr, nullptr)==SQLITE_OK;
+			}
+		}
+		bOk = bOk && sqlite3_exec(pCopy, "VACUUM", nullptr, nullptr, nullptr)==SQLITE_OK;
 		if (bOk)
 		{
 			sqlite3_int64 size = 0;

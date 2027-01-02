@@ -382,6 +382,7 @@ WeekReport WeekReport::create(const SongHistory::Data& data, const std::vector<S
 		if (bDone && !doneBefore.count(attempt.exercise) && doneInWeek.insert(attempt.exercise).second)
 		{
 			report.goals << attempt.name;
+			report.goalKeys << attempt.exercise;
 		}
 	}
 	report.week.dayCount = int(weekDays.size());

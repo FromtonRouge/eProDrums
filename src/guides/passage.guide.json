@@ -1,0 +1,12 @@
+{
+	"title": "Play only some bars",
+	"description": "Begin at any bar, or repeat a difficult passage",
+	"icon": "score",
+	"keywords": ["passage", "loop", "repeat", "select bars", "from bar", "part", "end of the song", "shift"],
+	"steps": [
+		{"title": "A score first", "text": "Choose an exercise: its score must be displayed.", "target": {"object": "stackExercises"}, "icon": "score"},
+		{"title": "Click on a bar", "text": "A blue mark shows it, and the exercise goes from this bar to the end. **Shift+click** on another bar, or drag the mouse: only this passage is played.", "target": {"score": {"from_bar": 1, "to_bar": 1}}, "advance": "next"},
+		{"title": "How many times", "text": "The passage is played as many times as here. With 0, until you click on **Stop**.", "target": {"object": "spinBoxRepeat"}, "advance": "next"},
+		{"title": "Everything again", "text": "Click again on the first bar to remove the mark. A passage has its own result, but the color of the exercise in the list does not change.", "target": {"score": {"from_bar": 1, "to_bar": 1}}, "advance": "next", "style": "info"}
+	]
+}

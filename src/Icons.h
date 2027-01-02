@@ -58,6 +58,11 @@ namespace Icons
 		PLAY,
 		STOP,
 		METRONOME,
+		MIXER,
+		SOUND,
+		MUTED,
+		SOLO,
+		SOLO_ON,
 		TRIGGER,
 		DRUM,
 		GRAPH,
@@ -78,6 +83,14 @@ namespace Icons
 		ANALYSIS,
 		PROGRESS,
 		LOGS,
+		GUIDE,			///< A signpost: bubbles which show the way
+		RECENT_GUIDES,
+
+		// Tabs of the pad settings
+		HI_HAT,
+		CRASHES,
+		FOOT_SPLASH,
+		FLAMS,
 
 		// In the order of SongTechniques::Technique: red for the hands, teal for the feet, purple for the rhythm
 		FIRST_TECHNIQUE,
@@ -102,6 +115,18 @@ namespace Icons
 		SHUFFLE,
 		NOT_IN_4_4,
 		HARD_TO_READ,
+		PLAYERS,
+		TROPHY,
+
+		// Lines of the mixer
+		KICK_DRUM,
+		SNARE_DRUM,
+		BAND,
+		GUITAR,
+		BASS,
+		KEYS,
+		VOCALS,
+		OTHER_SOUNDS,
 
 		TYPE_COUNT
 	};

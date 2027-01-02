@@ -28,9 +28,12 @@
 
 class ExercisePlayer;
 class ExercisesWidget;
+class KeyControl;
+class QCheckBox;
 class QFrame;
 class QLabel;
 class QPushButton;
+class QSlider;
 class QSpinBox;
 class QVBoxLayout;
 class ScoreView;
@@ -67,6 +70,7 @@ protected:
 
 private:
 	void updateControls();
+	void updateMusic();
 	void placeBar();
 	void showBar();
 	void hideBar();
@@ -81,11 +85,18 @@ private:
 	QTimer				_timerBar;
 	QPoint				_mouse;			///< On the screen
 	QPushButton*		_pButtonPlay;
+	QPushButton*		_pButtonPlayMenu;
 	QPushButton*		_pButtonPrevious;
 	QPushButton*		_pButtonNext;
 	QSpinBox*			_pSpinBoxTempo;
 	QPushButton*			_pButtonSlower;
 	QPushButton*			_pButtonFaster;
+	QWidget*			_pMusic;		///< Same volumes as in the tab, only with an exercise which comes from a song
+	QCheckBox*			_pCheckBoxMusic;
+	QSlider*			_pSliderMusic;
+	QLabel*				_pLabelDrums;
+	QSlider*			_pSliderDrums;
+	KeyControl*			_pKey;
 	QLabel*				_pLabelTitle;
 	QLabel*				_pLabelResult;
 };

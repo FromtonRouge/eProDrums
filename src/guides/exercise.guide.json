@@ -1,0 +1,14 @@
+{
+	"title": "Play an exercise",
+	"description": "Choose a score, play it, and read the colors of your notes",
+	"icon": "score",
+	"keywords": ["lesson", "learn", "practice", "score", "play", "Space", "green", "red", "orange", "tempo", "LilyPond", "beginner"],
+	"steps": [
+		{"title": "Choose an exercise", "text": "The tab **Exercises** has the lessons, in folders. Click on one: its score takes the place of the graph. The first one asks to install **LilyPond**, the free program which draws the scores.", "target": {"object": "stackExercises"}, "icon": "score"},
+		{"title": "Start first", "text": "eProDrums must listen to your drum kit: this button must be green.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "The tempo", "text": "Begin slowly. **-5** and **+5** are beside it, then how many times the score is played.", "target": {"object": "spinBoxTempo"}, "advance": "next"},
+		{"title": "Play", "text": "Or press **Space**. The metronome counts 4, 3, 2, 1, then you play. The cursor shows where you are.", "target": {"object": "buttonPlayExercise"}},
+		{"title": "The colors of the notes", "text": "**Green**: right.\n**Red**: another pad, or the wrong state of the hi-hat.\n**Orange**: no hit.\n**Purple**: too loud or too soft.\nThe mouse on a note tells what happened.", "target": {"panel": "center"}},
+		{"title": "The colors of the list", "text": "Green when the **goal** is reached, written under the title of the score. Orange is almost, red is to work on.", "target": {"object": "stackExercises"}, "advance": "next", "style": "success"}
+	]
+}

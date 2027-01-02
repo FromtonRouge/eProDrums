@@ -19,6 +19,7 @@
 // 
 // ============================================================ 
 #include "AudioOutput.h"
+#include "SampleClock.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -51,8 +52,11 @@ namespace
 	 */
 	class DeviceOutput : public AudioOutput
 	{
+	private:
+		static constexpr double START_DELAY = 25e6;		///< In ns, between the first call and the first sound: measured on Windows
+
 	public:
-		DeviceOutput(): _bStop(false), _bDeviceStopped(false), _writtenCount(0), _startTime(0), _reference(0), _referenceCount(0), _shift(0) {}
+		DeviceOutput(): _bStop(false), _bDeviceStopped(false), _writtenCount(0), _clock(START_DELAY) {}
 
 		virtual ~DeviceOutput()
 		{
@@ -117,8 +121,8 @@ namespace
 		{
 			ma_device_config config = ma_device_config_init(ma_device_type_playback);
 			config.playback.format = ma_format_f32;
-			config.playback.channels = 1; // Copied to all the channels of the device
-			config.sampleRate = 48000;
+			config.playback.channels = 2; // Left and right, mixed by the system on a device with one channel
+			config.sampleRate = RATE;
 			config.performanceProfile = ma_performance_profile_low_latency;
 			config.dataCallback = &DeviceOutput::onData;
 			config.notificationCallback = &DeviceOutput::onNotification;
@@ -162,42 +166,33 @@ namespace
 			DeviceOutput* pThis = static_cast<DeviceOutput*>(pDevice->pUserData);
 			const int rate = int(pDevice->sampleRate);
 			const long long time = pThis->computeTime(rate);
-			pThis->_render(static_cast<float*>(pOutput), int(count), rate, time);
+			// The mono samples go to the two channels, then the music is added
+			float* pSamples = static_cast<float*>(pOutput);
+			std::vector<float>& rMono = pThis->_mono;
+			rMono.resize(count);
+			pThis->_render(rMono.data(), int(count), rate, time);
+			for (ma_uint32 i=0; i<count; ++i)
+			{
+				pSamples[2*i] = pSamples[2*i+1] = rMono[i];
+			}
+			if (pThis->_stereoRender)
+			{
+				pThis->_stereoRender(Pairs(pSamples), int(count), rate);
+			}
+			measure(pSamples, int(count), 2, peaks);
+			if (pThis->_stereoRender)
+			{
+				for (ma_uint32 i=0; i<2*count; ++i)
+				{
+					pSamples[i] = std::min(1.f, std::max(-1.f, pSamples[i]));
+				}
+			}
 			pThis->_writtenCount += count;
 		}
 
-		/**
-		 * When the next sample will be heard. The system does not call at regular times and hides the size of its
-		 * buffers. But all the samples follow the first one at a regular speed: their count gives the time. The
-		 * difference with the clock only corrects the speed of the device and the interruptions of the sound.
-		 */
 		long long computeTime(int rate)
 		{
-			const double START_DELAY = 25e6;		// Between the first call and the first sound, measured on Windows
-			const double SETTLE_BEGIN = 0.2e9;		// The first calls only fill the buffers
-			const double SETTLE_END = 0.7e9;
-			const double MAX_SHIFT = 50e6;			// The sound was interrupted, or the computer was in standby
-
-			const double now = double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-			const double length = 1e9*double(_writtenCount)/rate;
-			if (_writtenCount==0)
-			{
-				_startTime = now;
-				_reference = 0;
-				_referenceCount = 0;
-				_shift = 0;
-			}
-			const double difference = now-_startTime-length;
-			if (length>=SETTLE_BEGIN && length<SETTLE_END)
-			{
-				_reference += (difference-_reference)/(++_referenceCount);
-			}
-			else if (length>=SETTLE_END && _referenceCount>0)
-			{
-				const double error = difference-_reference-_shift;
-				_shift += std::abs(error)>MAX_SHIFT ? error : 0.02*error;
-			}
-			return static_cast<long long>(_startTime+START_DELAY+_shift+length);
+			return _clock.compute(double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()), _writtenCount, rate);
 		}
 
 	private:
@@ -209,12 +204,8 @@ namespace
 		Render					_render;
 		ErrorHandler			_errorHandler;
 		std::atomic<long long>	_writtenCount;
-
-		// Only used by the sound thread, in ns
-		double					_startTime;			///< First call
-		double					_reference;			///< Usual difference between the clock and the samples
-		int						_referenceCount;
-		double					_shift;
+		std::vector<float>		_mono;				///< Only used by the sound thread
+		SampleClock				_clock;				///< Only used by the sound thread
 	};
 }
 
@@ -235,4 +226,126 @@ bool AudioOutput::decode(const void* pData, size_t size, int rate, double maxDur
 	return count>0;
 }
 
+namespace
+{
+	class DecoderStream : public AudioOutput::Stream
+	{
+	public:
+		explicit DecoderStream(const AudioOutput::Source& source):_source(source), _bOpen(false)
+		{
+			const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, AudioOutput::RATE);
+			_bOpen = ma_decoder_init(&DecoderStream::onRead, &DecoderStream::onSeek, this, &config, &_decoder)==MA_SUCCESS;
+		}
+
+		virtual ~DecoderStream()
+		{
+			if (_bOpen)
+			{
+				ma_decoder_uninit(&_decoder);
+			}
+		}
+
+		bool isOpen() const {return _bOpen;}
+
+		virtual bool seek(long long frame)
+		{
+			return ma_decoder_seek_to_pcm_frame(&_decoder, ma_uint64(std::max(0LL, frame)))==MA_SUCCESS;
+		}
+
+		virtual int read(float* pSamples, int frameCount)
+		{
+			ma_uint64 count = 0;
+			ma_decoder_read_pcm_frames(&_decoder, pSamples, ma_uint64(frameCount), &count);
+			return int(count);
+		}
+
+	private:
+		static ma_result onRead(ma_decoder* pDecoder, void* pBuffer, size_t size, size_t* pRead)
+		{
+			const size_t count = static_cast<DecoderStream*>(pDecoder->pUserData)->_source.read(pBuffer, size);
+			if (pRead)
+			{
+				*pRead = count;
+			}
+			return count>0 || size==0 ? MA_SUCCESS : MA_AT_END;
+		}
+
+		static ma_result onSeek(ma_decoder* pDecoder, ma_int64 offset, ma_seek_origin origin)
+		{
+			const int from = origin==ma_seek_origin_start ? 0 : origin==ma_seek_origin_current ? 1 : 2;
+			return static_cast<DecoderStream*>(pDecoder->pUserData)->_source.seek(offset, from) ? MA_SUCCESS : MA_ERROR;
+		}
+
+		AudioOutput::Source	_source;
+		ma_decoder			_decoder;
+		bool				_bOpen;
+	};
+}
+
+std::unique_ptr<AudioOutput::Stream> AudioOutput::open(const Source& source)
+{
+	std::unique_ptr<DecoderStream> pStream(new DecoderStream(source));
+	return pStream->isOpen() ? std::unique_ptr<Stream>(std::move(pStream)) : std::unique_ptr<Stream>();
+}
+
+struct AudioOutput::Resampler::Data
+{
+	ma_linear_resampler	resampler;
+	bool				bOpen = false;
+};
+
+AudioOutput::Resampler::Resampler(int channelCount, int rateIn, int rateOut):_pData(new Data)
+{
+	const ma_linear_resampler_config config = ma_linear_resampler_config_init(ma_format_f32, ma_uint32(channelCount), ma_uint32(rateIn), ma_uint32(rateOut));
+	_pData->bOpen = ma_linear_resampler_init(&config, nullptr, &_pData->resampler)==MA_SUCCESS;
+}
+
+AudioOutput::Resampler::~Resampler()
+{
+	if (_pData->bOpen)
+	{
+		ma_linear_resampler_uninit(&_pData->resampler, nullptr);
+	}
+}
+
+int AudioOutput::Resampler::process(const float* pIn, int& rInCount, float* pOut, int outCount)
+{
+	ma_uint64 in = ma_uint64(rInCount);
+	ma_uint64 out = ma_uint64(outCount);
+	if (!_pData->bOpen || ma_linear_resampler_process_pcm_frames(&_pData->resampler, pIn, &in, pOut, &out)!=MA_SUCCESS)
+	{
+		rInCount = 0;
+		return 0;
+	}
+	rInCount = int(in);
+	return int(out);
+}
+
+void AudioOutput::Resampler::reset()
+{
+	if (_pData->bOpen)
+	{
+		ma_linear_resampler_reset(&_pData->resampler);
+	}
+}
+
+std::atomic<float> AudioOutput::peaks[2] = {};
+
+void AudioOutput::measure(const float* pSamples, int count, int channelCount, std::atomic<float>* pPeaks)
+{
+	for (int channel=0; channel<channelCount; ++channel)
+	{
+		float peak = 0;
+		for (int i=channel; i<count*channelCount; i+=channelCount)
+		{
+			peak = std::max(peak, std::abs(pSamples[i]));
+		}
+		if (peak>pPeaks[channel].load(std::memory_order_relaxed))
+		{
+			pPeaks[channel].store(peak, std::memory_order_relaxed);
+		}
+	}
+}
+
 AudioOutput::Factory AudioOutput::factory = []() {return std::unique_ptr<AudioOutput>(new DeviceOutput());};
+AudioOutput::Factory AudioOutput::route;

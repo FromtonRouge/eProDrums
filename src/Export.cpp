@@ -133,7 +133,7 @@ namespace
 	}
 }
 
-Export::List Export::find(const QStringList& sessionDirs, const QString& exerciseDir, const Files& results, const QDateTime& now)
+Export::List Export::find(const QStringList& sessionDirs, const QString& exerciseDir, const std::vector<Result>& results, const QDateTime& now)
 {
 	List list;
 	const auto isRecent = [&now](const QDateTime& date) {return date.secsTo(now)<RECENT_HOURS*3600;};
@@ -181,13 +181,13 @@ Export::List Export::find(const QStringList& sessionDirs, const QString& exercis
 			++count;
 		}
 	}
-	for (const std::pair<QString, QByteArray>& file : results)
+	for (const Result& file : results)
 	{
-		if (std::none_of(list.begin(), list.end(), [&file](const Item& item) {return item.data==file.second;}))
+		if (std::none_of(list.begin(), list.end(), [&file](const Item& item) {return item.data==file.data;}))
 		{
-			QString name = file.first;
+			QString name = file.title;
 			name.replace(QRegularExpression("[\\\\/:*?\"<>|\\x00-\\x1f]"), "-");
-			list.push_back(Item{EXERCISE_FOLDER+(name.isEmpty() ? tr("Exercise") : name)+".exercise", result, now, file.second, true});
+			list.push_back(Item{EXERCISE_FOLDER+(name.isEmpty() ? tr("Exercise") : name)+".exercise", result, now, file.data, true, file.player});
 		}
 	}
 
@@ -198,6 +198,12 @@ Export::List Export::find(const QStringList& sessionDirs, const QString& exercis
 		rItem.name = getUniqueName(rItem.name, names);
 	}
 	return list;
+}
+
+void Export::keepPlayers(List& rItems, const std::vector<qint64>& players)
+{
+	const auto isOther = [&players](const Item& item) {return item.player!=ANYBODY && std::find(players.begin(), players.end(), item.player)==players.end();};
+	rItems.erase(std::remove_if(rItems.begin(), rItems.end(), isOther), rItems.end());
 }
 
 QString Export::write(const QString& path, const Files& files, const List& items)

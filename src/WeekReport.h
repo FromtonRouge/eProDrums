@@ -160,6 +160,7 @@ struct WeekReport
 	std::vector<SongLine>		newSongs;		///< Never played before
 	std::vector<SongLine>		fullCombos;		///< First full combo of the song
 	QStringList					goals;			///< Exercises whose goal is reached for the first time
+	QStringList					goalKeys;		///< In the same order, see Statistics::Attempt::exercise
 	std::vector<PatternLine>	better;			///< Patterns of the songs
 	std::vector<PatternLine>	worse;
 };

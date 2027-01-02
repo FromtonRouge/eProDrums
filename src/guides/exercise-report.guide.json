@@ -1,0 +1,12 @@
+{
+	"title": "Read the report of an exercise",
+	"description": "What went wrong, and the best thing to do next",
+	"icon": "score",
+	"keywords": ["result", "goal", "bar by bar", "errors", "play faster", "next tempo", "drum commands", "details"],
+	"steps": [
+		{"title": "At the end of an exercise", "text": "This report takes the place under the score. If the bubble is in the corner, play an exercise until its end.", "target": {"object": "exerciseReport"}, "advance": "next"},
+		{"title": "Bar by bar", "text": "If one or two bars are much worse than the others, they are red in the score, and a choice plays only these bars, more slowly.", "target": {"object": "exerciseReport"}, "advance": "next"},
+		{"title": "What to do now", "text": "The best next step is already selected: play again, faster, the difficult bars, or the next exercise. **Tom 1** and **Tom 2** move in this list, **Tom 3** chooses: you stay behind the drum kit.", "target": {"object": "exerciseReport"}, "advance": "next", "icon": "drum"},
+		{"title": "The result stays here", "text": "With its details, and a button to keep it in a file.", "target": {"object": "labelResult"}, "advance": "next"}
+	]
+}

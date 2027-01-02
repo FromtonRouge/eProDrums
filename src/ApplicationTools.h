@@ -98,10 +98,19 @@ private:
 	void addSongTools();	///< In ApplicationSongTools.cpp
 	void addPlayTools();
 	void addViewTools();
+	void addGuideTools();	///< In ApplicationGuideTools.cpp
+	void addPlayerTools();	///< In ApplicationPlayerTools.cpp
+	void addMixerTools();	///< In ApplicationMixerTools.cpp
 	void addEvents();
 	void addPrompts();
 
 	QJsonObject getState() const;
+	QJsonObject getPlayers() const;
+	QJsonObject getMixer() const;
+	QString setMixer(const QJsonObject& arguments);
+	void editPlayers(const QJsonObject& arguments, const Reply& reply);
+	/// @return The guide which is displayed and its step, empty without it
+	QJsonObject getGuideState() const;
 	QString getRefusal(const QString& name, bool bReadOnly) const;
 
 	/// After a while: a window with an error can be open meanwhile, the user must answer in it
@@ -160,6 +169,9 @@ private:
 	void findPatterns(const QJsonObject& arguments, const Reply& reply);
 	void practicePattern(const QJsonObject& arguments, const Reply& reply);
 	void editSetlist(const QJsonObject& arguments, const Reply& reply);
+	void rehearse(const QJsonObject& arguments, const Reply& reply);
+	void addYargCareerTools();	///< In ApplicationYargCareerTools.cpp
+	void editYargCareer(const QJsonObject& arguments, const Reply& reply);
 	void addYargExerciseTools();
 	void prepareYargExercise(const QJsonObject& arguments, const Reply& reply);
 	/// @param bPrepared The proposal of eProDrums was already asked for this call

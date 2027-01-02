@@ -1,0 +1,16 @@
+{
+	"title": "Rehearse with your band",
+	"description": "The music without your musicians, in the key of your singer, and the score scrolls",
+	"icon": "song",
+	"keywords": ["band", "rehearsal", "singer", "friends", "acoustic", "karaoke", "lyrics", "key", "transpose", "setlist", "without vocals", "loop", "print"],
+	"steps": [
+		{"title": "Open your songs", "text": "Click here.", "target": {"object": "buttonSongs"}, "advance": "click"},
+		{"title": "The tab Setlists", "text": "Click on it, then make a setlist with the songs of the evening.", "target": {"text": "Setlists", "in": "songsWidget"}, "advance": "click"},
+		{"title": "Who plays?", "text": "Tick the instruments of your musicians: their sounds are removed from the songs.", "target": {"object": "widgetBand"}, "advance": "next", "icon": "players"},
+		{"title": "Each song", "text": "**Select a song**: under the list, you choose its key, its tempo and a note for the evening.", "target": {"object": "treeSetlist"}, "advance": "next", "icon": "song"},
+		{"title": "Rehearse", "text": "Each song is presented in large letters. **Space** starts it, and the next one waits for you. Nothing is checked.", "target": {"object": "buttonRehearse"}, "advance": "next", "icon": "play"},
+		{"title": "Start again from the chorus", "text": "**Space** stops the song. The **left and right arrows** choose a part of it, and **L** repeats this part in a loop.", "icon": "score"},
+		{"title": "For the singer", "text": "This window shows the lyrics, on the second screen if there is one.", "target": {"menu": ["Windows", "Lyrics for the Singer"]}, "advance": "next"},
+		{"title": "For everybody", "text": "A page with the order of the songs, the keys, the tempos and the notes.", "target": {"object": "buttonRehearsalSheet"}, "advance": "next"}
+	]
+}

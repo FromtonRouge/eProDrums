@@ -26,6 +26,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 
+#include <functional>
 #include <vector>
 
 /**
@@ -52,6 +53,9 @@ struct SongResult
 	 */
 	static SongResult read(const QString& directory, const QDateTime& from, const QDateTime& to);
 
+	/// Dates of YARG: number of 100 ns since the year 1, local time
+	static QDateTime fromTicks(qint64 ticks);
+
 	/// @return The directory and its folders: each edition of the game has its own one
 	static QStringList getEditions(const QString& directory);
 
@@ -61,9 +65,10 @@ struct SongResult
 	/**
 	 * Copy of the score database of an edition of YARG with only the songs of these plays, and all their attempts. Nothing is changed in the files of YARG.
 	 * @param plays Results read in this edition, the other ones are ignored
+	 * @param isExported Which scores of these songs are kept, all of them without it
 	 * @return Content of the file, empty if the scores can not be read
 	 */
-	static QByteArray exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays);
+	static QByteArray exportScores(const QString& editionDirectory, const std::vector<SongResult>& plays, const std::function<bool(const SongResult&)>& isExported=std::function<bool(const SongResult&)>());
 
 	/// @param index 0 for the last song played with the drums, 1 for the one before... @return Not valid if there is none
 	static SongResult readPlay(const QStringList& directories, int index);
@@ -99,7 +104,10 @@ struct SongResult
 	int			score;
 	int			stars;			///< As in YARG: 1 to 5, 6 for the gold ones
 	int			instrument;		///< As in YARG, -1 if it is not known
-	static const int ELITE_DRUMS = 23;	///< Value of instrument
+	static const int FOUR_LANE_DRUMS = 20;	///< Values of instrument
+	static const int FIVE_LANE_DRUMS = 22;
+	static const int ELITE_DRUMS = 23;
+	static bool isDrums(int instrument) {return instrument>=FOUR_LANE_DRUMS && instrument<=ELITE_DRUMS;}
 	int			difficulty;		///< As in YARG, -1 if it is not known
 	double		speed;			///< 1 for the normal speed
 	bool		bFullCombo;
@@ -110,6 +118,8 @@ struct SongResult
 	QByteArray				checksum;			///< Of its notes, see SongChart::computeChecksum(). Empty in the first versions of YARG
 	QString					editionDirectory;	///< Folder of this edition of YARG
 	QString					replayPath;			///< Empty if there is no replay
+	QString					profile;			///< Unique id of the profile of YARG, empty in its first versions
+	QString					profileName;		///< Empty if it is not known
 	std::vector<Attempt>	attempts;			///< The last ones, this one is at the end
 	double					previousBest;		///< In percent, -1 for the first attempt
 };

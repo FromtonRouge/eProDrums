@@ -19,16 +19,23 @@
 // 
 // ============================================================ 
 #include "ApplicationTools.h"
+#include "ArchiveFile.h"
+#include "DrumSoundsMenu.h"
+#include "Guide.h"
 #include "EProPlot.h"
 #include "Exercises.h"
 #include "ExercisesWidget.h"
 #include "ExportVisit.h"
+#include "HitSearchWidget.h"
 #include "HitText.h"
 #include "MainWindow.h"
 #include "Metronome.h"
 #include "MetronomeWidget.h"
 #include "MidiDevicesWidget.h"
+#include "MusicKey.h"
 #include "ParamItemModel.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
 #include "ScoreView.h"
 #include "ScoreWindow.h"
 #include "Settings.h"
@@ -37,9 +44,11 @@
 #include "SlotTemplate.h"
 #include "SongComparison.h"
 #include "SongHardSpots.h"
+#include "SongMusic.h"
 #include "SongReport.h"
 #include "SongResult.h"
 #include "Songs.h"
+#include "Rehearsal.h"
 #include "SongsWidget.h"
 #include "SongTempo.h"
 #include "SongWidget.h"
@@ -72,7 +81,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -81,6 +89,7 @@
 namespace
 {
 	const int MAX_HITS(200);		// Sent to the assistant
+	const int MAX_FOUND_HITS(100);
 	const int DENSITY_TIME(10000);	///< In ms
 	const int MAX_EVENTS(60);
 	const int MAX_SCAN(50);
@@ -105,7 +114,7 @@ namespace
 	const char* const URI_SESSIONS("eprodrums://sessions");
 	const char* const URI_RESULT("eprodrums://exercise/result");
 
-	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished", "song_result"});
+	const QStringList EVENTS({"exercise_finished", "change_answered", "session_recorded", "song_finished", "song_result", "guide_step", "guide_answered", "guide_finished"});
 
 	/// Some assistants only read the first 2000 characters or so: the ways to work are before the details
 	const char* const INSTRUCTIONS =
@@ -120,12 +129,18 @@ namespace
 		"A problem to check, or a setting to find: 1. show_exercise with a short drum score which plays what must be checked, or open_exercise. 2. Tell the user what to play, then play and wait as above. "
 		"3. get_result. 4. try_settings: the same hits with other settings, "
 		"nothing is changed. Try several values, and prefer a value in the middle of the ones that work. 5. change_settings. "
+		"If get_state has player, several persons use this drum kit: the results are the ones of this player, see get_players. "
+		"\"Show me\", \"where is\", \"how do I\": answer with show_guide, bubbles in the window on what you explain, not with a long text: list_guides with search finds the ready ones, there is one for each feature. "
 		"Songs of YARG: list_songs, then find_patterns for what is missed in several songs, and practice_pattern. get_song_report for one song. suggest_songs for songs to try, edit_setlist to put them in a setlist. "
+		"A career for the game, with the songs of the user from the easiest to the hardest: edit_yarg_career. "
+		"A band which rehearses: edit_setlist with set_rehearsal (who plays, key for the singer, tempo, notes), then rehearse. "
 		"Hi-hat: the pedal goes from 0 (closed) to 127 (open). Always closed under hihat.secured_position; always open above hihat.position.threshold if hihat.position.enabled; between them the speed, then the acceleration "
 		"of the pedal open or close it if they are enabled, and without a clear movement the state does not change: a quick closing movement can close it while the pedal is still high. "
 		"With hihat.half_open.enabled (made for Rock Band), a pedal which stays between the secured position and hihat.half_open.maximum gives half-open notes, sent as closed ones. "
 		"In the results of an exercise, \"missing\" means that the drum kit sent nothing, and \"removed by eProDrums\" that a setting removed the hit. "
 		"\"too loud\" is a ghost note with a velocity of ghost_limit or more, \"not loud enough\" an accent without accent_percent more than the notes around, \"on_a_rest\" the hits where nothing is written. "
+		"\"wrong sound\" is the right pad at the wrong place: the bow of the ride instead of its bell, a crash instead of the China... It comes from the elements and the zones of the triggers, see get_kit. "
+		"A sound of \"sounds_not_in_the_triggers\" is counted as a normal snare, ride or crash. "
 		"\"accents_not_checked\": the notes around already have the maximum velocity, the user must lower the gain of this pad in the drum module. "
 		"A note which is not right can come from the settings or from the user: do not change a setting for one isolated error, or if the pedal really was in the wrong position.";
 
@@ -186,6 +201,10 @@ namespace
 					object["best"] = QJsonObject{{"percent", progress.pBest->played.getPercent()}, {"tempo", progress.pBest->played.tempo}};
 					object["attempts"] = progress.attemptCount;
 				}
+				if (exercises.hasSound(*pNode))
+				{
+					object["song_music"] = true;
+				}
 				if (const ExerciseStats* pStats = exercises.findListStats(pNode->id))
 				{
 					object["minutes"] = round1(pStats->seconds/60.);
@@ -242,28 +261,6 @@ namespace
 
 	QString toPath(const boost::filesystem::path& path) {return QString::fromStdString(path.generic_string());}
 
-	/// @return Error message, empty if the drum kit is read
-	QString readKit(const QString& path, DrumKitMidiMap& rKit)
-	{
-		try
-		{
-			DrumKitMidiMap kit;
-			std::ifstream ifs(path.toStdString().c_str());
-			if (!ifs.good())
-			{
-				return QObject::tr("This file can't be read");
-			}
-			boost::archive::xml_iarchive ia(ifs);
-			ia >> boost::serialization::make_nvp("_drumKitMidiMap", kit);
-			rKit = kit;
-		}
-		catch (const std::exception& e)
-		{
-			return e.what();
-		}
-		return QString();
-	}
-
 	QString getPadName(int type) {return type==Pad::UNKNOWN ? QString("Unknown") : Pad::getName(Pad::Type(type));}
 
 	/// @return false if there is no such pad
@@ -284,7 +281,7 @@ namespace
 		return it!=types.end();
 	}
 
-	const std::vector<std::pair<const char*, int>> ZONES = {{"none", DrumNote::NONE}, {"head", DrumNote::HEAD}, {"rim", DrumNote::RIM}, {"bow", DrumNote::BOW}, {"edge", DrumNote::EDGE}, {"bell", DrumNote::BELL}};
+	const std::vector<std::pair<const char*, int>> ZONES = {{"none", DrumNote::NONE}, {"head", DrumNote::HEAD}, {"rim", DrumNote::RIM}, {"bow", DrumNote::BOW}, {"edge", DrumNote::EDGE}, {"bell", DrumNote::BELL}, {"rimshot", DrumNote::RIMSHOT}, {"cross-stick", DrumNote::CROSS_STICK}};
 	const std::vector<std::pair<const char*, double>> TEMPO_NOTES = {{"1/8", 0.5}, {"1/8 dotted", 0.75}, {"1/4", 1}, {"1/4 dotted", 1.5}, {"1/2", 2}, {"1/2 dotted", 3}};
 	const QStringList HANDS({"Right Handed", "Left Handed", "Custom"});	// Same order as in DrumKitMidiMap
 	const QStringList MUTING_MODES({"never", "regularly", "randomly"});	// See MeasureMuting::Mode
@@ -454,9 +451,13 @@ ApplicationTools::ApplicationTools(MainWindow* pWindow): QObject(pWindow), _pWin
 	addDrumKitTools();
 	addSessionTools();
 	addSongTools();
+	addYargCareerTools();
 	addPlayTools();
+	addPlayerTools();
+	addMixerTools();
 	addViewTools();
 	addEvents();
+	addGuideTools();
 	addPrompts();
 }
 
@@ -479,7 +480,7 @@ QString ApplicationTools::getRefusal(const QString& name, bool bReadOnly) const
 	{
 		return QString("The window \"%1\" is open in eProDrums: ask the user to finish with it, then try again. Only the tools that change nothing can be used meanwhile.").arg(pDialog->windowTitle());
 	}
-	if ((_pExercises->getPlayer().isPlaying() || _pExercises->isLadderWaiting()) && name!="stop_exercise")
+	if ((_pExercises->getPlayer().isPlaying() || _pExercises->isLadderWaiting()) && name!="stop_exercise" && !(name=="rehearse" && _pWindow->_pRehearsal->isActive()))
 	{
 		return "The user is playing an exercise: wait until it is finished, or use stop_exercise.";
 	}
@@ -564,6 +565,16 @@ QJsonObject ApplicationTools::getState() const
 	}
 	state["center"] = w.isSongsVisible() ? "songs" : w._pGrapSubWindow->isHidden() ? "score" : "graph";
 	state["full_screen"] = w.isFullScreenScore();
+	if (w._pRehearsal->isActive())
+	{
+		state["rehearsal"] = w._pRehearsal->toJson();
+	}
+	QJsonArray parts;
+	for (const SongSections::Section& section : _pExercises->getSections()) {parts.append(section.name);}
+	if (!parts.isEmpty())
+	{
+		state["song_parts"] = parts;
+	}
 	for (const SongHistory::Setlist& setlist : w._pSongs->getHistory().getSetlists())
 	{
 		if (setlist.bStarted && setlist.getNext()>=0)
@@ -581,10 +592,20 @@ QJsonObject ApplicationTools::getState() const
 	}
 	state["undo"] = w._pUndoStack->undoText();
 	state["redo"] = w._pUndoStack->redoText();
+	const Players& players = _pExercises->getPlayers();
+	if (players.isSeveral())
+	{
+		state["player"] = players.isGuest() ? QString("guest, not counted") : players.getCurrentName();
+	}
 	state["changes_need_agreement"] = !_pExercises->isDirect();
 	if (const QWidget* pDialog = QApplication::activeModalWidget())
 	{
 		state["open_window"] = pDialog->windowTitle();
+	}
+	const QJsonObject guide = getGuideState();
+	if (!guide.isEmpty())
+	{
+		state["guide"] = guide;
 	}
 	return state;
 }
@@ -858,6 +879,69 @@ ApplicationTools::Parameter::List ApplicationTools::getParameters() const
 			"true: as in its Precision profile, from %2 ms when the notes are far from each other to %3 ms when they are near. The last result is computed again with the same hits")
 			.arg(ScoreMatcher::WINDOW).arg(ScoreMatcher::PRECISE_MAX_WINDOW/2).arg(ScoreMatcher::PRECISE_MIN_WINDOW/2), true,
 		[this]() {return _pExercises->getWidget()->isPreciseTime();}, [this](bool value) {_pExercises->getWidget()->setPreciseTime(value);});
+	addSwitch("exercises.music", "With an exercise which comes from a song (a passage to practice, or its full score), the sound files of the song are played with it, at the tempo of the exercise and at the same pitch. "
+			"get_state tells if the exercise which is shown has this music", true, [this]() {return _pExercises->getWidget()->isMusic();}, [this](bool value) {_pExercises->getWidget()->setMusic(value);});
+	addNumber("exercises.music_volume", "Volume of the music of the song, in percent, its drums too. The same as music in get_mixer, which also has each instrument", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getMusicVolume();}, [this](int value) {_pExercises->getWidget()->setMusicVolume(value);});
+	addNumber("exercises.song_drums_volume", "Volume of the drums of the song, in percent. 0: the user plays without them. More: they hear what the drummer plays", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getSongDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setSongDrumsVolume(value);});
+	add("exercises.music_key", "Key of the music of the song which is displayed, in semitones from the original one: -2 is one tone lower, for a singer. The speed, the score and the separate files of the drums do not change. It is kept for this song, or in the setlist during a rehearsal. 0 for an exercise which does not come from a song", Parameter::NUMBER, -SongMusic::MAX_KEY, SongMusic::MAX_KEY, {}, true,
+		[this]() {return QJsonValue(_pExercises->getWidget()->getMusicKey());},
+		[this](const QJsonValue& value)
+		{
+			if (_pExercises->getPlayer().getScore().getSong().isEmpty())
+			{
+				return QString("The exercise which is displayed does not come from a song.");
+			}
+			_pExercises->setMusicKey(value.toInt());
+			return QString();
+		});
+	add("exercises.song_key", "Key in which the song which is displayed is written, as the user has told it: \"E\", \"C#m\", \"Bb\", empty if it is not known. Only for the names: eProDrums then tells the key that a guitarist must play. Never guess it: ask the user, or tell them that it is your own knowledge",
+		Parameter::TEXT, 0, 0, {}, true, [this]() {return QJsonValue(MusicKey::toId(_pExercises->getWidget()->getSongKey()));},
+		[this](const QJsonValue& value)
+		{
+			const int key = MusicKey::find(value.toString());
+			if (key==MusicKey::UNKNOWN && !value.toString().trimmed().isEmpty())
+			{
+				return QString("This is not a key: write it as E, C#m or Bb.");
+			}
+			if (_pExercises->getPlayer().getScore().getSong().isEmpty())
+			{
+				return QString("The exercise which is displayed does not come from a song.");
+			}
+			_pExercises->setSongKey(_pExercises->getPlayer().getScore().getSong().id, key);
+			return QString();
+		});
+	addNumber("exercises.clicks_between", "Bars with only the clicks of the metronome between two repetitions of an exercise, or of some bars of it, to breathe and to begin again together. 0: no pause", 0, ExercisePlayer::MAX_GAP, true,
+		[this]() {return _pExercises->getWidget()->getGap();}, [this](int value) {_pExercises->getWidget()->setGap(value); emit _pExercises->getWidget()->signalGap(value);});
+	addSwitch("exercises.follow_score", "The button to play the exercise is Follow the Score: the cursor and the clicks, but the hits of the user are not checked and there is no result. "
+			"To read a score, or to play it on an acoustic drum kit, which eProDrums does not hear", true,
+		[this]() {return _pExercises->getWidget()->isFollowing();}, [this](bool value) {_pExercises->getWidget()->setFollowing(value);});
+	addSwitch("exercises.hear_drums", "eProDrums plays the notes of the score with its drum sounds while the exercise is played: the user hears how it sounds", true,
+		[this]() {return _pExercises->getWidget()->isDrums();}, [this](bool value) {_pExercises->getWidget()->setDrums(value);});
+	addNumber("exercises.drums_volume", "Volume of the drums of exercises.hear_drums, in percent. The same as score in get_mixer", 0, 100, true,
+		[this]() {return _pExercises->getWidget()->getDrumsVolume();}, [this](int value) {_pExercises->getWidget()->setDrumsVolume(value);});
+	add("exercises.drum_sounds", "Sounds of exercises.hear_drums and of the exercises for YARG: \"yarg\", the ones of the game on this computer, \"simple\", made by eProDrums, or \"plugin\", the drum kit of the plugin chosen in the Mixer tab. "
+			"\"user\": the own sounds of the user, that only they can choose, with the button Sounds of the Exercises tab. If the chosen ones are not found, the simple ones are heard", Parameter::CHOICE, 0, 0, {"yarg", "simple", "plugin", "user"}, true,
+		[pWindow]()
+		{
+			const QString sounds = pWindow->_pSongs->getExerciseSounds();
+			return QJsonValue(sounds.isEmpty() ? QString("yarg") : sounds==Songs::SIMPLE_SOUNDS ? QString("simple") : sounds==Songs::PLUGIN_SOUNDS ? QString("plugin") : QString("user"));
+		},
+		[this, pWindow](const QJsonValue& value)
+		{
+			const QString sounds = pWindow->_pSongs->getExerciseSounds();
+			if (value.toString()=="user")
+			{
+				return sounds.isEmpty() || sounds==Songs::SIMPLE_SOUNDS || sounds==Songs::PLUGIN_SOUNDS ? QString("Only the user can choose their sounds: button Sounds of the Exercises tab.") : QString();
+			}
+			if (value.toString()=="plugin" && pWindow->_pSongs->getPluginSounds().name.isEmpty())
+			{
+				return QString("No plugin is chosen, see set_mixer.");
+			}
+			_pExercises->getSoundsMenu()->setSounds(value.toString()=="simple" ? QString(Songs::SIMPLE_SOUNDS) : value.toString()=="plugin" ? QString(Songs::PLUGIN_SOUNDS) : QString());
+			return QString();
+		});
 	addSwitch("exercises.colors_while_playing", "Color of each note just after the hit", true, [this]() {return _pExercises->getWidget()->isLiveColors();}, [this](bool value) {_pExercises->getWidget()->setLiveColors(value);});
 	return list;
 }
@@ -868,7 +952,7 @@ void ApplicationTools::addEvents()
 	const QJsonObject number{{"type", "integer"}};
 	const QJsonObject string{{"type", "string"}};
 	rServer.addEventType("exercise_finished", "The user has finished an exercise or has stopped it: get_result explains the errors.",
-			QJsonObject{{"exercise", string}, {"hits_compared", QJsonObject{{"type", "boolean"}}}, {"right", number}, {"notes", number}});
+			QJsonObject{{"exercise", string}, {"hits_compared", QJsonObject{{"type", "boolean"}}}, {"followed", QJsonObject{{"type", "boolean"}}}, {"right", number}, {"notes", number}});
 	rServer.addEventType("change_answered", "The user has accepted or rejected a change asked by an assistant.", QJsonObject{{"change_id", number}, {"state", string}});
 	rServer.addEventType("session_recorded", "The drum kit is stopped, and everything that it sent is recorded: read_session reads this file.", QJsonObject{{"file", string}, {"hits", number}});
 	rServer.addEventType("song_finished", "A song of YARG is finished, stopped or starts again. read_session without a file gives the hits while the drum kit is started.", QJsonObject{{"name", string}});
@@ -966,7 +1050,7 @@ void ApplicationTools::addPrompts()
 				(session.isEmpty() ? QString("Analyze my latest session in eProDrums (list_sessions gives it first).") : QString("Analyze my session \"%1\" in eProDrums.").arg(session)),
 				"0. If the session is the one which is in eProDrums, begin with get_advice: it finds the usual problems and settings which are already checked. Go on with the next steps for what it does not explain.",
 				"1. read_session: look at the hits removed and why, the shortest interval between two hits of each pad, the notes which are not in the drum kit, the states of the hi-hat and the timing.",
-				"2. For each suspect thing, look at the real hits (content \"hits\", with max_interval_ms for the double ones) before you conclude: fast notes and flams that I played look like double hits.",
+				"2. For each suspect thing, look at the real hits (content \"hits\", with max_interval_ms for the double ones, or find_hits for the session which is in eProDrums) before you conclude: fast notes and flams that I played look like double hits.",
 				"3. If a setting is the cause, find a better value with try_on_session and scan_values. Check that it does not remove or change the good hits.",
 				"4. Tell me the result, then propose the changes that are really useful with change_settings or change_kit."}, arguments);
 		});
@@ -1662,7 +1746,7 @@ void ApplicationTools::addDrumKitTools()
 			reply(QJsonObject{{"started", false}}, QString());
 		});
 
-	add("get_kit", "Physical drum kit: hand of the drummer, midi controller of the hi-hat pedal, triggers (what each cymbal and drum sends, and the correction of its double hits), "
+	add("get_kit", "Physical drum kit: hand of the drummer, midi controller of the hi-hat pedal, triggers (what each cymbal and drum is and sends, and the correction of its double hits), "
 		"pads (note sent to the game and color), and their files.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply) {reply(getKit(), QString());});
 
@@ -1671,12 +1755,15 @@ void ApplicationTools::addDrumKitTools()
 	{
 		zones << zone.first;
 	}
+	QStringList elements;
+	for (int element=0; element<Trigger::ELEMENT_COUNT; ++element) {elements << Trigger::getElementName(Trigger::Element(element));}
 	const QJsonObject trigger = Exercises::createSchema(QJsonObject
 	{
 		{"trigger", text("Name of the trigger to change")},
 		{"new_name", text("Only to rename it")},
-		{"pad", text("Pad played by the trigger, or \"Next slot\" or \"Previous slot\"")},
-		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger"}, {"items", Exercises::createSchema(QJsonObject
+		{"element", choice(elements, "What is really in front of the user, for the scores and the exercises: a China or a splash is not a crash. The games only receive the pad")},
+		{"pad", text("Pad played by the trigger: what the game receives, or \"Next slot\" or \"Previous slot\"")},
+		{"notes", QJsonObject{{"type", "array"}, {"description", "All the notes sent by the trigger, each one with its zone: the exercises check the rimshot and the cross-stick of the snare, and the bell of the ride"}, {"items", Exercises::createSchema(QJsonObject
 			{{"note", integer("0 to 127")}, {"zone", choice(zones)}}, {"note"})}}},
 		{"minimum_velocity", integer("0 to 127. The hits under this velocity are false hits, for all the slots: vibrations, foot moving on the pedal. 0: disabled")},
 		{"mask_time_ms", integer("0 to 200. A hit nearer than this time from the previous one is a false hit, 0: disabled")},
@@ -1729,7 +1816,7 @@ QJsonObject ApplicationTools::getKit() const
 			const auto it = std::find_if(ZONES.begin(), ZONES.end(), [&note](const std::pair<const char*, int>& zone) {return zone.second==note.hitZone;});
 			notes.append(QJsonObject{{"note", note.midiNote}, {"zone", it==ZONES.end() ? "none" : it->first}});
 		}
-		triggers.append(QJsonObject{{"trigger", trigger.name}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"minimum_velocity", trigger.minimumVelocity}, {"mask_time_ms", trigger.maskTime},
+		triggers.append(QJsonObject{{"trigger", trigger.name}, {"element", Trigger::getElementName(trigger.element)}, {"pad", getPadName(trigger.padType)}, {"notes", notes}, {"minimum_velocity", trigger.minimumVelocity}, {"mask_time_ms", trigger.maskTime},
 				{"retrig_window_ms", trigger.retrigWindow}, {"retrig_level", trigger.retrigLevel}});
 	}
 	for (const Pad::MidiDescription& pad : kit.getDescription().pads)
@@ -1834,6 +1921,17 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			bNew = true;
 		}
 		Trigger& rTrigger = *it;
+		const Trigger::Element previousElement = rTrigger.element;
+		const QString newName = object["new_name"].toString().trimmed();
+		if (!newName.isEmpty() && newName!=name)
+		{
+			if (find(newName)!=triggers.end())
+			{
+				return QString("There is already a trigger \"%1\".").arg(newName);
+			}
+			addLine(tr("Trigger"), name, newName);
+			rTrigger.setName(newName); // Before the element, which can follow the name
+		}
 		if (object.contains("pad"))
 		{
 			int type = 0;
@@ -1844,8 +1942,22 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			if (type!=rTrigger.padType)
 			{
 				addLine(name+": "+tr("pad"), getPadName(rTrigger.padType), getPadName(type));
-				rTrigger.padType = Pad::Type(type);
+				rTrigger.setPadType(Pad::Type(type));
 			}
+		}
+		if (object.contains("element"))
+		{
+			int element = 0;
+			while (element<Trigger::ELEMENT_COUNT && Trigger::getElementName(Trigger::Element(element)).compare(object["element"].toString().trimmed(), Qt::CaseInsensitive)!=0) {++element;}
+			if (element==Trigger::ELEMENT_COUNT)
+			{
+				return QString("The element \"%1\" does not exist.").arg(object["element"].toString());
+			}
+			rTrigger.element = Trigger::Element(element);
+		}
+		if (rTrigger.element!=previousElement) // It can also follow the pad or the name
+		{
+			addLine(name+": "+tr("element"), Trigger::getElementName(previousElement), Trigger::getElementName(rTrigger.element));
 		}
 		if (object.contains("notes"))
 		{
@@ -1867,8 +1979,7 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 			if (getNotes(rTrigger)!=before)
 			{
 				addLine(name+": "+tr("notes"), before, getNotes(rTrigger));
-				const QString finalName = object["new_name"].toString().trimmed();
-				newNotes << (finalName.isEmpty() ? name : finalName);
+				newNotes << rTrigger.name;
 			}
 		}
 		struct Number {const char* key; QString label; int maximum; int* pValue;};
@@ -1881,21 +1992,11 @@ QString ApplicationTools::changeKit(const QJsonObject& arguments, DrumKitMidiMap
 				addLine(name+": "+number.label, QString::number(before), QString::number(*number.pValue));
 			}
 		}
-		const QString newName = object["new_name"].toString().trimmed();
-		if (!newName.isEmpty() && newName!=name)
-		{
-			if (find(newName)!=triggers.end())
-			{
-				return QString("There is already a trigger \"%1\".").arg(newName);
-			}
-			addLine(tr("Trigger"), name, newName);
-			rTrigger.name = newName;
-		}
 		if (bNew)
 		{
 			rLines = previousLines;
-			rLines << tr("New trigger <b>%1</b>: pad %2, notes %3, minimum velocity %4, mask time %5 ms, retrig window %6 ms, retrig level %7 %").arg(rTrigger.name.toHtmlEscaped(), getPadName(rTrigger.padType).toHtmlEscaped(),
-					getNotes(rTrigger)).arg(rTrigger.minimumVelocity).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
+			rLines << tr("New trigger <b>%1</b>: element %2, pad %3, notes %4, minimum velocity %5, mask time %6 ms, retrig window %7 ms, retrig level %8 %").arg(rTrigger.name.toHtmlEscaped(),
+					Trigger::getElementName(rTrigger.element), getPadName(rTrigger.padType).toHtmlEscaped(), getNotes(rTrigger)).arg(rTrigger.minimumVelocity).arg(rTrigger.maskTime).arg(rTrigger.retrigWindow).arg(rTrigger.retrigLevel);
 		}
 	}
 
@@ -2034,7 +2135,7 @@ QString ApplicationTools::applyKit(const QJsonObject& arguments)
 	DrumKitMidiMap kit(previousKit);
 	if (!openKit.isEmpty())
 	{
-		const QString& readError = readKit(openKit, kit);
+		const QString& readError = ArchiveFile::read(openKit, "_drumKitMidiMap", kit);
 		if (!readError.isEmpty())
 		{
 			return QString("%1: %2").arg(openKit, readError);
@@ -2147,7 +2248,7 @@ void ApplicationTools::addSessionTools()
 		});
 
 	add("get_advice", "Same as the button Analyze of the tab Analysis: looks at what was played since the last analysis, or in the whole session, and finds double hits, very weak false hits, wrong states of the hi-hat "
-		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
+		"in the exercises, hits which are all late, pads at the maximum, freezes of the computer (\"freezes\": nothing comes from the drum kit, then the hits come together, or the beats of YARG stop, then go on; these notes are not missed by the user). Each setting is tried with the same hits before it is proposed: \"checked\" says what it changes. The analysis is displayed to the user, "
 		"with a mark in the graph. It can take a few seconds: not while the user is playing. Then apply_advice.",
 		Exercises::createSchema(QJsonObject{{"whole_session", boolean("The whole session, otherwise only what was played since the last analysis")}}), false,
 		[this](const QJsonObject& arguments, const Reply& reply)
@@ -2164,6 +2265,157 @@ void ApplicationTools::addSessionTools()
 			result["analysis"] = pAnalysis->getName();
 			result["help"] = "apply_advice changes the settings of the suggestions of kind \"setting\", after the agreement of the user. The other kinds are advice to give to the user. show_view with from_ms and to_ms shows a hit.";
 			reply(result, QString());
+		});
+
+	QStringList kinds;
+	for (int kind=0; kind<HitSearch::KIND_COUNT; ++kind)
+	{
+		kinds << HitSearch::getKey(kind);
+	}
+	const QStringList HI_HATS{"open", "half_open", "closed", "one_among_others", "near_limit"}; // As HitSearch::HiHat
+	add("find_hits", "Same as the button Find Hits of the tab Analysis: finds hits in the session which is in eProDrums, with the current settings. The search and its results are displayed to the user, who sees each one in the graph with a click. "
+		"close_together: several hits of a trigger, each one less than time_ms after the previous one (double hits, flams). weak, strong: see the velocities. removed: not sent to the game, and why. "
+		"two_pads_together: two triggers less than time_ms apart (crosstalk, two hands which are not together), the velocities are the ones of the weaker hit. alone: no other hit during time_ms before and after. "
+		"early_or_late: at least time_ms from the nearest note of the beats. error_in_yarg: missed notes and extra hits of the songs, if YARG has kept their replays. "
+		"The next ones are about the hi-hat. open_or_closed: see hihat. false_pedal_hit: a hit of the pedal without the movement of the foot, or two hits for only one movement. "
+		"hole_in_a_run: one hit is missing in regular hits, what comes back at the same interval is not listed. uneven_hands: one hit in two is weaker in a run faster than time_ms; no drum kit says which hand has played. "
+		"100 results at most in one call.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"kind", choice(kinds, "What to look for")},
+			{"trigger", text("Name of a trigger of get_kit, all of them by default. Not for the searches about the hi-hat")},
+			{"hihat", choice(HI_HATS, "open_or_closed: one open hit between closed ones or the opposite (by default), the pedal near the position which opens the hi-hat, or all the hits with this state")},
+			{"difference", integer("near_limit: less than this distance from the limit, 10 by default, the pedal goes from 0 to 127. uneven_hands: at least this difference between the velocities, 15 by default")},
+			{"other_trigger", text("two_pads_together: the other trigger, any other one by default")},
+			{"time_ms", integer("By default 40 for close_together, 20 for two_pads_together, 2000 for alone, 30 for early_or_late, 250 between two hits for uneven_hands")},
+			{"minimum_velocity", integer("1 by default, 127 for strong")},
+			{"maximum_velocity", integer("127 by default, 20 for weak")},
+			{"side", choice({"early", "late"}, "early_or_late: both by default")},
+			{"error", choice({"missed_notes", "extra_hits"}, "error_in_yarg: both by default")},
+			{"from_ms", integer("In the hits after this time of the session")},
+			{"to_ms", integer("In the hits before this time")},
+			{"show_result", integer("Number of the result to show in the graph, from 1. Not while the user is playing")}
+		}, {"kind"}), false, [this, kinds, HI_HATS](const QJsonObject& arguments, const Reply& reply)
+		{
+			MainWindow& w = *_pWindow;
+			const int kind = int(kinds.indexOf(arguments["kind"].toString()));
+			if (kind<0)
+			{
+				reply(QJsonObject(), QString("\"kind\" must be one of these: %1.").arg(kinds.join(", ")));
+				return;
+			}
+			if (w._pSession->getMessages().empty())
+			{
+				reply(QJsonObject(), "There is no session in eProDrums: see list_sessions and open_session.");
+				return;
+			}
+			HitSearch::Query query{HitSearch::Kind(kind)};
+			const QString& problem = HitSearch::getProblem(kind, *w._pSettings->getDrumKitMidiMap());
+			if (!problem.isEmpty())
+			{
+				reply(QJsonObject(), problem);
+				return;
+			}
+			if (HitSearch::isHiHatKind(kind) && arguments.contains("trigger"))
+			{
+				reply(QJsonObject(), "This search is only about the hi-hat: no trigger is needed.");
+				return;
+			}
+			if (arguments.contains("hihat"))
+			{
+				query.hiHat = int(HI_HATS.indexOf(arguments["hihat"].toString()));
+				if (query.hiHat<0)
+				{
+					reply(QJsonObject(), QString("\"hihat\" must be one of these: %1.").arg(HI_HATS.join(", ")));
+					return;
+				}
+			}
+			query.difference = std::max(1, std::min(127, arguments["difference"].toInt(query.difference)));
+			query.trigger = arguments["trigger"].toString();
+			query.otherTrigger = arguments["other_trigger"].toString();
+			const Trigger::List& triggers = w._pSettings->getDrumKitMidiMap()->getTriggers();
+			for (const QString& name : {query.trigger, query.otherTrigger})
+			{
+				if (!name.isEmpty() && std::none_of(triggers.begin(), triggers.end(), [&name](const Trigger& trigger) {return trigger.name==name;}))
+				{
+					reply(QJsonObject(), QString("The trigger \"%1\" does not exist: see get_kit.").arg(name));
+					return;
+				}
+			}
+			query.time = std::max(1, arguments["time_ms"].toInt(query.time));
+			query.minimumVelocity = std::max(1, std::min(127, arguments["minimum_velocity"].toInt(query.minimumVelocity)));
+			query.maximumVelocity = std::max(1, std::min(127, arguments["maximum_velocity"].toInt(query.maximumVelocity)));
+			if (query.minimumVelocity>query.maximumVelocity)
+			{
+				reply(QJsonObject(), "minimum_velocity is over maximum_velocity.");
+				return;
+			}
+			const QString side = arguments["side"].toString();
+			query.side = side=="early" ? HitSearch::EARLY : side=="late" ? HitSearch::LATE : HitSearch::EARLY_AND_LATE;
+			const QString error = arguments["error"].toString();
+			query.error = error=="missed_notes" ? HitSearch::MISSED_NOTES : error=="extra_hits" ? HitSearch::EXTRA_HITS : HitSearch::ALL_ERRORS;
+			if (arguments.contains("from_ms") || arguments.contains("to_ms"))
+			{
+				query.begin = std::max(0, arguments["from_ms"].toInt(0));
+				query.end = arguments["to_ms"].toInt(w._pSession->getMessages().back().time);
+				if (query.end<query.begin)
+				{
+					reply(QJsonObject(), "to_ms is before from_ms.");
+					return;
+				}
+			}
+			const int shown = arguments["show_result"].toInt(0);
+			w.searchHits(query, [this, reply, shown](const HitSearch::Items& items, const QString& message)
+			{
+				QJsonArray results;
+				for (const HitSearch::Item& item : items)
+				{
+					if (results.size()>=MAX_FOUND_HITS)
+					{
+						break;
+					}
+					QJsonObject object{{"from_ms", item.begin}, {"to_ms", item.end}, {"found", item.text}};
+					if (!item.song.isEmpty())
+					{
+						object["song"] = item.song;
+					}
+					if (item.bar>0)
+					{
+						object["bar"] = item.bar;
+					}
+					results.append(object);
+				}
+				QJsonObject result{{"count", int(items.size())}, {"results", results}};
+				if (!message.isEmpty())
+				{
+					result["warning"] = message;
+				}
+				if (int(items.size())>results.size())
+				{
+					result["next_from_ms"] = items[results.size()].begin;
+				}
+				if (shown>0 && shown<=int(items.size()))
+				{
+					// The user can have asked for something else while the replays were read
+					HitResults* pResults = _pWindow->_pAnalysisWidget->getHitResults();
+					const HitSearch::Items& displayed = pResults->getItems();
+					if (displayed.size()==items.size() && displayed[shown-1].begin==items[shown-1].begin && displayed[shown-1].text==items[shown-1].text)
+					{
+						pResults->setCurrent(shown-1);
+						_pWindow->showFoundHit(shown-1);
+					}
+					else
+					{
+						result["warning"] = "The user displays something else now: this result is not shown in the graph.";
+					}
+				}
+				else if (shown>0)
+				{
+					reply(QJsonObject(), QString("There is no result %1: %2 found.").arg(shown).arg(items.size()));
+					return;
+				}
+				reply(result, QString());
+			});
 		});
 
 	add("apply_advice", "Applies suggestions of the analysis which is displayed in the tab Analysis (see get_advice), after the agreement of the user: same as Apply and Apply All.",
@@ -2256,6 +2508,7 @@ void ApplicationTools::addSessionTools()
 		{
 			{"path", text("Complete path of a new file .zip")},
 			{"files", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "Sessions and results to write, with the names given by the answer. Empty: only the settings"}}},
+			{"players", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "When several players use this drum kit: names of the ones whose results are in the file, the current one by default. The sessions have everything that was played"}}},
 			{"yarg_songs", boolean("false: without the songs of YARG. The replays have the names of the players. True by default")}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportEverything(arguments, reply);});
 
@@ -2370,7 +2623,7 @@ void ApplicationTools::addSessionTools()
 		});
 
 	add("practice_song", "Makes exercises with some bars of a song played in YARG, as the buttons Practice of the tab Song: the hands only, all the notes slowly, then these bars with the ones around them at the tempo of the song. "
-		"They are added to My Scores (my_scores in list_exercises) in the folder My Songs, the exercise pack does not change, and the first one is shown. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
+		"They are added to My Scores (my_scores in list_exercises) in the folder My Songs, the exercise pack does not change, and the first one is shown. The music of the song is played with them when its sound files are on this computer: see song_music in get_state, and the settings exercises.music, exercises.music_volume and exercises.song_drums_volume. The notes missed in the song are orange until the exercise is played. get_song_report tells the hardest bars; other bars are possible, 16 at most. "
 		"With full_score, there is only one exercise: the score of the whole song, with the names of its parts, its tempo, the repeats, the endings and the D.S. al Coda. LilyPond needs about 20 seconds to draw it. "
 		"Then play_exercise when the user is ready, and open_exercise for the next one.",
 		Exercises::createSchema(QJsonObject
@@ -2380,6 +2633,7 @@ void ApplicationTools::addSessionTools()
 			{"first_bar", integer("From 1. The hardest bars of the song by default")},
 			{"last_bar", integer("Same bar as first_bar by default")},
 			{"full_score", boolean("The whole song, without first_bar and last_bar")},
+			{"only_show", boolean("Only shows the score of the bars at the tempo of the song, as the buttons Show Score: nothing is added to My Scores")},
 			{"song", text("Only with full_score: a song that was never played, name or id of list_songs")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {practiceSong(arguments, reply);});
 
@@ -2419,6 +2673,12 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		reply(QJsonObject(), "full_score is the whole song: remove first_bar and last_bar.");
 		return;
 	}
+	const bool bOnlyShow = arguments["only_show"].toBool();
+	if (bOnlyShow && bFull)
+	{
+		reply(QJsonObject(), "only_show is for some bars: remove full_score.");
+		return;
+	}
 	if (arguments.contains("song"))
 	{
 		if (!bFull)
@@ -2438,7 +2698,7 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 	const int first = arguments["first_bar"].toInt(0);
 	const int last = arguments["last_bar"].toInt(first);
 	const bool bHardest = !bFull && !arguments.contains("first_bar");
-	requestReport(arguments, [this, reply, first, last, bHardest, bFull](const SongReport& report)
+	requestReport(arguments, [this, reply, first, last, bHardest, bFull, bOnlyShow](const SongReport& report)
 	{
 		if (!report.isValid() || (bHardest && report.bDetailed && report.passages.empty()))
 		{
@@ -2447,6 +2707,15 @@ void ApplicationTools::practiceSong(const QJsonObject& arguments, const Reply& r
 		}
 		const int firstBar = bHardest && !report.passages.empty() ? report.passages[0].firstBar : first;
 		const int lastBar = bHardest && !report.passages.empty() ? report.passages[0].lastBar : last;
+		if (bOnlyShow)
+		{
+			const QString& error = _pWindow->showSongBars(report, firstBar, lastBar, [this, reply](const QString& drawError) {reply(drawError.isEmpty() ? _pExercises->getScoreSummary() : QJsonObject(), drawError);});
+			if (!error.isEmpty())
+			{
+				reply(QJsonObject(), error);
+			}
+			return;
+		}
 		showSong(report, bFull, firstBar, lastBar, reply);
 	});
 }
@@ -3000,6 +3269,15 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 	Export::List items;
 	QString error = checkNewFile(path, "zip");
 	error = error.isEmpty() ? _pWindow->findExportItems(items) : error;
+	std::vector<qint64> players;
+	for (const QJsonValue& name : arguments["players"].toArray())
+	{
+		const Players::Player* pPlayer = _pExercises->getPlayers().find(name.toString());
+		error = error.isEmpty() && !pPlayer ? QString("The player \"%1\" does not exist, see get_players.").arg(name.toString()) : error;
+		players.push_back(pPlayer ? pPlayer->id : qint64(Players::GUEST));
+	}
+	players = _pWindow->getExportPlayers(players);
+	Export::keepPlayers(items, players);
 	if (error.isEmpty() && arguments.contains("files"))
 	{
 		QStringList names;
@@ -3017,7 +3295,7 @@ void ApplicationTools::exportEverything(const QJsonObject& arguments, const Repl
 		}
 	}
 	std::vector<YargExport::Song> songs;
-	error = error.isEmpty() ? _pWindow->writeExport(path, items, arguments["yarg_songs"].toBool(true) ? &songs : nullptr) : error;
+	error = error.isEmpty() ? _pWindow->writeExport(path, items, arguments["yarg_songs"].toBool(true) ? &songs : nullptr, players) : error;
 	if (!error.isEmpty())
 	{
 		reply(QJsonObject(), error);
@@ -3062,9 +3340,11 @@ QJsonObject ApplicationTools::getReport() const
 	{
 		settings[parameter.key] = parameter.get();
 	}
+	QJsonObject state = getState();
+	state.remove("player"); // The results of another one can be in the export
 	const QDateTime& built = QFileInfo(QCoreApplication::applicationFilePath()).lastModified();
 	return QJsonObject{{"date", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"eprodrums_built", built.toString(Qt::ISODate)}, {"system", QSysInfo::prettyProductName()},
-			{"state", removeFolders(getState())}, {"settings", removeFolders(settings)}, {"drum_kit", removeFolders(getKit())}};
+			{"state", removeFolders(state)}, {"settings", removeFolders(settings)}, {"drum_kit", removeFolders(getKit())}};
 }
 
 void ApplicationTools::addPlayTools()
@@ -3110,7 +3390,7 @@ void ApplicationTools::addPlayTools()
 			}
 		});
 
-	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, the minutes spent on it, stuck (not done, and the last whole attempts are not better than before) and to_play_again (done, and not played for 30 days): see get_exercise_statistics, description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
+	add("list_exercises", "Exercise pack which is open: names of all the exercises, tree of the folders with their ids, state of each exercise (done: the goal of its instructions is reached, almost, to work on, not played; marked_by_user: done because the user has decided it; skipped_with_this_drum_kit: about what the drum kit can't do with its hi-hat pedal, Next Exercise skips it and it is not counted) with the best attempt, the minutes spent on it, stuck (not done, and the last whole attempts are not better than before) and to_play_again (done, and not played for 30 days): see get_exercise_statistics, song_music (played with the music of its song), description of the pack in Markdown (goal, instructions) and file of the pack. my_scores is a second list, made in the same way: the scores that the user has added for themselves (songs, patterns, dropped files, scores of the assistant). It is in no pack, it stays when another pack is opened, and its first level has the id 1.", Exercises::createSchema(QJsonObject()), true,
 		[this](const QJsonObject&, const Reply& reply)
 		{
 			const ExerciseList& list = _pExercises->getList();
@@ -3124,15 +3404,15 @@ void ApplicationTools::addPlayTools()
 				{"tree", tree}, {"exercise_count", count}, {"done_count", doneCount}, {"title", list.title}, {"description", list.description}, {"provided_packs", QJsonArray::fromStringList(ExerciseList::getProvidedLists())}, {"file", _pExercises->getListPath()}, {"not_saved_in_file", _pExercises->isListModified()}}, QString());
 		});
 
-	add("edit_exercise_pack", "Changes the exercise pack, or My Scores in the same way (only the changes of the pack are to save in its file). add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed) "
+	add("edit_exercise_pack", "Changes the exercise pack, or My Scores in the same way (only the changes of the pack are to save in its file). add_folder, rename, move, describe (text about the pack, in Markdown: bold, italic, titles, lists and links), add_provided (the exercises of a pack of eProDrums which are missing, name is one of provided_packs), draw_again (the LilyPond file has changed), update_score (writes a full score of My Songs again with the files of its song: for the ones made by an older version of eProDrums, or without the music of the song), update_scores (the same for all the full scores of a folder, or of My Scores by default; the ones with a result on their notes do not change, see full_scores_written_again in get_state) "
 		"and add_shown (adds the score of show_score) are done at once. mark_done makes an exercise or a folder green without playing it, for what the user already knows; remove_mark cancels it. undo and redo work on all these changes, as Ctrl+Z in the list. "
 		"draw_folder draws in advance the scores of a folder, or of the whole pack by default: about two seconds for each one which is not drawn yet, scores_being_drawn in get_state tells where it is. cancel_drawing stops it. "
 		"remove, reset_result (the exercises are shown as not played), and describe when it replaces a text, always wait for the agreement of the user. The file of the pack does not change: see exercise_pack_file.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "draw_folder", "cancel_drawing"})},
-			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result and draw_again")},
-			{"folder", integer("Id of the folder where it is added or moved, or to draw. 0 for the first level of the pack, which is the default; 1 for the first level of My Scores")},
+			{"action", choice({"add_folder", "rename", "move", "remove", "describe", "add_provided", "add_shown", "mark_done", "remove_mark", "reset_result", "undo", "redo", "draw_again", "update_score", "update_scores", "draw_folder", "cancel_drawing"})},
+			{"id", integer("Exercise or folder in list_exercises, for rename, move, remove, mark_done, remove_mark, reset_result, draw_again and update_score")},
+			{"folder", integer("Id of the folder where it is added or moved, or to draw, or with the full scores to write again. 0 for the first level of the pack, which is the default; 1 for the first level of My Scores")},
 			{"position", integer("From 1 in this folder, at the end by default")},
 			{"name", text("For add_folder, rename and add_provided")},
 			{"description", text("For describe")},
@@ -3164,14 +3444,17 @@ void ApplicationTools::addPlayTools()
 		}, {"ids", "folder", "format"}), false, [this](const QJsonObject& arguments, const Reply& reply) {exportScores(arguments, reply);});
 
 	add("play_exercise", "Starts the current exercise, as the button Play the Exercise: one measure of count, then the user plays. Only when the user has said that they are ready. If some bars are marked on the score (marked_bars in get_state, see show_view), only these bars are played. "
-		"Without the drum kit, only the score moves with the metronome.",
+		"Without the drum kit, only the score moves with the metronome. When several players use this drum kit, the result is counted for the player of get_state: check who plays first, see edit_players.",
 		Exercises::createSchema(QJsonObject
 		{
 			{"tempo", integer("Quarter notes per minute, the one of the exercise by default")},
 			{"times", integer("How many times the score is played, 0: until Stop")},
 			{"first_bar", integer("To work on some bars only: number of the first one, as in the report of get_result. They are played 4 times by default, at the tempo of the exercise. This does not change the state of the exercise")},
 			{"last_bar", integer("Same bar as first_bar by default")},
-			{"tempo_ladder", boolean("The box \"Raise the tempo by itself\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
+			{"part", text("Score of a song: only this part, its name in song_parts of get_state (intro, chorus...). Instead of the bars. \"times\" 0 plays it in a loop, with the bars of clicks of the setting exercises.clicks_between")},
+			{"follow", boolean("true: as the button Follow the Score, the hits of the user are not checked and there is no result: to read a score, to hear it (see exercises.hear_drums in list_settings), or to play it on an acoustic drum kit. "
+				"By default, what the user has chosen for the button: exercises.follow_score. false with tempo_ladder, which needs a result")},
+			{"tempo_ladder", boolean("The button \"Raise tempo\" of the Exercises tab, kept for the next times. true: after each attempt played until its end, the same thing starts again by itself, "
 				"5 bpm faster when it is right, slower when it is not, until the goal of the exercise. Without \"tempo\", it begins at 70 % of the tempo of the goal the first time, then after the last attempt. "
 				"Each attempt sends exercise_finished, with tempo_ladder.next_tempo while another one follows. It ends at the goal, with stop_exercise, or when the user plays nothing during one attempt")}
 		}), false, [this](const QJsonObject& arguments, const Reply& reply)
@@ -3182,8 +3465,10 @@ void ApplicationTools::addPlayTools()
 			{
 				_pExercises->setTempoLadder(arguments["tempo_ladder"].toBool()); // Before the tempo is read: it changes it
 			}
-			const int tempo = arguments["tempo"].toInt(rWidget.getTempo());
-			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar");
+			const bool bFollow = arguments["follow"].toBool(rWidget.isFollowing() && !arguments["tempo_ladder"].toBool()); // The ladder needs a result
+			const int tempo = arguments["tempo"].toInt(bFollow ? rWidget.getTempo() : _pExercises->getPlayTempo());
+			const QString part = arguments["part"].toString();
+			const bool bBars = arguments.contains("first_bar") || arguments.contains("last_bar") || !part.isEmpty();
 			const int times = arguments["times"].toInt(bBars ? int(Exercises::PRACTICE_COUNT) : rWidget.getRepeatCount());
 			if (rPlayer.getState()==ExercisePlayer::EMPTY)
 			{
@@ -3195,7 +3480,22 @@ void ApplicationTools::addPlayTools()
 			}
 			else
 			{
-				if (bBars)
+				if (!bFollow) // Nothing is kept: the question is still for the next exercise
+				{
+					_pExercises->skipPlayerQuestion(); // The assistant knows who plays
+				}
+				if (!part.isEmpty())
+				{
+					const std::vector<SongSections::Section>& sections = _pExercises->getSections();
+					const auto it = std::find_if(sections.begin(), sections.end(), [&part](const SongSections::Section& section) {return section.name.compare(part, Qt::CaseInsensitive)==0;});
+					if (it==sections.end())
+					{
+						reply(QJsonObject(), "There is no such part: see song_parts in get_state.");
+						return;
+					}
+					_pExercises->practice(it->measure, it->end-1, tempo, times, bFollow);
+				}
+				else if (bBars)
 				{
 					const Score& score = rPlayer.getScore();
 					const int offset = ExerciseReport::getBarNumber(score, 0);
@@ -3207,16 +3507,16 @@ void ApplicationTools::addPlayTools()
 						reply(QJsonObject(), "These bars are not in the score, or a repeat is between them: the numbers are in \"bars\", in the report of get_result.");
 						return;
 					}
-					_pExercises->practice(measures.first, measures.second, tempo, times);
+					_pExercises->practice(measures.first, measures.second, tempo, times, bFollow);
 				}
 				else
 				{
 					rWidget.setTempo(tempo);
 					rWidget.setRepeatCount(times);
-					_pExercises->play(tempo, times);
+					_pExercises->play(tempo, times, bFollow);
 				}
-				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isEngineRunning()}, {"tempo_ladder", _pExercises->isLadderRunning()},
-					{"last_event", _pExercises->getServer().getLastEvent()}, {"next", "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
+				reply(QJsonObject{{"playing", rPlayer.isPlaying()}, {"whole_exercise", !rPlayer.isPractice()}, {"hits_compared", rPlayer.isPlaying() && rPlayer.isCompared()}, {"followed", rPlayer.isFollowed()}, {"tempo_ladder", _pExercises->isLadderRunning()},
+					{"last_event", _pExercises->getServer().getLastEvent()}, {"next", bFollow ? "Use wait_for with exercise_finished and this last_event. There is no result." : "Use wait_for with exercise_finished and this last_event. Then get_result."}}, QString());
 			}
 		});
 
@@ -3316,6 +3616,7 @@ void ApplicationTools::addPlayTools()
 		{
 			{"path", text("Complete path of the file .zip")},
 			{"preview", boolean("true: only tells what would be added")},
+			{"players", QJsonObject{{"type", "object"}, {"additionalProperties", QJsonObject{{"type", "string"}}}, {"description", "Only if the preview has players: who each player of the file is here. Their name in the file, then the name of a player of get_players, \"new\" for a new player, or \"nobody\": not added. The other ones are as proposed by the preview"}}},
 			{"reason", reason()}
 		}, {"path"}), false, [this](const QJsonObject& arguments, const Reply& reply)
 		{
@@ -3327,9 +3628,58 @@ void ApplicationTools::addPlayTools()
 			}
 			HistoryImport::Result found;
 			const QString& error = _pWindow->importHistory(path, found, false);
+			// Who the players of the file are here
+			const Players& players = _pExercises->getPlayers();
+			Statistics::PlayerMap map;
+			QStringList who;
+			QJsonArray imported;
+			if (error.isEmpty() && ImportPlayersDlg::isNeeded(players, found.exercises))
+			{
+				map = players.propose(found.exercises.players);
+				QJsonObject choices = arguments["players"].toObject();
+				for (const Statistics::Player& row : found.exercises.players)
+				{
+					const QString name = Players::parse(row, int(imported.size())+1).name;
+					const QString choice = choices.take(name).toString();
+					if (choice=="new")
+					{
+						map[row.id] = players.createRow(row);
+					}
+					else if (choice=="nobody")
+					{
+						map.erase(row.id);
+					}
+					else if (!choice.isEmpty())
+					{
+						const Players::Player* pPlayer = players.find(choice);
+						if (!pPlayer)
+						{
+							reply(QJsonObject(), QString("The player \"%1\" does not exist, see get_players.").arg(choice));
+							return;
+						}
+						map[row.id] = Statistics::Player();
+						map[row.id].id = pPlayer->id;
+					}
+					const auto it = map.find(row.id);
+					const QString here = it==map.end() ? QString("nobody") : it->second.id>0 ? players.getName(it->second.id) : QString("new");
+					const auto itCount = found.exercises.counts.find(row.id);
+					imported.append(QJsonObject{{"name", name}, {"attempts", itCount==found.exercises.counts.end() ? 0 : itCount->second}, {"here", here}});
+					who << (it==map.end() ? tr("%1: not added").arg(name) : it->second.id>0 ? tr("%1 is %2").arg(name, here) : tr("%1 is a new player").arg(name)).toHtmlEscaped();
+				}
+				if (!choices.isEmpty() || map.empty())
+				{
+					reply(QJsonObject(), map.empty() ? QString("Nothing is added: all the players of the file are \"nobody\".") : QString("The player \"%1\" is not in the file, see preview.").arg(choices.keys().first()));
+					return;
+				}
+			}
 			if (!error.isEmpty() || found.isEmpty() || arguments["preview"].toBool())
 			{
-				reply(error.isEmpty() ? found.toJson() : QJsonObject(), error);
+				QJsonObject result = found.toJson();
+				if (!imported.isEmpty())
+				{
+					result["players"] = imported;
+				}
+				reply(error.isEmpty() ? result : QJsonObject(), error);
 				return;
 			}
 			if (ExportVisit::isActive())
@@ -3338,10 +3688,14 @@ void ApplicationTools::addPlayTools()
 				return;
 			}
 			const QString text = tr("Add to your history what was played on another computer, from <b>%1</b>:").arg(found.name.toHtmlEscaped());
-			reply(_pExercises->ask(tr("The assistant wants to add an export to your history"), getReason(arguments)+"<p>"+text+"</p>"+toRichText(found.getLines()), true, [this, path]()
+			reply(_pExercises->ask(tr("The assistant wants to add an export to your history"), getReason(arguments)+"<p>"+text+"</p>"+toRichText(found.getLines())+(who.isEmpty() ? QString() : toRichText(who)), true, [this, path, map, player=players.getCurrent()]()
 			{
+				if (map.empty() && _pExercises->getPlayers().getCurrent()!=player)
+				{
+					return tr("The players have changed meanwhile: add this export again."); // It would be added to this one
+				}
 				HistoryImport::Result done;
-				return _pWindow->importHistory(path, done, true);
+				return _pWindow->importHistory(path, done, true, map);
 			}), QString());
 		});
 
@@ -3571,7 +3925,7 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	{
 		error = "A score is being drawn: try again in a few seconds.";
 	}
-	else if (QStringList({"rename", "move", "remove", "mark_done", "remove_mark", "reset_result", "draw_again"}).contains(action) && !pNode)
+	else if (QStringList({"rename", "move", "remove", "mark_done", "remove_mark", "reset_result", "draw_again", "update_score"}).contains(action) && !pNode)
 	{
 		error = "This exercise or folder does not exist: see list_exercises.";
 	}
@@ -3605,7 +3959,12 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 	{
 		const QString text = pNode->bFolder ? tr("Reset the results of the folder <b>%1</b>: its exercises are shown as not played").arg(pNode->name.toHtmlEscaped())
 				: tr("Reset the result of <b>%1</b>: it is shown as not played").arg(pNode->name.toHtmlEscaped());
-		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id]() {return _pExercises->resetResults({id});}), QString());
+		const qint64 player = _pExercises->getPlayers().getCurrent();
+		reply(_pExercises->ask(TITLE, getReason(arguments)+"<p>"+text+"</p>", true, [this, id, player]()
+		{
+			const Players& players = _pExercises->getPlayers();
+			return players.getCurrent()==player ? _pExercises->resetResults({id}) : tr("This was proposed when another player was playing: the results of %1 are not changed.").arg(players.getCurrentName());
+		}), QString());
 		return;
 	}
 	else if (action=="undo")
@@ -3646,6 +4005,24 @@ void ApplicationTools::editExerciseList(const QJsonObject& arguments, const Repl
 		{
 			later(0, [this, id]() {_pExercises->drawAgain(id);});
 			reply(QJsonObject{{"state", "drawing"}, {"next", "A score takes a few seconds. Then use open_exercise with this id."}}, QString());
+			return;
+		}
+	}
+	else if (action=="update_score")
+	{
+		error = _pWindow->updateSongScore(id);
+		if (error.isEmpty())
+		{
+			reply(QJsonObject{{"state", "drawing"}, {"next", "A full score takes about 20 seconds. Then use open_exercise with this id."}}, QString());
+			return;
+		}
+	}
+	else if (action=="update_scores")
+	{
+		error = _pWindow->updateSongScores(arguments["folder"].toInt(ExerciseList::SCORES));
+		if (error.isEmpty())
+		{
+			reply(QJsonObject{{"state", "writing"}, {"next", "The songs of YARG are read first if needed. It is finished when full_scores_written_again is in get_state, with the result; the scores are then drawn, see scores_being_drawn. cancel_drawing stops it, and then there is no result."}}, QString());
 			return;
 		}
 	}
@@ -3769,7 +4146,7 @@ void ApplicationTools::useExerciseListFile(const QJsonObject& arguments, const R
 
 void ApplicationTools::addViewTools()
 {
-	const QStringList DOCKS({"slots", "pad_settings", "metronome", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
+	const QStringList DOCKS({"slots", "pad_settings", "metronome", "mixer", "timing", "song", "exercises", "analysis", "progress", "undo", "logs"});
 	add("show_view", "Changes what the main window shows. The curves of the graph are settings: see graph in list_settings.",
 		Exercises::createSchema(QJsonObject
 		{
@@ -3787,18 +4164,19 @@ void ApplicationTools::addViewTools()
 		}), false, [this](const QJsonObject& arguments, const Reply& reply) {showView(arguments, reply);});
 
 	add("take_screenshot", "Image of what the user sees: the main window, or the score if it is on the full screen (full_screen is then true). Or only a part of the main window, or the window opened by the user.",
-		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window", "exercise_statistics"})+DOCKS, "window by default. center: only the graph or the score. "
-			"exercise_statistics: the window of show_view.exercise_statistics")}}), true,
+		Exercises::createSchema(QJsonObject{{"part", choice(QStringList({"window", "center", "open_window", "exercise_statistics", "guide"})+DOCKS, "window by default. center: only the graph or the score. "
+			"exercise_statistics: the window of show_view.exercise_statistics. guide: the window of the guide which is displayed, with its marks and its bubble")}}), true,
 		[this](const QJsonObject& arguments, const Reply& reply) {takeScreenshot(arguments, reply);});
 
 	add("open_window", "Opens a window in which the user must do something. The learning assistants ask them to play and find the settings: learn_hihat, learn_flams (give the pad), learn_sound_delay (the delay of the clicks of the metronome, to do once for each sound card), and the double hits with the button Learn of settings_triggers. "
 		"change_lilypond: if the LilyPond of the user is too old to draw a score. "
 		"yarg_exercise: the window which prepares an exercise for YARG, for a user who wants to choose the parts themself (exercises: ids of list_exercises to begin with them); yarg_exercises: the exercises written for YARG. "
+		"guides: the window in which the user looks for a guide (list_guides and show_guide do the same). "
 		"Prefer the other tools for what you can do yourself.",
 		Exercises::createSchema(QJsonObject
 		{
-			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
-				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "about"})},
+			{"window", choice({"learn_hihat", "learn_flams", "learn_sound_delay", "settings_triggers", "settings_drum_kit", "settings_graph", "settings_slots", "settings_yarg", "settings_players", "settings_assistant", "metronome_sounds", "open_configuration", "save_configuration_as",
+				"open_session", "save_session", "recordings_folder", "export_everything", "open_exercise", "open_exercise_pack", "save_exercise_pack_as", "save_exercise_result", "print_score", "change_lilypond", "yarg_exercise", "yarg_exercises", "help", "guides", "about"})},
 			{"pad", text("learn_flams: for example \"Snare\"")},
 			{"exercises", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", "yarg_exercise: ids of exercises or folders of list_exercises"}}}
 		}, {"window"}), false, [this](const QJsonObject& arguments, const Reply& reply) {openWindow(arguments, reply);});
@@ -3818,7 +4196,7 @@ void ApplicationTools::addViewTools()
 void ApplicationTools::showView(const QJsonObject& arguments, const Reply& reply)
 {
 	MainWindow& w = *_pWindow;
-	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
+	const std::map<QString, QDockWidget*> docks = {{"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"mixer", w.dockWidgetMixer}, {"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong},
 			{"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const QString center = arguments["center"].toString();
 	const QString tab = arguments["tab"].toString();
@@ -3941,16 +4319,17 @@ void ApplicationTools::takeScreenshot(const QJsonObject& arguments, const Reply&
 	const QString part = arguments["part"].toString("window");
 	const bool bFullScreen = part=="window" && w.isFullScreenScore(); // The main window is behind, and empty
 	const std::map<QString, QWidget*> parts = {{"window", bFullScreen ? static_cast<QWidget*>(w._pScoreWindow) : &w}, {"center", w.isSongsVisible() ? static_cast<QWidget*>(w._pSongs->getWidget()) : w._pGrapSubWindow->isHidden() ? static_cast<QWidget*>(_pExercises->getView()) : w._pGrapSubWindow},
-			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome},
+			{"open_window", QApplication::activeModalWidget()}, {"exercise_statistics", _pExercises->getStatisticsWindow()}, {"slots", w.dockWidgetSlots}, {"pad_settings", w.dockWidgetPadSettings}, {"metronome", w.dockWidgetMetronome}, {"mixer", w.dockWidgetMixer},
 			{"timing", w.dockWidgetTiming}, {"song", w.dockWidgetSong}, {"exercises", w.dockWidgetExercises}, {"analysis", w.dockWidgetAnalysis}, {"progress", w.dockWidgetWeek}, {"undo", w.dockWidgetUndo}, {"logs", w.dockWidgetLogs}};
 	const auto it = parts.find(part);
-	if (it==parts.end() || !it->second || it->second->isHidden())
+	const bool bGuide = part=="guide"; // Its window with the marks, and the bubble which is another window
+	if (bGuide ? !w.getGuide()->isRunning() : it==parts.end() || !it->second || it->second->isHidden())
 	{
-		reply(QJsonObject(), QString("\"%1\" is not visible: see show_view.").arg(part));
+		reply(QJsonObject(), bGuide ? QString("No guide is displayed: see show_guide.") : QString("\"%1\" is not visible: see show_view.").arg(part));
 		return;
 	}
 	w._pTimingWidget->updateReport(); // It waits in a minimized window, which is drawn here anyway
-	QImage image = it->second->grab().toImage();
+	QImage image = bGuide ? w.getGuide()->grab() : it->second->grab().toImage();
 	if (image.width()>MAX_IMAGE_WIDTH)
 	{
 		image = image.scaledToWidth(MAX_IMAGE_WIDTH, Qt::SmoothTransformation);
@@ -3975,6 +4354,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"settings_graph", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_CURVE);}},
 		{"settings_slots", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_SLOTS);}},
 		{"settings_yarg", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_YARG);}},
+		{"settings_players", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_PLAYERS);}},
 		{"settings_assistant", [pWindow]() {pWindow->openSettings(nullptr, SettingsDlg::SETTING_ASSISTANT);}},
 		{"metronome_sounds", [pWindow]() {pWindow->_pMetronomeWidget->showSounds();}},
 		{"open_configuration", [pWindow]() {pWindow->on_actionOpen_triggered();}},
@@ -3991,6 +4371,7 @@ void ApplicationTools::openWindow(const QJsonObject& arguments, const Reply& rep
 		{"change_lilypond", [this]() {_pExercises->changeLilypond();}},
 		{"yarg_exercises", [pWindow]() {pWindow->_pSongs->showExerciseWindow({}, true);}},
 		{"help", [pWindow]() {pWindow->on_actionAssistant_triggered();}},
+		{"guides", [pWindow]() {pWindow->chooseGuide();}},
 		{"about", [pWindow]() {pWindow->on_actionAbout_triggered();}}
 	};
 	const QString name = arguments["window"].toString();

@@ -22,6 +22,7 @@
 #include "CommandLine.h"
 #include "ExportVisit.h"
 #include "MainWindow.h"
+#include "MusicKey.h"
 #include "Theme.h"
 
 #include <QtWidgets/QApplication>
@@ -43,6 +44,7 @@ int main(int argc, char** argv)
 	// Qt initialization
 	QApplication theApp(argc, argv);
 	QApplication::setOrganizationName("FromtonRouge");	// Same in .nsi file (WIN32)
+	MusicKey::setSolfege(MusicKey::isSolfegeLanguage());
 	QApplication::setApplicationName("eProDrums");		// Same in .nsi file (WIN32)
 	QApplication::setApplicationVersion(EPRODRUMS_VERSION);
 

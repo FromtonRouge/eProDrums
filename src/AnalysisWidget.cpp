@@ -22,7 +22,11 @@
 
 #include "BorderFrame.h"
 #include "ChartView.h"
+#include "ColumnFlow.h"
+#include "HitSearchWidget.h"
+#include "Songs.h"
 #include "Icons.h"
+#include "WrapLayout.h"
 
 #include <QtCore/QLocale>
 #include <QtWidgets/QComboBox>
@@ -121,58 +125,80 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pButtonAnalyze->setToolTip(tr("Looks at what was played since the last analysis, and proposes the settings which correct the problems"));
 	_pButtonWhole = new QPushButton(tr("Analyze Whole Session"), this);
 	_pButtonWhole->setObjectName("buttonAnalyzeWhole");
+	_pButtonFind = new QPushButton(Icons::get(Icons::ANALYSIS), tr("Find Hits"), this);
+	_pButtonFind->setObjectName("buttonFindHits");
+	_pButtonFind->setCheckable(true);
+	_pButtonFind->setToolTip(tr("Looks for some hits in the session: too close, weak, removed, early, wrong in YARG... A click on a result shows it in the graph"));
 	_pCombo = new QComboBox(this);
 	_pCombo->setObjectName("comboAnalyses");
 	_pCombo->setToolTip(tr("The analyses of this session"));
 	_pCombo->setFocusPolicy(Qt::StrongFocus); // The wheel changes it only after a click
 	_pLabelRange = createLabel(QString(), this);
 	_pLabelRange->setObjectName("labelAnalysisRange");
-	_pFrameResults = new BorderFrame(this, QColor(), QColor(DONE_COLOR));
+	_pCards = new QWidget(this);
+	_pCards->setObjectName("analysisCards");
+	_pFlow = new ColumnFlow(_pCards);
+	_pCards->layout()->setContentsMargins(0, 0, 0, 0);
+	_pSearchForm = new HitSearchForm(_pCards);
+	_pSearchForm->setObjectName("hitSearchForm");
+	_pSearchForm->hide();
+	_pHitResults = new HitResults(_pCards);
+	_pHitResults->setObjectName("hitResults");
+	_pHitResults->hide();
+	_pFrameResults = new BorderFrame(_pCards, QColor(), QColor(DONE_COLOR));
 	QVBoxLayout* pLayoutResults = new QVBoxLayout(_pFrameResults);
 	pLayoutResults->setContentsMargins(6, 6, 6, 6);
 	_pLabelResults = createLabel(QString(), _pFrameResults);
 	_pLabelResults->setObjectName("labelAnalysisResults");
+	connectNames(_pLabelResults);
 	pLayoutResults->addWidget(_pLabelResults);
-	_pLabelMessage = createLabel(QString(), this);
+	_pLabelMessage = createLabel(QString(), _pCards);
 	_pLabelMessage->setObjectName("labelAnalysisMessage");
-	_pCards = new QWidget(this);
-	_pCards->setObjectName("analysisCards");
-	_pCardsLayout = new QVBoxLayout(_pCards);
-	_pCardsLayout->setContentsMargins(0, 0, 0, 0);
 
-	QHBoxLayout* pButtons = new QHBoxLayout;
+	WrapLayout* pButtons = new WrapLayout;
 	pButtons->addWidget(_pButtonAnalyze);
 	pButtons->addWidget(_pButtonWhole);
+	pButtons->addWidget(_pButtonFind);
 	pButtons->addStretch();
 	pButtons->addWidget(_pCombo);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->addLayout(pButtons);
 	pLayout->addWidget(_pLabelRange);
-	pLayout->addWidget(_pFrameResults);
-	pLayout->addWidget(_pLabelMessage);
 	pLayout->addWidget(_pCards);
-	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), this);
+	_pPads = new QWidget(_pCards);
+	QVBoxLayout* pLayoutPads = new QVBoxLayout(_pPads);
+	pLayoutPads->setContentsMargins(0, 0, 0, 0);
+	_pTitlePads = createLabel(QString("<b>%1</b>").arg(tr("Pads, from one session to the next").toHtmlEscaped()), _pPads);
 	_pTitlePads->setObjectName("labelPadHistoryTitle");
 	_pTitlePads->setContentsMargins(0, 8, 0, 0);
-	_pLabelPads = createLabel(QString(), this);
+	_pLabelPads = createLabel(QString(), _pPads);
 	_pLabelPads->setObjectName("labelPadHistory");
 	_pLabelPads->setToolTip(tr("Counted each time a session is recorded, with the settings of that moment. A pad, a cable or a setting of the drum module which gets worse is seen here"));
-	_pPadCharts = new QWidget(this);
+	_pPadCharts = new QWidget(_pPads);
 	QGridLayout* pLayoutCharts = new QGridLayout(_pPadCharts);
 	pLayoutCharts->setContentsMargins(0, 4, 0, 0);
 	pLayoutCharts->setHorizontalSpacing(12);
-	_pLabelPadTable = createLabel(QString(), this);
+	_pLabelPadTable = createLabel(QString(), _pCards);
 	_pLabelPadTable->setObjectName("labelPadHistoryTable");
 	_pLabelPadTable->setToolTip(tr("In parentheses: what the same count of hits usually gives with this drum kit"));
-	pLayout->addWidget(_pTitlePads);
-	pLayout->addWidget(_pLabelPads);
-	pLayout->addWidget(_pPadCharts);
-	pLayout->addWidget(_pLabelPadTable);
+	pLayoutPads->addWidget(_pTitlePads);
+	pLayoutPads->addWidget(_pLabelPads);
+	pLayoutPads->addWidget(_pPadCharts);
 	pLayout->addStretch();
 
 	connect(_pButtonAnalyze, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(false);});
 	connect(_pButtonWhole, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(true);});
 	connect(_pCombo, QOverload<int>::of(&QComboBox::activated), this, &AnalysisWidget::signalSelected);
+	connect(_pButtonFind, &QPushButton::toggled, this, [this](bool bVisible)
+	{
+		if (!bVisible && _shownSuggestion.isEmpty())
+		{
+			_bResults = false;
+		}
+		placeCards();
+		emit signalFindVisible(bVisible);
+	});
+	connect(_pHitResults, &HitResults::signalSongClicked, this, &AnalysisWidget::signalSongClicked);
 	setAnalyses(std::vector<SessionAnalysis>(), -1);
 }
 
@@ -257,15 +283,87 @@ void AnalysisWidget::setPadHistory(const PadHistory::State& state)
 
 void AnalysisWidget::clearCards()
 {
-	while (QLayoutItem* pItem = _pCardsLayout->takeAt(0))
+	for (const auto& card : _cards)
 	{
-		if (pItem->widget())
-		{
-			pItem->widget()->hide(); // Deleted later: a click on one of its buttons can be the reason
-			pItem->widget()->deleteLater();
-		}
-		delete pItem;
+		card.first->hide(); // Deleted later: a click on one of its buttons can be the reason
+		card.first->deleteLater();
 	}
+	_cards.clear();
+	placeCards();
+}
+
+bool AnalysisWidget::isFindVisible() const
+{
+	return _pButtonFind->isChecked();
+}
+
+void AnalysisWidget::setFindVisible(bool bVisible)
+{
+	_pButtonFind->setChecked(bVisible);
+}
+
+void AnalysisWidget::showHitResults(const QString& id)
+{
+	if (!_bResults || _shownSuggestion!=id)
+	{
+		_bResults = true;
+		_shownSuggestion = id;
+		placeCards();
+	}
+}
+
+void AnalysisWidget::hideHitResults()
+{
+	_bResults = false;
+	_shownSuggestion.clear();
+	placeCards();
+}
+
+/// The cards, then what does not depend on the analysis
+void AnalysisWidget::placeCards()
+{
+	_pFlow->reset();
+	QVBoxLayout* pLayout = _pFlow->getLayout();
+	while (QLayoutItem* pItem = pLayout->takeAt(0))
+	{
+		delete pItem; // Not its widget
+	}
+	const auto add = [&](QWidget* pWidget, bool bTitle)
+	{
+		_pFlow->addBreak(bTitle);
+		pLayout->addWidget(pWidget);
+	};
+	bool bPlaced = false;
+	const auto addResults = [&]()
+	{
+		add(_pHitResults, false);
+		bPlaced = true;
+	};
+	add(_pSearchForm, false);
+	if (_bResults && _shownSuggestion.isEmpty() && isFindVisible())
+	{
+		addResults();
+	}
+	add(_pFrameResults, false);
+	add(_pLabelMessage, false);
+	for (const auto& card : _cards)
+	{
+		add(card.first, card.second);
+		if (_bResults && !_shownSuggestion.isEmpty() && card.first->property("suggestion").toString()==_shownSuggestion)
+		{
+			addResults();
+		}
+	}
+	_pSearchForm->setVisible(isFindVisible());
+	_pHitResults->setVisible(bPlaced);
+	add(_pPads, false);
+	add(_pLabelPadTable, false);
+}
+
+/// The songs and the exercises are links
+void AnalysisWidget::connectNames(QLabel* pLabel)
+{
+	Songs::connectLinks(pLabel, [this](const QString& name) {emit signalSongClicked(name);}, [this](const QString& name) {emit signalExerciseClicked(name);});
 }
 
 void AnalysisWidget::setMessage(const QString& text)
@@ -292,7 +390,7 @@ void AnalysisWidget::addTitle(const QString& text, QWidget* pButton)
 		pButton->setParent(pRow);
 		pLayout->addWidget(pButton);
 	}
-	_pCardsLayout->addWidget(pRow);
+	_cards.emplace_back(pRow, true);
 }
 
 QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const SessionAdvisor::Suggestion& suggestion)
@@ -313,12 +411,19 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 	{
 		sources << "...";
 	}
-	QString side = sources.isEmpty() ? QString() : tr("in %1").arg(sources.join(", ")).toHtmlEscaped();
+	for (QString& rSource : sources)
+	{
+		rSource = analysis.result.songNames.contains(rSource) ? Songs::toLink(rSource, rSource, rSource) : rSource=="..." ? rSource : Songs::toExerciseLink(rSource, rSource);
+	}
+	QString side = sources.isEmpty() ? QString() : tr("in %1").arg(sources.join(", "));
 	if (suggestion.bGain && suggestion.gain>0)
 	{
 		side += QString("%1<span style=\"color:%2\"><b>%3</b></span>").arg(side.isEmpty() ? "" : " &nbsp; ", DONE_COLOR, getNotesText(suggestion.gain).toHtmlEscaped());
 	}
-	pLayout->addWidget(createLabel(QString("<b>%1</b>").arg(suggestion.title.toHtmlEscaped())+(side.isEmpty() ? QString() : QString("<br><small>%1</small>").arg(side)), pCard));
+	QLabel* pLabelTitle = createLabel(QString("<b>%1</b>").arg(suggestion.title.toHtmlEscaped())+(side.isEmpty() ? QString() : QString("<br><small>%1</small>").arg(side)), pCard);
+	pLabelTitle->setObjectName("labelSuggestionTitle");
+	connectNames(pLabelTitle);
+	pLayout->addWidget(pLabelTitle);
 	if (suggestion.bIgnored)
 	{
 		QPushButton* pRestore = new QPushButton(tr("Restore"), pCard);
@@ -368,7 +473,7 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 	}
 	if (!suggestion.times.empty())
 	{
-		addButton(tr("Show"), "buttonShow", tr("Shows one of these hits in the graph, the next one at each click"), [this, id]() {emit signalShowRequested(id);});
+		addButton(tr("Show"), "buttonShow", tr("Lists these hits and shows one of them in the graph, the next one at each click"), [this, id]() {emit signalShowRequested(id);});
 	}
 	if (!bApplied)
 	{
@@ -429,12 +534,12 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 		if (reference.bSong)
 		{
 			// The percentage of YARG, and an estimate: the drummer would not play exactly the same thing
-			lines << tr("%1: <b>%2</b> in YARG %3 about <b>%4</b> %5").arg(reference.name.toHtmlEscaped(), getSongPercent(reference.rightBefore, reference.count), QString(ARROW),
+			lines << tr("%1: <b>%2</b> in YARG %3 about <b>%4</b> %5").arg(Songs::toLink(reference.name, reference.name, reference.name), getSongPercent(reference.rightBefore, reference.count), QString(ARROW),
 					getSongPercent(reference.rightAfter, reference.count), gain);
 		}
 		else
 		{
-			lines << QString("%1: <b>%2 %</b> %3 <b>%4 %</b> %5").arg(reference.name.toHtmlEscaped()).arg(getPercent(reference.rightBefore, reference.count))
+			lines << QString("%1: <b>%2 %</b> %3 <b>%4 %</b> %5").arg(Songs::toExerciseLink(reference.name, reference.name)).arg(getPercent(reference.rightBefore, reference.count))
 				.arg(QString(ARROW)).arg(getPercent(reference.rightAfter, reference.count)).arg(gain);
 		}
 	}
@@ -479,7 +584,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 				addTitle(tr(TITLES[group]), pButtonAll);
 				bTitle = true;
 			}
-			_pCardsLayout->addWidget(createCard(analysis, suggestion));
+			_cards.emplace_back(createCard(analysis, suggestion), false);
 			++count;
 		}
 	}
@@ -492,7 +597,7 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 		QLabel* pLabel = createLabel(analysis.comparisons.join("<br>"), pFrame);
 		pLabel->setObjectName("labelAnalysisComparisons");
 		pLayoutFrame->addWidget(pLabel);
-		_pCardsLayout->addWidget(pFrame);
+		_cards.emplace_back(pFrame, false);
 	}
 	bool bIgnored = false;
 	for (const SessionAdvisor::Suggestion& suggestion : result.suggestions)
@@ -504,9 +609,10 @@ void AnalysisWidget::setAnalyses(const std::vector<SessionAnalysis>& analyses, i
 				addTitle(tr("Ignored"));
 				bIgnored = true;
 			}
-			_pCardsLayout->addWidget(createCard(analysis, suggestion));
+			_cards.emplace_back(createCard(analysis, suggestion), false);
 		}
 	}
+	placeCards();
 	setMessage(count>0 ? QString() : result.hitCount==0 ? tr("No hit in this part of the session.")
 			: tr("Nothing to change: no double hit, no false weak hit, and the hits are not all early or all late."));
 }

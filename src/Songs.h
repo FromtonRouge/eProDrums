@@ -24,6 +24,9 @@
 #include "PatternTraining.h"
 #include "SongAnalysis.h"
 #include "SongCovers.h"
+#include "Players.h"
+#include "PluginSounds.h"
+#include "Ranking.h"
 #include "SongHistory.h"
 #include "SongReport.h"
 #include "YargExercise.h"
@@ -39,9 +42,11 @@
 
 class Exercises;
 class PatternsWidget;
+class QLabel;
 class SongTab;
 class SongWidget;
 class SongsWidget;
+class YargCareers;
 class YargListener;
 
 /**
@@ -73,6 +78,15 @@ signals:
 	/// The score of a whole song which was never played is needed, see createReport()
 	void signalScore(const QString& songId);
 
+	/// The user wants some bars of a song which can be not played yet. @param bPractice false only to read them
+	void signalBars(const QString& songId, int firstBar, int lastBar, bool bPractice);
+
+	/// The name of a song is clicked in a text, see connectLinks()
+	void signalSongClicked(const QString& songId);
+
+	/// The user wants to see the page Players of the settings
+	void signalPlayersRequested();
+
 	/// An exercise for YARG is written or removed
 	void signalExercisesChanged();
 
@@ -94,6 +108,18 @@ public:
 	const SongHistory& getHistory() const {return _history;}
 	Exercises& getExercises() const {return *_pExercises;}
 	SongCovers& getCovers() {return _covers;}
+	Players& getPlayers() const;
+	YargCareers& getYargCareers() const {return *_pYargCareers;}
+
+	/// What each player has played, for the ranking
+	std::vector<Ranking::Input> getRankingInputs() const;
+	static std::vector<Players::Profile> toProfiles(const std::vector<SongHistory::Profile>& profiles);
+
+	/// See Players::resolveProfiles()
+	void resolveProfiles();
+
+	/// With their setlists and their practices. @param giveTo Players::GUEST: everything is deleted. @return Error message, empty if it is done
+	QString removePlayer(qint64 player, qint64 giveTo);
 
 	/// The history is needed: it is read if it is not known yet
 	void use();
@@ -129,8 +155,21 @@ public:
 	/// With the profile. @param filter Its drum kit is the one of getFilter()
 	std::vector<SongAnalysis::Song> getSongs(const SongAnalysis::Filter& filter) const;
 
+	/// For a field where the user types a title or an artist: all the songs, the best match first. Empty without a text
+	std::vector<SongAnalysis::Song> searchSongs(const QString& text) const;
+
 	/// For the score of a song which was never played: only its files. @return Not detailed if they are not known
 	SongReport createReport(const QString& songId) const;
+
+	/// Folder of a song, or its file in a package, for the music of its exercises. Empty if it is not known
+	QString findSongPath(const QString& songId) const;
+
+	/// @param name Name of the song, for the scores which do not have its id: several songs can have the same one
+	/// @return Empty if the files are not known
+	std::vector<SongReport> findReports(const QString& songId, const QString& name) const;
+
+	/// Where the song of a report is, for findSongPath(): it is not always in the folders of YARG
+	void rememberSongPath(const SongReport& report);
 
 	/// The report of the last play of this song is displayed in the tab. @return false if it is not known
 	bool showReport(const QString& songId);
@@ -142,6 +181,26 @@ public:
 	/// @param family See SongPattern::getFamily(). @param pIds Exercises of this pattern
 	/// @return Error message, empty if an exercise is displayed
 	QString practice(const QString& family, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+
+	/// The exercises of several patterns are in the list, and the first one which is not done is displayed. @return Error message if there is none
+	QString practiceAll(const QStringList& families, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>(), std::vector<int>* pIds=nullptr);
+
+	/// Only to read the exercise that practice() would display: nothing is written in the list
+	/// @return Error message, empty if the score is displayed
+	QString showScore(const QString& family, const std::function<void(const QString&)>& callback=std::function<void(const QString&)>());
+
+	/// The name of a song in a rich text, for connectLinks(). @param text Begins with this name
+	static QString toLink(const QString& songId, const QString& name, const QString& text);
+
+	/// Same thing for an exercise. @param key See ExerciseList::Node::getKey()
+	static QString toExerciseLink(const QString& key, const QString& name);
+
+	/// Same thing for a pattern. @param family See SongPattern::getFamily()
+	static QString toPatternLink(const QString& family, const QString& name, const QString& text);
+
+	/// @param onSong Receives the id of the song which is clicked. @param onExercise Same thing with the key of an exercise. @param onPattern And with the family of a pattern
+	typedef std::function<void(const QString&)> OnLink;
+	static void connectLinks(QLabel* pLabel, const OnLink& onSong, const OnLink& onExercise=OnLink(), const OnLink& onPattern=OnLink());
 
 	const SongHistory::Practice* findPractice(const QString& family) const;
 	PatternTraining::Progress getProgress(const SongHistory::Practice& practice) const;
@@ -180,7 +239,12 @@ public:
 	/// Value of the setting of the sounds for the computed ones
 	static const char* const SIMPLE_SOUNDS;
 
-	/// See DrumSamples::load(). Empty for the sounds of YARG, or SIMPLE_SOUNDS
+	/// And for the ones of the plugin of the mixer
+	static const char* const PLUGIN_SOUNDS;
+	void setPluginSounds(const std::function<PluginSounds()>& getSounds) {_getPluginSounds = getSounds;}
+	PluginSounds getPluginSounds() const {return _getPluginSounds ? _getPluginSounds() : PluginSounds();}
+
+	/// See DrumSamples::load(). Empty for the sounds of YARG, or SIMPLE_SOUNDS, or PLUGIN_SOUNDS
 	QString getExerciseSounds() const;
 	void setExerciseSounds(const QString& path);
 
@@ -206,7 +270,8 @@ public:
 		{
 			YARG,
 			SIMPLE,
-			USER
+			USER,
+			PLUGIN
 		};
 
 		int									source = YARG;
@@ -214,16 +279,29 @@ public:
 		QString								directory;		///< Where they are
 		int									fileCount = 0;
 		QStringList							missing;		///< Pads without a sound: they have the simple ones
+		QString								pluginName;
 		QString								error;			///< Why the sounds of the user can not be read
 		std::shared_ptr<const DrumSamples>	pSamples;		///< Never null
 
 		bool isSimple() const {return source==SIMPLE || !bFound;}
+		bool canBeFilled() const {return source==USER || source==PLUGIN;} ///< With the ones of YARG
 		QString getName() const;	///< "Drums of YARG"
 		QString getText() const;	///< One sentence for the user
 	};
 
+	/// What is needed to read them in another thread
+	struct SoundsSource
+	{
+		QString			sounds;		///< See getExerciseSounds()
+		QString			yargFolder;
+		bool			bFilled = false;
+		PluginSounds	plugin;
+	};
+	SoundsSource getSoundsSource() const {return getSoundsSource(getExerciseSounds(), isFilledWithYarg());}
+	SoundsSource getSoundsSource(const QString& sounds, bool bFilled) const;
+
 	/// The files are read: not in the thread of the windows
-	static ExerciseSounds readSounds(const QString& sounds, const QString& yargFolder, bool bFilled);
+	static ExerciseSounds readSounds(const SoundsSource& source);
 
 	/// In another thread, with the settings. @param pContext The callback is not called if this object is deleted before the end
 	void loadSounds(QObject* pContext, const std::function<void(const ExerciseSounds&)>& callback) const;
@@ -291,12 +369,19 @@ public:
 	QString getEdition() const;
 
 private:
+	int findNextExercise(const SongHistory::Practice& practice) const;
+	SongAnalysis::WeakPattern describePattern(const QString& family) const;
+	void updatePlayer();
+
 	/// @param id The setlist which can already have this name
 	QString getSetlistName(const QString& name, const QString& id=QString()) const;
 
 private:
+	std::function<PluginSounds()>	_getPluginSounds;
 	SongHistory					_history;
+	std::map<QString, QString>	_songPaths;		///< See rememberSongPath()
 	SongCovers					_covers;
+	YargCareers*				_pYargCareers;
 	YargListener*				_pListener;
 	mutable int					_exerciseCount;	///< -1 if it is not read
 	Exercises*					_pExercises;

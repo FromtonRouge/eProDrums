@@ -1,0 +1,13 @@
+{
+	"title": "Practice with the metronome",
+	"description": "Start it, change its tempo, its time signature and its volume",
+	"icon": "metronome",
+	"keywords": ["tempo", "bpm", "click", "time signature", "Ctrl+M", "volume", "6/8", "faster"],
+	"steps": [
+		{"title": "The tempo, always visible", "text": "A click here opens the metronome. The arrow beside it plays it, as **Ctrl+M**.", "target": {"object": "buttonMetronome"}, "advance": "click"},
+		{"title": "The tempo", "text": "Type it, or use **-5** and **+5** to play faster and faster.", "target": {"object": "spinBoxBpm"}, "advance": "next"},
+		{"title": "The time signature", "text": "The count of beats, then the note of a beat: 4/4, 7/8, 31/4... In 6/8, the tempo becomes the one of the dotted quarter note.", "target": {"object": "spinBoxBeatCount"}, "advance": "next"},
+		{"title": "The sound", "text": "Uncheck it to only have the lines in the graph. Its volume is beside it, and in the mixer.", "target": {"object": "checkBoxSound"}, "advance": "next", "icon": "sound"},
+		{"title": "Play", "text": "Click also on **Start**, at the top, to see your hits beside the clicks in the graph.", "target": {"object": "pushButtonMetronome"}, "advance": "next", "icon": "play"}
+	]
+}

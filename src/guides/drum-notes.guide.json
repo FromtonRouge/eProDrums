@@ -1,0 +1,17 @@
+{
+	"title": "Teach the notes of your drum kit",
+	"description": "Hit each pad once: eProDrums learns its notes",
+	"icon": "trigger",
+	"keywords": ["setup notes", "triggers", "learn notes", "head", "rim", "bow", "edge", "kit", "left-handed", "mapping", "pad does not work"],
+	"steps": [
+		{"title": "Start first", "text": "Your hits are only received when this button is green.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "Open the settings", "text": "The notes of your drum kit are in the settings. Click here.", "target": {"text": "Settings", "in": "toolBar"}, "advance": "click", "icon": "settings"},
+		{"title": "Page Triggers", "text": "Everything that depends on your drum kit, and not on the game, is in this page. Click on it.", "target": {"item": "Triggers", "in": "treeWidget"}, "advance": "click"},
+		{"title": "Setup Notes", "text": "A small window then asks for each element. Hit the one that it names, in its center and on its rim or its edge, then click on **Next**. Skip the ones that you do not have.", "target": {"object": "pushButtonSetupNotes"}, "advance": "next"},
+		{"title": "The hi-hat", "text": "Hit it with the pedal pressed, then released: some drum kits send other notes. Choose **Bow** or **Edge** for each note. Then press the pedal: it can have a note too.", "target": {"object": "tableViewTriggers"}, "advance": "next", "icon": "hi_hat"},
+		{"title": "One element only", "text": "The button **+** of a line does the same for one element. The column **Pad** is what the game receives.", "target": {"object": "tableViewTriggers"}, "advance": "next"},
+		{"title": "Check", "text": "Hit everything once: your hits are drawn here, and their trigger is selected in the list.", "target": {"object": "tabWidgetHits"}, "advance": "next"},
+		{"title": "Left-handed?", "text": "In the page **Drum Kit Map**, choose **Left Handed**: the colors and the notes are mirrored.", "target": {"item": "Drum Kit Map", "in": "treeWidget"}, "advance": "next"},
+		{"title": "Keep the changes", "text": "Click on **OK**. The first time, eProDrums asks where to save your drum kit.", "target": {"text": "OK"}, "advance": "next", "style": "success"}
+	]
+}

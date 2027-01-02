@@ -1,0 +1,12 @@
+{
+	"categories": [
+		{"title": "First steps", "guides": ["tour", "first-start", "drum-notes", "first-slot", "guides"]},
+		{"title": "Drum kit", "guides": ["double-hits", "weak-hits", "drum-zones", "several-kits", "learn-hi-hat", "hi-hat-settings", "foot-splash", "crashes", "flams", "slot-while-playing"]},
+		{"title": "Graph and sessions", "guides": ["graph", "ignored-hits", "replay", "analysis", "find-hits"]},
+		{"title": "Metronome and sounds", "guides": ["metronome", "click-pattern", "silent-measures", "find-tempo", "timing", "sound-delay", "mixer", "drum-plugin", "sound-card"]},
+		{"title": "Exercises", "guides": ["exercise", "exercise-report", "raise-tempo", "passage", "follow-score", "loop", "music-key", "hear-drums", "full-screen", "exercise-options", "exercise-statistics", "exercise-packs", "my-scores", "print-score"]},
+		{"title": "Songs of YARG", "guides": ["yarg", "beat-offset", "song-report", "compare-attempts", "practice-song", "songs", "new-songs", "patterns", "yarg-exercise", "setlists", "yarg-career", "rehearsal"]},
+		{"title": "Progress and players", "guides": ["progress", "objectives", "players", "ranking"]},
+		{"title": "Files and help", "guides": ["configuration", "export", "backups", "assistant", "window"]}
+	]
+}

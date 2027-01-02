@@ -1,0 +1,13 @@
+{
+	"title": "Replay a song with other settings",
+	"description": "Everything that you play is recorded: change a setting and look at the result",
+	"icon": "session",
+	"keywords": ["session", "record", "recording", "replay session", "save session", "open session", "automatic recordings"],
+	"steps": [
+		{"title": "It is always recorded", "text": "eProDrums keeps what your drum kit sends, pedal included. Play your song first.", "icon": "session"},
+		{"title": "Replay", "text": "Menu **File**, **Replay Session** (F5): eProDrums stops listening to the drum kit, and displays everything that you have played.", "target": {"menu": ["File", "Replay Session"]}},
+		{"title": "Change a setting", "text": "A setting, a slot or the buffer: the graph is computed again at once, at the same place.", "target": {"panel": "pad_settings"}, "icon": "pad_settings"},
+		{"title": "Back to the drum kit", "text": "Click on this button when you are satisfied.", "target": {"object": "pushButtonRun"}, "advance": "next", "icon": "play"},
+		{"title": "Keep it", "text": "**Save Session...** writes it in a file, and **Open Session...** or a drop on the window opens it later. The sessions are also recorded by themselves: see **Automatic Recordings**.", "target": {"menu": ["File", "Save Session"]}, "advance": "next", "icon": "save"}
+	]
+}

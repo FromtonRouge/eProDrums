@@ -21,6 +21,7 @@
 
 #include "SongChart.h"
 #include "ConFile.h"
+#include "SngFile.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
@@ -303,6 +304,8 @@ private:
 		QString name;
 		bool bDrums = false;
 		bool bElite = false;
+		int other = -1; // Another instrument
+		bool bVocals = false;
 		bool bDynamics = false;
 		bool bToms = false;
 		std::map<int, std::pair<quint32, int>> notes; // Pitch and channel: start and velocity
@@ -365,6 +368,17 @@ private:
 					rbFound = rbFound || bDrums;
 					bElite = !_bElite && name=="PART ELITE_DRUMS";
 					_bElite = _bElite || bElite;
+					bVocals = _rChart._bLyrics && _rChart._rawLyrics.empty() && (name=="PART VOCALS" || name=="HARM1" || name=="PART HARM1");
+					other = findOther(name);
+					if (name=="PART GUITAR") // It replaces the guitar of the first songs
+					{
+						_rChart._others[other].clear();
+					}
+					else if (other>=0 && _otherTracks.count(other)>0 && !name.startsWith("PART REAL_KEYS")) // One track for each difficulty of these ones
+					{
+						other = -1;
+					}
+					_otherTracks.insert(other);
 				}
 				else if (type==0x51 && bTempo && length==3)
 				{
@@ -373,6 +387,10 @@ private:
 				else if (type==0x58 && bTempo && length>=2)
 				{
 					_rChart.addSignature(quint32(tick), static_cast<unsigned char>(data[0]), 1<<std::min(static_cast<unsigned char>(data[1])&0xFF, 10));
+				}
+				else if (bVocals && (type==0x01 || type==0x05))
+				{
+					_rChart._rawLyrics.push_back({quint32(tick), SongChart::decode(data)});
 				}
 				else if (type>=0x01 && type<=0x07 && bElite)
 				{
@@ -407,7 +425,14 @@ private:
 				const int type = status&0xF0;
 				const int pitch = get8(position++);
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
-				if ((!bDrums && !bElite) || (type!=0x80 && type!=0x90))
+				if (type==0x80 || type==0x90)
+				{
+					_rChart._lastNote = std::max(_rChart._lastNote, quint32(tick));
+				}
+				const bool bOther = other>=0 && pitch==_rChart._starPowerNote;
+				const bool bPhrase = bVocals && (pitch==105 || pitch==106);
+				const bool bSung = bVocals && pitch>=36 && pitch<=84;
+				if ((!bDrums && !bElite && !bOther && !bPhrase && !bSung) || (type!=0x80 && type!=0x90))
 				{
 					continue;
 				}
@@ -419,6 +444,21 @@ private:
 					{
 						notes[key] = {quint32(tick), velocity};
 					}
+				}
+				else if (it!=notes.end() && bPhrase)
+				{
+					_rChart._rawPhrases.push_back({it->second.first, quint32(tick)});
+					notes.erase(it);
+				}
+				else if (it!=notes.end() && bSung)
+				{
+					_rChart._rawVocals[it->second.first] = quint32(tick);
+					notes.erase(it);
+				}
+				else if (it!=notes.end() && bOther)
+				{
+					_rChart._others[other].push_back({it->second.first, quint32(tick)});
+					notes.erase(it);
 				}
 				else if (it!=notes.end() && bElite)
 				{
@@ -536,7 +576,7 @@ private:
 			const int difficulty = velocity<21 || velocity>50 ? 3 : velocity<=30 ? 0 : velocity<=40 ? 1 : 2;
 			addPhrase(pitch==125 ? PHRASE_KICK_LANE : pitch==126 ? PHRASE_TREMOLO : PHRASE_TRILL, tick, end, difficulty);
 		}
-		else if (pitch>=FIRST_NOTE-1 && pitch<FIRST_NOTE+OCTAVE*DIFFICULTY_COUNT && (pitch-FIRST_NOTE+1)%OCTAVE<int(std::size(LANES)))
+		else if (pitch>=FIRST_NOTE-1 && pitch<FIRST_NOTE-1+OCTAVE*DIFFICULTY_COUNT && (pitch-FIRST_NOTE+1)%OCTAVE<int(std::size(LANES)))
 		{
 			const int index = (pitch-FIRST_NOTE+1)%OCTAVE;
 			const int lane = LANES[index];
@@ -593,6 +633,7 @@ private:
 	const QByteArray&	_data;
 	bool				_bGreen = false;
 	bool				_bElite = false;	///< The track of the Elite Drums is found
+	std::set<int>		_otherTracks;		///< Instruments already read
 	bool				_bStrictHat = false;	///< Its author keeps the pedal of the hi-hat under a note of the hi-hat
 };
 
@@ -632,6 +673,10 @@ public:
 				{
 					_rChart._resolution = std::max(1, value.toInt());
 				}
+				else if (match.captured(1)=="Offset" && _rChart._delay==0)
+				{
+					_rChart._delay = QString(value).remove('"').toDouble();
+				}
 				continue;
 			}
 			bool bTick = false;
@@ -652,9 +697,17 @@ public:
 					_rChart.addSignature(tick, words[1].toInt(), 1<<qBound(0, words.value(2, "2").toInt(), 10));
 				}
 			}
-			else if (section=="[Events]" && words.value(0)=="E")
+			if (words.value(0)=="N")
+			{
+				_rChart._lastNote = std::max(_rChart._lastNote, tick);
+			}
+			if (section=="[Events]" && words.value(0)=="E")
 			{
 				_rChart.addEvent(tick, withoutBrackets(value.mid(1).trimmed().remove('"')));
+			}
+			else if (section.startsWith("[Easy") && words.value(0)=="S" && words.value(1)=="2" && findOther(section.mid(5).chopped(1))>=0) // YARG looks only at the first difficulty
+			{
+				_rChart._others[findOther(section.mid(5).chopped(1))].push_back({tick, quint32(std::min<quint64>(quint64(tick)+words.value(2).toUInt(), NO_END-1))});
 			}
 			else if (DIFFICULTIES.contains(section))
 			{
@@ -807,6 +860,13 @@ const char* const SongChart::PACKAGE_KEY = "eprodrums_package";
 
 QByteArray SongChart::readNotes(const QString& path, QString& rFileName, bool& rbPackage)
 {
+	rbPackage = false;
+	if (SngFile::isSong(path))
+	{
+		SngFile song(path);
+		rFileName = song.open() ? song.findNotes() : QString();
+		return rFileName.isEmpty() ? QByteArray() : song.read(rFileName, MAX_SIZE);
+	}
 	QString name;
 	const QString package = ConFile::split(path, name);
 	rbPackage = !package.isEmpty();
@@ -820,8 +880,27 @@ QByteArray SongChart::readNotes(const QString& path, QString& rFileName, bool& r
 	return !rFileName.isEmpty() && file.open(QIODevice::ReadOnly) && file.size()<=MAX_SIZE ? file.readAll() : QByteArray();
 }
 
+QString SongChart::readIni(const QString& path)
+{
+	if (SngFile::isSong(path))
+	{
+		SngFile song(path);
+		return song.open() ? song.getIni() : QString();
+	}
+	const int MAX_INI_SIZE = 1024*1024;
+	QFile ini(path+"/song.ini");
+	return ini.open(QIODevice::ReadOnly) ? decode(ini.read(MAX_INI_SIZE)) : QString();
+}
+
 QByteArray SongChart::computeChecksum(const QString& path)
 {
+	if (SngFile::isSong(path))
+	{
+		QString fileName;
+		bool bPackage = false;
+		const QByteArray& data = readNotes(path, fileName, bPackage);
+		return data.isEmpty() ? QByteArray() : QCryptographicHash::hash(data, QCryptographicHash::Sha1); // As YARG does
+	}
 	QString name;
 	const QString package = ConFile::split(path, name);
 	if (!package.isEmpty())
@@ -837,7 +916,7 @@ QByteArray SongChart::computeChecksum(const QString& path)
 QString SongChart::findSong(const QString& path, const QByteArray& checksum)
 {
 	QString name;
-	const QString package = ConFile::split(path, name);
+	const QString package = SngFile::isSong(path) ? QString() : ConFile::split(path, name);
 	if (package.isEmpty())
 	{
 		return !checksum.isEmpty() && computeChecksum(path)==checksum ? path : QString();
@@ -856,15 +935,62 @@ QString SongChart::findSong(const QString& path, const QByteArray& checksum)
 	return QString();
 }
 
-bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
+bool SongChart::read(const QString& path, SongChart& rChart, QString* pError, bool bLyrics)
 {
 	QString error;
 	SongChart chart;
+	chart._bLyrics = bLyrics;
 	QString name;
-	const QString package = ConFile::split(path, name);
-	QFile file(package.isEmpty() ? findNotes(path) : QString());
+	const bool bOneFile = SngFile::isSong(path);
+	const QString package = bOneFile ? QString() : ConFile::split(path, name);
+	QFile file(package.isEmpty() && !bOneFile ? findNotes(path) : QString());
 	bool bOk = false;
-	if (!package.isEmpty())
+	const auto readSettings = [&chart](const QString& ini)
+	{
+		for (const QString& line : ini.split('\n'))
+		{
+			const QString key = line.section('=', 0, 0).trimmed().toLower();
+			const QString value = line.section('=', 1).trimmed().toLower();
+			if (key=="five_lane_drums" && !value.isEmpty())
+			{
+				chart._drums = value=="true" || value.toInt()!=0 ? DRUMS_FIVE_LANES : DRUMS_FOUR_LANES;
+			}
+			else if ((key=="multiplier_note" || key=="star_power_note") && value.toInt()==103)
+			{
+				chart._starPowerNote = 103; // Old songs
+			}
+			else if (key=="song_length")
+			{
+				chart._soundLength = std::max(0., value.toDouble()/1000);
+			}
+			else if (key=="delay" && value.toDouble()!=0)
+			{
+				chart._delay = value.toDouble()/1000;
+			}
+			else if (key=="delay_seconds" && chart._delay==0)
+			{
+				chart._delay = value.toDouble();
+			}
+			else if (key==PACKAGE_KEY && value=="true")
+			{
+				chart._drums = DRUMS_FOUR_LANES;
+				chart._snap = PACKAGE_SNAP;
+			}
+		}
+	};
+	if (bOneFile)
+	{
+		QString fileName;
+		bool bPackage = false;
+		const QByteArray data = readNotes(path, fileName, bPackage);
+		readSettings(readIni(path));
+		bOk = !data.isEmpty() && (fileName.endsWith(".chart") ? Text(chart, data).read(error) : Midi(chart, data).read(error));
+		if (!bOk)
+		{
+			error = fileName.isEmpty() ? tr("There is no notes.mid nor notes.chart in %1").arg(path) : data.isEmpty() ? tr("%1 can not be read").arg(path) : tr("%1 can not be used: %2").arg(path, error);
+		}
+	}
+	else if (!package.isEmpty())
 	{
 		const QByteArray data = readPackage(package, name);
 		chart._drums = DRUMS_FOUR_LANES;
@@ -885,30 +1011,7 @@ bool SongChart::read(const QString& path, SongChart& rChart, QString* pError)
 	}
 	else
 	{
-		QFile ini(path+"/song.ini");
-		if (ini.open(QIODevice::ReadOnly))
-		{
-			const int MAX_INI_SIZE = 1024*1024;
-			for (const QString& line : SongChart::decode(ini.read(MAX_INI_SIZE)).split('\n'))
-			{
-				const QString key = line.section('=', 0, 0).trimmed().toLower();
-				const QString value = line.section('=', 1).trimmed().toLower();
-				if (key=="five_lane_drums" && !value.isEmpty())
-				{
-					chart._drums = value=="true" || value.toInt()!=0 ? DRUMS_FIVE_LANES : DRUMS_FOUR_LANES;
-				}
-				else if ((key=="multiplier_note" || key=="star_power_note") && value.toInt()==103)
-				{
-					chart._starPowerNote = 103; // Old songs
-				}
-				else if (key==PACKAGE_KEY && value=="true")
-				{
-					chart._drums = DRUMS_FOUR_LANES;
-					chart._snap = PACKAGE_SNAP;
-				}
-			}
-		}
-
+		readSettings(readIni(path));
 		const QByteArray data = file.readAll();
 		bOk = file.fileName().endsWith(".chart") ? Text(chart, data).read(error) : Midi(chart, data).read(error);
 		if (!bOk)
@@ -955,6 +1058,21 @@ void SongChart::addText(quint32 tick, const QString& text)
 
 void SongChart::addEvent(quint32 tick, const QString& text)
 {
+	if (_bLyrics && text.startsWith("lyric ")) // notes.chart
+	{
+		_rawLyrics.push_back({tick, text.mid(6)});
+		return;
+	}
+	if (_bLyrics && text=="phrase_start")
+	{
+		_rawPhrases.push_back({tick, NO_END});
+		return;
+	}
+	if (_bLyrics && text=="phrase_end" && !_rawPhrases.empty())
+	{
+		_rawPhrases.back().end = tick;
+		return;
+	}
 	_events.push_back({tick, text});
 }
 
@@ -1007,7 +1125,37 @@ void SongChart::finish()
 	}
 	_signatures = signatures;
 
+	std::stable_sort(_rawLyrics.begin(), _rawLyrics.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
+	for (const auto& lyric : _rawLyrics)
+	{
+		const auto it = _rawVocals.find(lyric.first);
+		_lyrics.push_back(Lyric{toTime(lyric.first), lyric.second, it!=_rawVocals.end() ? toTime(it->second) : -1});
+	}
+	std::stable_sort(_rawPhrases.begin(), _rawPhrases.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+	for (size_t i=0; i<_rawPhrases.size(); ++i) // Some songs have no end, or two players with the same phrases
+	{
+		const quint32 next = i+1<_rawPhrases.size() ? _rawPhrases[i+1].start : NO_END;
+		if (next>_rawPhrases[i].start)
+		{
+			_lyricPhrases.push_back(Range{toTime(_rawPhrases[i].start), toTime(std::min(_rawPhrases[i].end, next))});
+		}
+	}
+
 	std::stable_sort(_events.begin(), _events.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
+
+	// A length shorter than the notes is a wrong one
+	_end = toTime(_lastNote);
+	const double soundEnd = _soundLength-_delay;
+	const auto itEnd = std::find_if(_events.rbegin(), _events.rend(), [](const auto& event) {return event.second=="end";});
+	if (itEnd!=_events.rend())
+	{
+		const double end = toTime(itEnd->first);
+		_end = _soundLength>0 && soundEnd>=_end ? std::min(end, soundEnd) : end;
+	}
+	else if (_soundLength>0)
+	{
+		_end = std::max(_end, soundEnd);
+	}
 	std::vector<std::pair<quint32, quint32>> endings;
 	bool bError = false;	// YARG ignores the endings if one of them is not finished
 	bool bLastEnding = false;
@@ -1080,6 +1228,11 @@ void SongChart::finish()
 		}
 	}
 
+	for (std::vector<Hints::Part>& rParts : _others)
+	{
+		std::stable_sort(rParts.begin(), rParts.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+		rParts.erase(std::unique(rParts.begin(), rParts.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start==b.start;}), rParts.end()); // The first one is right
+	}
 	for (EliteTrack& rTrack : _elite)
 	{
 		std::stable_sort(rTrack.notes.begin(), rTrack.notes.end(), byTick);
@@ -1181,6 +1334,67 @@ double SongChart::getTempo(quint32 tick) const
 	return 60/(it->secondsPerTick*_resolution);
 }
 
+int SongChart::findOther(const QString& name)
+{
+	static const std::map<QString, int> NAMES =
+	{
+		{"PART GUITAR", 0}, {"T1 GEMS", 0}, {"PART GUITAR COOP", 1}, {"PART RHYTHM", 2}, {"PART BASS", 3}, {"PART KEYS", 4},
+		{"PART GUITAR GHL", 5}, {"PART GUITAR COOP GHL", 6}, {"PART RHYTHM GHL", 7}, {"PART BASS GHL", 8},
+		{"PART REAL_KEYS_X", 9}, {"PART REAL_KEYS_H", 9}, {"PART REAL_KEYS_M", 9}, {"PART REAL_KEYS_E", 9}, // YARG gives the star power of each one to all of them: it is usually only in the first one
+		{"Single", 0}, {"DoubleGuitar", 1}, {"DoubleRhythm", 2}, {"DoubleBass", 3}, {"Keyboard", 4},
+		{"GHLGuitar", 5}, {"GHLCoop", 6}, {"GHLRhythm", 7}, {"GHLBass", 8}
+	};
+	const auto it = NAMES.find(name);
+	return it==NAMES.end() ? -1 : it->second;
+}
+
+/// As EngineManager::GetUnisonPhrases() of YARG. This bonus is also given to a drummer who plays alone
+std::set<const SongChart::Phrase*> SongChart::findUnisons(const std::vector<Phrase>& phrases) const
+{
+	const quint32 tolerance = quint32(std::max(_resolution/4-1, 0));
+	const auto isNear = [tolerance](quint32 a, quint32 b) {return std::max(a, b)-std::min(a, b)<=tolerance;};
+	const auto isSame = [&](const std::vector<Hints::Part>& a, const std::vector<Hints::Part>& b)
+	{
+		return std::equal(a.begin(), a.end(), b.begin(), b.end(), [&](const Hints::Part& x, const Hints::Part& y) {return isNear(x.start, y.start) && isNear(x.end, y.end);});
+	};
+	std::vector<std::vector<Hints::Part>> tracks(1);
+	for (const Phrase& phrase : phrases)
+	{
+		if (phrase.type==PHRASE_STAR_POWER)
+		{
+			tracks[0].push_back({phrase.tick, phrase.end});
+		}
+	}
+	for (const std::vector<Hints::Part>& other : _others)
+	{
+		// An instrument with exactly the same phrases as another one is its copy, also if it is the one of the drums
+		if (std::none_of(tracks.begin(), tracks.end(), [&](const std::vector<Hints::Part>& track) {return isSame(other, track);}))
+		{
+			tracks.push_back(other);
+		}
+	}
+
+	std::set<const Phrase*> unisons;
+	for (const Phrase& phrase : phrases)
+	{
+		if (phrase.type!=PHRASE_STAR_POWER)
+		{
+			continue;
+		}
+		std::vector<Hints::Part> group{{phrase.tick, phrase.end}};
+		for (size_t i=1; i<tracks.size(); ++i)
+		{
+			std::copy_if(tracks[i].begin(), tracks[i].end(), std::back_inserter(group), [&](const Hints::Part& part) {return isNear(part.start, phrase.tick);});
+		}
+		const Hints::Part first = *std::min_element(group.begin(), group.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+		if (std::count_if(group.begin(), group.end(), [&](const Hints::Part& part) {return isNear(part.end, first.end);})>=2)
+		{
+			unisons.insert(&phrase);
+		}
+	}
+	return unisons;
+}
+
 SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivators, bool bKicks) const
 {
 	if (mode==ELITE)
@@ -1195,6 +1409,8 @@ SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivat
 		return track;
 	}
 	const RawTrack& raw = _tracks[index];
+
+	const std::set<const Phrase*> unisons = findUnisons(raw.phrases);
 
 	// Notes
 	size_t flip = 0;
@@ -1311,6 +1527,7 @@ SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivat
 		{
 			phraseCount += pStarPower!=pPrevious;
 			chord.phrase = phraseCount-1;
+			chord.bUnison = unisons.count(pStarPower)>0;
 			pPrevious = pStarPower;
 		}
 		if (_snap>0 && !track.chords.empty() && chord.tick-track.chords.back().tick<=_snap)

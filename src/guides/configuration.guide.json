@@ -1,0 +1,11 @@
+{
+	"title": "Save your settings, and undo a change",
+	"description": "The configuration, its slots, and the list of the changes",
+	"icon": "save",
+	"keywords": ["save", "open", "epd", "undo", "redo", "Ctrl+Z", "Ctrl+S", "configuration", "file", "cancel"],
+	"steps": [
+		{"title": "Save", "text": "All the slots and their settings are in one file (.epd), opened again at the next start. **Ctrl+S** does the same.", "target": {"menu": ["File", "Save"]}, "advance": "next", "icon": "save"},
+		{"title": "Several configurations", "text": "**Save As...** writes another file, and **Open...** reads it. The triggers of the drum kit have their own file, in the settings.", "target": {"menu": ["File", "Save As"]}, "advance": "next"},
+		{"title": "Undo", "text": "**Ctrl+Z** cancels the last change of a slot, **Ctrl+Y** does it again. This list shows all of them: click on a line to go back to it.", "target": {"panel": "undo"}, "icon": "undo"}
+	]
+}

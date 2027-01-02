@@ -59,11 +59,13 @@ MidiDevicesWidget::MidiDevicesWidget(QWidget* pParent):QWidget(pParent),
 	pLayout->addWidget(_pPushButtonRun);
 
 	_pComboBoxMidiIn = new QComboBox(this);
+	_pComboBoxMidiIn->setObjectName("comboBoxMidiIn");
 	_pComboBoxMidiIn->setMaximumWidth(COMBO_BOX_WIDTH);
 	_pComboBoxMidiIn->setToolTip(tr("Midi in: your drum kit"));
 	pLayout->addWidget(_pComboBoxMidiIn);
 
 	_pComboBoxMidiOut = new QComboBox(this);
+	_pComboBoxMidiOut->setObjectName("comboBoxMidiOut");
 	_pComboBoxMidiOut->setMaximumWidth(COMBO_BOX_WIDTH);
 	_pComboBoxMidiOut->setToolTip(tr("Midi out: the port used by the game"));
 	pLayout->addWidget(_pComboBoxMidiOut);

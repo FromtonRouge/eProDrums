@@ -1,0 +1,13 @@
+{
+	"title": "Practice a passage of a song",
+	"description": "Show its score, make exercises with it, or play the whole song with its music",
+	"icon": "score",
+	"keywords": ["practice", "show score", "full score", "sheet music", "music of the song", "slow down", "passage", "backing track", "drums of the song"],
+	"steps": [
+		{"title": "The report of the song", "text": "The bars to work on are in the tab **Song**.", "target": {"object": "buttonThisSong"}, "advance": "click"},
+		{"title": "Show Score and Practice", "text": "Beside each passage. **Show Score** only displays the bars. **Practice** makes exercises: the hands slowly, hands and feet, then in the song.", "target": {"object": "songAdvice"}, "advance": "next"},
+		{"title": "Full Score", "text": "All the drums of the song, with its parts and its repeats. It takes about 20 seconds the first time.", "target": {"object": "buttonSongScore"}, "advance": "next"},
+		{"title": "With the music", "text": "When the score comes from a song, the button **Music** appears here. It plays the song at any tempo, from any bar, with or without its drummer.", "target": {"object": "buttonHearDrums"}, "advance": "next", "icon": "sound"},
+		{"title": "Where are they?", "text": "In **My Scores**, folder **My Songs**. Your pack does not change. After an update of eProDrums, right-click on a full score, or on the folder **My Songs** for all of them, to write them again.", "target": {"text": "My Scores", "in": "exercises"}, "advance": "next"}
+	]
+}

@@ -27,6 +27,7 @@
 
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class MidiMessage;
 class SongBarStrip;
 class QComboBox;
@@ -138,8 +139,14 @@ signals:
 	/// Exercises are needed for some bars of getReport(), from 1
 	void signalPractice(int firstBar, int lastBar);
 
+	/// Only the score of some bars is needed, to read it
+	void signalBars(int firstBar, int lastBar);
+
 	/// The score of the whole song is needed
 	void signalScore();
+
+	/// The name of the song is clicked
+	void signalSongClicked();
 
 	/// The report of an older attempt of this song is needed: the answer is given to setComparison()
 	/// @param key See SongResult::getKey()
@@ -185,6 +192,7 @@ protected:
 private:
 	void updateReport();
 	void updatePassages();
+	void addBarButtons(QGridLayout* pLayout, int row, int firstBar, int lastBar, const char* szName);
 	void updateAttempts();
 	void updateComparison();
 	void requestHardSpots();
@@ -207,6 +215,7 @@ private:
 	QString				_hardSpotsKey;	///< Report for which the older attempts were asked
 	bool				_bHardSpots;	///< The older attempts are being read
 
+	ColumnFlow*			_pFlow;
 	QVBoxLayout*		_pLayout;
 	QLabel*				_pLabelCover;
 	QLabel*				_pLabelSong;

@@ -33,6 +33,8 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
 #include <QtCore/QMetaType>
+#include <QtCore/QThread>
+#include <QtCore/QThreadPool>
 #include <iostream>
 #include <cmath>
 
@@ -67,6 +69,20 @@ void keepExactTimers()
 		state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED; // Before Windows 11 the timers are always exact
 		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state));
 	}
+#endif
+}
+
+/**
+ * The drum kit is read every millisecond by the thread of the window. With a usual priority, Windows can run this thread 15 ms too late,
+ * even when the computer has nothing to do. The threads which read the songs must not take this priority from it.
+ */
+void setQuickThread(bool state)
+{
+#ifdef _WIN32
+	QThreadPool::globalInstance()->setThreadPriority(QThread::LowPriority);
+	SetThreadPriority(GetCurrentThread(), state ? THREAD_PRIORITY_TIME_CRITICAL : THREAD_PRIORITY_NORMAL);
+#else
+	(void)state;
 #endif
 }
 
@@ -128,6 +144,7 @@ int resolveDeviceId(int hintId, const QString& deviceName, bool wantInput)
 
 /**
  * Compute current speed, accel and jerk
+ * @param previous With an earlier time, otherwise the speed does not change: it would be infinite
  */
 void computeSpeedAccelAndJerk(const MidiMessage& previous, MidiMessage& rCurrent)
 {
@@ -140,9 +157,11 @@ void computeSpeedAccelAndJerk(const MidiMessage& previous, MidiMessage& rCurrent
 	{
 		float deltaTimeInS = float(rCurrent.getTimestamp()-previous.getTimestamp())/1000;
 		int deltaPosition = previous.getValue() - rCurrent.getValue();
-		if (deltaTimeInS==0.0f) // it happens and we don't want that (infinite acceleration)
+		if (deltaTimeInS<=0.0f)
 		{
-			rCurrent = previous; // Copy the previous
+			rCurrent.hiHatSpeed = previous.hiHatSpeed;
+			rCurrent.hiHatAcceleration = previous.hiHatAcceleration;
+			rCurrent.hiHatJerk = previous.hiHatJerk;
 		}
 		else if (deltaPosition)
 		{
@@ -174,6 +193,7 @@ MidiEngine::MidiEngine():
 	_bSlotRequested(false),
 	_slotRequestTime(0),
 	_processTime(0),
+	_kitTime(0),
 	_replayTime(0),
 	_lastMeasure(-1),
 	_previousMeasure(-1)
@@ -245,6 +265,7 @@ void MidiEngine::reset()
 	_songRhythm = SongRhythm();
 	_lastMeasure = -1;
 	_previousMeasure = -1;
+	_lastInputTime = 0;
 
 	if (_pCurrentSlot.get())
 	{
@@ -276,10 +297,12 @@ void MidiEngine::detectClosing(const MidiMessage& currentMsg)
 		_pedalStep = std::min(_pedalStep, std::abs(movement));
 	}
 	// Some pedals only have a few positions: one step is not a quick movement
-	if (movement>=std::max(MIN_MOVEMENT, 3*_pedalStep) && currentMsg.getTimestamp()-_lastHiHatMsgControl.getTimestamp()>PAUSE)
+	const MidiMessage& reference = getPedalReference(currentMsg);
+	const int distance = reference.isControllerMsg() ? currentMsg.getValue()-reference.getValue() : 0;
+	if (movement>0 && distance>=std::max(MIN_MOVEMENT, 3*_pedalStep) && currentMsg.getTimestamp()-reference.getTimestamp()>PAUSE)
 	{
 		const HiHatPedalElement& pedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(_pCurrentSlot->getPads()[Pad::HIHAT_PEDAL]);
-		if (pedal.isBlueDetectionBySpeed->get() && -movement*1000.f/PAUSE<=pedal.closeSpeed->get())
+		if (pedal.isBlueDetectionBySpeed->get() && -distance*1000.f/PAUSE<=pedal.closeSpeed->get())
 		{
 			_closingTime = currentMsg.getTimestamp();
 		}
@@ -301,6 +324,7 @@ bool MidiEngine::isClosing(int time) const
 void MidiEngine::resetHiHat()
 {
 	_lastHiHatMsgControl = MidiMessage();
+	_olderHiHatMsgControl = MidiMessage();
 	_pedalStep = 127;
 	_closingTime = -1;
 	_currentHiHatMsgControl = MidiMessage();
@@ -408,7 +432,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 
 	PortMidiLibrary::acquire();
 
-#define INPUT_BUFFER_SIZE 0 // if INPUT_BUFFER_SIZE is 0, PortMidi uses a default value
+#define INPUT_BUFFER_SIZE 4096 // Enough for some seconds with a moving pedal: if it is full, the last messages are lost
 #define OUTPUT_BUFFER_SIZE 100
 #define DRIVER_INFO NULL
 #define TIME_PROC NULL
@@ -482,6 +506,7 @@ void MidiEngine::start(const QString& midiInName, const QString& midiOutName, in
 	_processTime = 0;
 	_pollTimer.start();
 	_running = true;
+	setQuickThread(true);
 	emit signalStarted();
 }
 
@@ -590,6 +615,7 @@ void MidiEngine::stop()
 	}
 
 	_running = false;
+	setQuickThread(false);
 
 	if (_pMidiOut)
 	{
@@ -670,15 +696,20 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 	MidiMessage::Status status = 0;
 	MidiMessage::Data data1 = 0;
 	MidiMessage::Data data2 = 0;
-	while (Pm_Poll(_pMidiIn))
+	const PmTimestamp now = PortMidiLibrary::getTime(NULL);
+	while (_pMidiIn && Pm_Poll(_pMidiIn)==pmGotData) // Something which listens to the messages can stop the engine
 	{
 		int eventsReaded = Pm_Read(_pMidiIn, buffer, 5);
-		if (eventsReaded < 0) 
+		if (eventsReaded==pmBufferOverflow)
 		{
-			continue;
+			continue; // The next ones can be read
+		}
+		if (eventsReaded<0)
+		{
+			break;
 		}
 
-		for (int i=0; i<eventsReaded; ++i)
+		for (int i=0; i<eventsReaded && _pMidiIn; ++i)
 		{
 			// Unless there was overflow, we should have a message now
 			status = Pm_MessageStatus(buffer[i].message);
@@ -692,7 +723,10 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 				continue;
 			}
 
-			MidiMessage midiMessage(timestamp, status, data1, data2);
+			// The time when it has arrived: if the window was busy, several messages are read together
+			const PtTimestamp age = std::max<PtTimestamp>(0, now-buffer[i].timestamp);
+			_lastInputTime = std::min(timestamp, std::max(_lastInputTime, timestamp-age));
+			MidiMessage midiMessage(_lastInputTime, status, data1, data2);
 
 			if (midiMessage.isNoteOnMsg() && midiMessage.getValue() == 0)
 			{
@@ -700,6 +734,7 @@ void MidiEngine::processMidi(PtTimestamp timestamp)
 			}
 
 			emit signalMidiIn(midiMessage);
+			_kitTime = PortMidiLibrary::toNanoseconds(buffer[i].timestamp);
 			processMessage(midiMessage);
 		}
 	}
@@ -715,21 +750,26 @@ void MidiEngine::processMessage(MidiMessage& midiMessage)
 		return;
 	}
 
-	// First filtering, we get note-on, note-off and controller messages
-	if (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg())
+	// A hit which is not one of the drum kit is heard too: the sound of the kit can know it
+	const bool bClassified = (midiMessage.isNoteOnMsg() || midiMessage.isNoteOffMsg() || midiMessage.isControllerMsg()) && classify(midiMessage);
+	const bool bFalseHit = bClassified && isFalseHit(midiMessage);
+	if (!bFalseHit && !_bReplay)
 	{
-		if (classify(midiMessage) && !isFalseHit(midiMessage))
+		emit signalKitMessage(midiMessage.getStatus(), midiMessage.getOriginalNote(), midiMessage.getValue(), _kitTime);
+	}
+
+	// First filtering, we get note-on, note-off and controller messages
+	if (bClassified && !bFalseHit)
+	{
+		if (_inputBufferLength==0)
 		{
-			if (_inputBufferLength==0)
-			{
-				// Transform the message now when no buffering
-				transform(midiMessage);
-			}
-			else
-			{
-				// Add the message in the midi buffer
-				_inputBufferedMessages.push_back(midiMessage);
-			}
+			// Transform the message now when no buffering
+			transform(midiMessage);
+		}
+		else
+		{
+			// Add the message in the midi buffer
+			_inputBufferedMessages.push_back(midiMessage);
 		}
 	}
 }
@@ -787,7 +827,7 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 	const int DEFAULT_NOTE_MSG_CTRL(4);
 	if (currentMsg.isControllerMsg() && currentMsg.getOutputNote() == DEFAULT_NOTE_MSG_CTRL && !currentMsg.isAlreadyModified())
 	{
-		computeSpeedAccelAndJerk(_lastHiHatMsgControl, currentMsg);
+		computeSpeedAccelAndJerk(getPedalReference(currentMsg), currentMsg);
 		detectClosing(currentMsg);
 
 		// Set pos, speed, accel, jerk
@@ -857,8 +897,21 @@ void MidiEngine::transform(MidiMessage& currentMsg)
 	}
 	else if (currentMsg.isControllerMsg() && currentMsg.getOutputNote() == DEFAULT_NOTE_MSG_CTRL)
 	{
+		if (_lastHiHatMsgControl.getTimestamp()<_currentHiHatMsgControl.getTimestamp())
+		{
+			_olderHiHatMsgControl = _lastHiHatMsgControl;
+		}
 		_lastHiHatMsgControl = _currentHiHatMsgControl;
 	}
+}
+
+/**
+ * The pedal can send several positions in the same millisecond: the speed is the one of the whole movement.
+ * @return Last position of the pedal before the time of this message
+ */
+const MidiMessage& MidiEngine::getPedalReference(const MidiMessage& currentMsg) const
+{
+	return _lastHiHatMsgControl.getTimestamp()<currentMsg.getTimestamp() ? _lastHiHatMsgControl : _olderHiHatMsgControl;
 }
 
 void MidiEngine::onSlotChanged(const Slot::Ptr& pSlot)
@@ -879,6 +932,7 @@ void MidiEngine::onSlotChanged(const Slot::Ptr& pSlot)
 		{
 			// A still pedal sends nothing: its last position is processed again with the settings of the new slot
 			pPedal->setBlue(pPrevious->isBlue(), HiHatPedalElement::INITIAL_STATE);
+			_lastInputTime = std::max(_lastInputTime, _processTime);
 			MidiMessage position(_processTime, _lastHiHatMsgControl.getStatus(), _hiHatControlCC, _lastHiHatMsgControl.getValue());
 			processMessage(position);
 		}
@@ -921,6 +975,9 @@ bool MidiEngine::classify(MidiMessage& midiMessage)
 				midiMessage.changeNoteTo(pPad.get(), false);
 				midiMessage.padType = pPad->type->get();
 				midiMessage.inputPadType = midiMessage.padType;
+				const std::pair<const Trigger*, DrumSound::Type>& sound = _hitFilter.getSound(midiMessage.getOriginalNote());
+				midiMessage.element = sound.first?int(sound.first->element):-1;
+				midiMessage.sound = sound.second;
 				bAccepted = true;
 				break;
 			}

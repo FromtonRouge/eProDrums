@@ -25,8 +25,11 @@
 
 #include <QtWidgets/QWidget>
 
+class ColumnFlow;
 class QComboBox;
+class QGridLayout;
 class QLabel;
+class QLayout;
 class QPushButton;
 class QVBoxLayout;
 class SongPreview;
@@ -47,6 +50,9 @@ public:
 
 	static const int MAX_PATTERNS = 6;
 
+	/// Show Score and Practice. @param name End of the names of the buttons. @param pParent Also for the error messages
+	static QLayout* createButtons(Songs* pSongs, const QString& family, const QString& name, QWidget* pParent);
+
 public slots:
 	/// Only when it is visible
 	void updatePatterns();
@@ -57,14 +63,13 @@ protected:
 
 private:
 	QLabel* addTitle(const QString& text);
-	void addText(const QString& name, const QString& text);
+	QLabel* addText(const QString& name, const QString& text, bool bRich=false);
+	void connectSongs(QLabel* pLabel);
 	void addTask(const Songs::Task& task);
 	void addPattern(const SongAnalysis::WeakPattern& pattern);
 	void addPractice(const SongHistory::Practice& practice);
 	void addYargExercise();
-	QString getSongNames(const QStringList& songIds) const;
-	QPushButton* createPracticeButton(const QString& family, QWidget* pParent);
-	void practice(const QString& family);
+	QString getSongLinks(const QStringList& songIds) const;
 
 private:
 	Songs*			_pSongs;
@@ -76,6 +81,7 @@ private:
 	QLabel*			_pLabelCount;
 	QLabel*			_pLabelMessage;
 	QWidget*		_pContent;		///< Replaced each time
+	ColumnFlow*		_pFlow;
 	QVBoxLayout*	_pLayoutContent;
 };
 
@@ -107,10 +113,17 @@ public:
 
 private:
 	void updateContains();
+	void updatePlayers();
 
 private:
 	Songs*			_pSongs;
 	SongWidget*		_pSongWidget;
+	QWidget*		_pBanner;		///< The song was played by somebody else than the current player
+	QLabel*			_pLabelBannerPicture;
+	QLabel*			_pLabelBanner;
+	QPushButton*	_pButtonBanner;
+	QWidget*		_pRanking;		///< Best result of each player for this song
+	QGridLayout*	_pLayoutRanking;
 	SongPreview*	_pPreview;		///< Its song is empty if the report is displayed
 	PatternsWidget*	_pPatterns;
 	SongTagsView*	_pTags;			///< Fills, rolls... of the song which is displayed

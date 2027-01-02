@@ -46,7 +46,9 @@ public:
 		std::function<std::vector<Statistics::Backup>()>							getBackups;
 		std::function<QString(QString* pPath)>										backup;
 		std::function<QString(const QString& path)>									restore;
-		std::function<QString(const QString& archive, HistoryImport::Result& rResult, bool bWrite)>	import;
+		std::function<QString(const QString& archive, HistoryImport::Result& rResult, bool bWrite, const Statistics::PlayerMap& players)>	import;
+		std::function<bool(const HistoryImport::Result& found)>						hasPlayers;		///< The user must say who the players of the file are
+		std::function<bool(const HistoryImport::Result& found, Statistics::PlayerMap& rPlayers)>	choosePlayers;	///< false if the user cancels
 		std::function<void()>														openFolder;
 		std::function<QString()>													chooseExport;	///< Empty if the user cancels
 		std::function<bool(const QString& title, const QString& text, const QString& button)>	confirm;

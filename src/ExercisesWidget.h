@@ -22,6 +22,7 @@
 
 #include "ExercisePlayer.h"
 #include "ExerciseTree.h"
+#include "Icons.h"
 
 #include <QtCore/QTimer>
 #include <QtWidgets/QWidget>
@@ -32,6 +33,7 @@
 #include <vector>
 
 class QAction;
+class KeyControl;
 class MarkdownView;
 class QCheckBox;
 class QComboBox;
@@ -40,6 +42,7 @@ class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QProgressBar;
+class QSlider;
 class QPushButton;
 class QSpinBox;
 class QStackedWidget;
@@ -47,9 +50,10 @@ class QTabBar;
 class QVBoxLayout;
 class QTableWidget;
 class QToolButton;
+class WrapLayout;
 
 /**
- * Tab of the exercises: list in folders with its description and its search, tempo and result.
+ * Tab of the exercises: list in folders with its description and its search, and below it the exercise which is chosen, as in a music player.
  */
 class ExercisesWidget : public QWidget
 {
@@ -81,6 +85,7 @@ signals:
 	void signalDescriptionChanged(const QString& text);	///< While the user writes
 	void signalDescriptionFinished();
 	void signalDescriptionFolded(bool bFolded);
+	void signalDetailsVisible(bool);
 	void signalDrawAgain(int id);
 	void signalDrawFolder(int folder);	///< ExerciseList::ROOT for the whole list
 	void signalCancelDrawing();
@@ -94,9 +99,14 @@ signals:
 	void signalAddProvided(const QString& title);
 	void signalOpenProvidedList(const QString& title);
 	void signalPrint();
+	void signalPrintExercise(int id);
+	void signalUpdateScore(int id);
+	void signalUpdateScores(int folder);	///< All the full scores of this folder
+	void signalExerciseStatistics(int id);
 	void signalStatistics();	///< The window with the statistics of the exercise is asked
 	void signalSave();
 	void signalPlay(int tempo, int repeatCount);
+	void signalPlayLoop(int tempo);	///< Until Stop: the number of times of the exercise does not change
 	void signalStop();			///< While the next attempt of the tempo ladder is awaited, see setChaining()
 	void signalTempoLadder(bool);
 	void signalTempoChanged(int tempo);
@@ -105,6 +115,16 @@ signals:
 	void signalForceCheck();	///< Changed by the user, see getForceCheck()
 	void signalLearnForce();
 	void signalPreciseTime(bool);
+	void signalMusic(bool);
+	void signalMusicVolume(int percent);
+	void signalSongDrumsVolume(int percent);
+	void signalMusicKey(int semitones);		///< By the user
+	void signalSongKey(int key);			///< By the user, see MusicKey
+	void signalGap(int barCount);
+	void signalFollowing(bool);
+	void signalDrums(bool);
+	void signalDrumsVolume(int percent);
+	void signalMusicStateChanged();		///< See getMusicState()
 	void signalDrumCommands(bool);
 	void signalCommandPads();
 
@@ -123,7 +143,18 @@ public:
 	/// @return true if these exercises and folders of the list have something to write for YARG: the full score of a song is already there
 	std::function<bool(const std::vector<int>&)> canPlayInYarg;
 
+	/// Parts of the song which is displayed
+	std::function<void(QMenu*)> fillSections;
+
+	/// All the ways to play, also on the full screen
+	QMenu* getPlayMenu() const;
+	std::function<bool(int id)> isFullScore;	///< Full score of a song: it can be written again
+	std::function<bool(int folder)> hasFullScores;
+
 	void setDescriptionFolded(bool bFolded);
+
+	/// The result of each pad is shown below the result
+	void setDetailsVisible(bool state);
 
 	/// Texts of the commands, empty if there is nothing to undo or to redo
 	void setUndo(const QString& undoText, const QString& redoText);
@@ -133,9 +164,29 @@ public:
 	const QString& getPreviousName() const {return _previousName;}
 	const QString& getNextName() const {return _nextName;}
 
-	/// @param text When the user has chosen some bars, empty for the whole exercise
-	void setPlayText(const QString& text);
+	/// When the user has chosen some bars, empty for the whole exercise
+	/// @param followText When the score is only followed
+	/// @param loopText Same bars, see playLoop()
+	void setPlayText(const QString& text, const QString& followText, const QString& loopText);
+
+	/// @return Text of the button to play, see setFollowing()
 	QString getPlayText() const;
+
+	/// The button to play only shows where to play, nothing is checked: for an acoustic drum kit, or to read a score
+	void setFollowing(bool state);
+	bool isFollowing() const {return _bFollowing;}
+
+	/// eProDrums plays the notes of the score. The volume is in percent
+	void setDrums(bool state);
+	bool isDrums() const;
+	void setDrumsVolume(int percent);
+	int getDrumsVolume() const;
+
+	/// @param pMenu To choose the sounds of the drums
+	void setSoundsMenu(QMenu* pMenu);
+
+	/// @param text Empty if the sounds of the drums are the ones that the user has chosen
+	void setDrumsWarning(const QString& text);
 
 	/// Best thing to do now
 	void setBest(bool bPlay, bool bNext);
@@ -145,6 +196,7 @@ public:
 
 	/// Exercises whose score is being drawn, or waits for it
 	void setDrawnExercises(const std::set<int>& ids);
+	void setSounds(const std::set<int>& ids);	///< See ExerciseTree::setSounds()
 
 	/// @return false if the search hides this exercise
 	bool isListed(int id) const;
@@ -189,11 +241,53 @@ public:
 	void setPreciseTime(bool state);
 	bool isPreciseTime() const;
 
+	/// The music of the song is played with an exercise which comes from a song
+	void setMusic(bool state);
+	bool isMusic() const;
+
+	/// In percent. The drums of the song have their own volume
+	void setMusicVolume(int percent);
+	int getMusicVolume() const;
+	void setSongDrumsVolume(int percent);
+	int getSongDrumsVolume() const;
+
+	/// Key of the music of this song, in semitones from the original one
+	void setMusicKey(int semitones);
+	int getMusicKey() const;
+
+	/// Key in which the song is written, MusicKey::UNKNOWN if the user has not told it
+	void setSongKey(int key);
+	int getSongKey() const;
+
+	/// Bars of clicks between two repetitions
+	void setGap(int barCount);
+	int getGap() const {return _gap;}
+
+	/**
+	 * What can be heard with the exercise which is shown. Nothing is shown about the music if it does not come from a song.
+	 * @param bSong The exercise comes from a song
+	 * @param bFound The sound files of the song are found
+	 * @param bDrums The drums have their own files
+	 */
+	void setMusicState(bool bSong, bool bFound, bool bDrums);
+
+	/// For the same controls on the full screen
+	struct MusicState
+	{
+		bool	bSong;			///< The exercise comes from a song: the controls are visible
+		bool	bDrums;			///< The drums have their own volume
+		bool	bCanChange;		///< The box can be checked
+		bool	bVolumes;		///< The volumes can be changed
+		QString	tip;			///< Of the box
+	};
+	MusicState getMusicState() const;
+
 	/// What the drum kit can't do is not checked: the user is told
 	/// @param bNoPedal No trigger is the hi-hat pedal
 	/// @param bNoControl The hi-hat pedal has no midi controller
 	/// @param bSkipped The exercise which is shown is about it: see setSkipped()
-	void setHiHatLimits(bool bNoPedal, bool bNoControl, bool bSkipped);
+	/// @param limits Other sentences about the exercise which is shown
+	void setKitLimits(bool bNoPedal, bool bNoControl, bool bSkipped, const QStringList& limits);
 
 	/// Exercises of the pack that the drum kit can't play, see ExerciseList::isOutOfReach(). Before setResults()
 	void setSkipped(const std::set<int>& ids);
@@ -228,18 +322,36 @@ public:
 
 	virtual bool eventFilter(QObject* pObject, QEvent* pEvent);	///< The wheel never changes a value, and keys of the search
 
+protected:
+	void changeEvent(QEvent* pEvent) override;
+
 public slots:
 	/// Starts or stops the exercise
 	void togglePlay();
 
+	/// The bars which are chosen on the score, or all of them, again and again until Stop
+	void playLoop();
+
 private:
-	void createList();
+	QString getPlayText(bool bFollowing) const;
+	void playAs(bool bFollowing);
+	void updateDrums();
+	void createPlayer(QVBoxLayout* pLayout);
+	QToolButton* createSwitch(WrapLayout* pLayout, const char* szName, Icons::Type icon, const QString& text, QMenu* pMenu);
+	void createSounds(WrapLayout* pLayout);
+	void addPanel(QMenu* pMenu, QWidget* pPanel);
+	void createResult(QVBoxLayout* pLayout);
+	void createOptions(QMenu* pMenu);
+	void updateResult();
+	void updateName();
+	void updateColors();
+	void createList(QVBoxLayout* pLayout);
 	ExerciseTree* createTree(const char* pName);
 	ExerciseTree* getTree() const;		///< The one which is displayed
 	ExerciseTree* findTree(int id) const;
 	void updateTab();
 	void createDescription(QVBoxLayout* pParentLayout);
-	void createFilter();
+	void createFilter(QVBoxLayout* pParentLayout);
 	void updateFilter();
 	void editDescription(bool state);
 	void updateNeighbors();
@@ -252,6 +364,7 @@ private:
 
 private:
 	void updateForce();
+	void updateMusic();
 
 private:
 	ExercisePlayer*	_pPlayer;
@@ -282,6 +395,9 @@ private:
 	QString			_previousName;
 	QString			_nextName;
 	QString			_playText;
+	QString			_followText;
+	QString			_loopText = tr("Play in a Loop");
+	bool			_bFollowing;
 	bool			_bPlayBest;
 	bool			_bNextBest;
 	QString			_goal;
@@ -295,25 +411,43 @@ private:
 	QProgressBar*	_pProgressDrawing;
 	QPushButton*	_pButtonDrawing;
 	QTimer			_timerDrawing;		///< Hides the result
-	QPushButton*	_pButtonPrint;
 	QSpinBox*		_pSpinBoxTempo;
 	QPushButton*	_pButtonSlower;
 	QPushButton*	_pButtonFaster;
 	QSpinBox*		_pSpinBoxRepeat;
-	QCheckBox*		_pCheckBoxLadder;
+	QToolButton*	_pButtonLadder;
 	bool			_bChaining;			///< See setChaining()
 	QCheckBox*		_pCheckBoxColors;
 	QCheckBox*		_pCheckBoxForce;
 	QCheckBox*		_pCheckBoxPrecise;
-	QLabel*			_pLabelHiHatLimits;
+	QToolButton*	_pButtonMusic;		///< Only with an exercise which comes from a song
+	QLabel*			_pLabelMusic;
+	QSlider*		_pSliderMusic;
+	QLabel*			_pLabelSongDrums;
+	QSlider*		_pSliderSongDrums;
+	KeyControl*		_pKey;
+	QComboBox*		_pComboBoxSongKey;
+	int				_gap;
+	bool			_bMusicFound;
+	bool			_bSongDrums;
+	QToolButton*	_pButtonDrums;		///< The notes of the score are heard
+	QMenu*			_pMenuDrums;
+	QSlider*		_pSliderDrums;
+	QLabel*			_pLabelDrums;		///< See setDrumsWarning()
+	QLabel*			_pLabelKitLimits;
 	QSpinBox*		_pSpinBoxGhosts;
 	QSpinBox*		_pSpinBoxAccents;
 	QPushButton*	_pButtonLearnForce;
 	QCheckBox*		_pCheckBoxCommands;
-	QPushButton*	_pButtonPlay;
+	QPushButton*	_pButtonPlay = nullptr;
+	QPushButton*	_pButtonPlayMenu;	///< Beside it: here or in YARG
+	QWidget*		_pName;				///< Name of the exercise, above its result
+	QWidget*		_pResult;
 	QLabel*			_pLabelResult;
+	QToolButton*	_pButtonDetails;	///< Shows the result of each pad
+	QToolButton*	_pButtonSave;
+	QWidget*		_pDetails;
 	QTableWidget*	_pTable;
 	QPushButton*	_pButtonFind;
-	QPushButton*	_pButtonSave;
 	bool			_bBusy;
 };

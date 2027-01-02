@@ -99,11 +99,21 @@ public:
 
 	struct Data
 	{
-		std::vector<Play>		plays;		///< The oldest one first
+		std::vector<Play>		plays;		///< Of the current player, see setPlayer(). The oldest one first
+		std::map<qint64, std::vector<Play>>	others;	///< Of the other players, and of nobody with the id 0
 		std::map<QString, Song>	songs;		///< By id. The ones which were played, and all the other ones of the folders of YARG
 		QStringList				missing;	///< Songs which were played, but are not in these folders
 
 		const Song* find(const QString& songId) const;
+	};
+
+	/// Someone who plays in YARG
+	struct Profile
+	{
+		QString	id;
+		QString	name;				///< The last one, empty if it is not known
+		int		playCount = 0;
+		int		eliteCount = 0;		///< With the Elite Drums
 	};
 
 	/// Songs to play one after the other
@@ -117,6 +127,16 @@ public:
 			QString		artist;
 			double		length = 0;		///< In s, 0 if it is not known
 			double		percent = -1;	///< Result since the setlist was started, -1 if it is not played
+			int			key = 0;		///< For a rehearsal: key of the music, in semitones from the original one
+			int			speed = 100;	///< For a rehearsal: tempo, in percent of the one of the song
+			QString		note;			///< For a rehearsal: what the musicians must remember
+		};
+
+		/// Where another player is
+		struct Progress
+		{
+			bool						bStarted = false;
+			std::map<QString, double>	percents;	///< By id of song, only the ones which are played
 		};
 
 		QString				id;			///< Unique: the file of YARG has the same one
@@ -125,12 +145,22 @@ public:
 		bool				bStarted = false;
 		QString				edition;	///< Folder of YARG where it was sent, empty if it is not there
 		int					technique = -1;	///< See SongTechniques, if the songs were chosen for it
+		QStringList			band = {"drums", "vocals"};	///< Who plays during a rehearsal, see SoundMixer::getKey(): they are removed from the music
+		bool				bClicks = false;	///< The clicks are heard during the songs of a rehearsal, and not only before them
+		std::map<qint64, Progress>	progress;	///< Of the other players. bStarted and the percentages of the songs are the ones of the current player
 
 		/// @return Index of the first song which is not played, -1 if there is none
 		int getNext() const;
 		bool contains(const QString& songId) const;
 		double getLength() const;
+
+		/// Another player becomes the current one
+		void setPlayer(qint64 previous, qint64 player);
+		static double getPercent(const Progress& progress, const QString& songId);
 	};
+
+	static constexpr int MIN_SPEED = 50;
+	static constexpr int MAX_SPEED = 150;
 
 	/// A pattern that the user has practiced: its exercises stay the same, their results are found with their notes
 	struct Practice
@@ -173,11 +203,38 @@ public:
 
 	const Data& getData() const {return *_pData;}
 
+	/// Folder of a song, or its file in a package: in the songs which are read, otherwise in the library found the last time. Empty if it is not known
+	QString findPath(const QString& songId) const;
+
 	/// Another number when the songs or the plays have changed, and not only the setlists
 	int getRevision() const {return _revision;}
 
+	/// Another number when the rhythms of the songs have changed, and not only the plays
+	int getSongsRevision() const {return _songsRevision;}
+
 	/// Only for the tests and the images of the help: nothing is read
 	void setData(const Data& data);
+
+	/**
+	 * The plays, the setlists and the practices are the ones of this player.
+	 * @param getOwner Who has played a song, 0 for nobody. Everything belongs to this player without it
+	 */
+	void setPlayer(qint64 player, const std::function<qint64(const SongResult&)>& getOwner);
+
+	qint64 getPlayer() const {return _player;}
+
+	/// Their setlists and their practices. @param giveTo Receives them, 0 if they are deleted
+	void removePlayer(qint64 player, qint64 giveTo);
+
+	/// @param player 0 for the plays which belong to nobody
+	const std::vector<Play>& getPlays(qint64 player) const;
+
+	/// The last one of everybody. @param accept false to ignore a play. @return Null if there is none
+	const Play* findLastPlay(const std::function<bool(const Play&)>& accept) const;
+
+	/// Of all the plays, the one with the most songs first
+	/// @param accept Only of these songs. Empty: of all of them
+	std::vector<Profile> getProfiles(const std::function<bool(const Play&)>& accept=std::function<bool(const Play&)>()) const;
 
 	/// The drum kit is only known when the song is played while eProDrums is open
 	void setKit(const SongResult& result, const QString& kit);
@@ -191,7 +248,11 @@ public:
 	void removeSetlist(const QString& id);
 	static QString createSetlistId();
 
-	/// The song is ticked in the setlists which are started
+	/// Other texts of the user kept with the songs, see YargCareers. @return Empty if there is none
+	QByteArray getDocument(const QString& id) const;
+	void setDocument(const QString& id, const QByteArray& content);
+
+	/// The song is ticked in the setlists which are started by the one who has played it
 	/// @return Id of the setlist, empty if the song is in none of them
 	QString onResult(const SongResult& result);
 
@@ -213,6 +274,10 @@ private:
 	SongHistory& operator=(const SongHistory&);
 
 	void readSetlists();
+	void readPractices();
+	void writeSetlist(const Setlist& setlist, int position);
+	void shareOut(Data& rData) const;
+	void replaceData(const std::shared_ptr<Data>& pData);
 	void onRead(const std::shared_ptr<Data>& pData);
 
 private:
@@ -220,8 +285,11 @@ private:
 	QString					_path;
 	std::shared_ptr<Data>	_pData;
 	int						_revision;
+	int						_songsRevision;
 	std::vector<Setlist>	_setlists;
 	std::vector<Practice>	_practices;
+	qint64					_player;		///< The current one, see Statistics
+	std::function<qint64(const SongResult&)>	_getOwner;
 	bool					_bReading;
 	bool					_bRead;
 	QStringList				_nextDirectories;	///< Asked while the files were read

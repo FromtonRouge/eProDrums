@@ -19,9 +19,13 @@
 // 
 // ============================================================ 
 #include "WeekWidget.h"
+#include "Songs.h"
+#include "RankingWidget.h"
 #include "ChartView.h"
+#include "ColumnFlow.h"
 #include "ExerciseStatsWidget.h"
 #include "Icons.h"
+#include "WrapLayout.h"
 
 #include <QtCore/QLocale>
 #include <QtGui/QPainter>
@@ -88,7 +92,7 @@ namespace
 		QStringList shown;
 		for (const QString& line : lines.mid(0, MAX_LINES))
 		{
-			shown << line.toHtmlEscaped();
+			shown << line;
 		}
 		if (lines.size()>MAX_LINES)
 		{
@@ -99,9 +103,41 @@ namespace
 	}
 }
 
-WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
+WeekWidget::WeekWidget(const Players& players, QWidget* pParent):QWidget(pParent)
 {
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
+	WrapLayout* pTop = new WrapLayout; // Only one line if the tab is wide
+	pLayout->addLayout(pTop);
+
+	// The user or all the players
+	_pModes = new QWidget(this);
+	QHBoxLayout* pLayoutModes = new QHBoxLayout(_pModes);
+	pLayoutModes->setContentsMargins(0, 0, 0, 0);
+	pLayoutModes->setSpacing(4);
+	QButtonGroup* pModes = new QButtonGroup(this);
+	QPushButton* pButtonOwn = new QPushButton(tr("My Progress"), _pModes);
+	pButtonOwn->setObjectName("buttonMyProgress");
+	_pButtonRanking = new QPushButton(tr("Ranking"), _pModes);
+	_pButtonRanking->setObjectName("buttonRanking");
+	_pButtonRanking->setToolTip(tr("Between the players of this drum kit"));
+	for (QPushButton* pButton : {pButtonOwn, _pButtonRanking})
+	{
+		pButton->setCheckable(true);
+		pModes->addButton(pButton);
+		pLayoutModes->addWidget(pButton);
+	}
+	pButtonOwn->setChecked(true);
+	_pModes->hide();
+	pTop->addWidget(_pModes);
+	connect(pModes, &QButtonGroup::buttonToggled, this, [this](QAbstractButton* pButton, bool bChecked)
+	{
+		if (pButton==_pButtonRanking)
+		{
+			_pBody->setVisible(!bChecked);
+			_pRanking->setVisible(bChecked);
+			request(_report.period, _report.ago);
+		}
+	});
 
 	// The period
 	_pPeriods = new QButtonGroup(this);
@@ -118,8 +154,7 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 		_pPeriods->addButton(pButton, period);
 		pLayoutPeriods->addWidget(pButton);
 	}
-	pLayoutPeriods->addStretch(1);
-	pLayout->addLayout(pLayoutPeriods);
+	pTop->addItem(pLayoutPeriods);
 	connect(_pPeriods, &QButtonGroup::idClicked, this, [this](int period) {request(period, 0);});
 
 	_pButtonPrevious = new QToolButton(this);
@@ -137,6 +172,7 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	_pLabelPeriod = new QLabel(this);
 	_pLabelPeriod->setObjectName("labelWeekPeriod");
 	_pLabelPeriod->setAlignment(Qt::AlignCenter);
+	_pLabelPeriod->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 	QFont bold = _pLabelPeriod->font();
 	bold.setBold(true);
 	_pLabelPeriod->setFont(bold);
@@ -144,13 +180,23 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	pLayoutPeriod->addWidget(_pButtonPrevious);
 	pLayoutPeriod->addWidget(_pLabelPeriod, 1);
 	pLayoutPeriod->addWidget(_pButtonNext);
-	pLayout->addLayout(pLayoutPeriod);
+	pTop->addItem(pLayoutPeriod);
 
 	_pComboKit = new QComboBox(this);
 	_pComboKit->setObjectName("comboBoxWeekKit");
 	_pComboKit->setToolTip(tr("Only what was played with this drum kit. The songs played while eProDrums was closed have no drum kit"));
 	connect(_pComboKit, &QComboBox::activated, this, [this]() {request(_report.period, _report.ago);});
-	pLayout->addWidget(_pComboKit);
+	_pBody = new QWidget(this);
+	ColumnFlow* pFlow = new ColumnFlow(_pBody);
+	_pBody->layout()->setContentsMargins(0, 0, 0, 0);
+	QVBoxLayout* pBody = pFlow->getLayout();
+	pLayout->addWidget(_pBody);
+	_pRanking = new RankingWidget(players, this);
+	connect(_pRanking, &RankingWidget::signalSongClicked, this, &WeekWidget::signalSongClicked);
+	connect(_pRanking, &RankingWidget::signalExerciseClicked, this, [this](const QString& key) {emit signalExerciseClicked(QStringList(key));});
+	_pRanking->hide();
+	pLayout->addWidget(_pRanking);
+	pBody->addWidget(_pComboKit);
 
 	_pCards = new QWidget(this);
 	QGridLayout* pLayoutCards = new QGridLayout(_pCards);
@@ -182,22 +228,35 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 		_details.push_back(pDetail);
 		pLayoutCards->addWidget(pFrame, i/2, i%2);
 	}
-	pLayout->addWidget(_pCards);
+	pBody->addWidget(_pCards);
 
 	_pLabelMessage = new QLabel(this);
 	_pLabelMessage->setObjectName("labelWeekMessage");
 	_pLabelMessage->setWordWrap(true);
-	pLayout->addWidget(_pLabelMessage);
+	pBody->addWidget(_pLabelMessage);
 
 	// What the user wants to reach
 	_pLabelObjectives = createTitle(tr("Your objectives"), "labelWeekObjectives", this);
-	pLayout->addWidget(_pLabelObjectives);
+	pFlow->addBreak();
+	pBody->addWidget(_pLabelObjectives);
 	_pObjectives = new PadBarsView(this);
 	_pObjectives->setObjectName("barsWeekObjectives");
-	pLayout->addWidget(_pObjectives);
+	pBody->addWidget(_pObjectives);
 	_pLabelObjectivesHelp = createText("labelWeekObjectivesHelp", this);
 	_pLabelObjectivesHelp->setText(tr("None yet. To set one: right-click on a song in the tab Songs, or on a folder in the list of the exercises."));
-	pLayout->addWidget(_pLabelObjectivesHelp);
+	pBody->addWidget(_pLabelObjectivesHelp);
+	connect(_pObjectives, &PadBarsView::signalClicked, this, [this](int row)
+	{
+		const Objective::Item item = _objectives[size_t(row)].item;
+		if (item.kind==Objective::SONG)
+		{
+			emit signalSongClicked(item.songId);
+		}
+		else
+		{
+			emit signalExerciseClicked(item.exercises);
+		}
+	});
 	connect(_pObjectives, &PadBarsView::signalMenuRequested, this, [this](int row, const QPoint& position)
 	{
 		QMenu menu;
@@ -208,7 +267,8 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	// The charts
 	_pChartTime = new ChartView(this);
 	_pChartTime->setObjectName("chartWeekTime");
-	pLayout->addWidget(_pChartTime);
+	pFlow->addBreak();
+	pBody->addWidget(_pChartTime);
 	_pResults = new QWidget(this);
 	QHBoxLayout* pLayoutResults = new QHBoxLayout(_pResults);
 	pLayoutResults->setContentsMargins(0, 0, 0, 0);
@@ -220,37 +280,50 @@ WeekWidget::WeekWidget(QWidget* pParent):QWidget(pParent)
 	pLayoutResults->addWidget(_pChartResult, 1);
 	pLayoutResults->addWidget(_pChartDifficulty, 1);
 	_pResults->setToolTip(tr("Read them together: the same result with harder songs is a progress"));
-	pLayout->addWidget(_pResults);
+	pFlow->addBreak();
+	pBody->addWidget(_pResults);
 	_pChartPatterns = new ChartView(this);
 	_pChartPatterns->setObjectName("chartWeekPatterns");
-	pLayout->addWidget(_pChartPatterns);
+	pFlow->addBreak();
+	pBody->addWidget(_pChartPatterns);
 
 	// How fast each technique is played
 	_pLabelSpeeds = createTitle(tr("Fastest tempo of each technique"), "labelWeekSpeeds", this);
-	pLayout->addWidget(_pLabelSpeeds);
+	pFlow->addBreak();
+	pBody->addWidget(_pLabelSpeeds);
 	_pLabelSpeedsHelp = createText("labelWeekSpeedsHelp", this);
-	pLayout->addWidget(_pLabelSpeedsHelp);
+	pBody->addWidget(_pLabelSpeedsHelp);
 	_pSpeeds = new PadBarsView(this);
 	_pSpeeds->setObjectName("barsWeekSpeeds");
-	pLayout->addWidget(_pSpeeds);
+	pBody->addWidget(_pSpeeds);
 	_pChartSpeeds = new ChartView(this);
 	_pChartSpeeds->setObjectName("chartWeekSpeeds");
-	pLayout->addWidget(_pChartSpeeds);
+	pFlow->addBreak();
+	pBody->addWidget(_pChartSpeeds);
 	_pLabelSpeedSongs = createText("labelWeekSpeedSongs", this);
 	_pLabelSpeedSongs->setTextFormat(Qt::RichText);
-	_pLabelSpeedSongs->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	pLayout->addWidget(_pLabelSpeedSongs);
+	connectSongs(_pLabelSpeedSongs);
+	pFlow->addBreak();
+	pBody->addWidget(_pLabelSpeedSongs);
 
 	_pLabelLists = new QLabel(this);
 	_pLabelLists->setObjectName("labelWeekLists");
 	_pLabelLists->setWordWrap(true);
 	_pLabelLists->setTextFormat(Qt::RichText);
-	_pLabelLists->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	pLayout->addWidget(_pLabelLists);
+	connectSongs(_pLabelLists);
+	pFlow->addBreak();
+	pBody->addWidget(_pLabelLists);
 	pLayout->addStretch(1);
 	setReport(WeekReport(), QStringList(), false);
 	setObjectives(std::vector<Objective::State>());
 	setSpeeds(TechniqueSpeed::Report());
+}
+
+/// The names of the songs of a label are links
+void WeekWidget::connectSongs(QLabel* pLabel)
+{
+	Songs::connectLinks(pLabel, [this](const QString& songId) {emit signalSongClicked(songId);}, [this](const QString& key) {emit signalExerciseClicked(QStringList(key));},
+		[this](const QString& family) {emit signalPatternClicked(family);});
 }
 
 void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
@@ -263,6 +336,7 @@ void WeekWidget::setObjectives(const std::vector<Objective::State>& objectives)
 		row.value = state.value;
 		row.target = state.item.kind==Objective::SONG ? state.target : -1;
 		row.bDone = state.bReached;
+		row.bLink = true;
 		rows.push_back(row);
 	}
 	_pObjectives->setRows(rows);
@@ -294,7 +368,7 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 		highest = std::max({highest, level.comfort, level.limit});
 	}
 	std::vector<PadBarsView::Row> rows;
-	QStringList songs;
+	QString songs;
 	for (const TechniqueSpeed::Level& level : speeds.levels)
 	{
 		const QString name = TechniqueSpeed::getName(level.technique);
@@ -326,16 +400,16 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 		QStringList names;
 		for (const TechniqueSpeed::SongLine& song : level.songs)
 		{
-			names << (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed);
+			names << Songs::toLink(song.songId, song.name, (song.bPlayed ? tr("%1 (%2 bpm, already played)") : tr("%1 (%2 bpm)")).arg(song.name).arg(song.speed));
 		}
 		if (!names.isEmpty())
 		{
-			songs << tr("%1: %2").arg(name, names.join(", "));
+			songs += QString("<p>%1<br>&nbsp;&nbsp;&nbsp;%2</p>").arg(name.toHtmlEscaped(), names.join("<br>&nbsp;&nbsp;&nbsp;")); // One group of lines for each technique
 		}
 	}
 	_pSpeeds->setRows(bKnown ? rows : std::vector<PadBarsView::Row>());
 	_pSpeeds->setVisible(bKnown);
-	_pLabelSpeedSongs->setText(getList(tr("Songs a little faster, to try"), songs));
+	_pLabelSpeedSongs->setText(QString("<p><b>%1</b></p>").arg(tr("Songs a little faster, to try").toHtmlEscaped())+songs);
 	_pLabelSpeedSongs->setVisible(bKnown && !songs.isEmpty());
 
 	// Over the time: only the techniques known in two periods
@@ -371,6 +445,18 @@ void WeekWidget::setSpeeds(const TechniqueSpeed::Report& speeds)
 	_pChartSpeeds->setChart(bChart ? chart : ChartView::Chart());
 	_pChartSpeeds->setVisible(bChart);
 }
+
+void WeekWidget::setRankingVisible(bool bVisible)
+{
+	_pModes->setVisible(bVisible);
+	if (!bVisible)
+	{
+		findChild<QPushButton*>("buttonMyProgress")->setChecked(true);
+	}
+}
+
+void WeekWidget::showRanking(bool state) {(state ? _pButtonRanking : findChild<QPushButton*>("buttonMyProgress"))->setChecked(true);}
+bool WeekWidget::isRankingShown() const {return _pButtonRanking->isChecked();}
 
 void WeekWidget::request(int period, int ago)
 {
@@ -529,7 +615,7 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::SongLine& line : lines)
 		{
-			texts << WeekReport::getRecordText(line);
+			texts << Songs::toLink(line.songId, line.name, WeekReport::getRecordText(line));
 		}
 		return texts;
 	};
@@ -538,17 +624,22 @@ void WeekWidget::setReport(const WeekReport& report, const QStringList& kits, bo
 		QStringList texts;
 		for (const WeekReport::PatternLine& line : lines)
 		{
-			texts << WeekReport::getPatternText(line);
+			texts << Songs::toPatternLink(line.family, line.name, WeekReport::getPatternText(line));
 		}
 		return texts;
 	};
 	QStringList fullCombos;
 	for (const WeekReport::SongLine& line : report.fullCombos)
 	{
-		fullCombos << line.name;
+		fullCombos << Songs::toLink(line.songId, line.name, line.name);
+	}
+	QStringList goals;
+	for (int i=0; i<int(report.goals.size()); ++i)
+	{
+		goals << Songs::toExerciseLink(report.goalKeys[i], report.goals[i]);
 	}
 	const QString lists = getList(tr("Records beaten"), getSongs(report.records), COLOR_BETTER)+getList(tr("First full combos"), fullCombos, COLOR_BETTER)+getList(tr("New songs"), getSongs(report.newSongs))
-		+getList(tr("Exercises: goal reached for the first time"), report.goals, COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
+		+getList(tr("Exercises: goal reached for the first time"), goals, COLOR_BETTER)+getList(tr("Patterns which are better"), getPatterns(report.better), COLOR_BETTER)
 		+getList(tr("Patterns which are worse"), getPatterns(report.worse), COLOR_WORSE);
 	_pLabelLists->setText(lists);
 	_pLabelLists->setVisible(!lists.isEmpty());

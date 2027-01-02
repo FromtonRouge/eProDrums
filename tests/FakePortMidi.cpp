@@ -119,7 +119,7 @@ int Pm_Read(PortMidiStream* pStream, PmEvent* pBuffer, int32_t length)
 	{
 		const FakePortMidi::Message& message = rStream.pMessages->front();
 		pBuffer[count].message = Pm_Message(message.status, message.data1, message.data2);
-		pBuffer[count].timestamp = rStream.getTime?rStream.getTime(nullptr):0;
+		pBuffer[count].timestamp = rStream.getTime?rStream.getTime(nullptr)-message.time:0;
 		rStream.pMessages->pop_front();
 		++count;
 	}

@@ -109,7 +109,7 @@ public:
 		bool	bSong;
 	};
 
-	/// A freeze: nothing comes from the drum kit, then all the hits played meanwhile come in the same instant
+	/// A freeze: all the hits played meanwhile come in the same instant, or only YARG stops and the hits have their right time
 	struct Stall
 	{
 		enum Beats
@@ -119,11 +119,12 @@ public:
 			BEATS_REGULAR	///< Only the drum kit stops
 		};
 
-		int		time;		///< When the hits come, in ms
-		int		silence;	///< Time without any message of the drum kit before, in ms
-		int		hitCount;
+		int		time;		///< End of the freeze, in ms: when the hits come, or the last late beat of YARG
+		int		silence;	///< Time without any message of the drum kit before, or without YARG, in ms
+		int		hitCount;	///< Hits received together, or played meanwhile
 		Beats	beats;
 		QString	song;		///< Played at this time, can be empty
+		bool	bTogether;	///< The hits come in the same instant
 	};
 
 	struct Exercise
@@ -135,11 +136,12 @@ public:
 	/// A song played in YARG during the session, with what YARG has received and its rules
 	struct Song
 	{
-		Song(): begin(0), end(0) {}
+		Song(): begin(0), end(0), mode(SongChart::PRO) {}
 
 		QString				name;
 		int					begin;	///< Time of the session when YARG has given its name, in ms
 		int					end;	///< Time of its result
+		int					mode;	///< See SongChart::Mode
 		SongChart			chart;
 		SongChart::Track	track;	///< The one which was played
 		YargReplay::Player	player;
@@ -181,6 +183,7 @@ public:
 		std::map<QString, int>		counts;			///< Cases of each problem by id, also the ones which are too rare for a suggestion
 		std::map<QString, QString>	titles;			///< Their names
 		std::vector<Stall>			stalls;
+		QStringList					songNames;		///< The other names of Suggestion::sources are exercises
 		int							stallPeriod;	///< In ms, 0 if the freezes do not come back at a regular time
 	};
 
@@ -191,7 +194,7 @@ public:
 	{
 		QString	trigger;
 		int		hits = 0;		///< Not removed by the settings
-		int		doubleHits = 0;	///< Same count as in the analysis: the ones which are not removed
+		int		doubleHits = 0;	///< Same count as in the analysis, without the bursts: the ones which are not removed
 		int		weakHits = 0;	///< Very weak false hits
 		int		clipped = 0;	///< Hits at the maximum velocity
 	};

@@ -25,6 +25,7 @@
 #include "YargScores.h"
 #include "Bench.h"
 #include "BeatCurve.h"
+#include "DockIcons.h"
 #include "DoubleHitLearnDlg.h"
 #include "MinimumVelocityLearnDlg.h"
 #include "ForceLearnDlg.h"
@@ -43,18 +44,27 @@
 #include "ObjectiveDlg.h"
 #include "ExercisesWidget.h"
 #include "ExerciseTree.h"
+#include "DrumSoundsMenu.h"
+#include "OpusFile.h"
 #include "FakeAudioOutput.h"
 #include "FakeLilypond.h"
 #include "GlobalShortcuts.h"
+#include "GroupFrame.h"
+#include "Guide.h"
+#include "GuideBubble.h"
+#include "GuideMarker.h"
+#include "GuideTarget.h"
 #include "DrumKitItemModel.h"
 #include "HitGraphWidget.h"
 #include "HitHistoryItemModel.h"
+#include "HitSearchWidget.h"
 #include "MidiSession.h"
 #include "TriggerItemModel.h"
 #include "Icons.h"
 #include "MainWindow.h"
 #include "Theme.h"
 #include "Metronome.h"
+#include "MixerWidget.h"
 #include "ClickPatternWidget.h"
 #include "EProPlotCurve.h"
 #include "BeatCurve.h"
@@ -66,19 +76,32 @@
 #include "TimeIndex.h"
 #include "MetronomeSoundsDlg.h"
 #include "MetronomeWidget.h"
+#include "LyricsWindow.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
+#include "RehearsalView.h"
 #include "MidiDevicesWidget.h"
 #include "FakeHistory.h"
 #include "PatternsWidget.h"
+#include "PlayerChoice.h"
+#include "PictureDlg.h"
+#include "PlayerDialogs.h"
+#include "Players.h"
+#include "PlayersPage.h"
+#include "RankingWidget.h"
 #include "Songs.h"
 #include "SongCards.h"
 #include "SongPreview.h"
 #include "SongTags.h"
 #include "SongsWidget.h"
+#include "VolumeField.h"
 #include "WeekWidget.h"
 #include "ChartView.h"
+#include "OutputMeter.h"
 #include "PadHistory.h"
 #include "SongBarStrip.h"
 #include "SongWidget.h"
+#include "TabShape.h"
 #include "TimingWidget.h"
 #include "PortMidiLibrary.h"
 #include "Lilypond.h"
@@ -86,28 +109,37 @@
 #include "ScoreView.h"
 #include "ScoreWindow.h"
 #include "SongResult.h"
+#include "RealSoundProgram.h"
 #include "Settings.h"
 #include "SettingsDlg.h"
 #include "SlotItemModel.h"
 #include "SlotListView.h"
 #include "SlotOverlay.h"
 #include "SlotTemplate.h"
+#include "Parameter.h"
 #include "TreeViewParameters.h"
 #include "TriggerConfig.h"
 #include "TriggerTableView.h"
 #include "UserSettings.h"
 #include "DrumSamples.h"
+#include "YargCareerFile.h"
+#include "YargCareerParts.h"
+#include "YargCareers.h"
+#include "YargCareersWidget.h"
 #include "YargExerciseDlg.h"
 #include "YargExercisesPage.h"
+#include "YargExerciseViews.h"
 #include "YargListener.h"
 #include "ZipWriter.h"
 
 #include <QtCore/QDir>
+#include <QtGui/QBackingStore>
 #include <QtGui/QTextDocumentFragment>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
 #include <QtCore/QUrl>
 #include <QtGui/QDropEvent>
+#include <QtGui/QWindow>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -119,6 +151,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtWidgets/QWidgetAction>
 #include <QtGui/QShortcut>
 #include <QtGui/QPainter>
 #include <QtGui/QUndoStack>
@@ -144,11 +177,13 @@
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QTextBrowser>
+#include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QToolTip>
 #include <QtWidgets/QTreeWidgetItemIterator>
@@ -161,6 +196,7 @@
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QToolBar>
 #include <QtWidgets/QTreeWidget>
+#include <QtWidgets/QTableWidget>
 
 #include <qwt_plot_marker.h>
 #include <qwt_scale_draw.h>
@@ -191,6 +227,55 @@ typedef std::vector<int> Notes;
 
 static const int NOTE_NEXT = 60;
 
+/// Without the links
+static QString toPlain(const QLabel* pLabel) {return QTextDocumentFragment::fromHtml(pLabel->text()).toPlainText().replace(QChar(0x2028), '\n').replace(QChar(0xA0), ' ');}
+
+static void clickOn(QWidget* pWidget, const QPoint& position)
+{
+	for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+	{
+		QMouseEvent event(type, position, pWidget->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(pWidget, &event);
+	}
+}
+
+/// Something opens a menu. @return Names of its actions, the chosen one is triggered
+static QStringList useMenu(const std::function<void()>& open, const QString& action=QString())
+{
+	QStringList actions;
+	QTimer timer;
+	QElapsedTimer clock;
+	clock.start();
+	bool bDone = false;
+	QObject::connect(&timer, &QTimer::timeout, &timer, [&]()
+	{
+		QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+		if (pMenu && !bDone)
+		{
+			bDone = true;
+			for (QAction* pAction : pMenu->actions())
+			{
+				actions << (pAction->objectName().isEmpty() ? pAction->text() : pAction->objectName());
+			}
+			pMenu->close();
+			for (QAction* pAction : pMenu->actions())
+			{
+				if (!action.isEmpty() && pAction->objectName()==action)
+				{
+					pAction->trigger();
+				}
+			}
+		}
+	});
+	timer.start(10);
+	open();
+	while (!bDone && clock.elapsed()<2000)
+	{
+		QApplication::processEvents(QEventLoop::AllEvents, 10);
+	}
+	return actions;
+}
+
 /**
  * The real window with two slots, started on the fake midi devices.
  */
@@ -216,6 +301,10 @@ public:
 			QSettings().remove("ExerciseList/Modified");
 			QFile::remove(QSettings().value("StatisticsFile").toString());
 			QFile::remove(getScoresPath());
+			for (const char* szKey : {"Player", "PlayersAsk", "PlayersAskPause", "PlayersRanking", "PlayersQuestionAnswered", "PlayersGuest"})
+			{
+				QSettings().remove(szKey);
+			}
 		}
 		DrumKitMidiMap kit = createKit();
 		Trigger::List triggers = kit.getTriggers();
@@ -331,6 +420,11 @@ public:
 	{
 		FakePortMidi::input.push_back(FakePortMidi::Message{0, status, data1, data2});
 		wait(15);
+		for (int i=0; i<200 && !FakePortMidi::input.empty(); ++i) // Windows can read the messages every 16 ms, and later if the computer is busy
+		{
+			wait(5);
+		}
+		wait(5); // What the hit does can be queued
 	}
 
 	Notes takeNotes()
@@ -1880,8 +1974,8 @@ TEST(metronomewindow, "the metronome uses the tempo of the song of YARG")
 	CHECK(pUse->isHidden());
 	play(125, 3, 4, 2);
 	CHECK(pUse->isVisible() && pUse->isEnabled());
-	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
-	CHECK_EQUAL(int(pSong->textFormat()), int(Qt::PlainText));
+	CHECK_EQUAL(toPlain(pSong).toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	CHECK(pSong->text().startsWith("<a href=\"song:My &lt;b&gt;Song&lt;/b&gt; - My Band\">My &lt;b&gt;Song&lt;/b&gt; - My Band</a>")); // The name can contain anything
 	CHECK_EQUAL(rhythm.bpm, 120.);
 	int changeCount = 0;
 	QObject::connect(pWidget, &MetronomeWidget::signalRhythmChanged, [&changeCount]() {++changeCount;});
@@ -1902,10 +1996,10 @@ TEST(metronomewindow, "the metronome uses the tempo of the song of YARG")
 	CHECK(pUse->isVisible());
 	writeSong("Next");
 	play(200, 6, 8, 1);
-	CHECK_EQUAL(pSong->text().toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
+	CHECK_EQUAL(toPlain(pSong).toStdString(), std::string("My <b>Song</b> - My Band\n125 bpm  3/4"));
 	play(200, 6, 8, 2);
 	const QString bpm = QLocale().toString(133.33, 'g', 6);
-	CHECK_EQUAL(pSong->text().toStdString(), ("Next\n"+bpm+" bpm  6/8").toStdString());
+	CHECK_EQUAL(toPlain(pSong).toStdString(), ("Next\n"+bpm+" bpm  6/8").toStdString());
 	pUse->click();
 	CHECK_EQUAL(rhythm.bpm, 133.33); // Dotted quarter notes
 	CHECK_EQUAL(rhythm.basis, 1.5);
@@ -1927,7 +2021,24 @@ TEST(metronomewindow, "the metronome uses the tempo of the song of YARG")
 	play(100, 4, 4, 3);
 	writeSong("Late");
 	bench.wait(700);
-	CHECK_EQUAL(pSong->text().toStdString(), std::string("Late\n100 bpm  4/4"));
+	CHECK_EQUAL(toPlain(pSong).toStdString(), std::string("Late\n100 bpm  4/4"));
+
+	// Its name is a link. Here the folder of YARG is empty
+	CHECK(pSong->text().startsWith("<a href=\"song:Late\">Late</a>"));
+	{
+		// The songs are read too late: nothing opens alone
+		const int delay = std::exchange(MainWindow::maxMenuDelay, -1);
+		emit pSong->linkActivated("song:Late");
+		const auto isRead = [&bench]() {return bench.pWindow->statusBar()->currentMessage().startsWith("The songs of YARG are read");};
+		for (int i=0; i<200 && !isRead(); ++i)
+		{
+			bench.wait(10);
+		}
+		CHECK(isRead() && !QApplication::activePopupWidget());
+		MainWindow::maxMenuDelay = delay;
+	}
+	const QStringList actions = useMenu([pSong]() {emit pSong->linkActivated("song:Late");});
+	CHECK_EQUAL(actions.join(',').toStdString(), std::string("This song is not in the folders of YARG."));
 	CHECK(pUse->isEnabled());
 
 	// Another device gives the tempo
@@ -2507,6 +2618,11 @@ TEST(graphwindow, "options of the songs in the graph")
 				displays.push_back(getDisplay());
 			}
 			// The hi-hat pedal can have no controller
+			// Two buttons to save and two to clear: each one is with what it changes
+			const QWidget* pTriggers = pDialog->findChild<QWidget*>("widgetTriggers");
+			const QWidget* pHits = pDialog->findChild<QWidget*>("widgetHits");
+			CHECK(pTriggers->findChild<QPushButton*>("pushButtonClearNotes") && pHits->findChild<QPushButton*>("pushButtonClearHits") && pHits->findChild<QPushButton*>("pushButtonSaveHits"));
+			CHECK(!pTriggers->findChild<QPushButton*>("pushButtonSaveTriggers") && !pHits->findChild<QPushButton*>("pushButtonSaveTriggers")); // The file is for the whole page
 			QCheckBox* pControl = pDialog->findChild<QCheckBox*>("checkBoxCC");
 			QSpinBox* pControlNumber = pDialog->findChild<QSpinBox*>("spinBoxCC");
 			CHECK(pControl->isChecked() && pControlNumber->isEnabled());
@@ -3473,6 +3589,10 @@ TEST(window, "a click on a cross shows the pad setting that ignored the hit")
 	const QTabBar* pTabs = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
 
 	CHECK_EQUAL(pTabs->count(), 4);
+	for (int i=0; i<pTabs->count(); ++i)
+	{
+		CHECK(!pTabs->tabIcon(i).isNull());
+	}
 	bench.send(0xB9, 4, 0);
 	rPedal.isCancelHitWhileOpen->set(true);
 	rPedal.cancelOpenHitThreshold->set(80);
@@ -3645,7 +3765,30 @@ TEST(window, "theme and icons")
 		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
 		const QProxyStyle* pStyle = qobject_cast<const QProxyStyle*>(pDock->style());
 		CHECK(pStyle!=nullptr);
-		CHECK_EQUAL(pStyle->baseStyle()->name().toStdString(), QApplication::style()->name().toStdString());
+		CHECK_EQUAL(pStyle->baseStyle()->name().toStdString(), Theme::getStyleName().toStdString());
+
+		// A checked button is easy to see in Fusion, also when another window is in front
+		const std::unique_ptr<QStyle> pFusion(Theme::createFusionStyle());
+		QPushButton command;
+		QToolButton tool;
+		tool.setAutoRaise(true);
+		for (QAbstractButton* pButton : std::initializer_list<QAbstractButton*>{&command, &tool})
+		{
+			QPalette colors(theme==Theme::DARK ? QColor(50, 50, 50) : QColor(240, 240, 240));
+			colors.setColor(QPalette::Highlight, QColor(0, 120, 215));
+			colors.setColor(QPalette::Inactive, QPalette::Highlight, Qt::gray);
+			pButton->setStyle(pFusion.get());
+			pButton->setPalette(colors);
+			pButton->setCheckable(true);
+			pButton->resize(60, 30);
+			const auto getSaturation = [pButton](bool bChecked)
+			{
+				pButton->setChecked(bChecked);
+				return pButton->grab().toImage().pixelColor(30, 15).saturation();
+			};
+			CHECK(getSaturation(false)<40);
+			CHECK(getSaturation(true)>90);
+		}
 		const int titleHeight = pDock->widget()->geometry().top();
 		CHECK(titleHeight>=16);
 		const QImage title = pDock->grab(QRect(0, 0, pDock->width(), titleHeight)).toImage();
@@ -3704,6 +3847,54 @@ TEST(window, "global shortcuts")
 	CHECK(shortcuts.setShortcut(8, shortcut).isEmpty()); // Free again
 }
 
+TEST(window, "what is used together is in the same frame")
+{
+	WindowBench bench;
+	const auto getFrame = [](const QWidget* pParent, const char* szWidget)
+	{
+		const QWidget* pWidget = pParent->findChild<QWidget*>(szWidget);
+		CHECK(pWidget!=nullptr);
+		while (pWidget && !dynamic_cast<const GroupFrame*>(pWidget))
+		{
+			pWidget = pWidget->parentWidget();
+		}
+		return pWidget ? pWidget->objectName().toStdString() : std::string();
+	};
+
+	// Metronome: to play, what is played, how it sounds. The columns are the same in the three frames
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+	bench.wait(50);
+	const MetronomeWidget* pMetronome = bench.pWindow->findChild<MetronomeWidget*>();
+	for (const char* szName : {"pushButtonMetronome", "pushButtonTap", "spinBoxBpm", "comboBoxClock", "checkBoxStopWithDrums", "pushButtonSong"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomePlay"));
+	}
+	for (const char* szName : {"spinBoxBeatCount", "clickPattern", "lineEditPattern", "comboBoxMuting"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomeRhythm"));
+	}
+	for (const char* szName : {"checkBoxSound", "sliderVolume", "spinBoxDelay", "pushButtonLearnDelay", "pushButtonDelay"})
+	{
+		CHECK_EQUAL(getFrame(pMetronome, szName), std::string("frameMetronomeSound"));
+	}
+	const auto getLeft = [pMetronome](const char* szName) {return pMetronome->findChild<QWidget*>(szName)->mapTo(pMetronome, QPoint()).x();};
+	CHECK_EQUAL(getLeft("spinBoxBpm"), getLeft("lineEditPattern"));
+	CHECK_EQUAL(getLeft("spinBoxBpm"), getLeft("spinBoxDelay"));
+	CHECK_EQUAL(getLeft("pushButtonTap"), getLeft("comboBoxDivision"));
+	CHECK_EQUAL(getLeft("pushButtonTap"), getLeft("pushButtonSounds"));
+
+	// Setlists: Delete is for the setlist, Remove the Song for one of its songs
+	const SongsWidget* pSongs = bench.pWindow->findChild<SongsWidget*>();
+	for (const char* szName : {"comboSetlist", "buttonDeleteSetlist", "buttonStartSetlist", "buttonSendSetlist", "labelSetlist"})
+	{
+		CHECK_EQUAL(getFrame(pSongs, szName), std::string("frameSetlist"));
+	}
+	for (const char* szName : {"editSetlistSearch", "treeSetlist", "buttonRemoveFromSetlist"})
+	{
+		CHECK_EQUAL(getFrame(pSongs, szName), std::string("frameSetlistSongs"));
+	}
+}
+
 TEST(window, "the tabs of the panels and the slots have an icon")
 {
 	WindowBench bench;
@@ -3719,8 +3910,9 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 		}
 		return count;
 	};
-	// The icons of a group of tabs are shown together, and only if no name is cut
-	const auto checkRoom = [&bench]()
+	// The icons of a group of tabs are shown together. If a name would be cut, only the selected tab keeps its name
+	bool bIconsOnly = false;
+	const auto checkRoom = [&bench, &bIconsOnly]()
 	{
 		for (const QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
 		{
@@ -3732,15 +3924,41 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 			if (pTabBar->isVisible() && pTabBar->count()>0)
 			{
 				CHECK(icons==0 || icons==pTabBar->count());
-				const int width = pTabBar->sizeHint().width()+(icons==0 ? pTabBar->count()*(pTabBar->iconSize().width()+4) : 0);
-				CHECK_EQUAL(width<=pTabBar->width(), icons>0);
+				int names = 0;
+				for (int i=0; i<pTabBar->count(); ++i)
+				{
+					names += pTabBar->fontMetrics().horizontalAdvance(pTabBar->tabText(i));
+					CHECK(!pTabBar->tabText(i).isEmpty() && pTabBar->tabToolTip(i)==pTabBar->tabText(i)); // The name is still there
+				}
+				if (DockIcons::hasIconsOnly(pTabBar))
+				{
+					bIconsOnly = true;
+					CHECK_EQUAL(icons, pTabBar->count());
+					for (int i=0; i<pTabBar->count(); ++i)
+					{
+						const int name = pTabBar->fontMetrics().horizontalAdvance(pTabBar->tabText(i));
+						CHECK(i==pTabBar->currentIndex() ? pTabBar->tabRect(i).width()>name : pTabBar->tabRect(i).width()<60);
+					}
+				}
+				else
+				{
+					CHECK(names<=pTabBar->width());
+					const int width = pTabBar->sizeHint().width()+(icons==0 ? pTabBar->count()*(pTabBar->iconSize().width()+4) : 0);
+					CHECK_EQUAL(width<=pTabBar->width(), icons>0);
+				}
 			}
 		}
 	};
 	bool bWith = false;
 	bool bWithout = false;
 	bench.pWindow->resize(3200, 900);
-	for (int width : {1600, 300, 1600})
+	std::vector<int> widths = {1600, 300};
+	for (int width=480; width<=1120; width+=40) // Somewhere between, there is enough room for the names but not for the icons
+	{
+		widths.push_back(width);
+	}
+	widths.push_back(1600);
+	for (int width : widths)
 	{
 		bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {width}, Qt::Horizontal);
 		bench.wait(80);
@@ -3750,7 +3968,27 @@ TEST(window, "the tabs of the panels and the slots have an icon")
 	}
 	CHECK(bWith);
 	CHECK(bWithout);
+	CHECK(bIconsOnly);
 	CHECK(countTabs(true)>=5);
+
+	// The name goes to the tab which is selected
+	bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {300}, Qt::Horizontal);
+	bench.wait(80);
+	for (QTabBar* pTabBar : bench.pWindow->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+	{
+		if (pTabBar->isVisible() && DockIcons::hasIconsOnly(pTabBar))
+		{
+			for (int i=0; i<pTabBar->count(); ++i)
+			{
+				pTabBar->setCurrentIndex(i);
+				bench.wait(30);
+				CHECK(DockIcons::hasIconsOnly(pTabBar));
+				checkRoom();
+			}
+		}
+	}
+	bench.pWindow->resizeDocks({bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings")}, {1600}, Qt::Horizontal);
+	bench.wait(80);
 
 	// A panel moved to another group of tabs, or shown again
 	QDockWidget* pSlots = bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots");
@@ -4083,6 +4321,24 @@ TEST(exercisewindow, "a folder is added at the first level from the menu of anot
 	CHECK(click(pTree->topLevelItem(0), "New Folder"));
 	CHECK_EQUAL(pTree->topLevelItemCount(), 7);
 	CHECK_EQUAL(pTree->topLevelItem(0)->childCount(), count+1);
+
+	// The statistics of the exercise under the mouse: it is displayed. Not for a folder
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	QTreeWidgetItem* pLast = pTree->topLevelItem(0);
+	while (ExerciseTree::isFolder(pLast) && pLast->childCount()>0)
+	{
+		pLast->setExpanded(true);
+		pLast = pLast->child(0);
+	}
+	CHECK(!ExerciseTree::isFolder(pLast));
+	CHECK(!rExercises.isStatisticsVisible());
+	click(pTree->topLevelItem(0), "Statistics...");
+	CHECK(!rExercises.isStatisticsVisible());
+	pTree->setCurrentItem(pLast); // As a click with the right button
+	CHECK(click(pLast, "Statistics..."));
+	CHECK(rExercises.isStatisticsVisible());
+	CHECK(rExercises.getCurrentNode() && rExercises.getCurrentNode()->id==ExerciseTree::getId(pLast));
+	rExercises.showStatistics(false);
 }
 
 TEST(exercisewindow, "the exercises are in folders, and the list is kept")
@@ -4106,7 +4362,7 @@ TEST(exercisewindow, "the exercises are in folders, and the list is kept")
 		QPlainTextEdit* pDescription = bench.pWindow->findChild<QPlainTextEdit*>("editDescription");
 		CHECK_EQUAL(pLabel->text().toStdString(), "Drum lessons");
 		const QList<QAction*> addProvided = bench.pWindow->findChild<QMenu*>("menuAddProvided")->actions();
-		CHECK(addProvided.size()==3 && !addProvided[0]->isEnabled() && addProvided[1]->isEnabled());
+		CHECK(addProvided.size()==4 && !addProvided[0]->isEnabled() && addProvided[1]->isEnabled());
 		CHECK_EQUAL(pTree->topLevelItemCount(), 6);
 
 		// Folder and sub-folder, with their names
@@ -4651,7 +4907,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 58);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 72);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -4664,7 +4920,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 
 		// Only what can lose something without an undo
 		const QString name = tool["name"].toString();
-		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), QStringList({"configuration", "change_kit", "edit_exercise_pack", "edit_setlist", "exercise_pack_file"}).contains(name));
+		CHECK_EQUAL(tool["annotations"]["destructiveHint"].toBool(), QStringList({"configuration", "change_kit", "edit_exercise_pack", "edit_players", "edit_setlist", "edit_yarg_career", "exercise_pack_file"}).contains(name));
 		CHECK(!tool["annotations"]["destructiveHint"].toBool() || !tool["annotations"]["readOnlyHint"].toBool(true));
 	}
 
@@ -4835,6 +5091,37 @@ namespace
 /**
  * An exercise for YARG: the window which prepares it, the exercises which are written, and the tools of the assistant.
  */
+TEST(yargexercise, "the small score of an invented fill shows its fill")
+{
+	// All the fills begin with the same bar of groove: their small scores must not be the same
+	const std::vector<YargExercise::Part>& fills = YargExercise::createFills({{SongChart::YELLOW, SongChart::BLUE}}, 4, 1);
+	const auto draw = [](const YargExercise::Part& part)
+	{
+		QImage image(190, 62, QImage::Format_ARGB32);
+		image.fill(Qt::white);
+		QPainter painter(&image);
+		YargPartView::paint(painter, image.rect(), part, Qt::black, Qt::gray);
+		return image;
+	};
+	CHECK_EQUAL(int(fills.size()), 4);
+	for (size_t i=0; i<fills.size(); ++i)
+	{
+		CHECK_EQUAL(int(YargPartView::getFirstBar(fills[i])), 1);
+		for (size_t j=0; j<i; ++j)
+		{
+			CHECK(draw(fills[i])!=draw(fills[j]));
+		}
+	}
+
+	// The other parts are drawn from their first bar
+	YargExercise::Part pattern = fills[0];
+	pattern.kind = YargExercise::Part::PATTERN;
+	CHECK_EQUAL(int(YargPartView::getFirstBar(pattern)), 0);
+	CHECK(draw(pattern)!=draw(fills[0]));
+	pattern.bars[1] = fills[1].bars[1];
+	CHECK(draw(pattern)==draw([&]() {YargExercise::Part other = fills[1]; other.kind = YargExercise::Part::PATTERN; return other;}()));
+}
+
 TEST(yargexercise, "window, manager and assistant")
 {
 	const QTemporaryDir dir;
@@ -5312,7 +5599,105 @@ TEST(yargexercise, "window, manager and assistant")
 /**
  * An invented history: the list, the patterns of several songs, their exercises, a setlist. By the user, then by the assistant.
  */
-TEST(window, "songs, patterns and setlists")
+TEST(windowsongs, "only what has changed is computed again")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	SongHistory& rHistory = rSongs.getHistory();
+	SongsWidget* pWidget = bench.pWindow->findChild<SongsWidget*>();
+	QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeSongs");
+	QTreeWidget* pTreeSetlist = pWidget->findChild<QTreeWidget*>("treeSetlist");
+	QTabWidget* pTabs = pWidget->findChild<QTabWidget*>("tabSongs");
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	const auto addRow = [&history](const QString& title, const char* szPattern, int count)
+	{
+		SongBeats::Row row;
+		row.pattern = szPattern;
+		row.speed = SongBeats::MEDIUM;
+		row.count = count;
+		row.noteCount = count*int(row.pattern.split(' ').size());
+		history.data.songs[title].beats.rows.push_back(row);
+	};
+	for (int song=0; song<8; ++song)
+	{
+		const QString title = QString("Song %1").arg(song+1);
+		history.addSong(title, "Rock", 3, 120);
+		addRow(title, "0.0 0.5 24.5", 100);
+		if (song<6)
+		{
+			SongHistory::Play& rPlay = history.addPlay(title, 2+song, 80+song);
+			history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+		}
+	}
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	for (int i=0; i<500 && (!rHistory.isRead() || rHistory.isReading()); ++i)
+	{
+		bench.wait(10);
+	}
+	rHistory.setData(history.data);
+	pTabs->setCurrentIndex(0);
+	rSongs.setSelection(QStringList());
+	CHECK_EQUAL(pTree->topLevelItemCount(), 8);
+
+	// A setlist does not change the list of the songs
+	pTree->topLevelItem(0)->setData(0, Qt::UserRole+50, "same");
+	const auto isSame = [pTree]() {return pTree->topLevelItem(0)->data(0, Qt::UserRole+50).toString()=="same";};
+	bench.use("edit_setlist", QJsonObject{{"action", "create"}, {"name", "Tonight"}, {"songs", QJsonArray{"Song 2", "Song 8"}}});
+	pTabs->setCurrentIndex(0);
+	bench.use("edit_setlist", QJsonObject{{"action", "add"}, {"name", "Tonight"}, {"songs", QJsonArray{"Song 1"}}});
+	CHECK(isSame());
+
+	// Its results and its suggestions are computed when its page is displayed
+	const int RESULT = 7;
+	CHECK(!pTreeSetlist->isVisible());
+	CHECK_EQUAL(pTreeSetlist->topLevelItemCount(), 3);
+	CHECK(pTreeSetlist->topLevelItem(0)->text(RESULT).isEmpty());
+	pTabs->setCurrentIndex(1);
+	CHECK(pTreeSetlist->isVisible());
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(RESULT).left(2).toStdString(), std::string("81"));
+	CHECK(!pTreeSetlist->topLevelItem(1)->text(RESULT).isEmpty()); // Never played: its estimate
+	CHECK(isSame());
+
+	// A new play: the list and the page of the setlists follow, also after another tab
+	pTabs->setCurrentIndex(0);
+	const int songsRevision = rHistory.getSongsRevision();
+	history.addRow(history.addPlay("Song 2", 0, 97), "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0, 0, 0});
+	rHistory.setData(history.data);
+	CHECK(!isSame());
+	CHECK_EQUAL(rHistory.getSongsRevision(), songsRevision); // The rhythms of the songs are still the same
+	pTabs->setCurrentIndex(1);
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(RESULT).left(2).toStdString(), std::string("97"));
+
+	// The estimate of a song follows its notes and the plays
+	const auto getEstimate = [&rSongs]()
+	{
+		SongAnalysis::Filter filter;
+		filter.kind = SongAnalysis::ALL;
+		filter.songIds = QStringList("Song 8");
+		const std::vector<SongAnalysis::Song> songs = rSongs.getSongs(filter);
+		return songs.size()==1 && songs[0].bEstimate ? songs[0].estimate : -1.;
+	};
+	const double estimate = getEstimate();
+	CHECK(estimate>90 && estimate<100);
+	CHECK_EQUAL(getEstimate(), estimate);
+	addRow("Song 8", "0.0 0.25 0.5 0.75", 30);
+	rHistory.setData(history.data);
+	CHECK(rHistory.getSongsRevision()!=songsRevision);
+	CHECK(getEstimate()>0 && getEstimate()<estimate);
+	for (const char* szTitle : {"Song 1", "Song 2", "Song 3"})
+	{
+		history.addRow(history.addPlay(szTitle, 0, 60), "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.4, 0.4, 0.4});
+	}
+	const double before = getEstimate();
+	rHistory.setData(history.data);
+	CHECK(getEstimate()>0 && getEstimate()<before);
+	rHistory.removeSetlist(rHistory.getSetlists()[0].id);
+}
+
+TEST(windowsongs, "songs, patterns and setlists")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();
@@ -5434,9 +5819,45 @@ TEST(window, "songs, patterns and setlists")
 	CHECK_EQUAL(int(getVisible("patternCard").size()), 1);
 	CHECK_EQUAL(int(getVisible("patternTask").size()), 1);
 
-	// The exercises are written once
+	// The names of the songs are links
+	{
+		QLabel* pLabelSongs = qobject_cast<QLabel*>(getVisible("labelPatternSongs")[0]);
+		CHECK(pLabelSongs->text().contains("<a href=\"song:Song 1\">Song 1</a>"));
+		const QStringList actions = useMenu([pLabelSongs]() {emit pLabelSongs->linkActivated("song:Song 1");}, "actionShowInSongs");
+		CHECK(actions.contains("actionSongScore") && actions.contains("Add to a Setlist"));
+		CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), std::string("Song 1"));
+		pTree->clearSelection();
+		pTab->findChild<QPushButton*>("buttonAllSongs")->click();
+		bench.wait(20);
+	}
+
+	// Only to read the score: nothing is written
 	Exercises& rExercises = bench.rExercises;
 	const int oldCount = int(rExercises.getList().getExercises().size());
+	CHECK_EQUAL(int(getVisible("buttonPatternScore").size()), int(getVisible("buttonPatternPractice").size()));
+	const auto show = [&]() {qobject_cast<QPushButton*>(getVisible("buttonPatternScore")[0])->click();};
+	show();
+	CHECK(rExercises.isTemporary() && !rExercises.getView()->isHidden() && pWidget->isHidden());
+	CHECK(rExercises.getCurrentNode()->name.startsWith("1. Alone"));
+	CHECK_EQUAL(int(rExercises.getList().getExercises().size()), oldCount);
+	CHECK(rSongs.getHistory().getPractices().empty());
+	{
+		// The tab Progress can have another drum kit than the songs: its patterns are still known
+		const QString known = rSongs.findPatterns(Songs::SCOPE_ALL)[0].family;
+		const SongAnalysis::Filter filter = rSongs.getFilter();
+		SongAnalysis::Filter other = filter;
+		other.kit = "Another drum kit";
+		rSongs.setFilter(other);
+		selectExercise(bench, 0);
+		CHECK(rSongs.findPatterns(Songs::SCOPE_ALL).empty());
+		CHECK_EQUAL(rSongs.showScore(known).toStdString(), std::string());
+		CHECK(rExercises.isTemporary() && rExercises.getCurrentNode()->name.startsWith("1. Alone"));
+		rSongs.setFilter(filter);
+	}
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	bench.wait(20);
+
+	// The exercises are written once
 	const auto press = [&]() {qobject_cast<QPushButton*>(getVisible("buttonPatternPractice")[0])->click();};
 	press();
 	const int count = int(rExercises.getList().getExercises().size())-oldCount;
@@ -5449,6 +5870,36 @@ TEST(window, "songs, patterns and setlists")
 	CHECK_EQUAL(int(rExercises.getList().getExercises().size())-oldCount, count);
 	CHECK_EQUAL(int(rSongs.getHistory().getPractices().size()), 1);
 	const QString family = rSongs.getHistory().getPractices()[0].family;
+	const int practicedId = rExercises.getCurrent();
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	bench.wait(20);
+	show(); // The one that Practice displays
+	CHECK(!rExercises.isTemporary() && rExercises.getCurrent()==practicedId);
+	selectExercise(bench, 0);
+	CHECK(rExercises.getCurrent()!=practicedId);
+	emit bench.pWindow->findChild<QLabel*>("labelWeekLists")->linkActivated("pattern:"+family); // In the tab Progress
+	CHECK_EQUAL(rExercises.getCurrent(), practicedId);
+	CHECK(bench.refuse("practice_pattern", QJsonObject{{"family", "x"}, {"only_show", true}}).contains("not known"));
+	{
+		// The first one is done and the second one is removed from the list: still the next one to play
+		const QStringList keys = rSongs.getHistory().getPractices()[0].exercises;
+		CHECK_EQUAL(int(keys.size()), 2);
+		CHECK(rExercises.setDone({rExercises.find(keys[0])->id}, true).isEmpty());
+		const int secondId = rExercises.find(keys[1])->id;
+		CHECK(rSongs.showScore(family).isEmpty() && rExercises.getCurrent()==secondId);
+		selectExercise(bench, 0);
+		CHECK(rExercises.remove({secondId}).isEmpty() && !rExercises.find(keys[1]));
+		CHECK(rSongs.showScore(family).isEmpty());
+		CHECK(rExercises.isTemporary() && rExercises.getCurrentNode()->getKey()==keys[1]);
+		selectExercise(bench, 0);
+		CHECK(rExercises.undo().isEmpty() && rExercises.find(keys[1]));
+		CHECK(rExercises.setDone({rExercises.find(keys[0])->id}, false).isEmpty());
+
+		// The name given by YARG can have tags
+		const QString raw = "<i>"+rSongs.getHistory().getData().find("Song 1")->getName().replace(" ", "</i>  ");
+		CHECK(useMenu([&bench, raw]() {emit bench.pWindow->findChild<MetronomeWidget*>()->signalSongClicked(raw);}).contains("actionSongScore"));
+		selectExercise(bench, 0);
+	}
 
 	// The assistant sees the same things
 	const QJsonObject list = bench.use("list_songs", QJsonObject{{"sort", "best"}, {"limit", 3}});
@@ -5479,7 +5930,16 @@ TEST(window, "songs, patterns and setlists")
 	pWidget->findChild<QPushButton*>("buttonStartSetlist")->click();
 	QLabel* pNext = pWidget->findChild<QLabel*>("labelNextSong");
 	CHECK(pNext->isVisibleTo(pWidget));
-	CHECK(pNext->text().startsWith("Song 3"));
+	CHECK(toPlain(pNext).startsWith("Song 3"));
+	CHECK(useMenu([pNext]() {emit pNext->linkActivated("song:Song 3");}).contains("actionSongScore"));
+	{
+		// The menu of a song of the setlist
+		pTreeSetlist->clearSelection();
+		pTreeSetlist->topLevelItem(0)->setSelected(true);
+		const QStringList actions = useMenu([pTreeSetlist]() {QTimer::singleShot(0, pTreeSetlist, [pTreeSetlist]() {emit pTreeSetlist->customContextMenuRequested(QPoint(5, 5));});});
+		CHECK(actions.contains("actionSongScore") && actions.contains("actionShowInSongs") && actions.contains("Remove the Song"));
+		pTreeSetlist->clearSelection();
+	}
 	QLabel* pNextCover = pWidget->findChild<QLabel*>("labelNextSongCover");
 	waitFor([&]() {return pNextCover->isVisibleTo(pWidget) && hasCover(pTreeSetlist, "Song 3");});
 	CHECK(pNextCover->pixmap().toImage().pixelColor(5, 5)==QColor(10, 200, 30));
@@ -5490,9 +5950,9 @@ TEST(window, "songs, patterns and setlists")
 	result.rightCount = 91;
 	result.date = QDateTime::currentDateTime();
 	rSongs.getHistory().onResult(result);
-	CHECK(pNext->text().startsWith("Song 2"));
+	CHECK(toPlain(pNext).startsWith("Song 2"));
 	CHECK(!pNextCover->isVisibleTo(pWidget)); // This one has no cover
-	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(4).replace(',', '.').toStdString(), std::string("91.2 %"));
+	CHECK_EQUAL(pTreeSetlist->topLevelItem(0)->text(7).replace(',', '.').toStdString(), std::string("91.2 %"));
 	CHECK_EQUAL(bench.use("get_state")["setlist"].toObject()["next_song"].toString().toStdString(), std::string("Song 2"));
 	CHECK_EQUAL(bench.use("get_state")["center"].toString().toStdString(), std::string("songs"));
 
@@ -5554,6 +6014,7 @@ TEST(window, "songs, patterns and setlists")
 	pWidget->findChild<QPushButton*>("buttonSongsAll")->click();
 	CHECK_EQUAL(pTree->topLevelItemCount(), 15);
 	CHECK(pWidget->findChild<QLabel*>("labelSongCount")->text().startsWith("15 songs, 6 played"));
+
 	if (!qEnvironmentVariableIsEmpty("EPRODRUMS_TEST_IMAGES"))
 	{
 		bench.pWindow->grab().save(qEnvironmentVariable("EPRODRUMS_TEST_IMAGES")+"/songs.png");
@@ -5655,6 +6116,22 @@ TEST(window, "songs, patterns and setlists")
 	CHECK(pPreview->findChild<QLabel*>("labelPreviewTitle")->text().startsWith("New 2"));
 	CHECK(pPreview->findChild<QLabel*>("labelPreviewEstimate")->text().contains("about 9"));
 	CHECK_EQUAL(int(pPreview->findChildren<QWidget*>("previewPattern").size()), 1);
+	{
+		// The album is before the other things
+		const QTemporaryDir albumDir;
+		QFile file(albumDir.filePath("song.ini"));
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("[song]\nname = New 2\nalbum = Blue  Room\ncharter = One, Two, Three\ncharter_drums = Two, Three\n")>0);
+		file.close();
+		const SongHistory::Data data = rSongs.getHistory().getData();
+		SongHistory::Data other = data;
+		other.songs["New 2"].path = albumDir.path();
+		const QLabel* pInfo = pPreview->findChild<QLabel*>("labelPreviewInfo");
+		const QString info = pInfo->text();
+		rSongs.getHistory().setData(other);
+		CHECK_EQUAL(pInfo->text().toStdString(), ("Blue Room\n"+QString(info).replace("charter: me", "charter: Two, Three")).toStdString());
+		rSongs.getHistory().setData(data);
+		CHECK_EQUAL(pInfo->text().toStdString(), info.toStdString());
+	}
 	SongTagsView* pTags = dynamic_cast<SongTagsView*>(pTab->findChild<QWidget*>("songTags"));
 	CHECK(pTags && !pTags->isHidden());
 	CHECK_EQUAL(pTags->accessibleName().toStdString(), std::string("fills: 7, double pedal: 120 notes in Expert+"));
@@ -5836,7 +6313,7 @@ TEST(window, "songs, patterns and setlists")
 	CHECK_EQUAL(rSongs.getHistory().findSetlist(first)->name.toStdString(), std::string("CONCERT"));
 }
 
-TEST(window, "the exercises of a pattern stay the same in another pack")
+TEST(windowsongs, "the exercises of a pattern stay the same in another pack")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();
@@ -5913,7 +6390,7 @@ TEST(window, "the exercises of a pattern stay the same in another pack")
 	CHECK(rExercises.getCurrentNode() && ids.front()<=rExercises.getCurrentNode()->id);
 }
 
-TEST(window, "the report of a song of the list, and another folder of YARG")
+TEST(windowsongs, "the report of a song of the list, and another folder of YARG")
 {
 	const QTemporaryDir dir;
 	const QString edition = dir.filePath("other/release");
@@ -5948,7 +6425,7 @@ TEST(window, "the report of a song of the list, and another folder of YARG")
 	scores.addSong(now.addSecs(-60), "Unknown", song, "", "21, 4, 800, 5, 90, 10, 0, 0, 0.9");
 	const QString id = rSongs.getHistory().getData().plays[1].songId;
 	rSongs.setSelection(QStringList(id));
-	waitFor([&]() {return pSong->text()=="Middle - Band";});
+	waitFor([&]() {return toPlain(pSong)=="Middle - Band";});
 	const QJsonArray songs = bench.use("list_songs", QJsonObject{{"which", "played"}, {"search", "Middle"}})["songs"].toArray();
 	CHECK_EQUAL(int(songs.size()), 1);
 	const QString playId = songs[0].toObject()["play_id"].toString();
@@ -5956,13 +6433,579 @@ TEST(window, "the report of a song of the list, and another folder of YARG")
 	CHECK_EQUAL(bench.use("get_song_report")["song"].toString().toStdString(), std::string("Unknown - Band"));
 	CHECK(bench.refuse("get_song_report", QJsonObject{{"play_id", "nothing"}}).contains("no such song"));
 	bench.pWindow->findChild<QToolButton*>("toolButtonNextSong")->click();
-	waitFor([&]() {return pSong->text()=="Last - Band";});
+	waitFor([&]() {return toPlain(pSong)=="Last - Band";});
+
+	// Its name opens the menu of this song
+	useMenu([pSong]() {emit pSong->linkActivated("song:Last - Band");}, "actionShowInSongs");
+	CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), rSongs.getHistory().getData().plays[2].songId.toStdString());
+}
+
+/**
+ * The songs of a setlist one after the other, for a band: by the user, then by the assistant.
+ */
+TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their parts, and the loops")
+{
+	const QTemporaryDir dir;
+	const int barCount = FakeLilypond::read(FakeLilypond::getFiles().back()).getMeasureCount(); // All the scores have this drawing
+	CHECK(barCount>=4);
+	Scores scores(dir.filePath("yarg/release"), true);
+	QJsonArray folders;
+	for (int song=1; song<=3; ++song)
+	{
+		const QString folder = dir.filePath(QString("song%1").arg(song));
+		CHECK(QDir().mkpath(folder));
+		QFile file(folder+"/notes.chart");
+		CHECK(file.open(QIODevice::WriteOnly));
+		QString notes;
+		for (int bar=0; bar<barCount; ++bar)
+		{
+			for (int i=0; i<4; ++i) {notes += QString("  %1 = N %2 0\n").arg((4*bar+i)*192).arg((bar+i*song)%5);}
+		}
+		// The last chart has no drums
+		file.write(QString("[Song]\n{\n  Resolution = 192\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 240000\n}\n[Events]\n{\n  0 = E \"section Intro\"\n  768 = E \"section Chorus\"\n  1536 = E \"section Bridge\"\n  %2 = E \"section Solo\"\n"
+			"  192 = E \"phrase_start\"\n  192 = E \"lyric La\"\n  384 = E \"phrase_end\"\n  576 = E \"phrase_start\"\n  576 = E \"lyric Paper\"\n  768 = E \"lyric lanterns on the water tonight\"\n  2304 = E \"phrase_end\"\n"
+			"  2496 = E \"phrase_start\"\n  2496 = E \"lyric Count the windows one by one\"\n  2688 = E \"phrase_end\"\n}\n%1").arg(song==3 ? QString() : "[ExpertDrums]\n{\n"+notes+"}\n").arg(768*(barCount-1)).toUtf8());
+		file.close();
+		QFile ini(folder+"/song.ini");
+		CHECK(ini.open(QIODevice::WriteOnly) && ini.write(QString("[song]\nname = Tune %1\nartist = Band\n").arg(song).toUtf8())>0);
+		ini.close();
+		QFile sound(folder+"/guitar.ogg");
+		CHECK(sound.open(QIODevice::WriteOnly) && sound.write("ogg")==3);
+		sound.close();
+		scores.addSong(QDateTime::currentDateTime().addDays(-song), QString("Tune %1").arg(song), folder, "", "21, 4, 500, 5, 90, 10, 0, 0, 0.9");
+		folders.append(folder);
+	}
+	QFile settings(dir.filePath("yarg/release/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", folders}}).toJson());
+	settings.close();
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Exercises& rExercises = bench.rExercises;
+		ExercisePlayer& rPlayer = rExercises.getPlayer();
+		SoundMixer& rMixer = *bench.pWindow->findChild<SoundMixer*>();
+		SongsWidget* pWidget = bench.pWindow->findChild<SongsWidget*>();
+		Rehearsal& rRehearsal = *bench.pWindow->findChild<Rehearsal*>();
+		RehearsalView* pView = rRehearsal.getView();
+		const auto waitFor = [&bench](const std::function<bool()>& condition)
+		{
+			for (int i=0; i<1000 && !condition(); ++i) {bench.wait(10);}
+			CHECK(condition());
+		};
+		rSongs.use();
+		waitFor([&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading() && rSongs.getHistory().getData().plays.size()==3;});
+		const auto playSound = []() {FakeAudioOutput::pInstance.load()->play(48000*4, PortMidiLibrary::now());}; // The sound card of the test
+		const auto hasBlueBars = [&rExercises]()
+		{
+			rExercises.getView()->verticalScrollBar()->setValue(0);
+			const QImage image = rExercises.getView()->viewport()->grab().toImage();
+			int count = 0;
+			for (int y=0; y<image.height(); y+=2)
+			{
+				for (int x=0; x<image.width(); x+=2)
+				{
+					const QColor color = image.pixelColor(x, y); // A light blue on white
+					count += std::abs(color.red()-220)<=3 && std::abs(color.green()-232)<=3 && std::abs(color.blue()-251)<=3;
+				}
+			}
+			return count>100;
+		};
+		const auto press = [pView](Qt::Key key)
+		{
+			QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+			QCoreApplication::sendEvent(pView, &event);
+		};
+
+		// The setlist, and its settings by the user
+		bench.use("edit_setlist", QJsonObject{{"action", "create"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1", "Tune 2", "Tune 3"}}});
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		QTreeWidget* pTree = pWidget->findChild<QTreeWidget*>("treeSetlist");
+		QWidget* pSettings = pWidget->findChild<QWidget*>("widgetRehearsalSong");
+		CHECK(pSettings->isHidden() && pTree->isColumnHidden(3) && pTree->isColumnHidden(4) && pTree->isColumnHidden(5));
+		const QString setlistId = pWidget->getSetlist();
+		const auto getSetlist = [&]() {return *rSongs.getHistory().findSetlist(setlistId);};
+		pTree->topLevelItem(0)->setSelected(true);
+		CHECK(!pSettings->isHidden());
+		for (int i=0; i<3; ++i) {pWidget->findChild<QToolButton*>("buttonKeyDownSetlist")->click();}
+		CHECK_EQUAL(getSetlist().items[0].key, -3);
+		CHECK(!pTree->isColumnHidden(3) && pTree->topLevelItem(0)->text(3).contains("3"));
+		CHECK(pTree->topLevelItem(0)->isSelected());
+		pWidget->findChild<QSpinBox*>("spinBoxSetlistTempo")->setValue(125);
+		CHECK_EQUAL(getSetlist().items[0].speed, 125);
+		QLineEdit* pNote = pWidget->findChild<QLineEdit*>("editSetlistNote");
+		pNote->setFocus();
+		pNote->insert("Twice");
+		pTree->clearSelection(); // Another song: the note is not lost
+		pTree->topLevelItem(1)->setSelected(true);
+		CHECK_EQUAL(getSetlist().items[0].note.toStdString(), std::string("Twice"));
+		CHECK(getSetlist().items[1].note.isEmpty() && pNote->text().isEmpty());
+		pWidget->findChild<QCheckBox*>("checkBoxBand_guitar")->click();
+		CHECK_EQUAL(getSetlist().band.join(',').toStdString(), std::string("drums,vocals,guitar"));
+		QComboBox* pSongKey = pWidget->findChild<QComboBox*>("comboSetlistSongKey");
+		pTree->clearSelection();
+		pTree->topLevelItem(0)->setSelected(true);
+		pSongKey->setCurrentIndex(pSongKey->findData(MusicKey::find("E")));
+		emit pSongKey->activated(pSongKey->currentIndex());
+		CHECK_EQUAL(rExercises.getSongKey(getSetlist().items[0].songId), MusicKey::find("E"));
+
+		// The first song is presented: nothing is played
+		const float guitar = rMixer.getLevels()->gains[SoundMixer::GUITAR];
+		CHECK(guitar>0 && !rExercises.getWidget()->isFollowing());
+		rExercises.getWidget()->setMusic(false); // The user has practised without it
+		pWidget->findChild<QPushButton*>("buttonRehearse")->click();
+		CHECK(rExercises.getWidget()->isMusic());
+		CHECK(rRehearsal.isActive() && pView->isVisible());
+		CHECK_EQUAL(bench.use("get_state")["full_screen"].toBool(), true);
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(!rPlayer.isPlaying());
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalTitle")->text().toStdString(), std::string("Tune 1"));
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalNote")->text().toStdString(), std::string("Twice"));
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalKey")->text().toStdString(), MusicKey::getName(MusicKey::transpose(MusicKey::find("E"), -3)).toStdString());
+		CHECK(pView->findChild<QLabel*>("labelRehearsalBand")->text().contains("guitar"));
+		CHECK(pView->findChild<QLabel*>("labelRehearsalNext")->text().contains("Tune 2"));
+		CHECK_EQUAL(rRehearsal.getTempo(), 300);
+		CHECK_EQUAL(rPlayer.getKey(), -3);
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), 0.f);
+		CHECK_EQUAL(int(rRehearsal.getSections().size()), 4);
+		CHECK_EQUAL(rRehearsal.getSections()[1].measure, 1);
+		CHECK_EQUAL(rRehearsal.getSections()[1].end, 2);
+		CHECK(rExercises.isTemporary()); // The list of the user does not change
+
+		// Another key: kept in the setlist, not in the exercises
+		pView->findChild<QToolButton*>("buttonKeyUpRehearsal")->click();
+		CHECK_EQUAL(getSetlist().items[0].key, -2);
+		CHECK_EQUAL(rPlayer.getKey(), -2);
+		rExercises.setMusicKey(-4); // With the menu of the music
+		CHECK_EQUAL(getSetlist().items[0].key, -4);
+		CHECK_EQUAL(pView->findChild<KeyControl*>("keyRehearsal")->getValue(), -4);
+
+		// Only the chorus, in a loop, then the beginning again
+		press(Qt::Key_Right);
+		press(Qt::Key_Right);
+		press(Qt::Key_L);
+		CHECK(rRehearsal.getSection()==1 && rRehearsal.isLoop());
+		press(Qt::Key_Space);
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && rPlayer.isPlaying() && rPlayer.isFollowed() && !pView->isVisible());
+		CHECK(rPlayer.getTake().firstMeasure==1 && rPlayer.getTake().lastMeasure==1);
+		playSound();
+		bench.wait(2500); // One bar is 0.8 s: still the same one
+		CHECK(rPlayer.isPlaying() && hasBlueBars());
+		bench.use("rehearse", QJsonObject{{"action", "stop"}});
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && rRehearsal.getIndex()==0 && rRehearsal.getSection()==1);
+		press(Qt::Key_L);
+
+		// The bars chosen on the score
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		QPushButton* pBack = bench.pWindow->findChild<QPushButton*>("buttonRehearsalBack");
+		pBack = pBack ? pBack : rExercises.getView()->findChild<QPushButton*>("buttonRehearsalBack");
+		CHECK(!pView->isVisible() && pBack && pBack->isVisible());
+		rExercises.getView()->setSelection(2, 3);
+		emit rExercises.getWidget()->signalPlay(300, 0);
+		CHECK(rPlayer.isPlaying() && rPlayer.getTake().firstMeasure==2 && rPlayer.getTake().lastMeasure==3);
+		rExercises.stop();
+		bench.wait(50);
+		CHECK(rRehearsal.getState()==Rehearsal::READY && !pView->isVisible() && pBack->isVisible());
+		pBack->click();
+		CHECK(pView->isVisible() && !pBack->isVisible());
+
+		// The normal command is never a loop, even if the exercise is played until Stop
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(-1, -1);
+		emit rExercises.getWidget()->signalPlay(300, 0);
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && !rRehearsal.isLoop() && rPlayer.getPassCount()==1);
+		CHECK(!hasBlueBars());
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		QCheckBox* pLoop = pView->findChild<QCheckBox*>("checkBoxRehearsalLoop");
+		CHECK(pView->isVisible() && !pLoop->isHidden());
+		const auto countFilled = [pLoop]() // The box is empty, or full
+		{
+			const QImage image = pLoop->grab().toImage();
+			const QColor filled = pLoop->palette().color(QPalette::Active, QPalette::Highlight);
+			int count = 0;
+			for (int y=0; y<image.height(); ++y)
+			{
+				for (int x=0; x<image.height(); ++x) {count += image.pixelColor(x, y)==filled;}
+			}
+			return count;
+		};
+		CHECK(!pLoop->isChecked());
+		CHECK_EQUAL(countFilled(), 0);
+		pLoop->click();
+		CHECK(rRehearsal.isLoop() && countFilled()>=10);
+		pLoop->click();
+		CHECK(!rRehearsal.isLoop() && countFilled()==0);
+
+		// Without bars, a loop of the whole song
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(-1, -1);
+		rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger();
+		CHECK(rRehearsal.getState()==Rehearsal::PLAYING && rRehearsal.isLoop() && rPlayer.getPassCount()==0);
+		CHECK(!hasBlueBars());
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && rExercises.isScreenAwake()); // The musicians talk
+		rRehearsal.setLoop(false);
+
+		// The tempo chosen beside the score is the one of the song
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getWidget()->setTempo(180);
+		emit rExercises.getWidget()->signalPlay(180, 1);
+		CHECK_EQUAL(int(std::lround(rPlayer.getTake().tempo)), 180);
+		CHECK_EQUAL(getSetlist().items[0].speed, 75);
+		rExercises.stop();
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		pView->findChild<QPushButton*>("buttonRehearsalScore")->click();
+		rExercises.getView()->setSelection(1, 2);
+		rExercises.getWidget()->setTempo(150); // Some bars, slower: not the whole song
+		emit rExercises.getWidget()->signalPlay(150, 0);
+		rExercises.stop();
+		bench.wait(50);
+		CHECK_EQUAL(getSetlist().items[0].speed, 75);
+		pView->parentWidget()->findChild<QPushButton*>("buttonRehearsalBack")->click();
+		CHECK_EQUAL(rExercises.getWidget()->getTempo(), 180);
+		rRehearsal.setSpeed(125);
+		CHECK_EQUAL(rExercises.getWidget()->getTempo(), 300);
+
+		// From the solo until the end: the next song is presented by itself
+		const QJsonObject played = bench.use("rehearse", QJsonObject{{"action", "play"}, {"part", "solo"}});
+		CHECK_EQUAL(played["state"].toString().toStdString(), std::string("playing"));
+		CHECK_EQUAL(played["section"].toString().toStdString(), std::string("Solo"));
+		CHECK(!hasBlueBars());
+		playSound();
+		waitFor([&]() {return rRehearsal.getIndex()==1 && rRehearsal.getState()==Rehearsal::READY;});
+		CHECK(pView->isVisible() && !rPlayer.isPlaying());
+		CHECK_EQUAL(rPlayer.getKey(), 0);
+		CHECK(pView->findChild<QLabel*>("labelRehearsalNote")->isHidden());
+		CHECK_EQUAL(rRehearsal.getTempo(), 240);
+
+		// A song without drums has no score: the band goes on with the other ones
+		const QJsonObject problem = bench.use("rehearse", QJsonObject{{"action", "next"}});
+		CHECK_EQUAL(problem["state"].toString().toStdString(), std::string("problem"));
+		CHECK(!problem["problem"].toString().isEmpty());
+		CHECK(!pView->findChild<QPushButton*>("buttonRehearsalStart")->isEnabled());
+		CHECK(bench.refuse("rehearse", QJsonObject{{"action", "next"}}).contains("3 songs"));
+		press(Qt::Key_PageUp);
+		waitFor([&]() {return rRehearsal.getIndex()==1 && rRehearsal.getState()==Rehearsal::READY;});
+
+		// The words of the song
+		LyricsWindow* pLyrics = rRehearsal.getLyricsWindow();
+		pView->findChild<QPushButton*>("buttonRehearsalLyrics")->click();
+		bench.wait(50);
+		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().getLines().size()==3);
+		for (const bool bPlaying : {true, false}) // The singer has the keyboard
+		{
+			QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+			QCoreApplication::sendEvent(pLyrics, &space);
+			CHECK_EQUAL(rPlayer.isPlaying(), bPlaying);
+		}
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		// The next line takes the place of the current one little by little
+		CHECK(!pLyrics->isMoving());
+		bench.use("rehearse", QJsonObject{{"action", "play"}, {"part", "beginning"}});
+		playSound();
+		const auto getImage = [pLyrics]() {return pLyrics->grab().toImage();};
+		waitFor([&]() {return pLyrics->isMoving();});
+		const QImage beginning = getImage();
+		bench.wait(100);
+		CHECK(pLyrics->isMoving() && getImage()!=beginning);
+		waitFor([&]() {return !pLyrics->isMoving();});
+		CHECK(rPlayer.isPlaying() && getImage()!=beginning);
+
+		// The color goes through the letters
+		const auto countSung = [&getImage]()
+		{
+			const QImage image = getImage();
+			int count = 0;
+			for (int y=0; y<image.height(); ++y)
+			{
+				for (int x=0; x<image.width(); ++x) {count += image.pixelColor(x, y)==QColor(255, 196, 60);}
+			}
+			return count;
+		};
+		std::vector<int> counts;
+		for (int i=0; i<5; ++i)
+		{
+			counts.push_back(countSung());
+			bench.wait(40);
+		}
+		CHECK(std::is_sorted(counts.begin(), counts.end()) && std::set<int>(counts.begin(), counts.end()).size()>=3);
+
+		// Only a part of the window was drawn each time: it is the same as all at once
+		const auto isClean = [&]()
+		{
+			const QImage* pScreen = pLyrics->backingStore() ? dynamic_cast<const QImage*>(pLyrics->backingStore()->paintDevice()) : nullptr;
+			const QImage image = getImage().convertToFormat(QImage::Format_RGB32);
+			return pScreen && pScreen->convertToFormat(QImage::Format_RGB32).copy(image.rect())==image;
+		};
+		bool bClean = false;
+		for (int i=0; i<20 && !bClean; ++i)
+		{
+			bench.wait(15);
+			bClean = isClean();
+		}
+		CHECK(bClean && !pLyrics->isMoving());
+		rExercises.stop();
+		CHECK(!pLyrics->isMoving());
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		bench.use("rehearse", QJsonObject{{"lyrics", false}});
+		CHECK(!pLyrics->isVisible());
+
+		// The setlist changes during the rehearsal
+		bench.use("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"key_semitones", 5}, {"tempo_percent", 50}, {"note", "Slow"}, {"song_key", "Am"}, {"who_plays", QJsonArray{"drums"}}, {"clicks", true}});
+		CHECK_EQUAL(rPlayer.getKey(), 5);
+		CHECK_EQUAL(rRehearsal.getTempo(), 120);
+		CHECK_EQUAL(pView->findChild<QLabel*>("labelRehearsalNote")->text().toStdString(), std::string("Slow"));
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), guitar);
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"key_semitones", 13}}).contains("12"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"who_plays", QJsonArray{"banjo"}}}).contains("musician"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"key_semitones", 1}}).contains("songs is missing"));
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "set_rehearsal"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"song_key", "H"}}).contains("song_key"));
+		bench.use("edit_setlist", QJsonObject{{"action", "move"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 2"}}, {"position", 1}});
+		CHECK(rRehearsal.getIndex()==0 && rRehearsal.getItem()->title=="Tune 2");
+		const QString sheet = dir.filePath("friday.pdf");
+		bench.use("edit_setlist", QJsonObject{{"action", "rehearsal_sheet"}, {"name", "Friday"}, {"path", sheet}});
+		CHECK(QFileInfo(sheet).size()>0);
+		CHECK(bench.refuse("edit_setlist", QJsonObject{{"action", "rehearsal_sheet"}, {"name", "Friday"}, {"path", sheet}}).contains("exists"));
+
+		// The end: everything is as before
+		pView->findChild<QPushButton*>("buttonRehearsalEnd")->click();
+		CHECK(!rRehearsal.isActive() && !pView->isVisible());
+		CHECK_EQUAL(bench.use("get_state")["full_screen"].toBool(), false);
+		CHECK(!rExercises.getWidget()->isFollowing() && !rExercises.isScreenAwake() && !rExercises.getWidget()->isMusic());
+		CHECK_EQUAL(rPlayer.getKey(), 0);
+		CHECK_EQUAL(rMixer.getLevels()->gains[SoundMixer::GUITAR].load(), guitar);
+		CHECK(bench.refuse("rehearse", QJsonObject{{"action", "play"}}).contains("no rehearsal"));
+
+		// The parts of the song without a rehearsal
+		CHECK_EQUAL(bench.use("get_state")["song_parts"].toArray().size(), 4);
+		emit rExercises.getWidget()->findChild<QMenu*>("menuSections")->aboutToShow();
+		rExercises.getWidget()->findChild<QAction*>("actionSection2")->trigger();
+		CHECK_EQUAL(rExercises.getSelectedSection(), 1);
+		CHECK(rExercises.getSelectedMeasures()==std::make_pair(1, 1));
+		CHECK(rExercises.getWidget()->getPlayText().contains("Chorus"));
+		rExercises.getView()->setSelection(0, 1);
+		CHECK_EQUAL(rExercises.getSelectedSection(), -1);
+		CHECK(rExercises.getSelectedMeasures()==std::make_pair(0, 1));
+		CHECK(bench.use("play_exercise", QJsonObject{{"part", "intro"}, {"follow", true}})["playing"].toBool());
+		CHECK(rPlayer.getTake().firstMeasure==0 && rPlayer.getTake().lastMeasure==0);
+		bench.use("stop_exercise");
+		CHECK(bench.refuse("play_exercise", QJsonObject{{"part", "outro"}}).contains("song_parts"));
+
+		// Removed during the rehearsal, then another score is chosen in the list
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"number", 2}, {"full_screen", false}});
+		CHECK(rRehearsal.isActive() && rRehearsal.getItem()->title=="Tune 1");
+		bench.use("edit_setlist", QJsonObject{{"action", "remove"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1"}}});
+		CHECK(!rRehearsal.isActive());
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"full_screen", false}});
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		selectExercise(bench, 0);
+		CHECK(!rRehearsal.isActive() && !rExercises.getWidget()->isFollowing());
+
+		// Also when the song of the rehearsal has a problem: its page is not in front of the exercise
+		bench.use("rehearse", QJsonObject{{"action", "start"}, {"setlist", "Friday"}, {"number", 2}, {"full_screen", false}});
+		CHECK(rRehearsal.getState()==Rehearsal::PROBLEM && pView->isVisible());
+		selectExercise(bench, 1);
+		CHECK(!rRehearsal.isActive() && !pView->isVisible());
+
+		// A loop is only for this time, and the words of a song are not the ones of an exercise
+		rExercises.getWidget()->setRepeatCount(3);
+		rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger();
+		CHECK(rPlayer.isPlaying() && rPlayer.getPassCount()==0);
+		rExercises.stop();
+		CHECK_EQUAL(rExercises.getCurrentNode()->repeatCount, 3);
+		pLyrics->open();
+		bench.wait(50);
+		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().isEmpty());
+		pLyrics->hide();
+
+		// Anything, in any order
+		bench.use("edit_setlist", QJsonObject{{"action", "add"}, {"name", "Friday"}, {"songs", QJsonArray{"Tune 1", "Tune 2", "Tune 3"}}});
+		const QByteArray seedText = qgetenv("EPRODRUMS_TEST_SEED");
+		std::mt19937 random(seedText.isEmpty() ? 1u : seedText.toUInt());
+		const auto pick = [&random](int count) {return int(random()%unsigned(count));};
+		rExercises.getWidget()->setFollowing(false);
+		rExercises.getWidget()->setMusic(false);
+		QWidget* pBackButton = pView->parentWidget()->findChild<QPushButton*>("buttonRehearsalBack");
+		QStringList done;
+		for (int step=0; step<(seedText.isEmpty() ? 150 : 600); ++step)
+		{
+			const QStringList titles = {"Tune 1", "Tune 2", "Tune 3"};
+			const int action = pick(26);
+			done << QString::number(action);
+			if (!seedText.isEmpty()) {std::cerr << action << ' ' << std::flush;}
+			const auto clickView = [pView](const char* pName) {QPushButton* pButton = pView->findChild<QPushButton*>(pName); if (pButton->isVisible()) {pButton->click();}};
+			switch (action)
+			{
+			case 0: case 1: case 2: emit pWidget->signalRehearse(setlistId, pick(std::max(1, int(getSetlist().items.size())))); break;
+			case 3: case 4: case 5: rExercises.getWidget()->togglePlay(); break;
+			case 6: if (pView->isVisible()) {press(Qt::Key_Space);} break;
+			case 7: if (pView->isVisible()) {press(pick(2)==0 ? Qt::Key_Left : Qt::Key_Right);} break;
+			case 8: if (pView->isVisible()) {press(Qt::Key_L);} break;
+			case 9: if (pView->isVisible()) {press(Qt::Key_PageUp);} break;
+			case 10: if (pView->isVisible()) {press(Qt::Key_PageDown);} break;
+			case 11: clickView("buttonRehearsalScore"); break;
+			case 12: if (pBackButton->isVisible()) {static_cast<QPushButton*>(pBackButton)->click();} break;
+			case 13: clickView("buttonRehearsalLyrics"); break;
+			case 14: if (pick(4)==0) {clickView("buttonRehearsalEnd");} break;
+			case 15: if (!rPlayer.isPlaying() && pick(3)==0) {selectExercise(bench, pick(3));} break;
+			case 16: rExercises.setMusicKey(pick(25)-12); break;
+			case 17: rRehearsal.setSpeed(50+pick(101)); break;
+			case 18: rRehearsal.setKey(pick(25)-12); break;
+			case 19: rExercises.getWidget()->findChild<QAction*>("actionPlayLoop")->trigger(); break;
+			case 20: if (!rPlayer.isPlaying()) {rExercises.getView()->setSelection(pick(4)-1, pick(4)-1);} break;
+			case 21: if (!rPlayer.isPlaying()) {rExercises.selectSection(pick(5)-1);} break;
+			case 22: rSongs.addToSetlist(setlistId, {rSongs.getHistory().getData().plays[size_t(pick(3))].songId}); break;
+			case 23:
+			{
+				SongHistory::Setlist setlist = getSetlist();
+				if (setlist.items.size()>1)
+				{
+					pick(4)==0 ? setlist.items.erase(setlist.items.begin()+pick(int(setlist.items.size()))) : setlist.items.begin();
+					std::shuffle(setlist.items.begin(), setlist.items.end(), random);
+					rSongs.getHistory().setSetlist(setlist);
+				}
+				break;
+			}
+			case 24: if (rPlayer.isPlaying() && FakeAudioOutput::pInstance.load()) {playSound();} break;
+			case 25: if (pBackButton->isVisible()) {rExercises.getWidget()->setTempo(60+pick(200));} break;
+			}
+			bench.wait(pick(3)==0 ? 30 : 0);
+			if (pick(3)!=0)
+			{
+				continue; // Several actions before the next events
+			}
+			bench.wait(20);
+			QString error;
+			const Rehearsal::State state = rRehearsal.getState();
+			const SongHistory::Setlist::Item* pItem = rRehearsal.getItem();
+			if (!rRehearsal.isActive())
+			{
+				error = pView->isVisible() || pBackButton->isVisible() ? "visible" : rMixer.getLevels()->gains[SoundMixer::GUITAR]!=guitar ? "band" : rExercises.isScreenAwake()!=rPlayer.isPlaying() ? "screen" : "";
+			}
+			else if (!pItem)
+			{
+				error = "no item";
+			}
+			else
+			{
+				const QString songId = rPlayer.getScore().getSong().id;
+				error = (state==Rehearsal::PLAYING)!=rPlayer.isPlaying() ? "playing" : !rExercises.isScreenAwake() ? "screen off" : !rExercises.getWidget()->isFollowing() ? "not followed"
+					: (state==Rehearsal::READY || state==Rehearsal::PLAYING) && songId!=pItem->songId ? "other song" : songId==pItem->songId && rPlayer.getKey()!=pItem->key ? "key"
+					: songId==pItem->songId && rExercises.getWidget()->getMusicKey()!=pItem->key ? "key of the widget"
+					: state==Rehearsal::READY && pView->isVisible()==pBackButton->isVisible() ? "presentation" : state==Rehearsal::PLAYING && (pView->isVisible() || pBackButton->isVisible()) ? "presentation while playing"
+					: pView->isVisible() && rExercises.getWidget()->getTempo()!=rRehearsal.getTempo() && state==Rehearsal::READY ? "tempo" : pView->isVisible() && pView->findChild<QLabel*>("labelRehearsalTitle")->text()!=pItem->title ? "title"
+					: pView->isVisible() && pView->findChild<QCheckBox*>("checkBoxRehearsalLoop")->isChecked()!=rRehearsal.isLoop() ? "loop" : rMixer.getLevels()->gains[SoundMixer::SCORE]!=0 ? "drums" : "";
+			}
+			if (!error.isEmpty())
+			{
+				CHECK_EQUAL(QString("%1 in the state %2 after %3").arg(error).arg(state).arg(done.mid(std::max(0, int(done.size())-25)).join(' ')).toStdString(), std::string());
+				break;
+			}
+		}
+		rRehearsal.stop();
+		rExercises.stop();
+		pLyrics->hide();
+	}
+	YargListener::defaultDirectory = yargBefore;
+}
+
+TEST(windowsongs, "the music of a song is known at the start, and an old full score finds its song")
+{
+	const QTemporaryDir dir;
+	const QString song = dir.filePath("song");
+	CHECK(QDir().mkpath(song));
+	for (const QFileInfo& file : QDir(QString(TEST_SONGS_DIR)+"/chart").entryInfoList({"notes.*", "song.ini"}, QDir::Files)) {CHECK(QFile::copy(file.filePath(), song+"/"+file.fileName()));}
+	QFile sound(song+"/song.ogg");
+	CHECK(sound.open(QIODevice::WriteOnly) && sound.write("ogg")==3);
+	sound.close();
+	Scores scores(dir.filePath("yarg/release"), true);
+	scores.addSong(QDateTime::currentDateTime().addDays(-1), "Mine", song, "", "21, 4, 500, 5, 90, 10, 0, 0, 0.9");
+	QFile settings(dir.filePath("yarg/release/settings.json"));
+	CHECK(settings.open(QIODevice::WriteOnly));
+	settings.write(QJsonDocument(QJsonObject{{"SongFolders", QJsonArray{song, dir.filePath("other")}}}).toJson());
+	settings.close();
+
+	// The same song, written by somebody else
+	QFile ini(dir.filePath("other/song.ini"));
+	CHECK(QDir().mkpath(dir.filePath("other")) && ini.open(QIODevice::WriteOnly) && ini.write("[song]\nname = Mine\nartist = Band\n")>0);
+	ini.close();
+	QFile notes(song+"/notes.chart");
+	QFile otherNotes(dir.filePath("other/notes.chart"));
+	CHECK(notes.open(QIODevice::ReadOnly) && otherNotes.open(QIODevice::WriteOnly));
+	otherNotes.write(notes.readAll().replace("= N 2 0", "= N 3 0"));
+	otherNotes.close();
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	const auto findScore = [](Exercises& rExercises)
+	{
+		ExerciseList::Node* pFound = nullptr;
+		for (ExerciseList::Node* pNode : rExercises.getList().getExercises()) {pFound = pNode->name.startsWith("Full score") ? pNode : pFound;}
+		CHECK(pFound);
+		return pFound;
+	};
+	const auto waitFor = [](WindowBench& rBench, const std::function<bool()>& condition)
+	{
+		for (int i=0; i<500 && !condition(); ++i) {rBench.wait(10);}
+		CHECK(condition());
+	};
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		rSongs.use();
+		waitFor(bench, [&]() {return rSongs.getHistory().isRead() && !rSongs.getHistory().isReading() && !rSongs.getHistory().getData().plays.empty();});
+		emit rSongs.signalScore(rSongs.getHistory().getData().plays[0].songId);
+		bench.wait(300);
+		const ExerciseList::Node* pFull = findScore(bench.rExercises);
+		CHECK(pFull && bench.pWindow->findChild<ExerciseTree*>("treeScores")->hasSound(pFull->id));
+	}
+	WindowBench bench(QKeySequence(), false, false, true); // Next start
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+	const ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+	ExerciseList::Node* pNode = findScore(rExercises);
+	CHECK(!rSongs.getHistory().isRead()); // The user has not opened the songs
+	CHECK(pNode && pTree->hasSound(pNode->id));
+	if (!pNode)
+	{
+		return;
+	}
+
+	// A score of an older version only has the name of its song. The user has changed its own name, and its last result was reset
+	const QString songId = Score::Song::readId(pNode->score.source);
+	Score texts;
+	texts.source = Score::Song::remove(pNode->score.source);
+	texts.readTexts();
+	pNode->score = texts;
+	pNode->name = "Full score to learn";
+	pNode->oldTake.score = texts;
+	CHECK(Score::Song::readId(pNode->score.source).isEmpty());
+	emit rExercises.getWidget()->signalUpdateScore(pNode->id);
+	emit rExercises.getWidget()->signalUpdateScores(ExerciseList::SCORES); // Only the last click counts: the whole folder, when the songs are read
+	waitFor(bench, [&]() {return !Score::Song::readId(findScore(rExercises)->score.source).isEmpty();});
+	bench.wait(300);
+	CHECK(pTree->hasSound(findScore(rExercises)->id));
+	CHECK_EQUAL(int(rSongs.findReports(QString(), ExerciseList::toName(rSongs.createReport(songId).result.song)).size()), 2);
+	CHECK_EQUAL(Score::Song::readId(pNode->score.source).toStdString(), songId.toStdString()); // Not the other song with this name
+	CHECK(pNode->oldTake.score.source.isEmpty() && pNode->score.instructions==texts.instructions && pNode->name=="Full score to learn");
+
+	// None of them has these notes: the score of the user stays
+	texts.source.replace("sn", "tomh");
+	texts.readTexts();
+	pNode->score = texts;
+	CHECK(rExercises.getServer().start(0).isEmpty());
+	McpClient client(rExercises.getServer().getAddress());
+	CHECK(client.useTool("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", pNode->id}}, true)["error"].toString().contains("Several songs"));
+	CHECK(pNode->score.source==texts.source);
 }
 
 /**
  * Two songs are in the scores of YARG: the last one has all its files, YARG has not saved the replay of the other one.
  */
-TEST(window, "report of the songs in the tab Song")
+TEST(windowsongs, "report of the songs in the tab Song")
 {
 	const QTemporaryDir dir;
 	const QString song = QString(TEST_SONGS_DIR)+"/chart";
@@ -5977,11 +7020,11 @@ TEST(window, "report of the songs in the tab Song")
 	QLabel* pDetails = pWidget->findChild<QLabel*>("labelSongDetails");
 	const auto waitReport = [&](const QString& text)
 	{
-		for (int i=0; i<100 && !pSong->text().contains(text); ++i)
+		for (int i=0; i<100 && !toPlain(pSong).contains(text); ++i)
 		{
 			bench.wait(20);
 		}
-		CHECK_EQUAL(pSong->text().toStdString(), text.toStdString());
+		CHECK_EQUAL(toPlain(pSong).toStdString(), text.toStdString());
 		bench.wait(20);
 	};
 
@@ -6060,6 +7103,20 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK(getText("labelSongRecord").contains("New record"));
 	CHECK(getText("labelSongMode").startsWith("Pro Drums Expert+"));
 	CHECK_EQUAL(getText("labelSongInfo").toStdString(), std::string("Charter: me"));
+	{
+		const SongReport report = pWidget->getReport();
+		SongReport other = report;
+		other.info.album = "Blue Room";
+		other.info.year = "1997";
+		pWidget->setReport(other, -1);
+		CHECK_EQUAL(getText("labelSongInfo").toStdString(), std::string("Blue Room\n1997, charter: me"));
+		other.info.drumCharter = "The Drummer";
+		pWidget->setReport(other, -1);
+		CHECK_EQUAL(getText("labelSongInfo").toStdString(), std::string("Blue Room\n1997, charter: The Drummer"));
+		CHECK(other.toJson()["charter"]=="The Drummer");
+		pWidget->setReport(report, -1);
+		bench.wait(20); // The new buttons are shown
+	}
 	CHECK(pWidget->findChild<QLabel*>("labelSongCover")->isHidden());
 
 	// Exercises with the hardest bars, only once
@@ -6079,6 +7136,44 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(int(getButtons().size()), int(report["hardest_bars"].toArray().size()));
 	const size_t exerciseCount = bench.rExercises.getList().getExercises().size();
 	const auto getCount = [&]() {return int(bench.rExercises.getList().getExercises().size()-exerciseCount);};
+
+	// Only the score of these bars: nothing is added, until the user asks for it. Then it is in the folder of the song
+	const auto waitScore = [&]()
+	{
+		for (int i=0; i<200 && bench.rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			bench.wait(25);
+		}
+		return !bench.rExercises.getPlayer().getScore().isEmpty();
+	};
+	const QList<QPushButton*> barButtons = pWidget->findChildren<QPushButton*>("buttonSongBars");
+	CHECK(barButtons.size()>=getButtons().size());
+	for (QPushButton* pButton : barButtons)
+	{
+		if (pButton->isVisibleTo(pWidget))
+		{
+			pButton->click();
+			break;
+		}
+	}
+	CHECK(waitScore());
+	CHECK_EQUAL(getCount(), 0);
+	CHECK(bench.rExercises.isTemporary());
+	CHECK(bench.rExercises.getPlayer().getScore().source.contains("%% song-times:")); // With the music of the song
+	const int temporaryId = bench.rExercises.getCurrentNode()->id;
+	const QJsonObject onlyShown = bench.use("practice_song", QJsonObject{{"only_show", true}});
+	CHECK(!onlyShown.contains("exercises"));
+	CHECK_EQUAL(bench.rExercises.getCurrentNode()->id, temporaryId); // The same one
+	CHECK_EQUAL(getCount(), 0);
+	CHECK(bench.refuse("practice_song", QJsonObject{{"only_show", true}, {"full_score", true}}).contains("only_show"));
+	CHECK(bench.refuse("practice_song", QJsonObject{{"only_show", true}, {"first_bar", 5000}}).contains("bars"));
+	CHECK(bench.rExercises.addTemporary().isEmpty());
+	CHECK_EQUAL(getCount(), 1);
+	CHECK(!bench.rExercises.isTemporary());
+	CHECK_EQUAL(bench.rExercises.getCurrentNode()->pParent->pParent->name.toStdString(), std::string("Mine - Band"));
+	CHECK(bench.rExercises.undo().isEmpty());
+	CHECK_EQUAL(getCount(), 0);
+
 	getButtons()[0]->click();
 	const int practiceCount = getCount();
 	CHECK(practiceCount==2 || practiceCount==3);
@@ -6117,6 +7212,165 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.refuse("practice_song", QJsonObject{{"full_score", true}, {"first_bar", 2}}).contains("whole song"));
 
+	// Written again from the list: an old score gets its accents and its music
+	{
+		ExerciseList::Node* pOld = bench.rExercises.getList().find(scoreId);
+		const QString now = pOld->score.source;
+		Score texts;
+		texts.source = QString(now).replace("%% instructions: ", "%% instructions: Old. ").replace("%% song-tempo: ", "%% song-tempo: 9");
+		texts.readTexts();
+		pOld->score = texts;
+		const QString key = pOld->getKey();
+		const ExercisesWidget* pExercises = bench.rExercises.getWidget();
+		CHECK(pExercises->isFullScore(scoreId) && !pExercises->isFullScore(practiceId));
+		emit bench.rExercises.getWidget()->signalUpdateScore(scoreId);
+		pOld = bench.rExercises.getList().find(scoreId);
+		CHECK(now.contains("%% song-tempo: ") && !pOld->score.source.contains("%% song-tempo: 9") && pOld->score.source.contains("Old. "));
+		CHECK_EQUAL(pOld->getKey().toStdString(), key.toStdString()); // Its statistics stay
+		CHECK(pOld->name.startsWith("Full score (Pro Drums Expert+"));
+		bench.wait(300);
+		bench.use("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", scoreId}});
+		CHECK(bench.refuse("edit_exercise_pack", QJsonObject{{"action", "update_score"}, {"id", practiceId}}).contains("full score"));
+		bench.wait(300);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+	}
+
+	// All the full scores of a folder
+	{
+		const auto update = [&bench](int folder)
+		{
+			QJsonObject arguments{{"action", "update_scores"}};
+			if (folder!=ExerciseList::SCORES) {arguments["folder"] = folder;} // The default one
+			bench.use("edit_exercise_pack", arguments);
+			for (int i=0; i<500 && !bench.rExercises.getState().contains("full_scores_written_again"); ++i) {bench.wait(10);} // The songs are read before the first time
+			return bench.rExercises.getState()["full_scores_written_again"].toObject();
+		};
+		const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelDrawing");
+		ExerciseList::Node* pFull = bench.rExercises.getList().find(scoreId);
+		const int songFolder = pFull->pParent->id;
+		CHECK(bench.rExercises.hasFullScores(songFolder) && !bench.rExercises.hasFullScores(ExerciseList::ROOT) && !bench.rExercises.hasFullScores(scoreId));
+		CHECK(bench.refuse("edit_exercise_pack", QJsonObject{{"action", "update_scores"}, {"folder", ExerciseList::ROOT}}).contains("no full score"));
+		QJsonObject result = update(songFolder);
+		CHECK_EQUAL(result["already_up_to_date"].toInt(), 1);
+		CHECK_EQUAL(result["written_again"].toInt(), 0);
+		CHECK_EQUAL(pLabel->text().toStdString(), std::string("Full scores written again: 0. Already up to date: 1."));
+
+		const QString now = pFull->score.source;
+		const auto makeOld = [&]()
+		{
+			pFull = bench.rExercises.getList().find(scoreId);
+			Score texts;
+			texts.source = QString(now).replace("%% song-tempo: ", "%% song-tempo: 9");
+			texts.readTexts();
+			pFull->score = texts;
+			return texts.source;
+		};
+		const QString old = makeOld();
+		CHECK(old!=now);
+		result = update(ExerciseList::SCORES);
+		CHECK_EQUAL(result["written_again"].toInt(), 1);
+		pFull = bench.rExercises.getList().find(scoreId);
+		CHECK(pFull->score.source==now);
+		for (int i=0; i<400 && bench.rExercises.getState().contains("scores_being_drawn"); ++i) {bench.wait(10);}
+		CHECK(pLabel->text().startsWith("Full scores written again: 1."));
+
+		// A result on the notes of a score is never lost
+		makeOld();
+		ExerciseTake& rTake = pFull->take;
+		rTake.score = pFull->score;
+		rTake.tempo = 70;
+		rTake.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!rTake.isEmpty());
+		result = update(ExerciseList::SCORES);
+		CHECK_EQUAL(int(result["not_changed_result_shown"].toArray().size()), 1);
+		CHECK(pFull->score.source==old && pLabel->text().contains("Reset the Result") && pLabel->text().contains("Mine"));
+		pFull->take = ExerciseTake();
+		CHECK_EQUAL(update(ExerciseList::SCORES)["written_again"].toInt(), 1);
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==now);
+
+		// From the menu of the folder My Songs, and it waits while the user plays
+		makeOld();
+		ExerciseTree* pTree = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+		const int mySongs = pFull->pParent->pParent->id;
+		QStringList actions;
+		for (int id : {scoreId, mySongs})
+		{
+			QTimer::singleShot(50, pTree, [&actions]()
+			{
+				QMenu* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+				CHECK(pMenu);
+				for (QAction* pAction : pMenu ? pMenu->actions() : QList<QAction*>())
+				{
+					actions << (pAction->objectName().startsWith("actionUpdateScore") ? pAction->objectName()+(pAction->isEnabled() ? "" : " disabled") : QString());
+				}
+				if (pMenu) {pMenu->close();}
+			});
+			pTree->scrollToItem(pTree->findItem(id));
+			pTree->setCurrentItem(pTree->findItem(id));
+			emit pTree->customContextMenuRequested(pTree->visualItemRect(pTree->findItem(id)).center());
+		}
+		actions.removeAll(QString());
+		CHECK_EQUAL(actions.join(',').toStdString(), std::string("actionUpdateScore,actionUpdateScores"));
+		bench.use("open_exercise", QJsonObject{{"id", practiceId}});
+		bench.use("play_exercise");
+		CHECK(bench.rExercises.getPlayer().isPlaying());
+		emit bench.rExercises.getWidget()->signalUpdateScores(mySongs);
+		bench.wait(100);
+		CHECK(pLabel->text().contains("finished to play") && bench.rExercises.getState().contains("full_scores_being_written_again"));
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==old);
+		bench.use("stop_exercise");
+		bench.wait(200);
+		CHECK(bench.rExercises.getList().find(scoreId)->score.source==now);
+		CHECK_EQUAL(bench.rExercises.getCurrent(), practiceId); // The user keeps his exercise
+
+		// Cancelled before the first one: nothing changes
+		makeOld();
+		const int current = bench.rExercises.getCurrent();
+		CHECK(bench.rExercises.updateScores(ExerciseList::SCORES).isEmpty());
+		CHECK(!bench.rExercises.updateScores(ExerciseList::SCORES).isEmpty() || !bench.rExercises.getState().contains("full_scores_being_written_again"));
+		bench.rExercises.cancelDrawing();
+		bench.wait(50);
+		CHECK(!bench.rExercises.getState().contains("full_scores_being_written_again"));
+		CHECK_EQUAL(bench.rExercises.getCurrent(), current);
+		bench.rExercises.getList().find(scoreId)->score.source = now;
+		bench.wait(300);
+	}
+
+	// Written before the music of the songs: the same bars are not there twice. They learn where they are in the song, also when they were played
+	{
+		ExerciseList::Node* pOld = bench.rExercises.getList().find(practiceId);
+		const QString linked = pOld->score.source;
+		const QString key = pOld->getKey();
+		CHECK(linked.contains("%% song-times:"));
+		pOld->score.source = Score::Song::remove(linked);
+		CHECK(!pOld->score.source.contains("song-times") && !pOld->score.source.contains("%% song:"));
+		CHECK_EQUAL(pOld->getKey().toStdString(), key.toStdString()); // Its statistics stay
+		CHECK_EQUAL(bench.use("practice_song")["exercises"].toArray()[0].toObject()["id"].toInt(), practiceId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		CHECK(bench.rExercises.getList().find(practiceId)->score.source==linked);
+
+		for (int i=0; i<200 && bench.rExercises.getPlayer().getScore().isEmpty(); ++i)
+		{
+			bench.wait(25); // It is drawn again
+		}
+		CHECK(!bench.rExercises.getPlayer().getScore().isEmpty());
+		pOld = bench.rExercises.getList().find(practiceId);
+		pOld->score.source = Score::Song::remove(linked);
+		pOld->take.score = bench.rExercises.getPlayer().getScore();
+		pOld->take.score.source = pOld->score.source;
+		pOld->take.tempo = 70;
+		pOld->take.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!pOld->take.isEmpty());
+		CHECK_EQUAL(bench.use("practice_song")["exercises"].toArray()[0].toObject()["id"].toInt(), practiceId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		pOld = bench.rExercises.getList().find(practiceId);
+		CHECK(pOld->score.source==linked && !pOld->take.isEmpty());
+		CHECK(!pOld->take.score.source.contains("song-times")); // The result keeps the times it was played with
+		CHECK(bench.rExercises.getPlayer().getScore().source==linked); // The next attempt has the music
+		pOld->take = ExerciseTake();
+		bench.use("practice_song", QJsonObject{{"full_score", true}});
+	}
+
 	// Written by another version, with other words under the title: the score is not there twice, and it gets the new words
 	ExerciseList::Node* pOldScore = bench.rExercises.getList().find(scoreId);
 	const QString newSource = pOldScore->score.source;
@@ -6126,6 +7380,35 @@ TEST(window, "report of the songs in the tab Song")
 	CHECK_EQUAL(bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt(), scoreId);
 	CHECK_EQUAL(getCount(), practiceCount+1);
 	CHECK(bench.rExercises.getList().find(scoreId)->score.source==newSource);
+
+	// Written before the last rests of the songs: they are added, and the statistics stay. With a result on its notes, it does not change: the new one is added once
+	{
+		const auto getFullScore = [&bench]() {return bench.use("practice_song", QJsonObject{{"full_score", true}})["exercises"].toArray()[0].toObject()["id"].toInt();};
+		const QString key = pOldScore->getKey();
+		const QString oldSource = Score::Song::remove(SongPassage::removeLastRests(newSource));
+		CHECK(oldSource!=Score::Song::remove(newSource));
+		pOldScore->score.source = oldSource;
+		CHECK_EQUAL(pOldScore->getKey().toStdString(), key.toStdString());
+		CHECK_EQUAL(getFullScore(), scoreId);
+		CHECK_EQUAL(getCount(), practiceCount+1);
+		pOldScore = bench.rExercises.getList().find(scoreId);
+		CHECK(pOldScore->score.source==newSource);
+
+		pOldScore->score.source = oldSource;
+		pOldScore->take.score.source = oldSource;
+		pOldScore->take.expected.push_back(ScoreMatcher::Expected{1000, Pad::SNARE, Score::HiHat(0), false, Score::Force(0), 0});
+		CHECK(!pOldScore->take.isEmpty());
+		const int otherId = getFullScore();
+		CHECK(otherId!=scoreId && getFullScore()==otherId);
+		CHECK_EQUAL(getCount(), practiceCount+2);
+		CHECK(bench.rExercises.getList().find(otherId)->score.source==newSource);
+		pOldScore = bench.rExercises.getList().find(scoreId);
+		CHECK(pOldScore->score.source==oldSource);
+		pOldScore->take = ExerciseTake();
+		pOldScore->score.source = newSource;
+		CHECK(bench.rExercises.remove({otherId}).isEmpty());
+		CHECK_EQUAL(getCount(), practiceCount+1);
+	}
 	bench.use("show_view", QJsonObject{{"tab", "song"}});
 	CHECK(pDetails->isHidden());
 	const QTreeWidget* pPads = pWidget->findChild<QTreeWidget*>("treeSongPads");
@@ -6164,14 +7447,14 @@ TEST(window, "report of the songs in the tab Song")
 		bench.wait(20);
 	}
 	CHECK(!pPrevious->isEnabled());
-	CHECK_EQUAL(pSong->text().toStdString(), std::string("Lost - Band"));
+	CHECK_EQUAL(toPlain(pSong).toStdString(), std::string("Lost - Band"));
 	pNext->click();
 	waitReport("Mine - Band");
 	CHECK(pCurve->isVisible());
 	bench.use("take_screenshot", QJsonObject{{"part", "song"}});
 }
 
-TEST(window, "two attempts of a song are compared in the tab Song")
+TEST(windowsongs, "two attempts of a song are compared in the tab Song")
 {
 	const QTemporaryDir dir;
 	const QString song = QString(TEST_SONGS_DIR)+"/chart";
@@ -6489,7 +7772,7 @@ TEST(window, "two attempts of a song are compared in the tab Song")
 	CHECK(pCombo->currentIndex()==0 && !pFrame->isVisibleTo(pWidget));
 }
 
-TEST(window, "the timing at the end of a song")
+TEST(windowsongs, "the timing at the end of a song")
 {
 	SongResult result;
 	result.rightCount = result.noteCount = 10;
@@ -6755,9 +8038,23 @@ TEST(analysis, "the tab proposes the settings of a part of the session, and appl
 	EProPlot* pPlot = window.findChild<EProPlot*>();
 	getCardButton(window, doubles, "buttonShow")->click();
 	CHECK(pPlot->isVisible());
-	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()), 22018-1000);
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()), 22009-250);
 	getCardButton(window, doubles, "buttonShow")->click();
-	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().maxValue()), 22418+1000);
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().maxValue()), 22409+250);
+
+	// All its hits are in a list under the card
+	HitResults* pFound = window.findChild<HitResults*>();
+	bench.wait(20);
+	CHECK(pFound->isVisible() && pFound->getItems().size()==8 && pFound->getCurrent()==1);
+	CHECK_EQUAL(getPlainText(window.findChild<QLabel*>("labelFoundHits")->text()).toStdString(), ("8 results Double hits on "+snare).toStdString());
+	CHECK_EQUAL(window.findChild<QLabel*>("labelFoundPosition")->text().toStdString(), "2 / 8");
+	window.findChild<QPushButton*>("buttonPreviousHit")->click();
+	CHECK(pFound->getCurrent()==0 && int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue())==22009-250);
+	window.findChild<QPushButton*>("buttonPreviousHit")->click();
+	CHECK_EQUAL(pFound->getCurrent(), 7); // It begins again
+	window.findChild<QToolButton*>("buttonCloseHits")->click();
+	bench.wait(20);
+	CHECK(!pFound->isVisible());
 
 	// Nothing more was played
 	pAnalyze->click();
@@ -6968,6 +8265,136 @@ TEST(analysis, "an exercise of the session says what the hi-hat should have been
 	CHECK(pPedal->controlPosThreshold->get()!=applied);
 }
 
+TEST(analysis, "some hits are searched in the session, by the user and by an assistant")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	bench.use("show_view", QJsonObject{{"tab", "analysis"}});
+	QPushButton* pFind = window.findChild<QPushButton*>("buttonFindHits");
+	HitSearchForm* pForm = window.findChild<HitSearchForm*>();
+	HitResults* pFound = window.findChild<HitResults*>();
+	QListView* pList = window.findChild<QListView*>("listFoundHits");
+	QLabel* pTitle = window.findChild<QLabel*>("labelFoundHits");
+	QLabel* pMessage = window.findChild<QLabel*>("labelFoundMessage");
+	CHECK(!pForm->isVisible() && !pFound->isVisible());
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "weak"}}).contains("open_session"));
+	pFind->click();
+	bench.wait(20);
+	CHECK(pForm->isVisible() && pFound->isVisible() && getPlainText(pTitle->text())=="No result" && pMessage->text().startsWith("There is nothing to search yet"));
+
+	// Another drum kit without any session
+	const QToolButton* pOpenClosed = window.findChild<QToolButton*>("buttonFind_open_or_closed");
+	const int control = bench.use("get_kit")["hihat_control_cc"].toInt();
+	CHECK(control>=0 && pOpenClosed->isEnabled());
+	for (int cc : {-1, control})
+	{
+		bench.use("change_kit", QJsonObject{{"hihat_control_cc", cc}, {"reason", "Test"}});
+		bench.answer(true);
+		bench.wait(20);
+		CHECK_EQUAL(pOpenClosed->isEnabled(), cc>=0);
+	}
+
+	// The list follows the session, then the fields
+	SessionFile file;
+	file.play(1000, 30, 8);
+	file.load(window);
+	bench.wait(20);
+	CHECK(getPlainText(pTitle->text())=="8 results" && !pMessage->isVisible() && pFound->getCurrent()==-1);
+	CHECK_EQUAL(window.findChild<QLabel*>("labelFoundPosition")->text().toStdString(), QString("%1 / 8").arg(QChar(0x2013)).toStdString());
+	QSpinBox* pTime = window.findChild<QSpinBox*>("spinBoxFindTime");
+	QComboBox* pOther = window.findChild<QComboBox*>("comboFindOther");
+	CHECK(pTime->isVisible() && pTime->value()==40 && !pOther->isVisible());
+	pTime->setValue(18);
+	CHECK_EQUAL(pFound->getItems().size(), 8); // Not at each digit
+	bench.wait(400);
+	CHECK_EQUAL(pFound->getItems().size(), 0);
+	pTime->setValue(19);
+	bench.wait(400);
+	CHECK_EQUAL(pFound->getItems().size(), 8);
+
+	// A click on a result shows it in the graph
+	EProPlot* pPlot = window.findChild<EProPlot*>();
+	const QRect row = pList->visualRect(pList->model()->index(2, 0));
+	clickOn(pList->viewport(), row.topLeft()+QPoint(20, 10));
+	const int shown = pFound->getItems()[2].begin;
+	CHECK(pFound->getCurrent()==2 && std::abs(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()-(shown+9-250))<2);
+	QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+	QApplication::sendEvent(pList, &down);
+	CHECK(pFound->getCurrent()==3 && pPlot->axisScaleDiv(QwtPlot::xBottom).interval().contains(pFound->getItems()[3].begin));
+
+	// Each kind has its own fields and keeps its values. The trigger is the same for all of them
+	QComboBox* pTrigger = window.findChild<QComboBox*>("comboFindTrigger");
+	CHECK(pTrigger->count()>5 && pTrigger->currentIndex()==0);
+	pTrigger->setCurrentIndex(1);
+	const QString trigger = pTrigger->currentData().toString();
+	window.findChild<QToolButton*>("buttonFind_two_pads_together")->click();
+	bench.wait(20);
+	CHECK(pOther->isVisible() && pTime->value()==20 && pTrigger->currentIndex()==1 && pForm->getQuery().kind==HitSearch::TOGETHER && pForm->getQuery().trigger==trigger);
+	window.findChild<QToolButton*>("buttonFind_removed")->click();
+	bench.wait(20);
+	CHECK(!pOther->isVisible() && !pTime->isVisible() && window.findChild<QComboBox*>("comboFindReason")->isVisible());
+	window.findChild<QToolButton*>("buttonFind_close_together")->click();
+	CHECK(pTime->value()==19 && pForm->getQuery().trigger==trigger);
+	window.findChild<QToolButton*>("buttonFind_error_in_yarg")->click();
+	bench.wait(20);
+	CHECK(pMessage->text()=="No song of YARG in this part of the session." && !window.findChild<QSpinBox*>("spinBoxFindMinimum")->isVisible());
+
+	// An assistant: its search is in the form
+	const QJsonObject found = bench.use("find_hits", QJsonObject{{"kind", "close_together"}, {"time_ms", 30}, {"to_ms", 22500}, {"show_result", 2}});
+	CHECK(found["count"].toInt()==2 && found["results"].toArray().size()==2 && found["results"][0]["from_ms"].toInt()==22000 && found["results"][0]["to_ms"].toInt()==22018 && found["results"][0]["found"].toString().endsWith("18 ms"));
+	CHECK(pForm->getQuery().time==30 && pForm->getQuery().end==22500 && pFound->getCurrent()==1 && pTrigger->currentIndex()==0);
+	QComboBox* pPart = window.findChild<QComboBox*>("comboFindPart");
+	CHECK(pPart->currentText()=="From 0:00:00 to 0:00:22");
+	const int partCount = pPart->count();
+	window.findChild<QToolButton*>("buttonFind_weak")->click(); // Still in this part of the session
+	bench.wait(20);
+	CHECK(pPart->currentText()=="From 0:00:00 to 0:00:22" && pPart->count()==partCount && pForm->getQuery().end==22500);
+	pPart->setCurrentIndex(0);
+	window.findChild<QToolButton*>("buttonFind_close_together")->click();
+	bench.wait(20);
+	CHECK(pPart->count()==partCount-1 && pForm->getQuery().end<pForm->getQuery().begin);
+	bench.use("find_hits", QJsonObject{{"kind", "close_together"}, {"time_ms", 30}, {"to_ms", 22500}});
+	pForm->setSession(DrumKitMidiMap(), std::vector<HitSearchForm::Part>(), true); // Another session
+	CHECK(pPart->count()==1 && pForm->getQuery().end<pForm->getQuery().begin);
+	window.findChild<QToolButton*>("buttonFind_close_together")->click(); // Read again
+	bench.wait(20);
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "funny"}}).contains("two_pads_together"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "weak"}, {"trigger", "Cowbell of someone"}}).contains("get_kit"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "close_together"}, {"show_result", 99}}).contains("There is no result 99"));
+
+	// The hi-hat: no trigger, and only what the drum kit can do
+	QToolButton* pOpen = window.findChild<QToolButton*>("buttonFind_open_or_closed");
+	QComboBox* pHiHat = window.findChild<QComboBox*>("comboFindHiHat");
+	QSpinBox* pDifference = window.findChild<QSpinBox*>("spinBoxFindDifference");
+	CHECK(!pHiHat->isVisible() && !pDifference->isVisible() && pOpen->isEnabled());
+	pOpen->click();
+	bench.wait(20);
+	CHECK(pHiHat->isVisible() && !pDifference->isVisible() && !pTrigger->isVisible() && pMessage->text().contains("was not received in this session"));
+	pHiHat->setCurrentIndex(pHiHat->findData(HitSearch::NEAR_LIMIT));
+	CHECK(pDifference->isVisible() && pDifference->value()==10 && pForm->getQuery().hiHat==HitSearch::NEAR_LIMIT);
+	window.findChild<QToolButton*>("buttonFind_uneven_hands")->click();
+	CHECK(pDifference->isVisible() && pDifference->value()==15 && pTime->isVisible() && !pHiHat->isVisible());
+	window.findChild<QToolButton*>("buttonFind_hole_in_a_run")->click();
+	CHECK(!pDifference->isVisible() && !pTime->isVisible() && !window.findChild<QSpinBox*>("spinBoxFindMinimum")->isVisible());
+	CHECK(bench.use("find_hits", QJsonObject{{"kind", "open_or_closed"}, {"hihat", "closed"}})["count"].toInt()==0 && pHiHat->currentData().toInt()==HitSearch::CLOSED_HITS);
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "open_or_closed"}, {"hihat", "funny"}}).contains("near_limit"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "hole_in_a_run"}, {"trigger", trigger}}).contains("only about the hi-hat"));
+	DrumKitMidiMap kit; // Another one, while this kind of search is displayed
+	Trigger hiHat;
+	hiHat.name = "My Hi-Hat";
+	hiHat.padType = Pad::HIHAT;
+	hiHat.inputNotes.insert(DrumNote(42));
+	kit.setTriggers(Trigger::List(1, hiHat));
+	kit.setHiHatControlCC(DrumKitMidiMap::NO_HIHAT_CONTROL);
+	pForm->setSession(kit, std::vector<HitSearchForm::Part>());
+	CHECK(pForm->getQuery().kind==HitSearch::CLOSE && pTrigger->isVisible() && !window.findChild<QToolButton*>("buttonFind_false_pedal_hit")->isEnabled());
+	CHECK(!pOpen->isEnabled() && pOpen->toolTip().contains("does not send the position") && window.findChild<QToolButton*>("buttonFind_hole_in_a_run")->isEnabled());
+
+	pFind->click();
+	bench.wait(20);
+	CHECK(!pForm->isVisible() && !pFound->isVisible());
+}
+
 TEST(analysis, "a song played in YARG is counted again with the suggestions")
 {
 	ToolBench bench;
@@ -7052,6 +8479,10 @@ TEST(analysis, "a song played in YARG is counted again with the suggestions")
 	CHECK_EQUAL(getCards(window).size(), 1);
 	CHECK(!window.findChild<QLabel*>("labelAnalysisResults")->isVisible());
 
+	// Nothing is known about the errors, then the replay says them
+	const QJsonObject unknown = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}});
+	CHECK(unknown["count"].toInt(-1)==0 && unknown["warning"].toString().startsWith("The errors of 1 song are not known"));
+
 	// YARG has given the result of the song: its replay says what YARG has received
 	emit window.findChild<YargListener*>()->signalReport(report, -1);
 	window.findChild<QPushButton*>("buttonAnalyzeWhole")->click();
@@ -7066,6 +8497,11 @@ TEST(analysis, "a song played in YARG is counted again with the suggestions")
 	CHECK_EQUAL(advice["songs"][0]["song"].toString().toStdString(), replay.song.toStdString());
 	CHECK(advice["songs"][0]["right_in_yarg"].toInt()==player.rightCount && advice["songs"][0]["right_with_all_the_changes_estimate"].toInt()==player.rightCount);
 	CHECK(advice["suggestions"][0]["right_notes_won"].toInt(-1)==0);
+	const QJsonObject errors = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}});
+	CHECK_EQUAL(errors["count"].toInt(), player.noteCount-player.rightCount+player.extraHitCount);
+	CHECK(!errors.contains("warning") && errors["results"][0]["bar"].toInt()>0 && errors["results"][0]["song"].toString()==replay.song);
+	const QJsonObject missed = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}, {"error", "missed_notes"}});
+	CHECK(missed["count"].toInt()==player.noteCount-player.rightCount && missed["results"][0]["found"].toString().startsWith("Missed note: "));
 }
 
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
@@ -7134,7 +8570,7 @@ TEST(mcp, "all the application settings can be written again")
 	const QJsonArray settings = bench.use("list_settings", QJsonObject{{"filter", "."}})["settings"].toArray();
 	for (const QJsonValue& setting : settings)
 	{
-		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock")
+		if (!setting["application"].toBool() || setting["key"].toString().startsWith("shortcuts") || setting["key"].toString()=="metronome.midi_clock" || setting["key"].toString()=="exercises.music_key" || setting["key"].toString()=="exercises.song_key") // Needs a song
 		{
 			continue;
 		}
@@ -7397,6 +8833,25 @@ TEST(mcp, "a session is read and tried with other settings")
 	const QJsonObject kit = bench.use("get_kit");
 	CHECK_EQUAL(kit["triggers"].toArray().size(), triggers.size()+1);
 	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["notes"][0]["note"].toInt(), 56);
+	CHECK_EQUAL(kit["triggers"][int(triggers.size())]["element"].toString().toStdString(), "Ride");
+	CHECK(bench.refuse("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", snare}, {"element", "Triangle"}}})}, {"reason", "Test"}}).contains("Triangle"));
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Right Crash"}, {"element", "China"}, {"notes", QJsonArray({QJsonObject{{"note", 56}, {"zone", "cross-stick"}}})}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	const QJsonValue changedTrigger = bench.use("get_kit")["triggers"][int(triggers.size())];
+	CHECK_EQUAL((changedTrigger["element"].toString()+", "+changedTrigger["pad"].toString()+", "+changedTrigger["notes"][0]["zone"].toString()).toStdString(), "China, Right Crash, cross-stick");
+
+	// The name and the pad can change the element, not the one which is chosen, and the user sees it
+	const auto getElement = [&bench, &triggers]() {return bench.use("get_kit")["triggers"][int(triggers.size())]["element"].toString().toStdString();};
+	const QLabel* pProposal = bench.pWindow->findChild<QLabel*>("labelProposal");
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"element", "Crash"}, {"new_name", "Old China"}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(getElement(), "Crash");
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Old China"}, {"new_name", "Cowbell"}}})}, {"reason", "Test"}});
+	bench.answer(true);
+	bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Cowbell"}, {"pad", "Ride"}}})}, {"reason", "Test"}});
+	CHECK(pProposal->text().contains("Cowbell: element"));
+	bench.answer(true);
+	CHECK_EQUAL(getElement(), "Ride");
 	TriggerConfig saved;
 	CHECK(saved.load(kit["triggers_file"].toString()).isEmpty());
 	CHECK_EQUAL(int(saved.triggers.size()), int(triggers.size())+1);
@@ -7582,6 +9037,210 @@ TEST(mcpfiles, "the notes which are not in the drum kit are not double hits")
 	CHECK_EQUAL(hits[1]["ms_after_previous"].toInt(), 30);
 }
 
+namespace
+{
+	QByteArray readFile(const QString& path)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	}
+
+	void replaceFile(const QString& path, const QByteArray& content)
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(content)==content.size());
+	}
+
+	/// Command Open of the menu
+	void openConfiguration(WindowBench& bench, const QString& path, bool bError)
+	{
+		Test::isDialogExpected() = true;
+		int errorCount = 0;
+		onNextWindow([&](QWidget* pDialog)
+		{
+			QLineEdit* pEdit = pDialog->findChild<QLineEdit*>("fileNameEdit");
+			CHECK(pEdit!=nullptr);
+			if (pEdit)
+			{
+				pEdit->setText(QDir::toNativeSeparators(path));
+				if (bError)
+				{
+					onNextWindow([&](QWidget* pBox) {errorCount += qobject_cast<QMessageBox*>(pBox) ? 1 : 0;});
+				}
+				static_cast<QDialog*>(pDialog)->accept();
+			}
+		});
+		CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionOpen_triggered"));
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(errorCount, int(bError));
+	}
+
+	QStringList getSlotNames(const WindowBench& bench)
+	{
+		QStringList names;
+		for (int i=0; i<bench.pSlots->model()->rowCount(); ++i) {names << bench.pSlots->model()->index(i, 0).data().toString();}
+		return names;
+	}
+}
+
+TEST(mcpfiles, "a damaged configuration does not replace the current one")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	const QString good = QSettings().value("UserSettingsFile").toString();
+	CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+	const QByteArray content = readFile(good);
+	const QStringList names = getSlotNames(bench);
+	CHECK_EQUAL(int(names.size()), 2);
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(1, 0));
+	const QString damaged = dir.filePath("damaged.epd");
+	for (const QByteArray& bytes : {QByteArray(), QByteArray("abc"), content.left(content.size()/2)})
+	{
+		replaceFile(damaged, bytes);
+		openConfiguration(bench, damaged, true);
+		CHECK(getSlotNames(bench)==names);
+		CHECK_EQUAL(bench.getSelectedSlot(), 1);
+		CHECK_EQUAL(QSettings().value("UserSettingsFile").toString().toStdString(), good.toStdString());
+		CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+		CHECK(readFile(good)==content);
+		CHECK(readFile(damaged)==bytes);
+	}
+}
+
+TEST(mcpfiles, "another configuration: its slots only, never none")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	QUndoStack* pStack = bench.pWindow->findChild<QUndoStack*>();
+	const QStringList names = getSlotNames(bench);
+	const QString copy = dir.filePath("copy.epd");
+	CHECK(QFile::copy(QSettings().value("UserSettingsFile").toString(), copy));
+
+	// The changes of the old slots can't be undone in the new ones
+	bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(0, 0));
+	QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+	CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+	CHECK(pStack->canUndo());
+	openConfiguration(bench, copy, false);
+	CHECK(getSlotNames(bench)==names);
+	CHECK(!pStack->canUndo() && !pStack->canRedo());
+	pStack->undo();
+	CHECK(getSlotNames(bench)==names);
+
+	// The last slot stays
+	for (int i=0; i<4; ++i)
+	{
+		bench.pSlots->setCurrentIndex(bench.pSlots->model()->index(0, 0));
+		QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+		bench.wait(5);
+	}
+	CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	CHECK(!bench.pSlots->model()->index(-1, 0).isValid());
+	CHECK(!bench.pSlots->model()->data(QModelIndex()).isValid());
+
+	// A file without any slot, saved by an older version after an error
+	const QString empty = dir.filePath("empty.epd");
+	{
+		std::ofstream ofs(empty.toStdString().c_str());
+		boost::archive::xml_oarchive oa(ofs);
+		const UserSettings _userSettings;
+		oa << BOOST_SERIALIZATION_NVP(_userSettings);
+	}
+	openConfiguration(bench, empty, false);
+	CHECK_EQUAL(getSlotNames(bench).join(',').toStdString(), std::string("default"));
+	CHECK_EQUAL(bench.getSelectedSlot(), 0);
+	bench.send(0x99, inputNote(Pad::SNARE), 100);
+	CHECK_EQUAL(int(bench.takeNotes().size()), 1);
+	bench.clickOnRun("Running");
+}
+
+TEST(mcpfiles, "names of the files with accents")
+{
+	WindowBench bench;
+	QTemporaryDir dir;
+	const QString first = QSettings().value("UserSettingsFile").toString();
+	const QString accent = QString("%1t%1 ").arg(QChar(0xE9))+QChar(0x65E5)+QChar(0xD83E)+QChar(0xDD41); // Also a letter of Japan and an emoji
+	const QString slotsPath = dir.filePath(accent+".epd");
+	const QString kitPath = dir.filePath(accent+".kit");
+	CHECK(QFile::copy(first, slotsPath));
+	openConfiguration(bench, slotsPath, false);
+	CHECK(bench.pWindow->windowTitle().contains(accent));
+	QMetaObject::invokeMethod(bench.pSlots, "onRemoveSlot");
+	CHECK(QMetaObject::invokeMethod(bench.pWindow.get(), "on_actionSave_triggered"));
+	CHECK(readFile(slotsPath)!=readFile(first));
+	{
+		Settings settings;
+		settings.saveDrumKitMidiMap(kitPath.toStdString());
+		CHECK_EQUAL(QString::fromStdString(settings.getDrumKitConfigPath().generic_string()).toUtf8().toHex().toStdString(), kitPath.toUtf8().toHex().toStdString());
+	}
+	CHECK_EQUAL(QDir(dir.path()).entryList(QDir::Files).join('|').toUtf8().toHex().toStdString(), (accent+".epd|"+accent+".kit").toUtf8().toHex().toStdString());
+
+	// They are read at the next start
+	const auto restart = [&]()
+	{
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		bench.pSlots = bench.pWindow->findChild<SlotListView*>();
+		CHECK_EQUAL(int(getSlotNames(bench).size()), 1);
+		CHECK(bench.pWindow->windowTitle().contains(accent));
+	};
+	restart();
+
+	// Written under another name by an older version
+	const QString simple = QString("%1.epd").arg(QChar(0xE9));
+	const QString wrong = QString::fromLocal8Bit(simple.toUtf8());
+	if (wrong!=simple)
+	{
+		CHECK(QFile::rename(slotsPath, dir.filePath(wrong)));
+		QSettings().setValue("UserSettingsFile", dir.filePath(simple));
+		bench.pWindow.reset();
+		{
+			Settings settings;
+		}
+		CHECK(QFile::exists(dir.filePath(simple)) && !QFile::exists(dir.filePath(wrong)));
+	}
+}
+
+TEST(mcpfiles, "a damaged drum kit does not stop eProDrums")
+{
+	WindowBench bench;
+	const QString kitPath = QSettings().value("DrumKitConfigFile").toString();
+	const QByteArray content = readFile(kitPath);
+	CHECK(content.size()>1000);
+	bench.pWindow.reset();
+	for (const QByteArray& bytes : {QByteArray(), QByteArray("abc"), content.left(content.size()/2)})
+	{
+		replaceFile(kitPath, bytes);
+		QSettings().setValue("DrumKitConfigFile", kitPath);
+		int errorCount = 0;
+		onNextWindow([&](QWidget* pDialog) {errorCount += qobject_cast<QMessageBox*>(pDialog) ? 1 : 0;});
+		Test::isDialogExpected() = true;
+		bench.pWindow.reset(new MainWindow());
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(errorCount, 1);
+		CHECK(readFile(kitPath)==bytes); // Maybe the user can repair it
+		CHECK(QSettings().value("DrumKitConfigFile").toString().isEmpty());
+		bench.pWindow.reset();
+	}
+
+	// Another one is opened: the current drum kit stays
+	replaceFile(kitPath, content);
+	QTemporaryDir dir;
+	const QString damaged = dir.filePath("damaged.kit");
+	replaceFile(damaged, "abc");
+	QSettings().setValue("DrumKitConfigFile", kitPath);
+	Settings settings;
+	const size_t triggerCount = settings.getDrumKitMidiMap()->getTriggers().size();
+	onNextWindow([](QWidget*) {});
+	Test::isDialogExpected() = true;
+	settings.loadDrumKitMidiMap(damaged.toStdString());
+	Test::isDialogExpected() = false;
+	CHECK_EQUAL(settings.getDrumKitMidiMap()->getTriggers().size(), triggerCount);
+	CHECK_EQUAL(QSettings().value("DrumKitConfigFile").toString().toStdString(), kitPath.toStdString());
+}
+
 TEST(mcpfiles, "the server starts when all the tools are ready")
 {
 	WindowBench bench;
@@ -7619,7 +9278,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 58);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 72);
 	}
 }
 
@@ -7630,8 +9289,8 @@ TEST(exercisewindow, "the lists of eProDrums")
 		WindowBench bench;
 		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
 		const QList<QAction*> lists = bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions();
-		CHECK_EQUAL(int(lists.size()), 3);
-		lists[1]->trigger(); // No question: nothing has changed
+		CHECK_EQUAL(int(lists.size()), 4);
+		lists[2]->trigger(); // No question: nothing has changed
 		CHECK_EQUAL(getTitle(bench), "Rock and metal");
 		CHECK(bench.pWindow->findChild<QPlainTextEdit*>("editDescription")->toPlainText().contains("blast beat"));
 		CHECK(!rExercises.isListModified() && rExercises.getListPath().isEmpty());
@@ -7736,9 +9395,9 @@ TEST(mcpfiles, "an assistant organizes the exercises")
 
 	// The lists of eProDrums
 	const QJsonArray provided = bench.use("list_exercises")["provided_packs"].toArray();
-	CHECK_EQUAL(int(provided.size()), 3);
+	CHECK_EQUAL(int(provided.size()), 4);
 	bench.refuse("exercise_pack_file", {{"action", "open_provided"}, {"name", "Other"}});
-	bench.use("exercise_pack_file", {{"action", "open_provided"}, {"name", provided[2]}});
+	bench.use("exercise_pack_file", {{"action", "open_provided"}, {"name", provided[3]}});
 	CHECK_EQUAL(bench.use("list_exercises")["title"].toString().toStdString(), "Double pedal");
 
 	// The result of an exercise which is being played is not lost
@@ -7822,7 +9481,7 @@ TEST(mcpwindow, "the exercises, the windows, the images and the help")
 	CHECK(isScreenshotOf(bench.pWindow.get(), false));
 	bench.use("show_view", QJsonObject{{"center", "graph"}});
 
-	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 11);
+	CHECK_EQUAL(bench.use("read_help")["pages"].toArray().size(), 15);
 	CHECK(bench.use("read_help", QJsonObject{{"page", "hi-hat"}})["text"].toString().size()>1000);
 	CHECK(bench.use("read_help", QJsonObject{{"search", "sound delay"}})["results"].toArray().size()>0);
 	bench.refuse("read_help", QJsonObject{{"page", "../../secret"}});
@@ -8109,7 +9768,7 @@ TEST(mcpevents, "the assistant receives the events")
 		CHECK_EQUAL(events[0]["right_notes"].toInt(), 9);
 	}
 	const QJsonArray types = client.call("events/list")["result"]["events"].toArray();
-	CHECK_EQUAL(types.size(), 5);
+	CHECK_EQUAL(types.size(), 8);
 	for (const QJsonValue& type : types)
 	{
 		CHECK(type["delivery"].toArray()==QJsonArray({"push", "poll"}));
@@ -8269,13 +9928,6 @@ namespace
 		}
 		CHECK_EQUAL(position, end);
 		return files;
-	}
-
-	QByteArray readFile(const QString& path)
-	{
-		QFile file(path);
-		CHECK(file.open(QIODevice::ReadOnly));
-		return file.readAll();
 	}
 
 	void writeFile(const QString& path, const QByteArray& data, const QDateTime& date)
@@ -8811,7 +10463,7 @@ TEST(exercisewindow, "all the scores of a folder are drawn in advance")
 		CHECK_EQUAL(getCount(), 25);
 
 		// Cancelled, then the whole list: only the missing ones
-		bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions()[2]->trigger();
+		bench.pWindow->findChild<QMenu*>("menuProvidedLists")->actions()[3]->trigger();
 		bench.pWindow->findChild<QAction*>("actionDrawAll")->trigger();
 		CHECK_EQUAL(pProgress->maximum(), 19);
 		for (int i=0; i<200 && getCount()<27; ++i)
@@ -9118,7 +10770,7 @@ TEST(reportpads, "the list of the report is used with four pads")
 {
 	typedef ReportActions::Commands Commands;
 	FakeAudioOutput::Installer installer;
-	WindowBench bench;
+	ToolBench bench;
 	Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
 	ExercisePlayer& rPlayer = rExercises.getPlayer();
 	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
@@ -9204,6 +10856,17 @@ TEST(reportpads, "the list of the report is used with four pads")
 	CHECK(pView->isReportVisible() && rPlayer.getState()==ExercisePlayer::READY);
 	CHECK(getText("buttonReportAgain").startsWith("Play at ") && pReport->findChild<QPushButton*>("buttonReportWork")->isHidden());
 	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::AGAIN));
+	waitReady();
+	// A pad stays the same command if its element is another one: here a second snare
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		if (trigger["pad"]=="Tom 3")
+		{
+			bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", trigger["trigger"]}, {"element", "Snare"}}})}, {"reason", "Test"}});
+			bench.answer(true);
+			CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+		}
+	}
 	waitReady();
 	hitLater(Pad::TOM1); // The last one
 	CHECK_EQUAL(int(pActions->getSelected()), int(ReportActions::PREVIOUS));
@@ -9337,7 +11000,7 @@ TEST(reportsettings, "the user plays faster if the exercise is too easy")
 	rPlayer.stop();
 }
 
-TEST(window, "the tab Progress tells what was done in a week, a month, a year or since the beginning, with its charts")
+TEST(windowsongs, "the tab Progress tells what was done in a week, a month, a year or since the beginning, with its charts")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();
@@ -9419,10 +11082,20 @@ TEST(window, "the tab Progress tells what was done in a week, a month, a year or
 	CHECK_EQUAL(getText("labelWeekDays"), std::string("3 of 7"));
 	CHECK_EQUAL(getText("labelWeekExercises"), std::string("0 min"));
 	CHECK(pWidget->findChild<QLabel*>("labelWeekPeriod")->text().startsWith("Last seven days: "));
-	const QString lists = pWidget->findChild<QLabel*>("labelWeekLists")->text();
+	QLabel* pLists = pWidget->findChild<QLabel*>("labelWeekLists");
+	const QString lists = QTextDocumentFragment::fromHtml(pLists->text()).toPlainText();
 	CHECK(lists.contains("Records beaten") && lists.contains("B - Band: 100 %, 90 % before") && lists.contains("A - Band: 85 %, 80 % before"));
 	CHECK(lists.contains("New songs") && lists.contains("C - Band: 60 %") && lists.contains("First full combos"));
 	CHECK(lists.indexOf("B - Band: 100 %")<lists.indexOf("A - Band: 85 %"));
+
+	// The names of the songs are links, with what can be done with the song
+	CHECK(pLists->text().contains("<a href=\"song:B\">B - Band</a>: 100 %"));
+	{
+		const QStringList actions = useMenu([pLists]() {emit pLists->linkActivated("song:B");}, "actionShowInSongs");
+		CHECK(actions.contains("actionSongScore") && actions.contains("actionSongObjective") && actions.contains("actionShowInSongs"));
+		CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), std::string("B"));
+		CHECK(rSongs.getWidget()->isVisibleTo(bench.pWindow.get()));
+	}
 
 	// The charts: the seven days, after the seven days before
 	{
@@ -9574,7 +11247,7 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	history.data.songs["A"].beats = faster;
 	history.data.songs["A"].beats.rows[0].tempo = 120;
 	{
-		SongHistory::Play& rPlay = history.addPlay("A", 3, 96);
+		SongHistory::Play& rPlay = history.addPlay("A", 0, 96); // Not some days ago: it can be another month, which makes a curve
 		history.addRow(rPlay, "0.1 12.1 24.1 36.1", SongBeats::FAST, 30, {0, 0, 0, 0});
 		history.addRow(rPlay, "0.1 8.1 16.1 24.1 32.1 40.1", SongBeats::VERY_FAST, 20, {0.5, 0.5, 0.5, 0.5, 0.5, 0.5});
 	}
@@ -9589,8 +11262,9 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	const PadBarsView::Row kick = pSpeeds->getRows()[TechniqueSpeed::KICK];
 	CHECK(kick.value=="-" && kick.percent==0 && kick.target<0 && kick.detail=="No note yet.");
 	CHECK(pWidget->findChild<QLabel*>("labelWeekSpeedsHelp")->text().startsWith("The tempo at which its notes would be sixteenth notes, with 90 % of right notes or more."));
-	const QString songs = pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text();
-	CHECK(songs.contains("Songs a little faster, to try") && songs.contains("Snare: B - Band (140 bpm)") && !songs.contains("A - Band"));
+	CHECK(pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text().contains("<a href=\"song:B\">B - Band</a>"));
+	const QString songs = QTextDocumentFragment::fromHtml(pWidget->findChild<QLabel*>("labelWeekSpeedSongs")->text()).toPlainText();
+	CHECK(songs.contains("Songs a little faster, to try") && songs.contains("Snare") && songs.contains("B - Band (140 bpm)") && !songs.contains("A - Band"));
 	const QJsonObject speeds = bench.use("get_progress_report")["technique_speeds"].toObject();
 	const QJsonObject snareJson = speeds["techniques"].toArray().at(TechniqueSpeed::SNARE).toObject();
 	CHECK(snareJson["technique"]=="snare" && snareJson["right_up_to_bpm"]==120 && snareJson["too_fast_bpm"]==180);
@@ -9661,6 +11335,8 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	song = pObjectives->getRows()[0];
 	const QString reached = "reached on "+QLocale().toString(QDate::currentDate(), QLocale::ShortFormat);
 	CHECK(song.bDone && song.percent==98 && song.detail==reached);
+	CHECK(pObjectives->getRows()[0].bLink);
+	CHECK(useMenu([&]() {clickOn(pObjectives, pObjectives->getNameRect(0).center());}).contains("actionSongScore"));
 	objectives = getObjectives();
 	CHECK(objectives.at(0)["reached"].toBool() && objectives.at(0)["reached_on"]==QDate::currentDate().toString(Qt::ISODate) && !objectives.at(1)["reached"].toBool());
 	history.data.plays.pop_back();
@@ -9702,6 +11378,49 @@ TEST(objectives, "the objectives and the fastest tempo of each technique are in 
 	CHECK(pObjectives->getRows()[3].bDone && pObjectives->getRows()[3].value=="1 / 1" && pObjectives->getRows()[3].detail==reached);
 	exercises = pObjectives->getRows()[2];
 	CHECK(!exercises.bDone && exercises.percent==100/count && exercises.value==QString("1 / %1").arg(count));
+
+	// A click on an objective displays its exercise, or the next one which is not done
+	QDockWidget* pDockExercises = bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises");
+	clickOn(pObjectives, pObjectives->getNameRect(2).center());
+	bench.wait(50);
+	CHECK(bench.rExercises.getCurrent()!=id && pTree->getFolderId(pTree->findItem(bench.rExercises.getCurrent())->parent())==folder);
+	CHECK(!pDockExercises->visibleRegion().isEmpty());
+	clickOn(pObjectives, pObjectives->getNameRect(3).center());
+	bench.wait(50);
+	CHECK_EQUAL(bench.rExercises.getCurrent(), id);
+
+	// The same one by the title of its score, as in the tab Analysis, and in the list of the goals
+	const QString key = bench.rExercises.getCurrentNode()->getKey();
+	CHECK(!bench.rExercises.getPlayedTakes().empty());
+	CHECK_EQUAL(bench.rExercises.findKey(bench.rExercises.getPlayedTakes().back().first).toStdString(), key.toStdString());
+	CHECK(bench.rExercises.findKey("Nothing").isEmpty() && bench.rExercises.findNext(QStringList("Nothing"))==ExerciseList::ROOT);
+	{
+		// The same bars of two songs have the same title: the one which was played
+		const QString title = "Bars 5 to 8: slow";
+		QStringList keys;
+		for (const QString& songName : {QString("First song"), QString("Second song")})
+		{
+			std::vector<int> ids;
+			CHECK_EQUAL(bench.rExercises.addSong(songName, "Bars 5 to 8", {SongPassage::Exercise{"1. Slow", "% "+songName+"\n\\header { title = \""+title+"\" }\n", 100, 1}}, Exercises::Callback(), &ids).toStdString(), "");
+			CHECK(ids.size()==1 && bench.rExercises.getList().find(ids[0])->score.title==title);
+			keys << bench.rExercises.getList().find(ids[0])->getKey();
+		}
+		CHECK(keys[0]!=keys[1]);
+		const ExerciseTake take = bench.rExercises.getPlayedTakes().back().second;
+		for (int i : {1, 0})
+		{
+			bench.rExercises.addPlayedTake(title, take, keys[i]);
+			CHECK_EQUAL(bench.rExercises.findKey(title).toStdString(), keys[i].toStdString());
+		}
+	}
+	selectExercise(bench, 0);
+	QLabel* pLists = pWidget->findChild<QLabel*>("labelWeekLists");
+	CHECK(pLists->text().contains("<a href=\"exercise:"+key+"\">"));
+	emit pLists->linkActivated("exercise:"+key);
+	bench.wait(50);
+	CHECK_EQUAL(bench.rExercises.getCurrent(), id);
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
 	CHECK(!pSpeeds->getRows()[TechniqueSpeed::SNARE].value.isEmpty()); // The exercise is read with the songs
 
 	// Removed from the tab, or by the assistant. They are kept with the statistics
@@ -9924,11 +11643,57 @@ TEST(reportsettings, "the precise timing of YARG is an option which is kept, and
 	CHECK(bench.pWindow->findChild<QCheckBox*>("checkBoxPreciseTime")->isChecked());
 }
 
+TEST(reportsettings, "the sounds which are not in the triggers are told, the other ones are checked")
+{
+	ToolBench bench;
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
+	const auto change = [&bench](const char* szZone, const char* szElement)
+	{
+		bench.use("change_kit", QJsonObject{{"triggers", QJsonArray({QJsonObject{{"trigger", "Test"}, {"pad", "Snare"}, {"element", szElement}, {"notes", QJsonArray({QJsonObject{{"note", 99}, {"zone", szZone}}})}}})}, {"reason", "Test"}});
+		bench.answer(true);
+		CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	};
+	change("none", "Snare");
+
+	ExerciseTake take;
+	CHECK_EQUAL(take.score.load("<svg/>", "music\nwritten 0.0 1 0.0 0 snare rimshot\nwritten 0.25 2 0.0 0 sidestick\nwritten 0.5 3 0.0 0 bassdrum\nlength 1.0\nscore\nsignature 0.0 4 4\nnote 1 0.0\nnote 2 0.25\nnote 3 0.5\n").toStdString(), "");
+	rPlayer.setScore(take.score);
+	const QString both = pLabel->text();
+	CHECK(!pLabel->isHidden() && both.contains("No rimshot in your triggers") && both.contains("No cross-stick in your triggers") && !both.contains("China"));
+	change("rimshot", "Snare");
+	CHECK(!pLabel->text().contains("rimshot") && pLabel->text().contains("No cross-stick in your triggers"));
+
+	take.tempo = 60;
+	take.begin = 1000;
+	take.end = 5000;
+	take.missingSounds = rPlayer.getMissingSounds();
+	std::map<QString, int> inputNotes; // The first ones: the head of the snare
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		inputNotes.emplace(trigger["pad"].toString(), trigger["notes"][0]["note"].toInt());
+	}
+	for (const Score::Note& note : take.score.getNotes())
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+note.moment*4000, note.padType, note.hiHat, note.bGrace, note.force, 0, note.sound});
+		take.messages.push_back(MidiSession::Message{int(take.expected.back().time), 0x99, inputNotes[Pad::DICT_NAMES[note.padType]], 100, QString()});
+	}
+	Settings settings; // Same drum kit
+	settings.reloadDrumKitMidiMap();
+	const Slot::Ptr pSlot = bench.pWindow->findChild<SlotListView*>("listViewSlots")->model()->index(0, 0).data(SlotItemModel::SLOT_ROLE).value<Slot::Ptr>();
+	rPlayer.setTake(take, take.play(*settings.getDrumKitMidiMap(), *pSlot, 0));
+	const QJsonObject result = bench.use("get_result");
+	const std::string text = QJsonDocument(result).toJson(QJsonDocument::Compact).toStdString();
+	CHECK_EQUAL(rPlayer.getReport().all.right, 2);
+	CHECK(text.find("wrong sound")!=std::string::npos); // Rimshot on the head
+	CHECK( text.find("\"expected_sound\":\"rimshot\"")!=std::string::npos && text.find("sounds_not_in_the_triggers\":[\"cross-stick\"]")!=std::string::npos);
+}
+
 TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not checked")
 {
 	ToolBench bench;
 	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
-	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
 	CHECK(pLabel && pLabel->isHidden() && !rPlayer.isNoHiHatPedal() && !rPlayer.isNoHiHatControl());
 	const QJsonObject kit = bench.use("get_kit");
 	CHECK_EQUAL(kit["hihat_control_cc"].toInt(), 4);
@@ -10036,6 +11801,72 @@ TEST(reportsettings, "what the drum kit can't do with its hi-hat pedal is not ch
 	CHECK_EQUAL(bench.use("get_kit")["hihat_control_cc"].toInt(), 7);
 	CHECK(!rPlayer.isNoHiHatControl() && rPlayer.isNoHiHatPedal());
 	CHECK(pLabel->text().contains("No trigger") && !pLabel->text().contains("open or closed"));
+
+	// The next exercise of an objective is one that this drum kit can play
+	const auto& exercises = bench.rExercises.getList().getExercises();
+	const auto itOut = std::find_if(exercises.begin(), exercises.end(), [&bench](const ExerciseList::Node* pNode) {return bench.rExercises.isOutOfReach(*pNode);});
+	const auto itIn = std::find_if(exercises.begin(), exercises.end(), [&bench](const ExerciseList::Node* pNode) {return !bench.rExercises.isOutOfReach(*pNode);});
+	CHECK(itOut!=exercises.end() && itIn!=exercises.end());
+	if (itOut!=exercises.end() && itIn!=exercises.end())
+	{
+		CHECK_EQUAL(bench.rExercises.findNext({(*itOut)->getKey(), (*itIn)->getKey()}), (*itIn)->id);
+		CHECK_EQUAL(bench.rExercises.findNext({(*itOut)->getKey()}), (*itOut)->id);
+	}
+}
+
+TEST(reportsettings, "two crashes together are a hi-hat and a crash on a drum kit which has only one crash")
+{
+	ToolBench bench;
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	const QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
+	ExerciseTake take;
+	const QStringList& files = FakeLilypond::getFiles();
+	const auto it = std::find_if(files.begin(), files.end(), [](const QString& file) {return file.contains("7-crashes");});
+	CHECK(it!=files.end());
+	const Score original = FakeLilypond::read(*it);
+	CHECK_EQUAL(take.score.load(original.getSvg(), original.toJson()["notes"].toString().toUtf8()).toStdString(), "");
+	take.tempo = 80;
+	take.begin = 1000;
+	take.end = int(1000+take.score.getDuration(80)*1000);
+
+	// The hi-hat replaces the second crash
+	std::vector<ScoreMatcher::Hit> hits;
+	std::set<std::pair<int, int>> done;
+	int replacedCount = 0;
+	for (const Score::Note& note : take.score.getNotes())
+	{
+		take.expected.push_back(ScoreMatcher::Expected{1000+note.moment*3000, note.padType, note.hiHat, note.bGrace, note.force, 0});
+		ScoreMatcher::Hit hit = ScoreMatcher::Hit();
+		hit.time = int(take.expected.back().time);
+		hit.padType = ScoreMatcher::getInstrument(note.padType);
+		hit.hiHat = note.hiHat;
+		hit.velocity = 100;
+		hit.padType = done.insert(std::make_pair(hit.time, hit.padType)).second ? hit.padType : int(Pad::HIHAT);
+		replacedCount += hit.padType!=ScoreMatcher::getInstrument(note.padType) ? 1 : 0;
+		hits.push_back(hit);
+	}
+	const int count = int(take.expected.size());
+	CHECK_EQUAL(replacedCount, 8);
+	rPlayer.setTake(take, hits);
+	CHECK(rPlayer.getReport().all.count==count && rPlayer.getReport().all.right==count-replacedCount);
+	CHECK(!pLabel->text().contains("only one crash") && !bench.use("get_result")["two_crashes_together_on_hihat_and_crash"].toBool());
+
+	QJsonArray removed;
+	bool bFound = false;
+	for (const QJsonValue& trigger : bench.use("get_kit")["triggers"].toArray())
+	{
+		const bool bCrash = trigger["pad"].toString().contains("crash", Qt::CaseInsensitive);
+		if (bCrash && bFound) {removed.append(trigger["trigger"]);}
+		bFound |= bCrash;
+	}
+	CHECK(!removed.isEmpty());
+	bench.use("change_kit", QJsonObject{{"remove_triggers", removed}, {"reason", "Test"}});
+	bench.answer(true);
+	CHECK_EQUAL(bench.getLastChange().toStdString(), "accepted");
+	CHECK(rPlayer.isOneCrash() && rPlayer.getReport().bOneCrash);
+	CHECK(rPlayer.getReport().all.count==count && rPlayer.getReport().all.right==count); // The last result follows the drum kit
+	CHECK(!pLabel->isHidden() && pLabel->text().contains("only one crash"));
+	CHECK(bench.use("get_result")["two_crashes_together_on_hihat_and_crash"].toBool());
 }
 
 TEST(reportsettings, "an exercise about the hi-hat pedal is skipped by a drum kit which has none")
@@ -10043,7 +11874,7 @@ TEST(reportsettings, "an exercise about the hi-hat pedal is skipped by a drum ki
 	ToolBench bench;
 	Exercises& rExercises = bench.rExercises;
 	const ExerciseList& list = rExercises.getList();
-	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelHiHatLimits");
+	QLabel* pLabel = bench.pWindow->findChild<QLabel*>("labelKitLimits");
 	const int closedOpen = findId(list, "Hi-hat: closed and open");
 	const int foot = findId(list, "Hi-hat: foot");
 	const int halfOpen = findId(list, "Hi-hat: closed, half-open, open");
@@ -11281,7 +13112,7 @@ TEST(tempoladder, "the tempo rises by itself after an attempt which is right")
 		Exercises& rExercises = bench.rExercises;
 		ExercisePlayer& rPlayer = rExercises.getPlayer();
 		ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
-		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
 		QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
 		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
 		const Statistics& statistics = rExercises.getStatistics();
@@ -12155,7 +13986,7 @@ TEST(exercisestats, "the statistics of an exercise are in the list, in a window 
 
 	// The window is not modal: the exercises are still chosen and played
 	CHECK(rExercises.getStatisticsWindow()==nullptr && !bench.use("show_view")["exercise_statistics"].toBool());
-	bench.pWindow->findChild<QPushButton*>("buttonExerciseStatistics")->click();
+	emit bench.pWindow->findChild<ExercisesWidget*>()->signalStatistics();
 	QWidget* pStatsWindow = rExercises.getStatisticsWindow();
 	CHECK(pStatsWindow && pStatsWindow->isVisible() && !pStatsWindow->isModal() && rExercises.isStatisticsVisible());
 	const auto getLabel = [&](const char* pName) {return pStatsWindow->findChild<QLabel*>(pName);};
@@ -12314,7 +14145,8 @@ TEST(exercisestats, "the attempts of an export are added to the statistics, and 
 	actions.getBackups = [&bench]() {return bench.rExercises.getStatistics().getBackups();};
 	actions.backup = [&bench](QString* pPath) {return bench.rExercises.backupStatistics(pPath);};
 	actions.restore = [&bench](const QString& copy) {return bench.rExercises.restoreStatistics(copy);};
-	actions.import = [&bench](const QString& archive, HistoryImport::Result& rResult, bool bWrite) {return bench.pWindow->importHistory(archive, rResult, bWrite);};
+	actions.import = [&bench](const QString& archive, HistoryImport::Result& rResult, bool bWrite, const Statistics::PlayerMap& players) {return bench.pWindow->importHistory(archive, rResult, bWrite, players);};
+	actions.hasPlayers = [](const HistoryImport::Result&) {return false;};
 	actions.openFolder = []() {};
 	actions.chooseExport = [&chosen]() {return chosen;};
 	actions.confirm = [&](const QString&, const QString&, const QString&) {++questions; return bAnswer;};
@@ -12445,7 +14277,7 @@ TEST(exercisestats, "Practice is ready again when the tempo ladder is stopped du
 		ToolBench bench;
 		Exercises& rExercises = bench.rExercises;
 		ExercisePlayer& rPlayer = rExercises.getPlayer();
-		QCheckBox* pLadder = bench.pWindow->findChild<QCheckBox*>("checkBoxTempoLadder");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
 		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
 		bench.pWindow->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
 		CHECK(!bench.use("show_exercise", {{"title", "Ladder"}, {"instructions", "Goal: 90 % at 300 bpm"}, {"lilypond", "sn4 bd sn bd"}, {"tempo", 300}}).contains("error"));
@@ -12475,4 +14307,5003 @@ TEST(exercisestats, "Practice is ready again when the tempo ladder is stopped du
 	}
 	Exercises::ladderPause = oldPause;
 	QSettings().remove("ExerciseTempoLadder");
+}
+
+namespace
+{
+	/// The guides of a test are written in a folder of their own, and their marks do not move
+	struct GuideSandbox
+	{
+		GuideSandbox() {Guide::setDirectory(dir.path()); GuideMarker::setAnimated(false); GuideBubble::setScreen(QRect(0, 0, 1920, 1080));}
+		~GuideSandbox() {Guide::setDirectory(QString()); GuideMarker::setAnimated(true); GuideBubble::setScreen(QRect());}
+
+		QTemporaryDir dir;
+	};
+
+	QString getGuideError(const char* szJson)
+	{
+		Guide::Document document;
+		return Guide::Document::fromJson(QJsonDocument::fromJson(szJson).object(), document);
+	}
+
+	Guide::Document readGuide(const char* szJson)
+	{
+		Guide::Document document;
+		CHECK_EQUAL(Guide::Document::fromJson(QJsonDocument::fromJson(szJson).object(), document).toStdString(), std::string());
+		return document;
+	}
+
+	/// A click of the user in the window of the guide
+	void clickInGuide(QWidget* pHost, const QPointF& position)
+	{
+		QWidget* pChild = pHost->childAt(position.toPoint());
+		QWidget* pTarget = pChild ? pChild : pHost;
+		const QPointF local = pTarget->mapFrom(pHost, position.toPoint());
+		for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+		{
+			QMouseEvent event(type, local, pTarget->mapToGlobal(local), Qt::LeftButton, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(pTarget, &event);
+		}
+		WindowBench::wait(30);
+	}
+
+	QPushButton* findGuideAnswer(Guide* pGuide, const QString& text)
+	{
+		for (QPushButton* pButton : pGuide->getBubble()->findChildren<QPushButton*>("buttonGuideAnswer"))
+		{
+			if (pButton->text()==text && !pButton->isHidden())
+			{
+				return pButton;
+			}
+		}
+		return nullptr;
+	}
+
+	void pressEscape(QWidget* pWidget)
+	{
+		QKeyEvent event(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+		QApplication::sendEvent(pWidget, &event);
+		WindowBench::wait(20);
+	}
+}
+
+/**
+ * Guide: bubbles which show something in the window, one place or a series of steps.
+ */
+TEST(guide, "what a step shows")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	GuideBubble* pBubble = pGuide->getBubble();
+	CHECK(!pGuide->isRunning() && pBubble->isHidden() && !pGuide->getMarker());
+
+	// A guide which is wrong is refused, with what to change
+	CHECK(getGuideError("{\"steps\": [{\"text\": \"a\"}]}").contains("title"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": []}").contains("1 to 40 steps"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\"}, {\"target\": {\"text\": \"Flams\"}}]}").startsWith("Step 2: it has no text"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"target\": {\"text\": \"Flams\", \"panel\": \"slots\"}}]}").startsWith("Step 1: "));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"target\": {\"point\": [0.5]}}]}").startsWith("Step 1: "));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"style\": \"red\"}]}").contains("info, success, warning, error"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"icon\": \"unknown\"}]}").contains("metronome"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"advance\": \"auto\"}]}").contains("click or next"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"go_to\": \"nowhere\"}]}").contains("go_to \"nowhere\""));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"go_to\": 3}]}").contains("from 1 to 1"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"id\": \"end\"}]}").contains("id"));
+	CHECK(getGuideError("{\"title\": \"A\", \"steps\": [{\"text\": \"a\", \"answers\": [\"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\"]}]}").contains("1 to 6"));
+
+	// The text of a bubble: a few marks, never html
+	CHECK_EQUAL(GuideBubble::toHtml("**Open** the *tab* <b>").toStdString(), std::string("<b>Open</b> the <i>tab</i> &lt;b&gt;"));
+	CHECK(GuideBubble::toHtml("Do this:\n- one\n- two\nthen").contains("<li>one</li><li>two</li></ul>then"));
+
+	const Guide::Document document = readGuide("{\"title\": \"Targets\", \"steps\": ["
+		"{\"title\": \"Tab\", \"text\": \"The tab of the flams\", \"target\": {\"text\": \"Flams\"}},"
+		"{\"text\": \"A whole panel\", \"target\": {\"panel\": \"exercises\"}, \"style\": \"warning\"},"
+		"{\"text\": \"A line of a list\", \"target\": {\"item\": \"Open by speed\", \"in\": \"pad_settings\"}, \"icon\": \"drum\"},"
+		"{\"text\": \"A point\", \"target\": {\"point\": [0.25, 0.5]}, \"style\": \"error\"},"
+		"{\"text\": \"An area\", \"target\": {\"area\": [0.1, 0.2, 0.3, 0.4], \"in\": \"center\"}},"
+		"{\"text\": \"A button by its name\", \"target\": {\"object\": \"pushButtonRun\"}, \"advance\": \"next\"},"
+		"{\"text\": \"Nothing with this text\", \"target\": {\"text\": \"No such text\"}, \"advance\": \"click\"},"
+		"{\"text\": \"The end, without target\", \"side\": \"corner\"}]}");
+	CHECK(!document.hasBranches());
+	CHECK(pGuide->start(document, 8).contains("8 steps"));
+	CHECK_EQUAL(pGuide->start(document).toStdString(), std::string());
+	bench.wait(30);
+
+	// A tab: a frame in the main window, and the bubble beside it
+	CHECK(pGuide->isRunning() && pBubble->isVisible());
+	CHECK_EQUAL(pGuide->getStep(), 0);
+	CHECK(pGuide->getPlace().isFound() && pGuide->getPlace().pHost==bench.pWindow.get());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME));
+	CHECK(pGuide->getMarker() && pGuide->getMarker()->parentWidget()==bench.pWindow.get() && pGuide->getMarker()->testAttribute(Qt::WA_TransparentForMouseEvents));
+	CHECK(pBubble->getSide()!=GuideBubble::CORNER);
+	CHECK_EQUAL(pBubble->findChild<QLabel*>("labelGuideTitle")->text().toStdString(), std::string("Tab"));
+	CHECK_EQUAL(pBubble->findChild<QLabel*>("labelGuideCounter")->text().toStdString(), std::string("Step 1 of 8"));
+	CHECK(pBubble->findChild<QPushButton*>("buttonGuideBack")->isHidden() && pBubble->findChild<QLabel*>("labelGuideIcon")->isHidden());
+	CHECK_EQUAL(pBubble->findChild<QPushButton*>("buttonGuideNext")->text().toStdString(), std::string("Next"));
+	const QRectF tab = pGuide->getPlace().getBounds();
+	CHECK(tab.width()>20 && tab.width()<160 && tab.height()<60);
+	CHECK(!pGuide->grab().isNull());
+
+	// A click on the target does its work, then the guide goes on: the panel of the next step is behind another one, and it is shown
+	QDockWidget* pExercises = nullptr;
+	for (QDockWidget* pDock : bench.pWindow->findChildren<QDockWidget*>())
+	{
+		pExercises = pDock->windowTitle()=="Exercises" ? pDock : pExercises;
+	}
+	CHECK(pExercises && pExercises->visibleRegion().isEmpty());
+	int stepCount = 0;
+	QObject::connect(pGuide, &Guide::signalStep, pGuide, [&stepCount]() {++stepCount;});
+	clickInGuide(bench.pWindow.get(), tab.center());
+	CHECK_EQUAL(pGuide->getStep(), 1);
+	CHECK_EQUAL(stepCount, 1);
+	CHECK_EQUAL(bench.pWindow->findChild<QTabBar*>("tabBarPadSettings")->currentIndex(), 3); // The tab is open
+	bench.wait(150);
+	CHECK(!pExercises->visibleRegion().isEmpty());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::PANEL));
+	CHECK(pGuide->getPlace().getBounds().contains(QRectF(pExercises->geometry()).center()));
+	CHECK_EQUAL(pBubble->getContent().style.toStdString(), std::string("warning"));
+	CHECK(!pBubble->findChild<QLabel*>("labelGuideIcon")->isHidden() && !pBubble->findChild<QPushButton*>("buttonGuideBack")->isHidden());
+	CHECK(GuideMarker::getStyleColor("warning", false)!=GuideMarker::getStyleColor("", false) && GuideMarker::getStyleColor("error", false)!=GuideMarker::getStyleColor("success", false));
+
+	// Next and Back
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	bench.wait(150);
+	CHECK_EQUAL(pGuide->getStep(), 2);
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME)); // The line is in the tab Hi-hat, shown again
+	CHECK(pGuide->getPlace().isFound() && pGuide->getPlace().getBounds().height()<40);
+	pBubble->findChild<QPushButton*>("buttonGuideBack")->click();
+	CHECK_EQUAL(pGuide->getStep(), 1);
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	bench.wait(150);
+
+	// A point of the window has its own mark, an area a frame
+	CHECK_EQUAL(pGuide->getStep(), 3);
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::POINT));
+	CHECK(std::abs(pGuide->getPlace().getBounds().center().x()-0.25*bench.pWindow->width())<2 && std::abs(pGuide->getPlace().getBounds().center().y()-0.5*bench.pWindow->height())<2);
+	clickInGuide(bench.pWindow.get(), pGuide->getPlace().getBounds().center()); // Nothing to click on: the step stays
+	CHECK_EQUAL(pGuide->getStep(), 3);
+	pGuide->next();
+	bench.wait(150);
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME));
+	const QWidget* pCenter = pGuide->getContext().pCenter;
+	const QRectF center(pCenter->mapTo(bench.pWindow.get(), QPoint(0, 0)), pCenter->size());
+	CHECK(std::abs(pGuide->getPlace().getBounds().width()-0.3*center.width())<3 && center.contains(pGuide->getPlace().getBounds()));
+
+	// "next": a click on the button of the window does not change the step
+	pGuide->next();
+	bench.wait(150);
+	CHECK_EQUAL(pGuide->getStep(), 5);
+	QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+	CHECK(pGuide->getPlace().getBounds().contains(QRectF(pRun->mapTo(bench.pWindow.get(), QPoint(0, 0)), pRun->size()).center()));
+	int clicks = 0;
+	QObject::connect(pRun, &QPushButton::clicked, pRun, [&clicks]() {++clicks;});
+	clickInGuide(bench.pWindow.get(), pGuide->getPlace().getBounds().center());
+	CHECK_EQUAL(pGuide->getStep(), 5);
+	CHECK_EQUAL(clicks, 1); // But the button has worked: the marks of the guide do not take the mouse
+
+	// A target which does not exist: the bubble waits in the corner of the window, with a way to go on
+	pGuide->next();
+	bench.wait(30);
+	CHECK_EQUAL(pGuide->getStep(), 6);
+	CHECK(pBubble->getContent().next.isEmpty()); // "click": the user has to do it
+	bench.wait(800);
+	CHECK(!pGuide->getPlace().isFound() && !pGuide->getMarker() && pGuide->getPlace().error.contains("No such text"));
+	CHECK_EQUAL(int(pBubble->getSide()), int(GuideBubble::CORNER));
+	CHECK_EQUAL(pBubble->getContent().next.toStdString(), std::string("Skip"));
+	const QRect window(bench.pWindow->mapToGlobal(QPoint(0, 0)), bench.pWindow->size());
+	CHECK(window.contains(pBubble->frameGeometry()) && pBubble->frameGeometry().center().x()>window.center().x() && pBubble->frameGeometry().center().y()>window.center().y());
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	bench.wait(30);
+
+	// The last step, without target: in the corner at once, and Done closes the guide
+	CHECK_EQUAL(pGuide->getStep(), 7);
+	CHECK_EQUAL(int(pBubble->getSide()), int(GuideBubble::CORNER));
+	CHECK_EQUAL(pBubble->getContent().next.toStdString(), std::string("Done"));
+	QString reason;
+	QObject::connect(pGuide, &Guide::signalFinished, pGuide, [&reason](const QString& text) {reason = text;});
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	CHECK(!pGuide->isRunning() && pBubble->isHidden() && !pGuide->getMarker());
+	CHECK_EQUAL(reason.toStdString(), std::string("done"));
+	CHECK(pGuide->grab().isNull());
+
+	// Esc and the cross close it too; a second guide replaces the first one
+	CHECK_EQUAL(pGuide->start(document, 2).toStdString(), std::string());
+	bench.wait(30);
+	pressEscape(bench.pWindow.get());
+	CHECK(!pGuide->isRunning());
+	CHECK_EQUAL(reason.toStdString(), std::string("closed"));
+	pGuide->start(document);
+	pGuide->start(readGuide("{\"title\": \"One bubble\", \"steps\": [{\"text\": \"Here\", \"target\": {\"panel\": \"slots\"}}]}"));
+	CHECK_EQUAL(reason.toStdString(), std::string("replaced"));
+	bench.wait(30);
+	CHECK(pBubble->getContent().next.isEmpty() && pBubble->getContent().counter.isEmpty()); // A single bubble has no button
+	pBubble->findChild<QAbstractButton*>("buttonGuideClose")->click();
+	CHECK(!pGuide->isRunning());
+	CHECK_EQUAL(reason.toStdString(), std::string("closed"));
+
+	// The last guides are in the menu of the help, the most recent first, each one once
+	const Guide::Documents recent = Guide::getRecent();
+	CHECK_EQUAL(int(recent.size()), 2);
+	CHECK_EQUAL(recent.front().title.toStdString(), std::string("One bubble"));
+	QMenu* pRecent = bench.pWindow->findChild<QMenu*>("menuRecentGuides");
+	CHECK(!pRecent->icon().isNull()); // Shown in the menu "?", like Help and About
+	emit pRecent->aboutToShow();
+	CHECK_EQUAL(int(pRecent->actions().size()), 2);
+	CHECK_EQUAL(pRecent->actions()[1]->text().toStdString(), std::string("Targets"));
+	CHECK(!pRecent->actions()[1]->icon().isNull());
+	pRecent->actions()[1]->trigger();
+	CHECK(pGuide->isRunning());
+	CHECK_EQUAL(pGuide->getDocument().title.toStdString(), std::string("Targets"));
+	CHECK_EQUAL(Guide::getRecent().front().title.toStdString(), std::string("Targets"));
+	pGuide->stop();
+	CHECK_EQUAL(reason.toStdString(), std::string("stopped"));
+
+	// The guides provided with eProDrums are right, and they are in the menu
+	const Guide::Documents& provided = Guide::getProvided();
+	CHECK(int(provided.size())>50);
+	QMenu* pGuides = bench.pWindow->findChild<QMenu*>("menuGuides");
+	emit pGuides->aboutToShow();
+	emit pGuides->aboutToShow(); // The categories are not added twice
+	const QList<QMenu*> categories = pGuides->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly);
+	CHECK(pGuides->actions()[0]->text()=="Search a Guide..." && pGuides->actions()[1]->isSeparator() && pGuides->actions().size()==categories.size()+2);
+	QStringList inMenu;
+	for (const QMenu* pCategory : categories)
+	{
+		CHECK(!pCategory->title().isEmpty() && !pCategory->icon().isNull() && !pCategory->actions().isEmpty());
+		for (const QAction* pAction : pCategory->actions())
+		{
+			inMenu << pAction->text();
+			CHECK(!pAction->icon().isNull());
+		}
+	}
+	CHECK_EQUAL(int(inMenu.size()), int(provided.size()));
+
+	// Each guide has an icon in the menu: its own one, or the one of the guides
+	const auto draw = [](const QIcon& icon) {return icon.pixmap(32, 32).toImage();};
+	const QImage signpost = draw(Icons::get(Icons::GUIDE));
+	Guide::Document flams;
+	CHECK(draw(Guide::Document().getIcon())==signpost);
+	CHECK(Guide::find("flams", flams) && flams.icon=="pad_settings" && draw(flams.getIcon())==draw(Icons::get(Icons::PAD_SETTINGS)));
+	Guide::Document read;
+	const QJsonObject withIcon{{"title", "Mine"}, {"icon", "drum"}, {"keywords", QJsonArray({"ride", "bell"})}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}})}};
+	CHECK(Guide::Document::fromJson(withIcon, read).isEmpty() && read.toJson()["icon"].toString()=="drum" && read.keywords.size()==2 && read.toJson()["keywords"]==withIcon["keywords"]);
+	CHECK(Guide::Document::fromJson(QJsonObject{{"title", "Mine"}, {"icon", "unknown"}, {"steps", withIcon["steps"]}}, read).contains("icon"));
+
+	for (const Guide::Document& one : provided)
+	{
+		CHECK(!one.name.isEmpty() && !one.description.isEmpty() && !one.icon.isEmpty() && !one.keywords.isEmpty());
+		CHECK(!one.category.isEmpty()); // Listed in index.json
+		for (const Guide::Step& step : one.steps)
+		{
+			// The other guides which are named in the text
+			static const QRegularExpression named("guide \\*\\*(.+?)\\*\\*");
+			for (const QRegularExpressionMatch& match : named.globalMatch(step.text))
+			{
+				CHECK(std::any_of(provided.begin(), provided.end(), [&match](const Guide::Document& other) {return other.title==match.captured(1);}));
+			}
+			// What opens a menu or is changed by the user must not take the bubble away
+			CHECK(!step.isAdvancedByClick() || !step.text.startsWith("**Right-click**") || one.name=="first-slot");
+		}
+		CHECK_EQUAL(int(std::count_if(provided.begin(), provided.end(), [&one](const Guide::Document& other) {return other.title==one.title;})), 1);
+		Guide::Document found;
+		CHECK(Guide::find(one.name, found) && found.title==one.title && Guide::find(one.title, found));
+	}
+}
+
+TEST(guide, "questions and branches")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	GuideBubble* pBubble = pGuide->getBubble();
+	const Guide::Document document = readGuide("{\"title\": \"Lesson\", \"steps\": ["
+		"{\"text\": \"What do you want to work on?\", \"answers\": [{\"text\": \"Fills\", \"go_to\": \"fills\"}, {\"text\": \"Tempo\", \"go_to\": 4}, \"Nothing\"]},"
+		"{\"text\": \"Bye\", \"go_to\": \"end\"},"
+		"{\"id\": \"fills\", \"text\": \"The exercises of fills are here\", \"target\": {\"panel\": \"exercises\"}, \"go_to\": \"last\"},"
+		"{\"text\": \"The tempo is set here\", \"target\": {\"object\": \"buttonMetronome\"}, \"advance\": \"next\"},"
+		"{\"id\": \"last\", \"text\": \"How was it?\", \"input\": true, \"answers\": [{\"text\": \"Again\", \"go_to\": 1}]}]}");
+	CHECK(document.hasBranches());
+	CHECK_EQUAL(document.findStep("fills"), 2);
+	CHECK_EQUAL(document.findStep("4"), 3);
+	CHECK_EQUAL(document.findStep("end"), 5);
+	CHECK_EQUAL(document.findStep("6"), -1);
+	const QJsonObject json = document.toJson();
+	Guide::Document copy;
+	CHECK(Guide::Document::fromJson(json, copy).isEmpty() && copy.toJson()==json);
+	CHECK_EQUAL(json["steps"][0]["answers"][1]["go_to"].toString().toStdString(), std::string("4"));
+
+	QStringList answers;
+	QObject::connect(pGuide, &Guide::signalAnswered, pGuide, [&answers](int step, const QString& answer, const QString& text) {answers << QString("%1:%2:%3").arg(step).arg(answer, text);});
+	QString reason;
+	QObject::connect(pGuide, &Guide::signalFinished, pGuide, [&reason](const QString& text) {reason = text;});
+	pGuide->start(document);
+	bench.wait(30);
+
+	// A question: one button for each answer, no Next and no number of step
+	CHECK_EQUAL(int(pBubble->getSide()), int(GuideBubble::CORNER));
+	CHECK(pBubble->getContent().next.isEmpty() && pBubble->getContent().counter.isEmpty());
+	CHECK(!pBubble->findChild<QPushButton*>("buttonGuideNext")->isVisible() && !pBubble->findChild<QLineEdit*>("editGuideAnswer")->isVisible());
+	CHECK(findGuideAnswer(pGuide, "Fills") && findGuideAnswer(pGuide, "Tempo") && findGuideAnswer(pGuide, "Nothing"));
+
+	// An answer goes to its step, by its id
+	findGuideAnswer(pGuide, "Fills")->click();
+	bench.wait(150);
+	CHECK_EQUAL(pGuide->getStep(), 2);
+	CHECK_EQUAL(answers.join("|").toStdString(), std::string("0:Fills:"));
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::PANEL));
+	CHECK_EQUAL(pBubble->getContent().next.toStdString(), std::string("Next"));
+
+	// Then the step goes where it says, and Back follows the way of the user
+	pBubble->findChild<QPushButton*>("buttonGuideNext")->click();
+	bench.wait(30);
+	CHECK_EQUAL(pGuide->getStep(), 4);
+	pBubble->findChild<QPushButton*>("buttonGuideBack")->click();
+	CHECK_EQUAL(pGuide->getStep(), 2);
+	pBubble->findChild<QPushButton*>("buttonGuideBack")->click();
+	CHECK_EQUAL(pGuide->getStep(), 0);
+	CHECK(pBubble->findChild<QPushButton*>("buttonGuideBack")->isHidden());
+
+	// By its number
+	findGuideAnswer(pGuide, "Tempo")->click();
+	bench.wait(150);
+	CHECK_EQUAL(pGuide->getStep(), 3);
+	CHECK(pGuide->getPlace().isFound());
+	pGuide->next();
+	bench.wait(30);
+
+	// A text typed by the user
+	CHECK_EQUAL(pGuide->getStep(), 4);
+	QLineEdit* pEdit = pBubble->findChild<QLineEdit*>("editGuideAnswer");
+	CHECK(pEdit->isVisible() && findGuideAnswer(pGuide, "Again"));
+	// The bubble which takes the keyboard still belongs to the window: it stays over it
+	CHECK(pBubble->windowHandle() && pBubble->windowHandle()->transientParent()==bench.pWindow->windowHandle());
+	pEdit->setText("  Too fast for me ");
+	pBubble->findChild<QPushButton*>("buttonGuideSend")->click();
+	CHECK_EQUAL(answers.last().toStdString(), std::string("4::Too fast for me"));
+	CHECK(!pGuide->isRunning()); // After the last step
+	CHECK_EQUAL(reason.toStdString(), std::string("done"));
+
+	// An answer without go_to shows the following step, which ends the guide
+	pGuide->start(document);
+	bench.wait(30);
+	findGuideAnswer(pGuide, "Nothing")->click();
+	CHECK_EQUAL(pGuide->getStep(), 1);
+	CHECK_EQUAL(pBubble->getContent().next.toStdString(), std::string("Done"));
+	pGuide->next();
+	CHECK(!pGuide->isRunning());
+
+	// A loop: the answer comes back to the first step
+	pGuide->start(document, 4);
+	bench.wait(30);
+	findGuideAnswer(pGuide, "Again")->click();
+	CHECK_EQUAL(pGuide->getStep(), 0);
+	pGuide->stop();
+}
+
+TEST(guide, "menus and windows that the user must answer")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	GuideBubble* pBubble = pGuide->getBubble();
+
+	// The action of a menu which is closed: the menu to open is shown
+	pGuide->start(readGuide("{\"title\": \"Export\", \"steps\": [{\"text\": \"Click here\", \"target\": {\"menu\": [\"File\", \"Export Everything\"]}}, {\"text\": \"Done\"}]}"));
+	bench.wait(30);
+	QMenuBar* pBar = bench.pWindow->menuBar();
+	QMenu* pFile = bench.pWindow->findChild<QMenu*>("menuFile");
+	CHECK(pGuide->getPlace().isFound() && pGuide->getPlace().pHost==bench.pWindow.get());
+	const QRect inBar = pBar->actionGeometry(pFile->menuAction());
+	CHECK(pGuide->getPlace().getBounds().contains(QRectF(pBar->mapTo(bench.pWindow.get(), inBar.topLeft()), inBar.size()).center()));
+
+	// Open: the frame is on the action, in the menu, and the bubble beside the menu
+	pFile->popup(bench.pWindow->mapToGlobal(QPoint(0, 30)));
+	bench.wait(200);
+	CHECK(pGuide->getPlace().pHost==pFile);
+	QAction* pExport = bench.pWindow->findChild<QAction*>("actionExport");
+	CHECK(pExport && pGuide->getPlace().getBounds().contains(QRectF(pFile->actionGeometry(pExport)).center()));
+	CHECK(pGuide->getMarker() && pGuide->getMarker()->parentWidget()==pFile);
+	CHECK_EQUAL(int(pBubble->getSide()), int(GuideBubble::RIGHT));
+	CHECK(pBubble->isVisible() && !pBubble->frameGeometry().intersects(QRect(pFile->mapToGlobal(QPoint(0, 0)), pFile->size())));
+	pressEscape(pFile); // Esc closes the menu first, not the guide
+	pFile->hide();
+	bench.wait(200);
+	CHECK(pGuide->isRunning() && pGuide->getPlace().pHost==bench.pWindow.get());
+
+	// An unknown menu
+	pGuide->start(readGuide("{\"title\": \"Menu\", \"steps\": [{\"text\": \"Click here\", \"target\": {\"menu\": [\"File\", \"No such action\"]}}]}"));
+	bench.wait(30);
+	CHECK(pGuide->getPlace().isFound()); // The menu File is shown: the action may appear in it
+	pGuide->start(readGuide("{\"title\": \"Menu\", \"steps\": [{\"text\": \"Click here\", \"target\": {\"menu\": [\"No such menu\"]}}]}"));
+	bench.wait(700);
+	CHECK(!pGuide->getPlace().isFound() && pBubble->getSide()==GuideBubble::CORNER);
+	pGuide->stop();
+
+	// The window of the settings is open: the guide works in it, and only in it
+	bool bChecked = false;
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		pGuide->start(readGuide("{\"title\": \"Settings\", \"steps\": ["
+			"{\"text\": \"The button which closes\", \"target\": {\"text\": \"OK\"}, \"advance\": \"next\"},"
+			"{\"text\": \"Hidden by the window\", \"target\": {\"object\": \"pushButtonRun\"}}]}"));
+		bench.wait(100);
+		CHECK(pGuide->getPlace().isFound() && pGuide->getPlace().pHost==pDialog);
+		CHECK(pGuide->getMarker() && pGuide->getMarker()->parentWidget()==pDialog);
+		CHECK(pBubble->isVisible() && pBubble->windowHandle()->transientParent()==pDialog->windowHandle());
+		const QJsonObject targets = GuideTarget::list(pGuide->getContext(), QString());
+		CHECK(targets["modal"].toBool() && !targets.contains("panels"));
+		pGuide->next();
+		bench.wait(700);
+		CHECK(!pGuide->getPlace().isFound() && pBubble->getSide()==GuideBubble::CORNER);
+		const QRect window(pDialog->mapToGlobal(QPoint(0, 0)), pDialog->size());
+		const auto getBox = [pBubble]() {return pBubble->geometry().adjusted(16, 16, -16, -16);}; // Without the shadow
+		CHECK(!window.intersects(getBox())); // Beside the window which is used: its buttons are in the corner
+		for (const QRect& room : {QRect(window.topLeft()-QPoint(600, 20), window.bottomRight()+QPoint(20, 20)), QRect(window.topLeft()-QPoint(20, 20), window.bottomRight()+QPoint(200, 500)), QRect(window.topLeft()-QPoint(20, 500), window.bottomRight()+QPoint(200, 20))})
+		{
+			GuideBubble::setScreen(room);
+			pGuide->refresh();
+			bench.wait(700);
+			CHECK(!window.intersects(getBox()) && room.contains(getBox()));
+		}
+		GuideBubble::setScreen(window.adjusted(-20, -20, 20, 20)); // No room: at its top, not on its buttons
+		bench.wait(200);
+		CHECK(window.contains(getBox().center()) && getBox().bottom()<window.center().y());
+		GuideBubble::setScreen(QRect(0, 0, 1920, 1080));
+
+		// A file window of the system is not where Qt believes: no bubble over it, and it comes back after it
+		QDialog system(pDialog);
+		system.setAttribute(Qt::WA_DontShowOnScreen);
+		system.open();
+		bench.wait(200);
+		CHECK(QApplication::activeModalWidget()==&system && !pBubble->isVisible() && pGuide->isRunning());
+		system.reject();
+		bench.wait(200);
+		CHECK(pBubble->isVisible());
+
+		// Esc closes the guide and leaves the window
+		pressEscape(pDialog);
+		CHECK(!pGuide->isRunning() && pDialog->isVisible());
+		bChecked = true;
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	Test::isDialogExpected() = false;
+	CHECK(bChecked);
+
+	// Back in the main window
+	pGuide->start(readGuide("{\"title\": \"Run\", \"steps\": [{\"text\": \"Start\", \"target\": {\"object\": \"pushButtonRun\"}}]}"));
+	bench.wait(30);
+	CHECK(pGuide->getPlace().isFound() && pGuide->getPlace().pHost==bench.pWindow.get());
+	const QJsonObject targets = GuideTarget::list(pGuide->getContext(), QString());
+	CHECK(!targets["modal"].toBool() && targets["panels"].toArray().size()>=8 && targets["menus"].toArray().size()==4);
+	CHECK(!QJsonDocument(targets).toJson().contains("buttonGuide")); // The bubble is not a target
+	CHECK(GuideTarget::list(pGuide->getContext(), "pad_settings")["objects"].toArray().size()>3);
+	CHECK(GuideTarget::list(pGuide->getContext(), "unknown").isEmpty());
+	pGuide->stop();
+}
+
+TEST(guide, "hits of the graph and notes of a score")
+{
+	GuideSandbox sandbox;
+	ToolBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	const auto show = [&](const QJsonObject& target)
+	{
+		const QJsonObject state = bench.use("show_guide", QJsonObject{{"title", "Remark"}, {"steps", QJsonArray({QJsonObject{{"text", "Look at this"}, {"target", target}}})}});
+		bench.wait(30);
+		return state;
+	};
+
+	// Three hits of the snare, then one of a tom
+	QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+	if (pRun->text()=="Start")
+	{
+		pRun->click();
+		bench.wait(30);
+	}
+	for (int i=0; i<3; ++i)
+	{
+		bench.send(0x99, inputNote(Pad::SNARE), 100);
+		bench.wait(150);
+	}
+	bench.send(0x99, inputNote(Pad::TOM1), 100);
+	bench.wait(100);
+	pRun->click();
+	bench.wait(50);
+	const QwtPlotCurve* pSnare = bench.getCurve("Snare");
+	CHECK_EQUAL(int(pSnare->dataSize()), 3);
+	const int first = int(pSnare->sample(0).x());
+	const int last = int(pSnare->sample(2).x());
+	const GraphSubWindow* pGraph = pGuide->getContext().pGraph;
+	const QRectF graph(pGraph->mapTo(bench.pWindow.get(), QPoint(0, 0)), pGraph->size());
+
+	// A part of the graph: a band over all the lanes
+	CHECK(show(QJsonObject{{"graph", QJsonObject{{"from_ms", first-20}, {"to_ms", last+20}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::ZONE));
+	CHECK(pGuide->getPlace().pHost==bench.pWindow.get());
+	const QRectF zone = pGuide->getPlace().getBounds();
+	CHECK(graph.contains(zone) && zone.width()>5 && zone.height()>0.5*graph.height());
+
+	// The hits of some pads in it: one frame around them, and nothing on each hit
+	CHECK(show(QJsonObject{{"graph", QJsonObject{{"from_ms", first-20}, {"to_ms", last+20}, {"pads", QJsonArray({"Snare"})}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME));
+	CHECK_EQUAL(int(pGuide->getPlace().rects.size()), 1);
+	const QRectF frame = pGuide->getPlace().getBounds();
+	CHECK(zone.contains(frame.center()) && frame.height()<0.3*zone.height() && std::abs(frame.width()-zone.width())<2);
+
+	// Some hits: a ring on each one which is displayed
+	const QJsonArray points({QJsonObject{{"time_ms", first}, {"pad", "Snare"}}, QJsonObject{{"time_ms", last+5}, {"pad", "Snare"}}, QJsonObject{{"time_ms", first}, {"pad", "Tom 1"}}});
+	CHECK(show(QJsonObject{{"graph", QJsonObject{{"points", points}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::RINGS));
+	CHECK_EQUAL(int(pGuide->getPlace().rects.size()), 2); // The tom was not hit at this time
+	CHECK(frame.adjusted(-6, -6, 6, 6).contains(pGuide->getPlace().rects[0].center()) && frame.adjusted(-6, -6, 6, 6).contains(pGuide->getPlace().rects[1].center()));
+	CHECK(pGuide->getPlace().rects[0].center().x()<pGuide->getPlace().rects[1].center().x());
+	const QJsonObject none = show(QJsonObject{{"graph", QJsonObject{{"points", QJsonArray({QJsonObject{{"time_ms", first+5000000}, {"pad", "Snare"}}})}}}});
+	CHECK(!none["target_displayed"].toBool() && none["problem"].toString().contains("None of these points"));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "A"}, {"steps", QJsonArray({QJsonObject{{"text", "a"}, {"target", QJsonObject{{"graph", QJsonObject{{"points", QJsonArray({QJsonObject{{"time_ms", 1}, {"pad", "Cowbell"}}})}}}}}}})}}).startsWith("Step 1: "));
+
+	// The score of an exercise takes the place of the graph: the guide shows the graph again
+	FakeAudioOutput::Installer installer;
+	selectExercise(bench, 4);
+	bench.wait(50);
+	ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+	CHECK(show(QJsonObject{{"graph", QJsonObject{{"from_ms", first-20}, {"to_ms", last+20}}}})["target_displayed"].toBool());
+	CHECK(!bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+
+	// Bars of the score: one frame, dark on the white page
+	const QJsonObject bars = show(QJsonObject{{"score", QJsonObject{{"from_bar", 1}, {"to_bar", 2}}}});
+	CHECK(bars["target_displayed"].toBool());
+	CHECK(bench.pWindow->findChild<QPushButton*>("buttonScore")->isChecked());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME));
+	CHECK(pGuide->getPlace().bPaper && pGuide->getPlace().rects.size()==1);
+	const auto toWindow = [&](const QRectF& rect) {return QRectF(pView->viewport()->mapTo(bench.pWindow.get(), rect.topLeft().toPoint()), rect.size());};
+	CHECK(pGuide->getPlace().getBounds().adjusted(-2, -2, 2, 2).contains(toWindow(pView->getBarRect(0))) && pGuide->getPlace().getBounds().adjusted(-2, -2, 2, 2).contains(toWindow(pView->getBarRect(1))));
+	CHECK(!pGuide->getPlace().getBounds().contains(toWindow(pView->getBarRect(2)).center()));
+	CHECK(GuideMarker::getStyleColor("", true).lightness()<128 && GuideMarker::getStyleColor("error", true)!=GuideMarker::getStyleColor("", true));
+
+	// Bars at the end of a line and at the beginning of the next one: one frame for each line
+	CHECK(pView->getBarRect(1).bottom()<pView->getBarRect(2).top());
+	CHECK(show(QJsonObject{{"score", QJsonObject{{"from_bar", 2}, {"to_bar", 3}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAMES));
+	CHECK(pGuide->getPlace().rects.size()==2 && pGuide->getPlace().rects[0].bottom()<pGuide->getPlace().rects[1].top());
+	CHECK(pGuide->getPlace().rects[0].contains(toWindow(pView->getBarRect(1)).center()) && !pGuide->getPlace().rects[0].contains(toWindow(pView->getBarRect(0)).center()));
+
+	// Notes which follow each other: one frame; notes here and there: a ring on each one
+	CHECK(show(QJsonObject{{"score", QJsonObject{{"from_note", 0}, {"to_note", 3}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::FRAME));
+	CHECK(pGuide->getPlace().rects.size()==1 && pGuide->getPlace().getBounds().contains(toWindow(pView->getNoteRect(2)).center()));
+	CHECK(show(QJsonObject{{"score", QJsonObject{{"notes", QJsonArray({0, 3, 100000})}}}})["target_displayed"].toBool());
+	CHECK_EQUAL(int(pGuide->getPlace().shape), int(GuideTarget::RINGS));
+	CHECK_EQUAL(int(pGuide->getPlace().rects.size()), 2); // The last one does not exist
+	CHECK(pGuide->getPlace().rects[1].contains(toWindow(pView->getNoteRect(3)).center()));
+	const QJsonObject missing = show(QJsonObject{{"score", QJsonObject{{"from_bar", 5000}}}});
+	CHECK(!missing["target_displayed"].toBool() && missing["problem"].toString().contains("These bars are not displayed"));
+
+	// The score on the full screen: its notes are shown there, and what is in the main window behind it is not on the screen
+	CHECK(bench.use("show_view", QJsonObject{{"full_screen", true}})["full_screen"].toBool());
+	CHECK(show(QJsonObject{{"score", QJsonObject{{"notes", QJsonArray({QJsonValue(0)})}}}})["target_displayed"].toBool());
+	CHECK(pGuide->getPlace().pHost==bench.pWindow->findChild<ScoreWindow*>());
+	const QJsonObject behind = show(QJsonObject{{"panel", "metronome"}});
+	CHECK(!behind["target_displayed"].toBool() && behind["problem"].toString().contains("full screen"));
+	CHECK(!show(QJsonObject{{"text", "Settings"}})["target_displayed"].toBool());
+	CHECK(!bench.use("show_view", QJsonObject{{"full_screen", false}})["full_screen"].toBool());
+	CHECK(show(QJsonObject{{"panel", "metronome"}})["target_displayed"].toBool());
+	bench.use("stop_guide");
+}
+
+TEST(guide, "tools of the assistant, saved guides and dropped files")
+{
+	GuideSandbox sandbox;
+	ToolBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	GuideBubble* pBubble = pGuide->getBubble();
+
+	// What exists, and what is refused
+	const QJsonObject list = bench.use("list_guides");
+	CHECK_EQUAL(int(list["provided"].toArray().size()), int(Guide::getProvided().size()));
+	CHECK_EQUAL(list["provided"][0]["category"].toString().toStdString(), std::string("First steps"));
+	const QJsonArray searched = bench.use("list_guides", QJsonObject{{"search", "double hits"}})["found"].toArray();
+	CHECK(!searched.isEmpty() && searched[0]["name"].toString()=="double-hits" && !searched[0].toObject().contains("found_in_step"));
+	CHECK(bench.use("list_guides", QJsonObject{{"search", "nothinglikethis"}})["found"].toArray().isEmpty());
+	CHECK(list["saved"].toArray().isEmpty() && list["recent"].toArray().isEmpty() && !list.contains("displayed"));
+	const int tourSteps = int(bench.use("list_guides", QJsonObject{{"guide", "tour"}})["steps"].toArray().size());
+	CHECK(tourSteps>6);
+	CHECK(bench.refuse("list_guides", QJsonObject{{"guide", "unknown"}}).contains("no guide"));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"guide", "unknown"}}).contains("list_guides"));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "A"}}).contains("1 to 40 steps"));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"guide", "tour"}, {"step", tourSteps+1}}).contains(QString("%1 steps").arg(tourSteps)));
+	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "A"}, {"steps", QJsonArray({QJsonObject{{"text", "a"}, {"target", QJsonObject{{"unknown", 1}}}}})}}).startsWith("Step 1: "));
+	CHECK(bench.refuse("take_screenshot", QJsonObject{{"part", "guide"}}).contains("show_guide"));
+	CHECK(bench.refuse("list_guide_targets", QJsonObject{{"in", "unknown"}}).contains("not a panel"));
+	CHECK(!bench.use("get_state").contains("guide"));
+	CHECK(!bench.use("stop_guide")["stopped"].toBool());
+	const QJsonObject targets = bench.use("list_guide_targets");
+	CHECK(targets["panels"].toArray().size()>=8 && targets["objects"].toArray().size()>10 && targets["menus"][3]["actions"].toArray().contains("Recent Guides"));
+
+	// A provided guide, from one of its steps
+	const QJsonObject tour = bench.use("show_guide", QJsonObject{{"guide", "tour"}, {"step", 2}});
+	CHECK_EQUAL(tour["guide"].toString().toStdString(), std::string("A tour of the window"));
+	CHECK(tour["step"].toInt()==2 && tour["steps"].toInt()==tourSteps && tour["target_displayed"].toBool() && !tour.contains("problem"));
+	CHECK(bench.use("take_screenshot", QJsonObject{{"part", "guide"}})["width"].toInt()>0);
+	CHECK_EQUAL(bench.use("get_state")["guide"]["step"].toInt(), 2);
+	CHECK_EQUAL(bench.use("list_guides")["displayed"]["guide"].toString().toStdString(), std::string("A tour of the window"));
+
+	// A question of a teacher, with four short answers side by side; the assistant waits for the answer
+	const int before = bench.use("get_state")["last_event"].toInt();
+	const QJsonArray steps({
+		QJsonObject{{"title", "Your fills"}, {"text", "Which one is **the hardest**?"}, {"style", "info"},
+			{"answers", QJsonArray({QJsonObject{{"text", "A"}, {"go_to", "a"}}, "B", QJsonObject{{"text", "C"}, {"go_to", "c"}}, "D"})}},
+		QJsonObject{{"text", "B or D"}, {"go_to", "end"}},
+		QJsonObject{{"id", "a"}, {"text", "A"}, {"go_to", "end"}},
+		QJsonObject{{"id", "c"}, {"text", "The metronome helps for this one"}, {"target", QJsonObject{{"object", "buttonMetronome"}}}, {"style", "success"}, {"advance", "next"}}});
+	const QJsonObject lesson = bench.use("show_guide", QJsonObject{{"title", "Lesson"}, {"steps", steps}});
+	bench.wait(30);
+	CHECK(lesson["step"].toInt()==1 && !lesson["target_displayed"].toBool() && !lesson.contains("problem"));
+	const QList<QPushButton*> buttons = pBubble->findChildren<QPushButton*>("buttonGuideAnswer");
+	CHECK_EQUAL(int(buttons.size()), 4);
+	CHECK(buttons[0]->y()==buttons[3]->y() && buttons[0]->x()<buttons[1]->x() && buttons[2]->x()<buttons[3]->x());
+	CHECK(pBubble->findChild<QLabel*>("labelGuideText")->text().contains("<b>the hardest</b>"));
+	QTimer::singleShot(250, qApp, [pGuide]() {findGuideAnswer(pGuide, "C")->click();});
+	const QJsonObject answered = bench.use("wait_for", QJsonObject{{"events", QJsonArray({"guide_answered"})}, {"after", before}});
+	CHECK_EQUAL(answered["events"][0]["answer"].toString().toStdString(), std::string("C"));
+	CHECK(answered["events"][0]["step"].toInt()==1 && answered["events"][0]["guide"].toString()=="Lesson");
+	bench.wait(150);
+	CHECK(bench.use("get_state")["guide"]["step"].toInt()==4 && bench.use("get_state")["guide"]["target_displayed"].toBool());
+	CHECK(bench.use("stop_guide")["stopped"].toBool());
+	QStringList events;
+	for (const QJsonValue& event : bench.use("wait_for", QJsonObject{{"after", before}, {"timeout_s", 0}})["events"].toArray())
+	{
+		events << event["event"].toString()+(event.toObject().contains("reason") ? " "+event["reason"].toString() : " "+QString::number(event["step"].toInt()));
+	}
+	CHECK_EQUAL(events.join(", ").toStdString(), std::string("guide_finished replaced, guide_step 1, guide_answered 1, guide_step 4, guide_finished stopped"));
+
+	// Six long answers: one under the other; a seventh is refused
+	QJsonArray choices;
+	for (int i=0; i<6; ++i)
+	{
+		choices.append(QString("The choice number %1 of this long list").arg(i+1));
+	}
+	bench.use("show_guide", QJsonObject{{"title", "Choices"}, {"steps", QJsonArray({QJsonObject{{"text", "Choose"}, {"answers", choices}}})}});
+	bench.wait(30);
+	const QList<QPushButton*> lines = pBubble->findChildren<QPushButton*>("buttonGuideAnswer");
+	CHECK_EQUAL(int(lines.size()), 6);
+	CHECK(lines[0]->x()==lines[5]->x() && lines[0]->y()<lines[1]->y() && lines[4]->y()<lines[5]->y() && lines[0]->width()==lines[5]->width());
+	const QRect window(bench.pWindow->mapToGlobal(QPoint(0, 0)), bench.pWindow->size());
+	CHECK(window.contains(pBubble->frameGeometry()));
+	choices.append("One more");
+	CHECK(bench.refuse("show_guide", QJsonObject{{"title", "Choices"}, {"steps", QJsonArray({QJsonObject{{"text", "Choose"}, {"answers", choices}}})}}).contains("1 to 6"));
+	bench.use("show_guide", QJsonObject{{"title", "Choices"}, {"steps", QJsonArray({QJsonObject{{"text", "Choose"}, {"answers", QJsonArray({"Yes", "No"})}, {"answers_as_list", true}}})}});
+	bench.wait(30);
+	const QList<QPushButton*> two = pBubble->findChildren<QPushButton*>("buttonGuideAnswer");
+	CHECK(two.size()==2 && two[0]->x()==two[1]->x() && two[0]->y()<two[1]->y());
+	findGuideAnswer(pGuide, "No")->click(); // The only step: the guide is done
+	CHECK(!pGuide->isRunning());
+
+	// A guide kept for the user: in its folder, in the list and in the menu
+	const QJsonObject saved = bench.use("save_guide", QJsonObject{{"title", "My Kit: the Ride!"}, {"description", "Where the ride is set"}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}, {"target", QJsonObject{{"panel", "pad_settings"}}}}})}});
+	CHECK_EQUAL(saved["saved"].toString().toStdString(), std::string("my-kit-the-ride"));
+	CHECK(QFile::exists(sandbox.dir.filePath("my-kit-the-ride.guide.json")));
+	bench.use("save_guide", QJsonObject{{"title", "My Kit: the Ride!"}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}, QJsonObject{{"text", "There"}}})}}); // Replaced
+	CHECK(bench.refuse("save_guide", QJsonObject{{"title", "!!!"}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}})}}).contains("letters or digits"));
+	const QJsonArray kept = bench.use("list_guides")["saved"].toArray();
+	CHECK_EQUAL(int(kept.size()), 1);
+	CHECK(kept[0]["name"].toString()=="my-kit-the-ride" && kept[0]["steps"].toInt()==2);
+	CHECK_EQUAL(bench.use("show_guide", QJsonObject{{"guide", "my-kit-the-ride"}})["guide"].toString().toStdString(), std::string("My Kit: the Ride!"));
+	bench.use("stop_guide");
+	QMenu* pGuides = bench.pWindow->findChild<QMenu*>("menuGuides");
+	emit pGuides->aboutToShow();
+	CHECK_EQUAL(pGuides->actions().last()->text().toStdString(), std::string("My Kit: the Ride!"));
+	CHECK_EQUAL(int(Guide::getRecent().size()), 4);
+
+	// While the user must answer a window, a guide is shown but nothing is saved
+	bool bChecked = false;
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		const QJsonObject inWindow = bench.use("show_guide", QJsonObject{{"title", "Window"}, {"steps", QJsonArray({QJsonObject{{"text", "Close with this button"}, {"target", QJsonObject{{"text", "Cancel"}}}}})}});
+		bench.wait(50);
+		CHECK(inWindow["target_displayed"].toBool() && pGuide->getPlace().pHost==pDialog);
+		CHECK(bench.use("list_guide_targets")["modal"].toBool());
+		CHECK(bench.use("take_screenshot", QJsonObject{{"part", "guide"}})["width"].toInt()>0);
+		CHECK(!bench.refuse("save_guide", QJsonObject{{"title", "Other"}, {"steps", QJsonArray({QJsonObject{{"text", "Here"}}})}}).isEmpty());
+		bench.use("stop_guide");
+		bChecked = true;
+	});
+	bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+	CHECK(bChecked);
+
+	// A file of guide dropped on the window is shown at once, and it is not copied
+	const QTemporaryDir dir;
+	const auto write = [&dir](const QString& name, const QByteArray& content)
+	{
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write(content);
+		return file.fileName();
+	};
+	const auto drop = [&bench](const QStringList& paths)
+	{
+		QMimeData data;
+		QList<QUrl> urls;
+		for (const QString& path : paths)
+		{
+			urls << QUrl::fromLocalFile(path);
+		}
+		data.setUrls(urls);
+		QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+		enter.ignore();
+		QApplication::sendEvent(bench.pWindow.get(), &enter);
+		if (enter.isAccepted())
+		{
+			QDropEvent event(QPointF(10, 10), Qt::CopyAction|Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(bench.pWindow.get(), &event);
+		}
+		return enter.isAccepted();
+	};
+	Guide::Document tourDocument;
+	CHECK(Guide::find("flams", tourDocument));
+	tourDocument.title = "Dropped guide";
+	const QString path = write("from-a-friend.guide.json", QJsonDocument(tourDocument.toJson()).toJson());
+	Guide::Document read;
+	CHECK(Guide::isGuideFile(path) && !Guide::isGuideFile(dir.filePath("guide.json")) && Guide::read(path, read).isEmpty() && read.steps.size()==tourDocument.steps.size());
+	CHECK(!drop({write("notes.txt", "text")}));
+	CHECK(drop({write("notes.txt", "text"), path}));
+	bench.wait(100);
+	CHECK(pGuide->isRunning());
+	CHECK_EQUAL(pGuide->getDocument().title.toStdString(), std::string("Dropped guide"));
+	CHECK_EQUAL(pGuide->getStep(), 0);
+	CHECK_EQUAL(bench.use("list_guides")["saved"].toArray().size(), 1);
+	CHECK_EQUAL(Guide::getRecent().front().title.toStdString(), std::string("Dropped guide"));
+	pGuide->stop();
+
+	// A file which is not a guide: a message tells why, and nothing is shown
+	QString message;
+	for (const QString& wrong : {write("empty.guide.json", "{\"title\": \"Nothing\"}"), write("text.guide.json", "not json")})
+	{
+		onNextWindow([&message](QWidget* pDialog) {message = static_cast<QMessageBox*>(pDialog)->text();});
+		CHECK(drop({wrong}));
+		bench.wait(400);
+		CHECK(message.contains("is not a guide") && !pGuide->isRunning());
+		message.clear();
+	}
+	Test::isDialogExpected() = false;
+	CHECK(!Guide::read(dir.filePath("missing.guide.json"), read).isEmpty());
+}
+
+TEST(guide, "a double click, Esc before the shortcuts and a line far in a long list")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+
+	// The second click of a double click does not skip the following step, whose target is not there yet
+	pGuide->start(readGuide("{\"title\": \"Clicks\", \"steps\": [{\"text\": \"Open the flams\", \"target\": {\"text\": \"Flams\"}},"
+		"{\"text\": \"Then this\", \"target\": {\"object\": \"buttonWhichComesLater\"}}, {\"text\": \"The end\"}]}"));
+	bench.wait(200);
+	CHECK(pGuide->getPlace().isFound());
+	const QPointF tab = pGuide->getPlace().getBounds().center();
+	QWidget* pHost = pGuide->getPlace().pHost;
+	clickInGuide(pHost, tab);
+	CHECK_EQUAL(pGuide->getStep(), 1);
+	clickInGuide(pHost, tab);
+	CHECK_EQUAL(pGuide->getStep(), 1);
+	CHECK(!pGuide->getPlace().isFound());
+
+	// Esc closes the guide before a shortcut of the window does something else: the key is asked as a key, then it closes the guide
+	QKeyEvent override(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+	override.ignore();
+	QApplication::sendEvent(bench.pWindow.get(), &override);
+	CHECK(override.isAccepted() && pGuide->isRunning());
+	pressEscape(bench.pWindow.get());
+	CHECK(!pGuide->isRunning());
+	QKeyEvent other(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+	other.ignore();
+	QApplication::sendEvent(bench.pWindow.get(), &other);
+	CHECK(!other.isAccepted()); // Without a guide, the key is the one of the window
+
+	// A line far in a long list is found, shown and framed
+	QListWidget* pList = new QListWidget(bench.pWindow.get());
+	pList->setObjectName("listGuideLong");
+	pList->setGeometry(10, 60, 220, 200);
+	pList->setUniformItemSizes(true);
+	for (int i=0; i<15000; ++i)
+	{
+		pList->addItem(QString("Line %1").arg(i));
+	}
+	pList->show();
+	pList->raise();
+	bench.wait(50);
+	pGuide->start(readGuide("{\"title\": \"Far\", \"steps\": [{\"text\": \"Here\", \"target\": {\"item\": \"Line 14000\", \"in\": \"listGuideLong\"}}]}"));
+	bench.wait(300);
+	CHECK(pGuide->getPlace().isFound());
+	CHECK_EQUAL(pGuide->getPlace().error.toStdString(), std::string());
+	CHECK(pList->visualItemRect(pList->item(14000)).intersects(pList->viewport()->rect()));
+
+	// The checks of the guide do not read the whole list again and again: a line which is not there is looked for again one second later
+	const GuideTarget::Context context = pGuide->getContext();
+	const QJsonObject absent{{"item", "Line which comes later"}, {"in", "listGuideLong"}};
+	CHECK(!GuideTarget::find(context, absent, false).isFound());
+	pList->insertItem(14001, "Line which comes later");
+	CHECK(!GuideTarget::find(context, absent, false).isFound());
+	bench.wait(1100);
+	CHECK(GuideTarget::find(context, absent, false).isFound());
+	// And a line which was found is not kept when its text changes
+	pList->item(14001)->setText("Another text");
+	CHECK(!GuideTarget::find(context, absent, false).isFound());
+	CHECK(pGuide->getPlace().isFound());
+	pGuide->stop();
+
+	// The id of a step is not a number, and two steps or two answers are not the same
+	CHECK(!getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"id\": \"0\"}]}").isEmpty());
+	CHECK(!getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"id\": \"x\"}, {\"text\": \"b\", \"id\": \"x\"}]}").isEmpty());
+	CHECK(!getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"answers\": [\"Yes\", \"yes\"]}]}").isEmpty());
+	CHECK(getGuideError("{\"title\": \"T\", \"steps\": [{\"text\": \"a\", \"id\": \"x\", \"answers\": [\"Yes\", \"No\"]}]}").isEmpty());
+}
+
+/**
+ * The button which only shows where to play, and the drums of the score.
+ */
+TEST(music, "a score can be followed without a result, and its drums are heard")
+{
+	const auto clean = []()
+	{
+		for (const char* pKey : {"ExerciseFollowing", "ExerciseDrums", "ExerciseDrumsVolume", "ExerciseTempoLadder", "TrainingSongs/Sounds"}) {QSettings().remove(pKey);}
+	};
+	clean();
+	{
+		ToolBench bench;
+		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+		QPushButton* pPlay = bench.pWindow->findChild<QPushButton*>("buttonPlayExercise");
+		QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+		QToolButton* pDrums = bench.pWindow->findChild<QToolButton*>("buttonHearDrums");
+		QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderDrumsVolume");
+		QToolButton* pLadder = bench.pWindow->findChild<QToolButton*>("buttonTempoLadder");
+		const QLabel* pWarning = bench.pWindow->findChild<QLabel*>("labelDrumsWarning");
+		const QLabel* pResult = bench.pWindow->findChild<QLabel*>("labelResult");
+		CHECK(pPlay && pMenuPlay && pDrums && pVolume && pLadder && pWarning && pResult);
+		CHECK(!bench.getValue("exercises.follow_score").toBool() && !bench.getValue("exercises.hear_drums").toBool());
+		CHECK_EQUAL(bench.getValue("exercises.drums_volume").toInt(), 80);
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("yarg"));
+		const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+		bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+		const std::string follow = "Follow the Score";
+		CHECK_EQUAL(pPlay->text().toStdString(), std::string("Play the Exercise"));
+
+		// The sounds of YARG are not on this computer: the simple ones are heard, and the user is told
+		CHECK(!rPlayer.hasDrumSamples() && !pVolume->isEnabled());
+
+		// Their solo in the mixer is enough, also in the middle of an exercise: the sounds are read, and the button does not change
+		bench.use("play_exercise", QJsonObject{{"follow", true}});
+		CHECK(rPlayer.isPlaying() && rPlayer.getDrumsVolume()==0);
+		bench.pWindow->findChild<SoundMixer*>()->setSolo(SoundMixer::SCORE, true);
+		for (int i=0; i<200 && !rPlayer.hasDrumSamples(); ++i) {bench.wait(20);}
+		CHECK(rPlayer.hasDrumSamples() && rPlayer.getDrumsVolume()>0 && !pDrums->isChecked());
+		bench.pWindow->findChild<SoundMixer*>()->setSolo(SoundMixer::SCORE, false);
+		CHECK(rPlayer.getDrumsVolume()==0);
+		bench.use("stop_exercise", QJsonObject());
+		pDrums->click();
+		for (int i=0; i<200 && !rPlayer.hasDrumSamples(); ++i) {bench.wait(20);}
+		CHECK(rPlayer.hasDrumSamples() && pVolume->isEnabled());
+		CHECK(!pWarning->isHidden() && pWarning->text().contains("YARG are not found") && pWarning->text().contains("simple sounds"));
+		CHECK(std::abs(rPlayer.getDrumsVolume()-0.64)<1e-6);
+		QMenu* pSounds = bench.pWindow->findChild<QMenu*>("menuDrumSounds");
+		CHECK(pSounds && pDrums->menu()->actions().contains(pSounds->menuAction()));
+		CHECK(pSounds->findChild<QAction*>("actionSoundsYarg")->isChecked() && pSounds->findChild<QAction*>("actionSoundsShowYarg")->isVisible());
+		{
+			// A file is added to the folder of the user, which is chosen again or not
+			const QTemporaryDir dir;
+			DrumSoundsMenu& rMenu = *bench.rExercises.getSoundsMenu();
+			const auto addSound = [&dir](const QString& name)
+			{
+				QFile file(dir.filePath(name));
+				CHECK(file.open(QIODevice::WriteOnly));
+				file.write(OpusFile::write(std::vector<float>(9600, 0.1f), 64000, ""));
+			};
+			const auto waitCount = [&](int count)
+			{
+				for (int i=0; i<200 && rMenu.getSounds().fileCount!=count; ++i) {bench.wait(20);}
+				CHECK_EQUAL(rMenu.getSounds().fileCount, count);
+			};
+			addSound("kick.opus");
+			rMenu.setSounds(dir.path());
+			waitCount(1);
+			addSound("snare.opus");
+			rMenu.setSounds(dir.path());
+			waitCount(2);
+			addSound("hihat open.opus");
+			rMenu.load();
+			waitCount(3);
+
+			// While a score is played, a volume of the mixer does not read the sounds again: the ones of a plugin would be recorded
+			bench.use("play_exercise", QJsonObject{{"follow", true}});
+			CHECK(rPlayer.isPlaying());
+			addSound("crash.opus");
+			SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+			pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{-3, false, SoundMixer::SAME});
+			pMixer->setLine(SoundMixer::GUITAR, SoundMixer::Line{0, false, SoundMixer::SAME});
+			bench.wait(300);
+			CHECK_EQUAL(rMenu.getSounds().fileCount, 3);
+			bench.use("stop_exercise", QJsonObject());
+			rMenu.load();
+			waitCount(4);
+		}
+		pSounds->findChild<QAction*>("actionSoundsSimple")->trigger();
+		for (int i=0; i<200 && rPlayer.hasDrumSamples() && bench.rExercises.getSoundsMenu()->getSounds().source!=Songs::ExerciseSounds::SIMPLE; ++i) {bench.wait(20);}
+		CHECK(pWarning->isHidden());
+		CHECK(pSounds->findChild<QAction*>("actionSoundsSimple")->isChecked() && !pSounds->findChild<QAction*>("actionSoundsShowYarg")->isVisible());
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("simple"));
+		CHECK(bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drum_sounds", "user"}}}, {"reason", "Test"}})["display_and_metronome"].toString().contains("Only the user"));
+		CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("simple"));
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drum_sounds", "other"}}}, {"reason", "Test"}}).isEmpty());
+
+		// The menu beside the button starts it, and the button keeps it. The drum kit is already started
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.drums_volume", 50}}}, {"reason", "Test"}});
+		CHECK_EQUAL(pVolume->value(), 50);
+		CHECK(rPlayer.isEngineRunning());
+		emit pMenuPlay->aboutToShow();
+		CHECK(pMenuPlay->defaultAction()==pMenuPlay->findChild<QAction*>("actionPlayHere"));
+		QAction* pFollow = pMenuPlay->findChild<QAction*>("actionFollowScore");
+		CHECK(pFollow->text().startsWith(QString::fromStdString(follow)) && pFollow->isEnabled());
+		CHECK(!bench.rExercises.isScreenAwake());
+		pFollow->trigger();
+		CHECK(rPlayer.isPlaying() && rPlayer.isFollowed() && !rPlayer.isCompared());
+		CHECK(bench.rExercises.isScreenAwake());
+		CHECK(pResult->text().contains("nothing is checked"));
+		CHECK(bench.use("get_state")["exercise_state"].toString().contains("followed"));
+		pPlay->click();
+		CHECK(!rPlayer.isPlaying() && !bench.rExercises.isScreenAwake());
+		CHECK_EQUAL(pPlay->text().toStdString(), follow);
+		CHECK(!pLadder->isEnabled());
+		CHECK(!bench.pWindow->findChild<ScoreView*>()->isReportVisible());
+		CHECK(bench.getValue("exercises.follow_score").toBool());
+		emit pMenuPlay->aboutToShow();
+		CHECK(pMenuPlay->defaultAction()==pFollow);
+
+		// Until its end: no result, no report, nothing in the statistics, and the tempo does not rise
+		bench.rExercises.setTempoLadder(true);
+		const int attempts = bench.use("get_statistics")["days"].toArray().size();
+		QJsonObject played = bench.use("play_exercise", QJsonObject{{"tempo", 300}, {"times", 1}, {"first_bar", 1}});
+		CHECK(played["playing"].toBool() && played["followed"].toBool() && !played["hits_compared"].toBool() && !played["tempo_ladder"].toBool());
+		FakeAudioOutput::pInstance.load()->play(48000, PortMidiLibrary::now()-2000000LL);
+		bench.send(0x99, 38, 100);
+		for (int i=0; i<200 && rPlayer.isPlaying(); ++i) {bench.wait(20);}
+		CHECK(!rPlayer.isPlaying() && rPlayer.getState()==ExercisePlayer::READY);
+		const QJsonObject event = bench.use("wait_for", QJsonObject{{"events", QJsonArray{"exercise_finished"}}, {"after", played["last_event"]}, {"timeout_s", 5}})["events"][0].toObject();
+		CHECK(event["followed"].toBool() && !event["hits_compared"].toBool(true));
+		CHECK(!bench.rExercises.isLadderWaiting() && !bench.pWindow->findChild<ScoreView*>()->isReportVisible());
+		CHECK_EQUAL(int(bench.use("get_statistics")["days"].toArray().size()), attempts);
+		bench.rExercises.setTempoLadder(false);
+
+		// Some bars, and the full screen: no panel hides the score between two times
+		bench.pWindow->findChild<ScoreView*>()->setSelection(1, -1);
+		CHECK_EQUAL(pPlay->text().toStdString(), std::string("Follow from Bar 2"));
+		bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+		QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+		QPushButton* pFullPlay = pFull->findChild<QPushButton*>("buttonPlayFullScreen");
+		CHECK(!pFull->findChild<ScoreView*>()->isReportVisible() && !pFullPlay->isHidden());
+		CHECK_EQUAL(pFullPlay->text().toStdString(), std::string("Follow from Bar 2"));
+		pFullPlay->click();
+		CHECK(rPlayer.isPlaying() && rPlayer.isFollowed());
+		pFullPlay->click();
+		CHECK(!rPlayer.isPlaying() && !pFull->findChild<ScoreView*>()->isReportVisible());
+		pFull->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		bench.pWindow->findChild<ScoreView*>()->setSelection(-1, -1);
+
+		// The drum kit stops and starts: the clicks do not begin again, also when the metronome follows the midi clock of this drum kit. 48000 samples are one second
+		for (const QString& clock : {QString::fromStdString(bench.pWindow->findChild<MidiDevicesWidget*>()->getMidiInString()), QString()})
+		{
+			bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.midi_clock", clock}}}, {"reason", "Test"}});
+			CHECK(bench.getValue("metronome.midi_clock").toString()==clock);
+			bench.use("play_exercise", QJsonObject{{"tempo", 60}, {"times", 1}});
+			FakeAudioOutput* pOutput = FakeAudioOutput::pInstance.load();
+			const int countLength = int(48000*rPlayer.getScore().getDuration(0, 60));
+			pOutput->play(countLength+9600, PortMidiLibrary::now()-(long long)(countLength+9600)*1000000000LL/48000); // The first beat is at 0.1 s
+			bench.wait(300); // Its beats are received
+			CHECK_EQUAL(rPlayer.getPosition().count, 0);
+			QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+			pRun->click();
+			CHECK(!rPlayer.isEngineRunning() && rPlayer.isPlaying());
+			int beats = 0;
+			const QMetaObject::Connection connection = QObject::connect(bench.pWindow->findChild<Metronome*>(), &Metronome::signalBeat, [&beats]() {++beats;});
+			pOutput->play(24000, PortMidiLibrary::now()-500000000LL); // No beat here: the next one is at 1 s
+			bench.wait(200);
+			CHECK_EQUAL(beats, 0);
+			pRun->click();
+			CHECK(rPlayer.isEngineRunning() && rPlayer.isPlaying());
+			pOutput->play(9600, PortMidiLibrary::now()-200000000LL);
+			bench.wait(200);
+			CHECK_EQUAL(beats, 0);
+			pOutput->play(19200, PortMidiLibrary::now()-400000000LL);
+			bench.wait(200);
+			CHECK_EQUAL(beats, 1); // On time
+			QObject::disconnect(connection);
+			bench.use("stop_exercise");
+			bench.wait(50);
+			CHECK_EQUAL(bench.pWindow->findChild<Metronome*>()->isClockMode(), !clock.isEmpty());
+		}
+
+		// The errors of an attempt are not displayed again after the score was followed, also the ones of some bars
+		for (const bool bBars : {false, true})
+		{
+			QJsonObject arguments{{"tempo", 300}, {"times", 1}, {"follow", false}};
+			if (bBars)
+			{
+				arguments["first_bar"] = 1;
+			}
+			bench.use("play_exercise", arguments);
+			playExercise(bench);
+			ScoreView* pView = bench.pWindow->findChild<ScoreView*>();
+			CHECK(rPlayer.getState()==ExercisePlayer::FINISHED && rPlayer.getReport().all.right>0 && pView->isReportVisible());
+			const int attemptCount = bench.use("get_statistics")["days"][0]["attempts"].toInt();
+			for (int i=0; i<2; ++i)
+			{
+				pPlay->click();
+				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying() && rPlayer.getReport().all.count==0);
+				pPlay->click();
+				bench.wait(50);
+				CHECK(rPlayer.getState()==ExercisePlayer::READY);
+				CHECK_EQUAL(rPlayer.getReport().all.count, 0);
+				CHECK(!pView->isReportVisible());
+				CHECK(pView->getReportView()->getActions()->getCommands().state==ReportActions::Commands::OFF); // No pad chooses a button which is not seen
+				CHECK(!bench.pWindow->findChild<QToolButton*>("buttonSaveResult")->isEnabled());
+			}
+			CHECK_EQUAL(bench.use("get_statistics")["days"][0]["attempts"].toInt(), attemptCount); // The attempt is still there
+		}
+
+		// The drum kit is stopped: the metronome of the user does not come back alone
+		{
+			Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+			QPushButton* pRun = bench.pWindow->findChild<QPushButton*>("pushButtonRun");
+			for (const bool bStopped : {false, true})
+			{
+				pMetronome->setRunning(true);
+				pPlay->click();
+				CHECK(rPlayer.isFollowed() && rPlayer.isPlaying());
+				if (bStopped)
+				{
+					pRun->click();
+				}
+				bench.rExercises.stop();
+				bench.wait(50);
+				CHECK_EQUAL(pMetronome->isRunning(), !bStopped);
+				pMetronome->setRunning(false);
+			}
+			pRun->click();
+			CHECK(rPlayer.isEngineRunning());
+		}
+
+		// The ladder needs a result, and begins at its own tempo
+		{
+			QSpinBox* pTempo = bench.pWindow->findChild<QSpinBox*>("spinBoxTempo");
+			pTempo->setValue(222);
+			played = bench.use("play_exercise", QJsonObject{{"tempo_ladder", true}});
+			CHECK(!played["followed"].toBool() && played["tempo_ladder"].toBool());
+			CHECK(pTempo->value()!=222);
+			bench.use("stop_exercise");
+			bench.rExercises.setTempoLadder(false);
+			CHECK_EQUAL(pPlay->text().toStdString(), follow);
+		}
+
+		// An assistant can choose for one time, the button does not change
+		played = bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"follow", false}});
+		CHECK(played["hits_compared"].toBool() && !played["followed"].toBool());
+		bench.use("stop_exercise");
+		CHECK_EQUAL(pPlay->text().toStdString(), follow);
+	}
+	{
+		// The choices are kept
+		WindowBench bench(QKeySequence(), false, false, true);
+		CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderDrumsVolume")->value(), 50);
+		CHECK(bench.pWindow->findChild<QToolButton*>("buttonHearDrums")->isChecked());
+		CHECK_EQUAL(bench.pWindow->findChild<QPushButton*>("buttonPlayExercise")->text().toStdString(), std::string("Follow the Score"));
+		CHECK(!bench.pWindow->findChild<QToolButton*>("buttonTempoLadder")->isEnabled());
+	}
+	clean();
+}
+
+/**
+ * The music of a song behind its exercises: the option, the two volumes, and what an assistant sees.
+ */
+TEST(music, "the music of a song is an option of its exercises, with the volume of its drums")
+{
+	// Two songs with a short sound: the second one has no file for its drums
+	const QTemporaryDir dir;
+	const auto writeSound = [&](const QString& name)
+	{
+		QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+		QFile file(dir.filePath(name));
+		CHECK(file.open(QIODevice::WriteOnly));
+		const int SAMPLE_COUNT = 48000*20;
+		QDataStream stream(&file);
+		stream.setByteOrder(QDataStream::LittleEndian);
+		file.write("RIFF");
+		stream << quint32(36+SAMPLE_COUNT*2);
+		file.write("WAVEfmt ");
+		stream << quint32(16) << quint16(1) << quint16(1) << quint32(48000) << quint32(96000) << quint16(2) << quint16(16);
+		file.write("data");
+		stream << quint32(SAMPLE_COUNT*2);
+		for (int i=0; i<SAMPLE_COUNT; ++i)
+		{
+			stream << qint16(i%96<48 ? 8000 : -8000);
+		}
+	};
+	writeSound("first/song.wav");
+	writeSound("first/drums.wav");
+	writeSound("second/song.wav");
+	SongReport first;
+	first.result.song = "Mine - Band";
+	first.songPath = dir.filePath("first");
+	SongReport second;
+	second.result.song = "Other - Band";
+	second.songPath = dir.filePath("second");
+
+	{
+		ToolBench bench;
+		const QWidget* pMusic = bench.pWindow->findChild<QWidget*>("buttonMusic");
+		const QToolButton* pCheckBox = bench.pWindow->findChild<QToolButton*>("buttonMusic");
+		const QSlider* pVolume = bench.pWindow->findChild<QSlider*>("sliderMusicVolume");
+		const QSlider* pDrums = bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume");
+		const ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+		CHECK(pMusic && pCheckBox && pVolume && pDrums);
+		CHECK(bench.getValue("exercises.music").toBool());
+		CHECK_EQUAL(bench.getValue("exercises.music_volume").toInt(), 70);
+		CHECK_EQUAL(bench.getValue("exercises.song_drums_volume").toInt(), 0);
+
+		// An exercise of the pack has no song
+		const QJsonArray names = bench.use("list_exercises")["exercises"].toArray();
+		{
+			// Without an exercise, the arrow beside Play does not propose the whole pack
+			CHECK(!bench.rExercises.getCurrentNode());
+			QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+			emit pMenuPlay->aboutToShow();
+			CHECK(!pMenuPlay->findChild<QAction*>("actionPlayCurrentInYarg")->isEnabled());
+		}
+		bench.use("open_exercise", QJsonObject{{"name", names[1]}});
+		CHECK(pMusic->isHidden());
+		CHECK(!bench.use("get_state").contains("song_music"));
+		const QString source = rPlayer.getScore().source;
+
+		// An exercise made from a song knows the times of its bars in the song
+		const int measureCount = FakeLilypond::read(FakeLilypond::getFiles().back()).getMeasureCount();
+		const auto add = [&](const SongReport& report)
+		{
+			Score::Song song;
+			song.id = SongPassage::getSongId(report);
+			song.tempo = 100;
+			for (int i=0; i<=measureCount; ++i)
+			{
+				song.times.push_back(1+2.4*i);
+			}
+			std::vector<int> ids;
+			CHECK_EQUAL(bench.rExercises.addSong(report.result.song, QString(), {SongPassage::Exercise{"Bars", song.write()+"% "+report.result.song+"\n"+source, 100, 1}}, Exercises::Callback(), &ids).toStdString(), "");
+			for (int i=0; i<200 && rPlayer.getScore().getSong().isEmpty(); ++i)
+			{
+				bench.wait(25); // It is drawn
+			}
+			CHECK_EQUAL(rPlayer.getScore().getSong().id.toStdString(), song.id.toStdString());
+			CHECK_EQUAL(int(ids.size()), 1);
+			return ids.empty() ? 0 : ids[0];
+		};
+
+		// Its sound files are not on this computer: the option tells it
+		QDir(dir.path()).rename("first/song.wav", "first/song.later");
+		const int firstId = add(first);
+		const ExerciseTree* pTreeScores = bench.pWindow->findChild<ExerciseTree*>("treeScores");
+		CHECK(!pTreeScores->hasSound(firstId));
+		CHECK(pMusic->isVisibleTo(pMusic->window()));
+		CHECK(!pCheckBox->isEnabled() && pCheckBox->toolTip().contains("not found"));
+		CHECK(!pVolume->isEnabled() && pDrums->isHidden());
+		QJsonObject state = bench.use("get_state")["song_music"].toObject();
+		CHECK(!state["sound_files_found"].toBool() && !state["playing"].toBool());
+		CHECK_EQUAL(state["tempo_of_the_song"].toDouble(), 100.);
+		bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying());
+		bench.use("stop_exercise");
+
+		// The same controls are on the full screen
+		QCheckBox* pFullMusic = nullptr;
+		{
+			bench.pWindow->findChild<QAction*>("actionFullScreenScore")->trigger();
+			const QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			CHECK(pFull);
+			pFullMusic = pFull ? pFull->findChild<QCheckBox*>("checkBoxMusicFullScreen") : nullptr;
+			CHECK(pFullMusic && !pFullMusic->isEnabled() && !pFull->findChild<QWidget*>("widgetMusicFullScreen")->isHidden());
+		}
+
+		// They are found when the songs are known
+		Songs* pSongs = bench.pWindow->findChild<Songs*>();
+		pSongs->rememberSongPath(first);
+		pSongs->rememberSongPath(second);
+		emit pSongs->signalChanged();
+		CHECK(!pTreeScores->hasSound(firstId) && !pCheckBox->isEnabled()); // The place of the song is known, but not all its files are there yet
+		CHECK(QDir(dir.path()).rename("first/song.later", "first/song.wav"));
+		emit pSongs->signalChanged();
+		CHECK(pCheckBox->isEnabled() && pCheckBox->isChecked());
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelMusic")->text().toStdString(), std::string("Music of the song"));
+		CHECK(pTreeScores->hasSound(firstId));
+		CHECK(pTreeScores->findItem(firstId)->toolTip(0).contains("Played with the music of its song"));
+		CHECK_EQUAL(bench.pWindow->findChild<ExerciseTree*>("treeExercises")->hasSound(bench.rExercises.getList().getExercises().front()->id), false);
+		CHECK(QJsonDocument(bench.use("list_exercises")).toJson().contains("song_music"));
+		CHECK(pVolume->isEnabled() && pDrums->isEnabled() && !pDrums->isHidden());
+		{
+			QWidget* pFull = bench.pWindow->findChild<QWidget*>("scoreWindow");
+			QSlider* pFullVolume = pFull->findChild<QSlider*>("sliderMusicVolumeFullScreen");
+			QSlider* pFullDrums = pFull->findChild<QSlider*>("sliderSongDrumsVolumeFullScreen");
+			CHECK(pFullMusic->isEnabled() && pFullMusic->isChecked() && pFullVolume->isEnabled() && !pFullDrums->isHidden());
+			CHECK_EQUAL(pFullVolume->value(), 70);
+			pFullVolume->setValue(55);
+			pFullDrums->setValue(20);
+			CHECK_EQUAL(bench.getValue("exercises.music_volume").toInt(), 55);
+			CHECK_EQUAL(bench.getValue("exercises.song_drums_volume").toInt(), 20);
+			bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->setValue(70);
+			bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->setValue(0);
+			CHECK(pFullVolume->value()==70 && pFullDrums->value()==0);
+			pFullMusic->setChecked(false);
+			CHECK(!pCheckBox->isChecked() && !pFullVolume->isEnabled());
+			pFullMusic->setChecked(true);
+			CHECK(pCheckBox->isChecked());
+
+			// On a small screen the buttons keep their size: the title is left out
+			QWidget* pBar = pFull->findChild<QWidget*>("barFullScreen");
+			const QLabel* pTitle = pFull->findChild<QLabel*>("labelTitleFullScreen");
+			pFull->showNormal();
+			pBar->show();
+			pFull->resize(4000, 700);
+			bench.wait(50);
+			CHECK(!pTitle->text().isEmpty());
+			const int enough = pBar->minimumSizeHint().width(); // It depends on the font
+			for (const int width : {enough, enough-20, enough})
+			{
+				pFull->resize(width, 700);
+				bench.wait(50);
+				CHECK_EQUAL(pBar->width(), width);
+				CHECK(pBar->minimumSizeHint().width()<=width);
+				CHECK_EQUAL(pTitle->text().isEmpty(), width<enough);
+			}
+			pFull->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+		}
+
+		// The arrow beside Play: here or in YARG
+		{
+			QMenu* pMenuPlay = bench.pWindow->findChild<QMenu*>("menuPlay");
+			emit pMenuPlay->aboutToShow();
+			CHECK(pMenuPlay->findChild<QAction*>("actionPlayHere")->isEnabled() && pMenuPlay->findChild<QAction*>("actionPlayCurrentInYarg")->isEnabled());
+		}
+		CHECK_EQUAL(pVolume->value(), 70);
+		CHECK_EQUAL(pDrums->value(), 0);
+		state = bench.use("get_state")["song_music"].toObject();
+		CHECK(state["sound_files_found"].toBool() && state["drums_in_their_own_files"].toBool() && !state["playing"].toBool());
+
+		// It is played with the exercise. Everything can change while playing
+		bench.use("play_exercise", QJsonObject{{"tempo", 80}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && rPlayer.isMusicPlaying());
+		CHECK(bench.use("get_state")["song_music"].toObject()["playing"].toBool());
+		CHECK(pCheckBox->isEnabled() && pVolume->isEnabled() && pDrums->isEnabled());
+		bench.pWindow->findChild<QToolButton*>("buttonMusic")->click();
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying() && !bench.getValue("exercises.music").toBool());
+		bench.pWindow->findChild<QToolButton*>("buttonMusic")->click();
+		CHECK(rPlayer.isPlaying() && rPlayer.isMusicPlaying() && bench.getValue("exercises.music").toBool());
+		bench.use("stop_exercise");
+		CHECK(!rPlayer.isMusicPlaying());
+		CHECK(pCheckBox->isEnabled());
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music_volume", 40}, {"exercises.song_drums_volume", 55}}}, {"reason", "Test"}});
+		CHECK_EQUAL(pVolume->value(), 40);
+		CHECK_EQUAL(pDrums->value(), 55);
+		CHECK(!bench.refuse("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music_volume", 150}}}, {"reason", "Test"}}).isEmpty());
+
+		// A song with one sound file keeps its drums
+		const int secondId = add(second);
+		CHECK(secondId!=firstId);
+		CHECK(pCheckBox->isEnabled());
+		CHECK_EQUAL(bench.pWindow->findChild<QLabel*>("labelMusic")->text().toStdString(), std::string("Music of the song, with its drums"));
+		CHECK(pCheckBox->toolTip().contains("can't be removed"));
+		CHECK(pDrums->isHidden());
+		CHECK(!bench.use("get_state")["song_music"].toObject()["drums_in_their_own_files"].toBool());
+
+		// Without the option, the exercise is played as before
+		bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"exercises.music", false}}}, {"reason", "Test"}});
+		CHECK(!pCheckBox->isChecked() && !pVolume->isEnabled());
+		bench.use("play_exercise", QJsonObject{{"tempo", 100}, {"times", 1}});
+		CHECK(rPlayer.isPlaying() && !rPlayer.isMusicPlaying());
+		bench.use("stop_exercise");
+	}
+
+	// The option and the volumes are kept
+	WindowBench bench(QKeySequence(), false, false, true);
+	CHECK(!bench.pWindow->findChild<QToolButton*>("buttonMusic")->isChecked());
+	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderMusicVolume")->value(), 40);
+	CHECK_EQUAL(bench.pWindow->findChild<QSlider*>("sliderSongDrumsVolume")->value(), 55);
+}
+
+namespace
+{
+	/// The songs of two profiles of YARG
+	SongHistory::Data createFamilyHistory()
+	{
+		FakeHistory history;
+		history.today = QDate::currentDate();
+		history.addSong("A", "Rock", 3, 120);
+		history.addSong("B", "Rock", 3, 120);
+		const auto add = [&history](const char* szProfile, const char* szName, const QString& song, int daysAgo, double percent)
+		{
+			SongHistory::Play& rPlay = history.addPlay(song, daysAgo, percent);
+			rPlay.result.profile = szProfile;
+			rPlay.result.profileName = szName;
+		};
+		add("1", "Alex", "A", 3, 80);
+		add("1", "Alex", "B", 2, 70);
+		add("2", "Sam", "A", 1, 92);
+		add("1", "Alex", "A", 0, 88);
+		return history.data;
+	}
+
+	int getSongCount(Songs& rSongs) {return int(rSongs.getHistory().getData().plays.size());}
+
+	/// A song in the scores of YARG for each profile. @return Content of the file of the scores
+	/// @param name The same one for all the profiles. Empty: "Name " and the profile
+	QByteArray writeScores(const QString& directory, int day, const QStringList& profiles, const QString& name=QString())
+	{
+		{
+			Scores scores(directory, true);
+			for (const QString& profile : profiles)
+			{
+				scores.add(QDateTime(QDate(2026, 5, day), QTime(20, 0)), "Song "+profile, {"21, 4, 1000, 5, 90, 10, 0, 0, 0.9"});
+				scores.setProfile(profile, name.isEmpty() ? "Name "+profile : name);
+			}
+		}
+		QFile file(directory+"/scores/scores.db");
+		CHECK(file.open(QIODevice::ReadOnly));
+		return file.readAll();
+	}
+
+	/// File of Export Everything of another computer. @param statistics Empty if no exercise was played there
+	QString writeExport(const QString& path, const QByteArray& scores, const QByteArray& statistics=QByteArray())
+	{
+		ZipWriter zip;
+		const QDateTime now = QDateTime::currentDateTime();
+		zip.add("Other.epd", "configuration", now);
+		zip.add("Yarg/release/scores/scores.db", scores, now);
+		if (!statistics.isEmpty())
+		{
+			zip.add("statistics.db", statistics, now);
+		}
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(zip.finish())>0);
+		return path;
+	}
+
+	/// Two players of another computer, each one with a profile
+	/// @param bSongs false: Tom has never played YARG
+	QByteArray createFamilyStatistics(const QTemporaryDir& dir, const QString& name, bool bSongs=true)
+	{
+		Statistics statistics;
+		CHECK_EQUAL(statistics.open(dir.filePath(name+"/statistics.db")).toStdString(), "");
+		QSettings settings(dir.filePath(name+".ini"), QSettings::IniFormat);
+		Players players(&settings, statistics);
+		qint64 tom = 0;
+		CHECK(players.rename(1, "Alex").isEmpty() && players.add("Tom", &tom).isEmpty());
+		CHECK(players.setAllProfiles({{1, {{"a", "Name a"}}}, {tom, bSongs ? std::vector<Players::Profile>{{"t", "Name t"}} : std::vector<Players::Profile>()}}).isEmpty());
+		return statistics.getContent(players.getExported({1, tom}));
+	}
+
+	void waitSongs(WindowBench& bench)
+	{
+		SongHistory& rHistory = bench.pWindow->findChild<Songs*>()->getHistory();
+		QElapsedTimer timer;
+		timer.start();
+		while (timer.elapsed()<5000 && (!rHistory.isRead() || rHistory.isReading())) {bench.wait(10);}
+	}
+}
+
+TEST(playerswindow, "several profiles of YARG: who are they? Then each one has their songs")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	QToolButton* pButton = bench.pWindow->findChild<QToolButton*>("buttonPlayer");
+	CHECK(pButton && !pButton->isVisible() && !bench.use("get_state").contains("player"));
+	bench.use("get_players"); // YARG is read: nothing
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	CHECK_EQUAL(getSongCount(rSongs), 4); // The only player has everything
+
+	// Later: asked again the next time only
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog && pDialog->isVisible() && !pDialog->isModal());
+	CHECK_EQUAL(pDialog->findChild<QComboBox*>("comboBoxProfile0")->currentText().toStdString(), "Alex"); // The one who has played the most
+	CHECK_EQUAL(pDialog->findChild<QComboBox*>("comboBoxProfile1")->currentText().toStdString(), "Sam");
+	pDialog->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(!bench.pWindow->findChild<ProfilesDlg*>() && rPlayers.isQuestionAnswered());
+	CHECK(rPlayers.isSeveral() && rPlayers.getCurrentName()=="Alex" && pButton->isVisible() && pButton->text()=="Alex");
+	CHECK_EQUAL(getSongCount(rSongs), 3);
+	CHECK_EQUAL(bench.use("get_state")["player"].toString().toStdString(), "Alex");
+
+	// The menu of the button
+	const qint64 sam = rPlayers.find("sam")->id;
+	QMenu* pMenu = pButton->menu();
+	emit pMenu->aboutToShow();
+	CHECK(pMenu->findChild<QAction*>("actionPlayer1")->isChecked() && pMenu->findChild<QAction*>("actionPlayers"));
+	pMenu->findChild<QAction*>(QString("actionPlayer%1").arg(sam))->trigger();
+	CHECK(rPlayers.getCurrent()==sam && getSongCount(rSongs)==1 && pButton->text()=="Sam");
+	emit pMenu->aboutToShow();
+	pMenu->findChild<QAction*>("actionPlayer0")->trigger();
+	CHECK(rPlayers.isGuest() && getSongCount(rSongs)==0 && pButton->text()=="Guest");
+
+	// Tools
+	QJsonObject players = bench.use("get_players");
+	CHECK(players["current"]=="guest" && players["players"].toArray().size()==2 && players["players"][0]["songs_played"]==3 && players["yarg_profiles"][1]["player"]=="Sam");
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "select"}, {"player", "Tom"}}).contains("get_players"));
+	bench.use("edit_players", QJsonObject{{"action", "select"}, {"player", "alex"}});
+	CHECK_EQUAL(rPlayers.getCurrentName().toStdString(), "Alex");
+	players = bench.use("edit_players", QJsonObject{{"action", "add"}, {"player", "Tom"}, {"picture", "robot"}});
+	CHECK(players["players"].toArray().size()==3 && players["players"][2]["picture"]=="robot");
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "add"}, {"player", "TOM"}}).contains("already"));
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"picture", "nothing"}}).contains("pictures"));
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"profiles", QJsonArray{"Nobody"}}}).contains("Nobody"));
+	players = bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Tom"}, {"name", "Tim"}, {"profiles", QJsonArray{"Sam"}}});
+	CHECK(players["players"][2]["name"]=="Tim" && players["players"][2]["songs_played"]==1 && players["players"][1]["songs_played"]==0);
+	bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Sam"}, {"profiles", QJsonArray{"Sam"}}});
+
+	// The user must accept the removal
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "remove"}, {"player", "Tim"}}).contains("give_to"));
+	bench.use("edit_players", QJsonObject{{"action", "remove"}, {"player", "Tim"}, {"give_to", "Alex"}});
+	CHECK(rPlayers.find("Tim"));
+	bench.answer(true);
+	CHECK(!rPlayers.find("Tim") && rPlayers.getPlayers().size()==2 && getSongCount(rSongs)==3);
+
+	// The ranking
+	const QJsonObject ranking = bench.use("get_ranking");
+	CHECK(ranking["players"][0]["player"]=="Alex" && ranking["players"][0]["points"]==4 && ranking["players"][0]["records_beaten"]==1 && ranking["players"][1]["points"]==1);
+	CHECK(ranking["songs_of_several_players"][0]["best_results"][0]["player"]=="Sam" && ranking["songs_of_several_players"].toArray().size()==1);
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	CHECK_EQUAL(getSongCount(rSongs), 3);
+	WeekWidget* pWeek = bench.pWindow->findChild<WeekWidget*>();
+	QPushButton* pRanking = pWeek->findChild<QPushButton*>("buttonRanking");
+	CHECK(pRanking->isVisibleTo(pWeek) && pWeek->getRankingWidget()->isHidden());
+	pRanking->click();
+	bench.wait(50);
+	CHECK(pWeek->isRankingShown() && pWeek->getRankingWidget()->isVisible() && !pWeek->findChild<QLabel*>("labelWeekSongs")->isVisible());
+	CHECK(pWeek->getRankingWidget()->findChild<QWidget*>("viewPodium") && pWeek->findChild<QPushButton*>("buttonPeriodMonth")->isVisible());
+	QWidget* pComparison = pWeek->getRankingWidget()->findChild<QWidget*>("viewComparison");
+	CHECK(pComparison && useMenu([&]() {clickOn(pComparison, QPoint(20, 12));}).contains("actionSongScore"));
+	bench.use("edit_players", QJsonObject{{"action", "options"}, {"ranking", false}});
+	bench.wait(50);
+	CHECK(!pWeek->isRankingShown() && !pRanking->isVisibleTo(pWeek) && pWeek->findChild<QLabel*>("labelWeekSongs")->isVisible());
+	CHECK(!bench.refuse("get_ranking").isEmpty());
+}
+
+TEST(playerswindow, "the exercises are counted for the player, and the slot and the hand of each one come back")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayers.select(sam).isEmpty()); // Not during an exercise
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).empty());
+
+	// Another slot, the left hand and an option of the exercises for Sam
+	bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(0, 0), QItemSelectionModel::ClearAndSelect);
+	const auto getState = [&bench](const char* szKey) {return bench.use("get_state")[szKey].toString();};
+	const auto getHand = [&bench]() {return bench.use("get_kit")["hand"].toString();};
+	const QString slot = getState("slot");
+	const QString hand = getHand();
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(bench.use("get_exercise_statistics")["attempts"].toInt()==0 && getState("slot")==slot && getHand()==hand); // The settings of the player before
+	bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(1, 0), QItemSelectionModel::ClearAndSelect);
+	CHECK(rPlayers.select(1).isEmpty());
+	CHECK(getState("slot")==slot && bench.use("get_exercise_statistics")["attempts"].toInt()==1);
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(getState("slot")!=slot);
+
+	// The guest: a report, but nothing is written
+	CHECK(rPlayers.select(Players::GUEST).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).empty() && bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED);
+
+	// It was Sam: the result is counted for them, and they are the player now
+	CHECK(bench.pWindow->findChild<QWidget*>("buttonReportPlayer") && !bench.pWindow->findChild<QWidget*>("buttonReportPlayer")->isHidden());
+	CHECK_EQUAL(bench.rExercises.setPlayedBy(sam).toStdString(), "");
+	CHECK(rPlayers.getCurrent()==sam && statistics.getAttempts(sam).size()==1);
+	bench.use("edit_players", QJsonObject{{"action", "played_by"}, {"player", "Alex"}});
+	CHECK(rPlayers.getCurrent()==1 && statistics.getAttempts(sam).empty() && statistics.getAttempts(1).size()==2);
+
+	// Sessions given to another player
+	const QJsonArray sessions = bench.use("get_players", QJsonObject{{"sessions_of", "Alex"}})["sessions"].toArray();
+	CHECK(sessions.size()==1 && sessions[0]["attempts"]==2);
+	CHECK(bench.refuse("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Alex"}, {"sessions", QJsonArray{sessions[0]["session"]}}}).contains("another"));
+	bench.use("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Sam"}, {"sessions", QJsonArray{sessions[0]["session"]}}});
+	bench.answer(true);
+	CHECK(statistics.getAttempts(1).empty() && statistics.getAttempts(sam).size()==2);
+	CHECK_EQUAL(bench.use("get_exercise_statistics")["attempts"].toInt(), 0);
+}
+
+TEST(playersresults, "a result stays the one of its player with the settings of another one")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	QWidget* pButton = bench.pWindow->findChild<QWidget*>("buttonReportPlayer");
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	ScoreMatcher::ForceCheck check = pWidget->getForceCheck();
+
+	// Sam: every note must be a ghost note or an accent, nothing is right. Then Alex, without this option
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK_EQUAL(int(statistics.getAttempts(sam).size()), 1);
+	Statistics::Attempt attempt = statistics.getAttempts(sam).front();
+	const int right = attempt.played.right;
+	CHECK(rPlayers.select(1).isEmpty());
+	attempt.played.right = 1; // As if the options of Sam were harder
+	CHECK(const_cast<Statistics&>(statistics).write(attempt, {}).isEmpty() && right>1);
+	const auto getRight = [&]()
+	{
+		const std::vector<Statistics::Attempt>& attempts = statistics.getAttempts(sam);
+		return attempts.size()==1 ? attempts.front().played.right : -1;
+	};
+	CHECK_EQUAL(getRight(), 1);
+	CHECK(rPlayers.select(sam).isEmpty() && bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED);
+	CHECK_EQUAL(getRight(), 1); // Nothing was played
+	CHECK(pWidget->getForceCheck()==check && !pButton->isHidden());
+
+	// The results of an export are the ones of its players
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	CHECK(countResults(sam)==1 && countResults(1)==0);
+	const QTemporaryDir dir;
+	const auto getResultCount = [&](const QString& player)
+	{
+		const QString path = dir.filePath(player+".zip");
+		int count = 0;
+		for (const QJsonValue& file : bench.use("export_everything", QJsonObject{{"path", path}, {"yarg_songs", false}, {"players", QJsonArray{player}}})["files"].toArray())
+		{
+			count += file["file"].toString().startsWith("Exercises/");
+		}
+		return count;
+	};
+	CHECK_EQUAL(getResultCount("Sam"), 1);
+	CHECK_EQUAL(getResultCount("Alex"), 0);
+
+	// A result whose attempt is not known anymore can't be given: it would be played twice
+	const QString copy = dir.filePath("copy.db");
+	CHECK_EQUAL(bench.rExercises.backupStatistics(nullptr).toStdString(), "");
+	const std::vector<Statistics::Backup> backups = statistics.getBackups();
+	CHECK(!backups.empty() && bench.rExercises.restoreStatistics(backups.front().path).isEmpty());
+	CHECK(pButton->isHidden() && !bench.rExercises.setPlayedBy(1).isEmpty());
+	CHECK(statistics.getAttempts(1).empty() && statistics.getAttempts(sam).size()==1);
+}
+
+TEST(playersresults, "the hand of a player is not the one of the file, and the guest leaves no settings")
+{
+	qint64 sam = 0;
+	QString slot, rightHand;
+	{
+		ToolBench bench;
+		Players& rPlayers = bench.rExercises.getPlayers();
+		const auto getHand = [&bench]() {return bench.use("get_kit")["hand"].toString();};
+		const auto closeSettings = [&bench](bool bAccepted, const std::function<void()>& function=std::function<void()>())
+		{
+			bool bOpened = false;
+			QTimer timer; // Several times: the window can take some time to open
+			QObject::connect(&timer, &QTimer::timeout, [&]()
+			{
+				if (SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget()))
+				{
+					timer.stop();
+					bOpened = true;
+					if (function) {function();}
+					bAccepted ? pDialog->accept() : pDialog->reject();
+				}
+			});
+			timer.start(20);
+			bench.pWindow->findChild<QAction*>("actionSettings")->trigger();
+			CHECK(bOpened);
+		};
+		CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+		rPlayers.setAsk(false);
+		rightHand = getHand();
+		slot = bench.use("get_state")["slot"].toString();
+
+		// Sam is left-handed, but the file of the drum kit is written by Alex
+		CHECK(rPlayers.select(sam).isEmpty());
+		const QString leftHand = rightHand=="Left Handed" ? "Right Handed" : "Left Handed";
+		bench.use("change_kit", QJsonObject{{"hand", leftHand}, {"reason", "Sam is left-handed"}});
+		bench.answer(true);
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		CHECK(rPlayers.select(1).isEmpty() && getHand()==rightHand);
+		closeSettings(true); // The file has the hand of Alex
+		CHECK(rPlayers.select(sam).isEmpty() && getHand()==leftHand);
+		closeSettings(true);
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		CHECK(rPlayers.select(1).isEmpty() && getHand()==rightHand);
+		closeSettings(false);
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// Another player while the settings are open, then Cancel
+		closeSettings(false, [&]() {CHECK(rPlayers.select(sam).isEmpty());});
+		CHECK_EQUAL(getHand().toStdString(), leftHand.toStdString());
+		closeSettings(false, [&]() {CHECK(rPlayers.select(1).isEmpty());});
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// What is changed in this window stays
+		closeSettings(false, [&]()
+		{
+			SettingsDlg* pDialog = qobject_cast<SettingsDlg*>(QApplication::activeModalWidget());
+			QAbstractItemModel* pTriggers = pDialog->findChild<QTableView*>("tableViewTriggers")->model();
+			QSpinBox* pControl = pDialog->findChild<QSpinBox*>("spinBoxCC");
+			pDialog->findChild<QCheckBox*>("checkBoxCC")->setChecked(true);
+			pControl->setValue(77);
+			CHECK(pTriggers->setData(pTriggers->index(0, 0), "Changed"));
+			const bool bRight = pDialog->findChild<QRadioButton*>("radioButtonRightHanded")->isChecked();
+			CHECK(rPlayers.select(sam).isEmpty());
+			CHECK(pDialog->findChild<QRadioButton*>("radioButtonRightHanded")->isChecked()!=bRight);
+			CHECK_EQUAL(pControl->value(), 77);
+			CHECK_EQUAL(pTriggers->index(0, 0).data().toString().toStdString(), "Changed");
+			CHECK(rPlayers.select(1).isEmpty());
+		});
+		CHECK_EQUAL(getHand().toStdString(), rightHand.toStdString());
+
+		// The guest has another slot when eProDrums is closed
+		CHECK_EQUAL(bench.use("get_state")["slot"].toString().toStdString(), slot.toStdString());
+		CHECK(rPlayers.select(Players::GUEST).isEmpty());
+		bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(1, 0), QItemSelectionModel::ClearAndSelect);
+		CHECK(bench.use("get_state")["slot"].toString()!=slot);
+
+		// The next window reads the same files
+		rPlayers.saveSettings();
+		bench.pWindow.reset();
+		bench.pWindow.reset(new MainWindow());
+		Exercises& rExercises = *bench.pWindow->findChild<Exercises*>();
+		CHECK_EQUAL(rExercises.getPlayers().getCurrentName().toStdString(), "Alex");
+		QListView* pSlots = bench.pWindow->findChild<QListView*>("listViewSlots");
+		CHECK_EQUAL(pSlots->selectionModel()->selectedIndexes().front().data().toString().toStdString(), slot.toStdString());
+	}
+}
+
+TEST(playersimport, "the export of another computer: my songs stay mine")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString songs = writeExport(dir.filePath("songs.zip"), writeScores(dir.filePath("third"), 4, {"x", "y"}));
+	QString imported;
+	for (const bool bNew : {true, false})
+	{
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 1);
+
+		// Alex is me. Tom is a new player, or nobody
+		HistoryImport::Result result;
+		CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+		CHECK(result.exercises.players.size()==2 && result.localProfiles.size()==1);
+		Statistics::PlayerMap map;
+		map[1].id = 1;
+		if (bNew)
+		{
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+		}
+		CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+		waitSongs(bench);
+		CHECK_EQUAL(rPlayers.isSeveral(), bNew);
+		CHECK_EQUAL(getSongCount(rSongs), 2); // The one of this computer and the one of Alex
+		CHECK(rPlayers.find(1)->hasProfile("me") && rPlayers.find(1)->hasProfile("a") && !rPlayers.find(1)->hasProfile("t"));
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>()); // The user has just answered
+
+		// Only songs: the user says who has played each profile
+		CHECK(bench.pWindow->importHistory(songs, result, false).isEmpty());
+		CHECK(result.exercises.players.size()==2 && ImportPlayersDlg::isNeeded(rPlayers, result.exercises));
+		const QJsonObject found = bench.use("import_history", QJsonObject{{"path", songs}, {"preview", true}});
+		CHECK_EQUAL(found["players"].toArray().size(), 2);
+		for (const QJsonValue& player : found["players"].toArray()) {CHECK(player["name"].toString().startsWith("Name ") && player["here"]=="new");}
+		bench.use("import_history", QJsonObject{{"path", songs}, {"players", QJsonObject{{"Name x", rPlayers.getName(1)}, {"Name y", "new"}}}});
+		bench.answer(true);
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 3);
+		CHECK(rPlayers.find(1)->hasProfile("x") && rPlayers.find("Name y") && rPlayers.find("Name y")->hasProfile("y"));
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "somebody who is nobody in an import never changes whose songs are counted")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	const QString songs = writeExport(dir.filePath("songs.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString noSong = writeExport(dir.filePath("none.zip"), writeScores(dir.filePath("third"), 4, {"a"}), createFamilyStatistics(dir, "exercises", false));
+	QString imported;
+	for (const bool bSeveral : {true, false})
+	{
+		CHECK(QDir().mkpath(yarg));
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		qint64 tom = 0;
+		if (bSeveral)
+		{
+			CHECK(rPlayers.rename(1, "Me").isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+		}
+		bench.use("get_players");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), 0);
+
+		// The first player here is nobody there: with several ones, Tom has their song and Alex is ignored. Alone, Tom is ignored but has no song
+		HistoryImport::Result result;
+		const QString path = bSeveral ? songs : noSong;
+		CHECK_EQUAL(bench.pWindow->importHistory(path, result, false).toStdString(), "");
+		CHECK_EQUAL(int(result.exercises.players.size()), 2);
+		Statistics::PlayerMap map;
+		map[result.exercises.players[bSeveral ? 1 : 0].id].id = bSeveral ? tom : qint64(1);
+		CHECK_EQUAL(bench.pWindow->importHistory(path, result, true, map).toStdString(), "");
+		waitSongs(bench);
+		CHECK_EQUAL(getSongCount(rSongs), bSeveral ? 0 : 1);
+		SongResult next;
+		next.profile = "a";
+		CHECK_EQUAL(rPlayers.getOwner(next), bSeveral ? qint64(Players::GUEST) : qint64(1));
+		next.profile = "new"; // My first song, or another profile of the only player
+		CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+		if (bSeveral)
+		{
+			CHECK(rPlayers.find(tom)->hasProfile("t") && rSongs.getHistory().getPlays(tom).size()==1);
+		}
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "an export which is added again, or which can't be copied: each one has their songs")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	const QString drums = writeExport(dir.filePath("drums.zip"), writeScores(dir.filePath("third"), 4, {"x", "y"}, "Drums"));
+	enum {NEW, NOBODY, FAILURE};
+	QString imported;
+	for (const int mode : {NEW, NOBODY, FAILURE})
+	{
+		YargListener::defaultDirectory = yarg;
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		HistoryImport::Result result;
+		if (mode!=FAILURE)
+		{
+			CHECK(bench.pWindow->importHistory(both, result, true).isEmpty()); // Everything is mine
+			waitSongs(bench);
+			CHECK_EQUAL(getSongCount(rSongs), 3);
+		}
+		CHECK(bench.pWindow->importHistory(both, result, false).isEmpty());
+		Statistics::PlayerMap map;
+		map[1].id = 1;
+		if (mode!=NOBODY)
+		{
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+		}
+		if (mode==FAILURE)
+		{
+			QFile file(imported); // A file in place of the folder
+			CHECK(file.open(QIODevice::WriteOnly));
+			file.close();
+			CHECK(!bench.pWindow->importHistory(both, result, true, map).isEmpty());
+			CHECK(QFile::remove(imported));
+		}
+		else
+		{
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+		}
+		waitSongs(bench);
+		CHECK_EQUAL(rPlayers.isSeveral(), mode!=NOBODY);
+		CHECK_EQUAL(getSongCount(rSongs), mode==FAILURE ? 1 : 2);
+		CHECK(rPlayers.find(1)->hasProfile("me") && !rPlayers.find(1)->hasProfile("t"));
+		if (mode!=NOBODY)
+		{
+			CHECK(rPlayers.find("Tom") && rPlayers.find("Tom")->hasProfile("t"));
+		}
+
+		// Two profiles with the same name are two players
+		const QJsonArray found = bench.use("import_history", QJsonObject{{"path", drums}, {"preview", true}})["players"].toArray();
+		CHECK_EQUAL(found.size(), 2);
+		CHECK(found[0]["name"]=="Drums" && found[1]["name"]=="Drums 2");
+		bench.use("import_history", QJsonObject{{"path", drums}, {"players", QJsonObject{{"Drums", "new"}, {"Drums 2", "new"}}}});
+		bench.answer(true);
+		waitSongs(bench);
+		for (const char* szName : {"Drums", "Drums 2"})
+		{
+			CHECK(rPlayers.find(szName) && rSongs.getHistory().getPlays(rPlayers.find(szName)->id).size()==1);
+		}
+	}
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersresults, "an assistant does not lose a profile with the same name as another one")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	data.plays[1].result.profile = "3"; // Alex, in another edition of YARG
+	rSongs.getHistory().setData(data);
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	const auto setProfiles = [&bench](const char* szPlayer, const QJsonArray& profiles) {return bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", szPlayer}, {"profiles", profiles}});};
+	setProfiles("Alex", {"Alex", "Alex", "Sam"});
+	CHECK(rPlayers.find(1)->profiles.size()==3 && getSongCount(rSongs)==4);
+	const QJsonObject players = setProfiles("Sam", {"3"});
+	CHECK(rPlayers.find(sam)->profiles.size()==1 && rPlayers.find(sam)->hasProfile("3") && getSongCount(rSongs)==3);
+	const QJsonArray known = players["yarg_profiles"].toArray();
+	CHECK(std::any_of(known.begin(), known.end(), [](const QJsonValue& profile) {return profile["id"]=="3" && profile["player"]=="Sam";}));
+	setProfiles("Alex", {"Alex"}); // The other one is of Sam
+	CHECK(rPlayers.find(1)->profiles.size()==1 && rPlayers.find(1)->hasProfile("1") && rPlayers.find(sam)->hasProfile("3"));
+}
+
+TEST(playersresults, "a removed player: their songs are not mine, their last results are exported with the one who receives them")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	writeScores(yarg+"/release", 2, {"me"});
+	YargListener::defaultDirectory = yarg;
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(1)==1 && countResults(sam)==0);
+
+	// The songs of YARG are not read: whose ones are deleted?
+	CHECK(!rSongs.getHistory().isRead());
+	CHECK(rSongs.removePlayer(1, Players::GUEST).contains("still being read") && rPlayers.isSeveral());
+	waitSongs(bench);
+	CHECK_EQUAL(getSongCount(rSongs), 1);
+
+	// The current player, then another one
+	qint64 tom = 0;
+	CHECK(rPlayers.add("Tom", &tom).isEmpty() && rPlayers.select(tom).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(1)==1 && countResults(tom)==1);
+	CHECK(rSongs.removePlayer(tom, sam).isEmpty() && rPlayers.getCurrent()==sam);
+	CHECK(countResults(tom)==0 && countResults(sam)==1);
+	CHECK(rSongs.removePlayer(1, Players::GUEST).isEmpty());
+	CHECK(!rPlayers.isSeveral() && getSongCount(rSongs)==0 && countResults(1)==0 && countResults(sam)==1);
+}
+
+TEST(playersresults, "the last results of the exercises follow the attempts which are given")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	qint64 sam = 0;
+	qint64 tom = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+	rPlayers.setAsk(false);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	const auto play = [&]()
+	{
+		bench.rExercises.play(300, 1);
+		playExercise(bench);
+	};
+	const auto give = [&](qint64 from, qint64 to) {return rPlayers.giveAttempts({statistics.getAttempts(from).back().id}, to);};
+	selectExercise(bench, 4);
+
+	// Of the current player, then of another one
+	play();
+	CHECK(countResults(1)==1 && give(1, sam).isEmpty());
+	CHECK(countResults(1)==0 && countResults(sam)==1);
+	play();
+	CHECK(rPlayers.select(tom).isEmpty() && countResults(1)==1);
+	CHECK(give(1, sam).isEmpty() && countResults(1)==0 && countResults(sam)==2 && countResults(tom)==0);
+	CHECK(give(sam, 1).isEmpty() && countResults(1)==1 && countResults(sam)==1);
+
+	// "Played by": the last one of the receiver stays too
+	play();
+	CHECK(rPlayers.select(1).isEmpty() && countResults(tom)==1);
+	play();
+	CHECK(countResults(1)==2 && bench.rExercises.setPlayedBy(tom).isEmpty());
+	CHECK(countResults(tom)==2 && countResults(1)==1 && countResults(sam)==1);
+	CHECK(statistics.getAttempts(tom).size()==2 && statistics.getAttempts(1).size()==1);
+
+	// Not counted anymore
+	CHECK(give(tom, Players::GUEST).isEmpty() && countResults(tom)==1 && countResults(Players::GUEST)==0);
+}
+
+TEST(playersresults, "a proposal of an assistant which is accepted later never changes another player")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.filePath("yarg"); // Without the scores of the other computer
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	qint64 sam = 0;
+	qint64 tom = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty() && rPlayers.add("Tom", &tom).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int exercise = bench.rExercises.getCurrent();
+	const auto play = [&]()
+	{
+		bench.rExercises.play(300, 1);
+		playExercise(bench);
+	};
+	play();
+	CHECK(rPlayers.select(sam).isEmpty());
+	play();
+	const auto isPlayed = [&]() {return bench.rExercises.getProgress(*bench.rExercises.getList().find(exercise)).pBest!=nullptr;};
+
+	// The result of Sam, but Alex plays when the user accepts
+	const auto acceptTooLate = [&bench](const QString& text)
+	{
+		Test::isDialogExpected() = true;
+		onNextWindow([text](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog) && qobject_cast<QMessageBox*>(pDialog)->text().contains(text));});
+		bench.answer(true);
+		Test::isDialogExpected() = false;
+		CHECK_EQUAL(bench.getLastChange().left(22).toStdString(), "accepted, but not done");
+	};
+	const QJsonObject reset{{"action", "reset_result"}, {"id", exercise}};
+	bench.use("edit_exercise_pack", reset);
+	CHECK(rPlayers.select(1).isEmpty());
+	acceptTooLate("another player");
+	CHECK(isPlayed());
+	CHECK(rPlayers.select(sam).isEmpty() && isPlayed());
+	bench.use("edit_exercise_pack", reset);
+	bench.answer(true);
+	CHECK(!isPlayed());
+
+	// The attempts of Alex, given to Tom meanwhile
+	const QJsonArray sessions = bench.use("get_players", QJsonObject{{"sessions_of", "Alex"}})["sessions"].toArray();
+	bench.use("edit_players", QJsonObject{{"action", "give_attempts"}, {"player", "Alex"}, {"give_to", "Sam"}, {"sessions", QJsonArray{sessions[0]["session"]}}});
+	CHECK(rPlayers.giveAttempts({statistics.getAttempts(1).front().id}, tom).isEmpty());
+	acceptTooLate("do not belong");
+	CHECK(statistics.getAttempts(tom).size()==1 && statistics.getAttempts(sam).size()==1);
+
+	// The displayed result was the one of the guest, but it is given to Tom meanwhile
+	play();
+	bench.use("edit_players", QJsonObject{{"action", "played_by"}, {"player", "guest"}});
+	CHECK(bench.rExercises.setPlayedBy(tom).isEmpty() && statistics.getAttempts(tom).size()==2);
+	acceptTooLate("not displayed anymore");
+	CHECK(statistics.getAttempts(tom).size()==2 && rPlayers.getCurrent()==tom);
+	CHECK(rPlayers.giveAttempts({statistics.getAttempts(tom).back().id}, Players::GUEST).isEmpty() && rPlayers.select(sam).isEmpty());
+
+	// An export for a player who is removed meanwhile
+	QDir(bench.pWindow->findChild<Songs*>()->getHistory().getImportDirectory()).removeRecursively(); // Of the other tests
+	const QJsonObject proposal = bench.use("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Alex", "Alex"}, {"Tom", "Tom"}}}});
+	CHECK_EQUAL(proposal["state"].toString().toStdString(), "waiting for the user");
+	CHECK_EQUAL(rPlayers.remove(tom, sam).toStdString(), "");
+	acceptTooLate("The players have changed");
+	CHECK_EQUAL(int(rPlayers.getPlayers().size()), 2);
+}
+
+TEST(playerschange, "the changes of the list are undone after a change of player, with the results of each one")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	const ExerciseList& list = bench.rExercises.getList();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int id = bench.rExercises.getCurrent();
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	const size_t count = list.getExercises().size();
+	bench.use("edit_exercise_pack", QJsonObject{{"action", "reset_result"}, {"id", id}});
+	bench.answer(true);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(bench.rExercises.rename(id, "Other name").isEmpty() && bench.rExercises.remove({id}).isEmpty() && list.getExercises().size()==count-1);
+
+	// Sam plays, and the removed exercise comes back without the result of Alex
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK_EQUAL(bench.rExercises.undo().toStdString(), "");
+	CHECK(list.getExercises().size()==count && list.find(id) && list.find(id)->name=="Other name" && list.find(id)->take.isEmpty());
+	CHECK(bench.rExercises.undo().isEmpty() && list.find(id)->name!="Other name");
+	CHECK(!bench.rExercises.undo().isEmpty()); // The reset of the other player is forgotten
+	CHECK(rPlayers.select(1).isEmpty() && !list.find(id)->take.isEmpty());
+	CHECK(bench.rExercises.redo().isEmpty() && list.find(id)->name=="Other name" && bench.rExercises.redo().isEmpty() && !list.find(id));
+	CHECK(rPlayers.select(sam).isEmpty() && rPlayers.select(1).isEmpty() && bench.rExercises.undo().isEmpty() && !list.find(id)->take.isEmpty());
+	CHECK(statistics.getAttempts(1).size()==2 && statistics.getAttempts(sam).empty());
+}
+
+TEST(playerschange, "a player who comes back with another slot: their result does not change")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	Statistics& rStatistics = const_cast<Statistics&>(bench.rExercises.getStatistics());
+	const auto setSlot = [&bench](int row) {bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);};
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	setSlot(1);
+	CHECK(rPlayers.select(sam).isEmpty());
+	setSlot(0);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	bench.wait(200);
+	Statistics::Attempt attempt = rStatistics.getAttempts(sam).front();
+	CHECK(attempt.played.right>1);
+	attempt.played.right = 1; // As if the options of Sam were harder
+	CHECK(rStatistics.write(attempt, {}).isEmpty() && rPlayers.select(1).isEmpty());
+	bench.wait(200);
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.wait(300); // The replay after a change of slot is done later
+	CHECK(rStatistics.getAttempts(sam).size()==1 && rStatistics.getAttempts(sam).front().played.right==1);
+
+	// The slots which are changed by the user still improve it
+	setSlot(1);
+	setSlot(0);
+	bench.wait(300);
+	CHECK(rStatistics.getAttempts(sam).front().played.right>1 && rStatistics.getAttempts(1).empty());
+}
+
+TEST(playerschange, "a copy of the statistics without the current player")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	const auto setSlot = [&bench](int row) {bench.pSlots->selectionModel()->setCurrentIndex(bench.pSlots->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);};
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	selectExercise(bench, 5);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	QString copy;
+	CHECK_EQUAL(bench.rExercises.backupStatistics(&copy).toStdString(), "");
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const int id = bench.rExercises.getCurrent();
+	setSlot(1);
+	const QString slot = bench.use("get_state")["slot"].toString();
+	CHECK(rPlayers.select(sam).isEmpty());
+	setSlot(0);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(sam).size()==1 && bench.use("get_state")["slot"].toString()!=slot);
+
+	CHECK_EQUAL(bench.rExercises.restoreStatistics(copy).toStdString(), "");
+	CHECK(rPlayers.getCurrent()==1 && !rPlayers.isSeveral());
+	CHECK_EQUAL(bench.use("get_state")["slot"].toString().toStdString(), slot.toStdString());
+	CHECK(bench.rExercises.getPlayer().getState()!=ExercisePlayer::FINISHED);
+	setSlot(0);
+	bench.wait(200);
+	CHECK(statistics.getAttempts(1).size()==1 && bench.rExercises.getList().find(id)->take.isEmpty());
+}
+
+TEST(playerschange, "a result which is given with Played by: the previous one of the receiver stays, and the user decides for the guest")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	const auto countResults = [&bench](qint64 player)
+	{
+		const std::vector<Export::Result> results = bench.rExercises.getResults();
+		return int(std::count_if(results.begin(), results.end(), [player](const Export::Result& result) {return result.player==player;}));
+	};
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	ScoreMatcher::ForceCheck check = pWidget->getForceCheck();
+	check.bChecked = !check.bChecked;
+	pWidget->setForceCheck(check);
+	emit pWidget->signalForceCheck();
+	CHECK(rPlayers.select(1).isEmpty());
+	check.bChecked = !check.bChecked; // Another choice than Sam
+	pWidget->setForceCheck(check);
+	emit pWidget->signalForceCheck();
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(countResults(sam)==1 && countResults(1)==1);
+	CHECK_EQUAL(bench.rExercises.setPlayedBy(sam).toStdString(), "");
+	CHECK(countResults(sam)==2 && countResults(1)==0 && statistics.getAttempts(sam).size()==2);
+
+	// The guest: the attempt is deleted, only if the user accepts
+	const QJsonObject guest{{"action", "played_by"}, {"player", "guest"}};
+	bench.use("edit_players", guest);
+	CHECK(statistics.getAttempts(sam).size()==2 && !rPlayers.isGuest());
+	bench.answer(false);
+	CHECK(statistics.getAttempts(sam).size()==2 && !rPlayers.isGuest());
+	bench.use("edit_players", guest);
+	bench.answer(true);
+	CHECK(statistics.getAttempts(sam).size()==1 && rPlayers.isGuest());
+}
+
+TEST(playersimport, "an export which is accepted after a change of player is refused")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.filePath("yarg");
+	const QString path = dir.filePath("mine.zip");
+	{
+		Statistics statistics;
+		CHECK_EQUAL(statistics.open(dir.filePath("mine/statistics.db")).toStdString(), "");
+		Statistics::Attempt attempt;
+		attempt.exercise = attempt.name = "a";
+		attempt.date = QDateTime::currentDateTime().addDays(-1);
+		attempt.duration = 60;
+		attempt.played.count = attempt.played.right = 10;
+		attempt.played.tempo = 100;
+		attempt.played.passCount = 1;
+		CHECK(statistics.write(attempt, {}).isEmpty());
+		ZipWriter zip;
+		zip.add("Other.epd", "configuration", attempt.date);
+		zip.add("statistics.db", statistics.getContent(statistics.getPlayers()), attempt.date);
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(zip.finish())>0);
+	}
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	CHECK_EQUAL(bench.use("import_history", QJsonObject{{"path", path}})["state"].toString().toStdString(), "waiting for the user");
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty() && rPlayers.select(sam).isEmpty());
+	Test::isDialogExpected() = true;
+	onNextWindow([](QWidget* pDialog) {CHECK(qobject_cast<QMessageBox*>(pDialog) && qobject_cast<QMessageBox*>(pDialog)->text().contains("players have changed"));});
+	bench.answer(true);
+	Test::isDialogExpected() = false;
+	CHECK(statistics.getAttempts(sam).empty() && statistics.getAttempts(1).empty());
+
+	// Alone, it is accepted
+	CHECK(bench.pWindow->findChild<Songs*>()->removePlayer(sam, 1).isEmpty());
+	bench.use("import_history", QJsonObject{{"path", path}});
+	bench.answer(true);
+	CHECK_EQUAL(int(statistics.getAttempts(1).size()), 1);
+}
+
+TEST(playersimport, "a new computer: my first song is mine after the import of the family")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	CHECK(QDir().mkpath(yarg));
+	YargListener::defaultDirectory = yarg;
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("other"), 3, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const QString imported = rSongs.getHistory().getImportDirectory();
+	QDir(imported).removeRecursively();
+	bench.use("get_players");
+	waitSongs(bench);
+	HistoryImport::Result result;
+	CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+	Statistics::PlayerMap map;
+	map[1].id = 1;
+	map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+	CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+	waitSongs(bench);
+	bench.wait(50);
+	CHECK(rPlayers.isSeveral() && getSongCount(rSongs)==1 && rPlayers.find(1)->hasProfile("a"));
+	SongResult next;
+	next.profile = "new";
+	CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+	next.profile = "t";
+	CHECK(rPlayers.getOwner(next)!=1);
+
+	// The song is played: its profile is known, and the ones after it are not
+	std::vector<Players::Profile> known = Songs::toProfiles(rSongs.getHistory().getProfiles());
+	known.push_back({"new", "Alex here"});
+	rPlayers.resolveProfiles(known, {{"new", "Alex here"}});
+	CHECK(rPlayers.find(1)->hasProfile("new") && !rPlayers.find(1)->bOthers);
+	QDir(imported).removeRecursively();
+}
+
+TEST(playersimport, "a new computer: my own history first, then somebody else, then my first song")
+{
+	const QTemporaryDir dir;
+	const QString yarg = dir.filePath("yarg");
+	CHECK(QDir().mkpath(yarg));
+	YargListener::defaultDirectory = yarg;
+	const QString own = writeExport(dir.filePath("own.zip"), writeScores(dir.filePath("other"), 3, {"old"}));
+	const QString both = writeExport(dir.filePath("both.zip"), writeScores(dir.filePath("family"), 4, {"a", "t"}), createFamilyStatistics(dir, "family"));
+	for (const bool bImport : {false, true}) // The other player is added in the settings, or by a second import
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		const QString imported = rSongs.getHistory().getImportDirectory();
+		QDir(imported).removeRecursively();
+		bench.use("get_players");
+		waitSongs(bench);
+		HistoryImport::Result result;
+		CHECK_EQUAL(bench.pWindow->importHistory(own, result, true).toStdString(), "");
+		waitSongs(bench);
+		CHECK(rPlayers.hasAllProfiles() && getSongCount(rSongs)==1);
+		if (bImport)
+		{
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, false).toStdString(), "");
+			CHECK(result.localProfiles.size()==1 && result.playedProfiles.empty());
+			Statistics::PlayerMap map;
+			map[1].id = 1;
+			map[result.exercises.players[1].id] = rPlayers.createRow(result.exercises.players[1]);
+			CHECK_EQUAL(bench.pWindow->importHistory(both, result, true, map).toStdString(), "");
+			waitSongs(bench);
+		}
+		else
+		{
+			CHECK(rPlayers.add("Sam").isEmpty());
+		}
+		bench.wait(50);
+		CHECK(rPlayers.isSeveral() && rPlayers.find(1)->hasProfile("old"));
+
+		// Played here
+		writeScores(yarg+(bImport ? "/second" : "/first"), 5, {"new"});
+		rSongs.onDirectoryChanged();
+		waitSongs(bench);
+		bench.wait(50);
+		SongResult next;
+		next.profile = "new";
+		CHECK(rPlayers.getOwner(next)==1 && rPlayers.find(1)->hasProfile("new"));
+		next.profile = "somebody";
+		CHECK_EQUAL(rPlayers.getOwner(next), qint64(Players::GUEST));
+		QDir(imported).removeRecursively();
+		QDir(yarg+"/first").removeRecursively();
+	}
+}
+
+TEST(playerschange, "the same score twice: the result comes back to the exercise which was played")
+{
+	const QTemporaryDir dir;
+	const QString path = dir.filePath("Twice.exercise");
+	QFile file(path);
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write(createResult(0));
+	file.close();
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const ExerciseList& list = bench.rExercises.getList();
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	bench.rExercises.open({path, path});
+	const int second = bench.rExercises.getCurrent();
+	std::vector<int> ids;
+	for (const ExerciseList::Node* pNode : list.getExercises())
+	{
+		if (pNode->getKey()==list.find(second)->getKey()) {ids.push_back(pNode->id);}
+	}
+	CHECK(ids.size()==2 && ids[1]==second);
+	bench.use("edit_exercise_pack", QJsonObject{{"action", "reset_result"}, {"id", second}});
+	bench.answer(true);
+	CHECK(list.find(ids[0])->take.isEmpty() && list.find(second)->take.isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	const qint64 attempt = list.find(second)->attemptId;
+	const size_t count = bench.rExercises.getResults().size();
+	CHECK(attempt>0 && bench.rExercises.getRecordedId()==attempt && list.find(ids[0])->take.isEmpty());
+	CHECK(rPlayers.select(sam).isEmpty());
+	CHECK(list.find(ids[0])->take.isEmpty() && list.find(second)->take.isEmpty() && bench.rExercises.getResults().size()==count);
+	CHECK(rPlayers.select(1).isEmpty());
+	CHECK(list.find(ids[0])->take.isEmpty() && !list.find(second)->take.isEmpty() && list.find(second)->attemptId==attempt);
+	CHECK(bench.rExercises.getPlayer().getState()==ExercisePlayer::FINISHED && bench.rExercises.getRecordedId()==attempt && bench.rExercises.getResults().size()==count);
+}
+
+TEST(playerschange, "a profile which is nobody in the first question, although one person is left")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	QComboBox* pFriend = pDialog->findChild<QComboBox*>("comboBoxProfile1");
+	pFriend->setCurrentIndex(pFriend->count()-1);
+	pDialog->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(rPlayers.isQuestionAnswered() && !rPlayers.isSeveral() && getSongCount(rSongs)==3);
+	SongResult next;
+	next.profile = "next";
+	CHECK_EQUAL(rPlayers.getOwner(next), qint64(1));
+}
+
+TEST(playerschange, "Esc answers the question of the player, not the shortcut of the full screen")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	CHECK(rPlayers.add("Sam").isEmpty());
+	QWidget window;
+	window.resize(800, 600);
+	bool bLeft = false;
+	QObject::connect(new QShortcut(QKeySequence(Qt::Key_Escape), &window), &QShortcut::activated, [&bLeft]() {bLeft = true;});
+	PlayerChoice* pChoice = new PlayerChoice(rPlayers, {}, &window);
+	qint64 chosen = -1;
+	QObject::connect(pChoice, &PlayerChoice::signalChosen, [&chosen](qint64 player) {chosen = player;});
+	QKeyEvent override(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+	override.ignore();
+	QApplication::sendEvent(pChoice, &override);
+	CHECK(override.isAccepted()); // Then Qt sends it as a key
+	QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &press);
+	CHECK(chosen==rPlayers.getCurrent() && !bLeft);
+	QKeyEvent other(QEvent::ShortcutOverride, Qt::Key_F11, Qt::NoModifier);
+	other.ignore();
+	QApplication::sendEvent(pChoice, &other);
+	CHECK(!other.isAccepted());
+}
+
+TEST(playersresults, "several profiles are checked in the menu, and the first question closes")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	QPointer<ProfilesDlg> pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	PlayersPage page(rSongs);
+	page.show();
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty()); // In the settings: the question is behind
+	bench.wait(50);
+	CHECK(!pDialog);
+
+	QPointer<QPushButton> pProfiles = page.findChild<QPushButton*>("buttonProfiles1");
+	QPointer<QMenu> pMenu = pProfiles->menu();
+	pMenu->popup(QPoint(10, 10));
+	CHECK(pMenu->isVisible() && pMenu->actions().size()==2);
+	pMenu->actions()[0]->trigger();
+	bench.wait(50);
+	CHECK(pMenu && pMenu->isVisible());
+	pMenu->actions()[1]->trigger();
+	bench.wait(50);
+	CHECK(pMenu && pMenu->isVisible() && rPlayers.find(sam)->profiles.size()==2);
+	pMenu->hide();
+	bench.wait(50);
+	CHECK(!pMenu && page.findChild<QPushButton*>("buttonProfiles1")->text().contains("Alex") && page.findChild<QPushButton*>("buttonProfiles0")->text()=="None");
+}
+
+TEST(playersresults, "the setlist of the one who has played, and the objectives of each player")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	SongHistory& rHistory = rSongs.getHistory();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	for (SongHistory::Play& rPlay : data.plays)
+	{
+		rPlay.songId = SongHistory::getSongId(rPlay.result);
+		rPlay.result.editionDirectory = "D:/YARG/release";
+	}
+	rHistory.setData(data);
+	qint64 sam = 0;
+	CHECK(rPlayers.rename(1, "Alex").isEmpty() && rPlayers.add("Sam", &sam).isEmpty());
+	CHECK(rPlayers.setAllProfiles({{1, {{"1", "Alex"}}}, {sam, {{"2", "Sam"}}}}).isEmpty());
+	CHECK(rSongs.getEdition()=="D:/YARG/release" && rPlayers.select(Players::GUEST).isEmpty() && rSongs.getEdition()=="D:/YARG/release"); // Also for somebody without any song
+
+	// Sam has started the setlist, Alex is in the button
+	const SongResult& played = data.plays[2].result;
+	SongHistory::Setlist setlist;
+	setlist.id = "s";
+	setlist.name = "Evening";
+	for (const auto& song : {std::make_pair(QString("first"), QString("First")), std::make_pair(data.plays[2].songId, QString("Played")), std::make_pair(QString("third"), QString("Third"))})
+	{
+		SongHistory::Setlist::Item item;
+		item.songId = song.first;
+		item.title = song.second;
+		setlist.items.push_back(item);
+	}
+	CHECK(rPlayers.select(sam).isEmpty());
+	setlist.bStarted = true;
+	setlist.items[0].percent = 90;
+	rHistory.setSetlist(setlist);
+	CHECK(rPlayers.select(1).isEmpty());
+	QString text;
+	QObject::connect(&rSongs, &Songs::signalSetlist, [&text](const QString& message) {text = message;});
+	emit bench.pWindow->findChild<YargListener*>()->signalResult(played);
+	CHECK(text.contains("Third"));
+
+	// 85 % is reached by Sam (92 %), not by Alex in this history, when the tab Progress is visible
+	bench.use("show_view", QJsonObject{{"tab", "progress"}});
+	bench.wait(50);
+	data.plays.pop_back(); // Alex: 80 %
+	rHistory.setData(data);
+	Objective::Item objective;
+	objective.kind = Objective::SONG;
+	objective.songId = data.plays[2].songId;
+	objective.name = "A";
+	objective.percent = 85;
+	CHECK_EQUAL(bench.rExercises.addObjective(objective).toStdString(), "");
+	CHECK(rPlayers.select(sam).isEmpty() && rPlayers.select(1).isEmpty());
+	bench.wait(50);
+	CHECK(bench.rExercises.getObjectives().size()==1 && !bench.rExercises.getObjectives()[0].reached.isValid());
+}
+
+TEST(playerswindow, "who plays is asked before an exercise, after a pause")
+{
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	ExercisePlayer& rPlayer = bench.rExercises.getPlayer();
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked()); // One player: never asked
+	rPlayer.stop();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked()); // Just after the other exercise
+	rPlayer.stop();
+
+	const QDateTime later = QDateTime::currentDateTime().addSecs(21*60);
+	const auto getNow = Exercises::getNow;
+	Exercises::getNow = [later]() {return later;};
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayer.isPlaying() && bench.rExercises.isPlayerAsked());
+	PlayerChoice* pChoice = bench.rExercises.getPlayerChoice();
+	CHECK(pChoice && pChoice->isVisible());
+	pChoice->choose(1);
+	bench.wait(20);
+	CHECK(rPlayers.getCurrent()==sam && rPlayer.isPlaying() && !bench.rExercises.isPlayerAsked());
+	CHECK_EQUAL(rPlayer.getTake().tempo, 300.);
+	rPlayer.stop();
+
+	// The tempo rises for the one who has this option, not for the one who played before
+	bench.rExercises.setTempoLadder(true);
+	CHECK(rPlayers.select(1).isEmpty());
+	bench.rExercises.setTempoLadder(false);
+	int hours = 0;
+	for (const qint64 player : {sam, qint64(1)})
+	{
+		Exercises::getNow = [later, &hours]() {return later.addSecs(600*hours);};
+		bench.rExercises.skipPlayerQuestion();
+		hours += 3;
+		bench.rExercises.play(300, 1);
+		CHECK(bench.rExercises.isPlayerAsked());
+		bench.rExercises.getPlayerChoice()->choose(player==sam ? 1 : 0);
+		bench.wait(20);
+		CHECK(rPlayer.isPlaying() && rPlayers.getCurrent()==player);
+		CHECK_EQUAL(bench.rExercises.isLadderRunning(), player==sam);
+		const int tempo = bench.pWindow->findChild<ExercisesWidget*>()->getTempo();
+		CHECK(tempo<300); // Their own one, not the one of the player before
+		CHECK_EQUAL(rPlayer.getTake().tempo, double(tempo));
+		bench.rExercises.stop();
+	}
+
+	// Nothing is kept when a score is only followed: no question, and the next exercise still asks it
+	Exercises::getNow = [later]() {return later.addSecs(6000);};
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}, {"follow", true}})["playing"].toBool());
+	rPlayer.stop();
+	bench.wait(20);
+	bench.rExercises.play(300, 1);
+	CHECK(!rPlayer.isPlaying() && bench.rExercises.isPlayerAsked());
+
+	// An assistant knows who plays, and the user can refuse the question
+	CHECK(bench.use("play_exercise", QJsonObject{{"tempo", 300}})["playing"].toBool());
+	rPlayer.stop();
+	Exercises::getNow = [later]() {return later.addSecs(9000);};
+	rPlayers.setAsk(false);
+	bench.rExercises.play(300, 1);
+	CHECK(rPlayer.isPlaying());
+	rPlayer.stop();
+	Exercises::getNow = getNow;
+}
+
+TEST(playerswindow, "the page of the settings, the export of some players and their import")
+{
+	const QTemporaryDir dir;
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	const Statistics& statistics = bench.rExercises.getStatistics();
+	PlayersPage page(*bench.pWindow->findChild<Songs*>());
+	page.show();
+	QTableWidget* pTable = page.findChild<QTableWidget*>("tablePlayers");
+	CHECK(pTable->rowCount()==1 && !page.findChild<QPushButton*>("buttonPlayerRemove")->isEnabled() && !page.findChild<QCheckBox*>("checkBoxRanking")->isEnabled());
+	page.findChild<QPushButton*>("buttonPlayerAdd")->click();
+	bench.wait(30);
+	CHECK(pTable->rowCount()==2 && page.findChild<QPushButton*>("buttonPlayerRemove")->isEnabled() && page.findChild<QPushButton*>("buttonPlayerGive")->isEnabled());
+	QLineEdit* pName = page.findChild<QLineEdit*>("lineEditPlayer1");
+	pName->setText("Sam");
+	pName->setModified(true);
+	emit pName->editingFinished();
+	bench.wait(30);
+	CHECK(rPlayers.find("Sam") && rPlayers.rename(1, "Alex").isEmpty());
+	const qint64 sam = rPlayers.find("Sam")->id;
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(rPlayers.select(sam).isEmpty());
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+	CHECK(statistics.getAttempts(1).size()==1 && statistics.getAttempts(sam).size()==1);
+
+	// Sam only, by default the current player, then both
+	const QString one = dir.filePath("one.zip");
+	const QString both = dir.filePath("both.zip");
+	bench.use("export_everything", QJsonObject{{"path", one}, {"yarg_songs", false}});
+	bench.use("export_everything", QJsonObject{{"path", both}, {"yarg_songs", false}, {"players", QJsonArray{"Alex", "Sam"}}});
+	CHECK(bench.refuse("export_everything", QJsonObject{{"path", dir.filePath("no.zip")}, {"players", QJsonArray{"Tom"}}}).contains("Tom"));
+
+	// Sam is removed with their results, then comes back with the file
+	CHECK(bench.pWindow->findChild<Songs*>()->removePlayer(sam, Players::GUEST).isEmpty());
+	CHECK(!rPlayers.isSeveral() && statistics.getAttempts(1).size()==1 && rPlayers.getCurrent()==1);
+	QJsonObject found = bench.use("import_history", QJsonObject{{"path", both}, {"preview", true}});
+	CHECK(found["new_attempts"]==1 && found["players"].toArray().size()==2);
+	CHECK(found["players"][0]["here"]=="Alex" && found["players"][1]["here"]=="new");
+	CHECK(bench.refuse("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Tom", "new"}}}}).contains("Tom"));
+	CHECK(bench.refuse("import_history", QJsonObject{{"path", both}, {"players", QJsonObject{{"Sam", "nobody"}, {"Alex", "nobody"}}}}).contains("nobody"));
+	bench.use("import_history", QJsonObject{{"path", both}});
+	bench.answer(true);
+	CHECK(rPlayers.isSeveral() && rPlayers.find("Sam") && statistics.getAttempts(rPlayers.find("Sam")->id).size()==1 && statistics.getAttempts(1).size()==1);
+
+	// The window of the import
+	HistoryImport::Result result;
+	CHECK(bench.pWindow->importHistory(one, result, false).isEmpty());
+	CHECK(result.exercises.players.size()==1 && ImportPlayersDlg::isNeeded(rPlayers, result.exercises));
+	ImportPlayersDlg dialog(rPlayers, result.exercises, result.getLines());
+	QComboBox* pCombo = dialog.findChild<QComboBox*>("comboBoxImported0");
+	QPushButton* pAdd = dialog.findChild<QPushButton*>("buttonAddImported");
+	CHECK_EQUAL(pCombo->currentText().toStdString(), "Sam");
+	CHECK(dialog.getPlayers().size()==1 && dialog.getPlayers().begin()->second.id==rPlayers.find("Sam")->id);
+	pCombo->setCurrentIndex(pCombo->count()-1); // Nobody
+	CHECK(dialog.getPlayers().empty() && !pAdd->isEnabled());
+}
+
+TEST(playerswindow, "alone with several profiles, or not now")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	{
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		Players& rPlayers = bench.rExercises.getPlayers();
+		bench.use("get_players");
+		rSongs.getHistory().setData(createFamilyHistory());
+		bench.wait(50);
+		ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+		CHECK(pDialog);
+		pDialog->findChild<QPushButton*>("buttonLater")->click();
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>() && !rPlayers.isQuestionAnswered() && !rPlayers.isSeveral());
+		rSongs.getHistory().setData(createFamilyHistory());
+		bench.wait(50);
+		CHECK(!bench.pWindow->findChild<ProfilesDlg*>()); // Not twice in the same day of work
+	}
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	bench.use("get_players");
+	rSongs.getHistory().setData(createFamilyHistory());
+	bench.wait(50);
+	ProfilesDlg* pDialog = bench.pWindow->findChild<ProfilesDlg*>();
+	CHECK(pDialog);
+	pDialog->findChild<QPushButton*>("buttonAlone")->click();
+	bench.wait(50);
+	CHECK(rPlayers.isQuestionAnswered() && !rPlayers.isSeveral() && getSongCount(rSongs)==4);
+	CHECK(!bench.pWindow->findChild<QToolButton*>("buttonPlayer")->isVisible());
+
+	// Also the profile of somebody who was removed, with this button or with OK
+	for (const char* pButton : {"buttonAlone", "buttonProfilesOk"})
+	{
+		qint64 sam = 0;
+		CHECK(rPlayers.add("Sam", &sam).isEmpty() && rPlayers.setProfiles(sam, {{"2", "Sam"}}).isEmpty());
+		CHECK(rSongs.removePlayer(sam, Players::GUEST).isEmpty() && getSongCount(rSongs)==3);
+		ProfilesDlg dialog(rPlayers, rSongs.getHistory().getProfiles());
+		dialog.findChild<QComboBox*>("comboBoxProfile1")->setCurrentIndex(0);
+		dialog.findChild<QPushButton*>(pButton)->click();
+		CHECK(rPlayers.hasAllProfiles() && getSongCount(rSongs)==4);
+	}
+}
+
+TEST(playerswindow, "a song of somebody else: the tab Song tells it, with the ranking of the song")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	Players& rPlayers = bench.rExercises.getPlayers();
+	SongTab* pTab = bench.pWindow->findChild<SongTab*>();
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetSong")->raise();
+	bench.use("get_players");
+	SongHistory::Data data = createFamilyHistory();
+	for (SongHistory::Play& rPlay : data.plays)
+	{
+		rPlay.songId = SongHistory::getSongId(rPlay.result); // As when YARG is read
+	}
+	rSongs.getHistory().setData(data);
+	bench.wait(50);
+	QWidget* pBanner = pTab->findChild<QWidget*>("bannerPlayer");
+	QWidget* pRanking = pTab->findChild<QWidget*>("rankingSong");
+	SongReport report;
+	report.result = data.plays[2].result;
+	bench.pWindow->findChild<SongWidget*>()->setReport(report, -1);
+	bench.wait(50);
+	CHECK(pBanner->isHidden() && pRanking->isHidden()); // One player
+
+	bench.pWindow->findChild<ProfilesDlg*>()->findChild<QPushButton*>("buttonProfilesOk")->click();
+	bench.wait(50);
+	CHECK(!pBanner->isHidden() && pTab->findChild<QLabel*>("labelSongPlayer")->text().contains("Sam"));
+	CHECK(!pRanking->isHidden());
+	pTab->findChild<QPushButton*>("buttonSongPlayer")->click();
+	bench.wait(50);
+	CHECK(rPlayers.getCurrentName()=="Sam" && pBanner->isHidden() && !pRanking->isHidden());
+	rPlayers.setRanking(false);
+	bench.wait(50);
+	CHECK(pRanking->isHidden());
+}
+
+TEST(playerswindow, "windows of the players: remove, give attempts, export, pictures")
+{
+	const QTemporaryDir dir;
+	ToolBench bench;
+	Players& rPlayers = bench.rExercises.getPlayers();
+	CHECK(rPlayers.rename(1, "Alex").isEmpty());
+	qint64 sam = 0;
+	CHECK(rPlayers.add("Sam", &sam).isEmpty());
+	rPlayers.setAsk(false);
+	selectExercise(bench, 4);
+	bench.rExercises.play(300, 1);
+	playExercise(bench);
+
+	RemovePlayerDlg removal(rPlayers, sam, 3, 4);
+	CHECK_EQUAL(removal.getGiveTo(), qint64(1));
+	removal.findChild<QRadioButton*>("radioButtonDelete")->setChecked(true);
+	CHECK_EQUAL(removal.getGiveTo(), qint64(Players::GUEST));
+
+	GiveAttemptsDlg give(rPlayers, 1, bench.rExercises.getStatistics());
+	QTreeWidget* pTree = give.findChild<QTreeWidget*>("treeSessions");
+	QPushButton* pGive = give.findChild<QPushButton*>("buttonGiveAttempts");
+	CHECK(pTree->topLevelItemCount()==1 && !pGive->isEnabled() && give.getAttempts().empty());
+	pTree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+	CHECK(pGive->isEnabled() && give.getAttempts().size()==1 && give.getPlayer()==sam);
+
+	ExportDlg alone({}, QString());
+	CHECK(!alone.findChild<QCheckBox*>("checkBoxExportPlayer0"));
+	ExportDlg exportation({}, QString());
+	exportation.setPlayers(rPlayers, [](qint64) {return QString();});
+	QCheckBox* pAlex = exportation.findChild<QCheckBox*>("checkBoxExportPlayer0");
+	QCheckBox* pSam = exportation.findChild<QCheckBox*>("checkBoxExportPlayer1");
+	CHECK(pAlex->isChecked() && !pSam->isChecked() && exportation.getPlayers()==std::vector<qint64>{1});
+	pAlex->setChecked(false);
+	CHECK(exportation.getPlayers().empty());
+	pSam->setChecked(true);
+	CHECK(exportation.getPlayers()==std::vector<qint64>{sam});
+
+	// The window opens on the picture of the player
+	PictureDlg picture(rPlayers, sam);
+	CHECK(picture.getPicture()==rPlayers.find(sam)->picture);
+	{
+		// An assistant chooses a drawing: the photo is kept for later
+		QImage photo(100, 100, QImage::Format_RGB32);
+		photo.fill(Qt::red);
+		CHECK(photo.save(dir.filePath("photo.png")));
+		bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Alex"}, {"picture", dir.filePath("photo.png")}});
+		const Players::Picture own = rPlayers.find(1)->picture;
+		CHECK(own.key==Players::Picture::OWN && !rPlayers.readPicture(own.file).isNull());
+		bench.use("edit_players", QJsonObject{{"action", "change"}, {"player", "Alex"}, {"picture", "fox"}});
+		CHECK(rPlayers.find(1)->picture.key=="fox" && rPlayers.find(1)->picture.file==own.file && !rPlayers.readPicture(own.file).isNull());
+	}
+	picture.findChild<QAbstractButton*>("picture_robot")->click();
+	CHECK_EQUAL(picture.getPicture().key.toStdString(), "robot");
+
+	// An image which is not one, then a wide one: the biggest square in its middle, then a smaller one
+	QFile text(dir.filePath("text.png"));
+	CHECK(text.open(QIODevice::WriteOnly) && text.write("not an image")>0);
+	text.close();
+	QImage wide(400, 200, QImage::Format_RGB32);
+	wide.fill(Qt::blue);
+	CHECK(wide.save(dir.filePath("wide.png")));
+	PictureCropDlg crop(rPlayers, "Sam", Players::Picture());
+	CHECK(!crop.open(text.fileName()).isEmpty());
+	CHECK_EQUAL(crop.open(dir.filePath("wide.png")).toStdString(), "");
+	const Players::Picture biggest = crop.getPicture();
+	CHECK(biggest.key==Players::Picture::OWN && !biggest.file.isEmpty());
+	CHECK(qAbs(biggest.crop.width()-0.5)<0.01 && qAbs(biggest.crop.height()-1)<0.01 && qAbs(biggest.crop.center().x()-0.5)<0.01);
+	crop.findChild<QSlider*>("sliderCrop")->setValue(50);
+	const QRectF smaller = crop.getPicture().crop;
+	CHECK(smaller.width()<0.45 && qAbs(smaller.width()*2-smaller.height())<0.01 && qAbs(smaller.center().x()-0.5)<0.01);
+	rPlayers.removeUnusedPictures(); // Only tried
+	CHECK(QDir(rPlayers.getDirectory()).entryList(QDir::Files).filter(biggest.file).isEmpty());
+}
+
+namespace
+{
+	/// Nothing is chosen in the mixer, before and after
+	struct MixerSettings
+	{
+		MixerSettings() {QSettings().remove("Mixer");}
+		~MixerSettings() {QSettings().remove("Mixer");}
+	};
+}
+
+TEST(exercisewindow, "the exercise which is chosen is below the list, with its result and its options on demand")
+{
+	const FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	raiseDock(bench, "dockWidgetExercises");
+	const auto isShown = [pWidget](const char* szName) {return pWidget->findChild<QWidget*>(szName)->isVisibleTo(pWidget);};
+	const QWidget* pName = pWidget->findChild<QWidget*>("widgetExerciseName");
+	CHECK(!isShown("widgetResultDetails") && !isShown("buttonSaveResult") && !isShown("buttonResultDetails"));
+
+	// Its name, and its folder in the tip
+	selectExercise(bench, 2);
+	const QTreeWidgetItem* pItem = bench.pWindow->findChild<ExerciseTree*>("treeExercises")->currentItem();
+	CHECK(isShown("widgetExerciseName") && !isShown("buttonSaveResult"));
+	CHECK_EQUAL(pName->accessibleName().toStdString(), pItem->text(0).toStdString());
+	CHECK(pName->toolTip().contains(pItem->parent()->text(0).toHtmlEscaped()));
+
+	// The details of the result are on demand, and the choice is kept
+	pWidget->findChild<QCheckBox*>("checkBoxForce")->setChecked(false); // The score of the tests has ghost notes
+	bench.pWindow->findChild<Exercises*>()->play(300, 1);
+	playExercise(bench);
+	CHECK(isShown("buttonSaveResult") && isShown("buttonResultDetails") && !isShown("widgetResultDetails"));
+	QToolButton* pDetails = pWidget->findChild<QToolButton*>("buttonResultDetails");
+	pDetails->click();
+	CHECK(isShown("widgetResultDetails") && isShown("buttonFindSettings"));
+	CHECK(QSettings().value("ExerciseResultDetails").toBool());
+	pDetails->click();
+	CHECK(!isShown("widgetResultDetails") && !QSettings().value("ExerciseResultDetails").toBool());
+	selectExercise(bench, 3);
+	CHECK(!isShown("buttonSaveResult") && !isShown("buttonResultDetails"));
+
+	// The options are in a menu, which is closed before a window is opened
+	QMenu* pOptions = pWidget->findChild<QMenu*>("menuExerciseOptions");
+	pOptions->popup(QPoint(0, 0)); // The button would wait until it is closed
+	CHECK(pOptions->isVisible());
+	for (const char* szName : {"checkBoxColors", "checkBoxForce", "spinBoxAccents", "spinBoxGhosts", "buttonLearnForce", "checkBoxPreciseTime", "checkBoxDrumCommands", "buttonCommandPads"})
+	{
+		CHECK(pOptions->findChild<QWidget*>(szName) && pOptions->findChild<QWidget*>(szName)->isVisible());
+	}
+	pWidget->findChild<QCheckBox*>("checkBoxColors")->click();
+	CHECK(pOptions->isVisible());
+	pWidget->findChild<QCheckBox*>("checkBoxColors")->click();
+	bool bClosed = false;
+	pWidget->disconnect(SIGNAL(signalCommandPads()));
+	QObject::connect(pWidget, &ExercisesWidget::signalCommandPads, pWidget, [&]() {bClosed = !pOptions->isVisible();});
+	pWidget->findChild<QPushButton*>("buttonCommandPads")->click();
+	CHECK(bClosed);
+
+	// Everything can be reached in a narrow tab
+	const QWidget* pFrame = pWidget->findChild<QWidget*>("framePlay");
+	pWidget->resize(pWidget->minimumSizeHint().width(), 900);
+	pWidget->layout()->activate();
+	QRect previous;
+	for (const char* szName : {"buttonPlayExercise", "buttonPreviousExercise", "buttonNextExercise", "spinBoxTempo", "buttonTempoLadder", "buttonHearDrums", "buttonExerciseOptions"})
+	{
+		const QWidget* pChild = pWidget->findChild<QWidget*>(szName);
+		CHECK(pChild);
+		if (pChild)
+		{
+			const QRect rect(pChild->mapTo(pFrame, QPoint()), pChild->size());
+			CHECK(pFrame->rect().contains(rect));
+			CHECK(!rect.intersects(previous));
+			previous = rect;
+		}
+	}
+
+	// In a low tab, the list gives its place to the button to play. Otherwise it has all the height which is left
+	QWidget* pList = pWidget->findChild<QWidget*>("frameList");
+	QScrollArea* pArea = qobject_cast<QScrollArea*>(pWidget->parentWidget()->parentWidget());
+	CHECK(pArea);
+	if (pArea)
+	{
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetExercises");
+		pDock->setFloating(true);
+		for (int height : {480, 900})
+		{
+			pDock->resize(400, height);
+			bench.wait(50);
+			CHECK_EQUAL(pArea->verticalScrollBar()->maximum(), 0);
+			CHECK(pFrame->geometry().bottom()<=pArea->viewport()->height());
+		}
+		CHECK(pList->height()>2*pFrame->height());
+		pDock->setFloating(false);
+	}
+	QSettings().remove("ExerciseResultDetails");
+}
+
+TEST(mixerwindow, "the volumes are the ones of the other tabs")
+{
+	const MixerSettings settings;
+	ToolBench bench;
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMixer");
+	CHECK(pDock!=nullptr);
+	pDock->show();
+	pDock->raise();
+	bench.wait(50);
+	const auto getSlider = [&](const char* szName) {return pDock->findChild<QSlider*>(szName);};
+	CHECK(!pDock->findChild<QWidget*>("frameMixerKit")->isVisible()); // Without the sound program there is no plugin
+	CHECK(!pDock->findChild<QComboBox*>("comboBoxOutputMusic")->isVisible());
+
+	Metronome* pMetronome = bench.pWindow->findChild<Metronome*>();
+	getSlider("sliderMixerClick")->setValue(-20);
+	CHECK_EQUAL(pMetronome->getUserRhythm().volume, -20);
+	CHECK_EQUAL(pDock->findChild<QLabel*>("labelMixerClick")->text().toStdString(), std::string("-20 dB"));
+	pDock->findChild<QToolButton*>("buttonMuteClick")->click();
+	CHECK(!pMetronome->getUserRhythm().bSound);
+	CHECK_EQUAL(getSlider("sliderMixerClick")->value(), -20);
+	getSlider("sliderMixerClick")->setValue(-10); // Heard at once
+	CHECK(pMetronome->getUserRhythm().bSound);
+	bench.use("change_settings", QJsonObject{{"changes", QJsonObject{{"metronome.volume_db", -6}}}, {"reason", "Test"}});
+	CHECK_EQUAL(getSlider("sliderMixerClick")->value(), -6);
+
+	ExercisesWidget* pExercises = bench.pWindow->findChild<Exercises*>()->getWidget();
+	getSlider("sliderMixerMusic")->setValue(-12);
+	CHECK_EQUAL(pExercises->getMusicVolume(), 50);
+	pExercises->setMusicVolume(100);
+	CHECK_EQUAL(getSlider("sliderMixerMusic")->value(), 0);
+	pExercises->setSongDrumsVolume(50);
+	CHECK_EQUAL(getSlider("sliderMixerDrums")->value(), -12);
+
+	// The notes of a score have their own line: the button and the slider of the tab Exercises
+	pExercises->setDrums(false);
+	pExercises->setDrumsVolume(50);
+	CHECK_EQUAL(getSlider("sliderMixerScore")->value(), -12);
+	CHECK_EQUAL(pDock->findChild<QLabel*>("labelMixerScore")->text().toStdString(), std::string("Muted"));
+	getSlider("sliderMixerScore")->setValue(0); // Heard at once
+	CHECK(pExercises->isDrums());
+	CHECK_EQUAL(pExercises->getDrumsVolume(), 100);
+	CHECK(bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==1);
+	pDock->findChild<QToolButton*>("buttonMuteScore")->click();
+	CHECK(!pExercises->isDrums() && bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==0);
+	pDock->findChild<QToolButton*>("buttonSoloScore")->click();
+	CHECK(!pExercises->isDrums() && bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==1);
+	pDock->findChild<QToolButton*>("buttonSoloScore")->click();
+	CHECK(bench.pWindow->findChild<Exercises*>()->getPlayer().getDrumsVolume()==0);
+
+	// The parts of the drums are only shown on demand
+	CHECK(!getSlider("sliderMixerKick")->isVisible() && !pDock->findChild<QWidget*>("iconMixerKick")->isVisible());
+	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
+	CHECK(getSlider("sliderMixerKick")->isVisible() && pDock->findChild<QWidget*>("iconMixerKick")->isVisible());
+
+	// Each line has its own icon
+	QSet<QByteArray> icons;
+	for (int i=0; i<SoundMixer::CHANNEL_COUNT; ++i)
+	{
+		QString key = SoundMixer::getKey(i);
+		key[0] = key[0].toUpper();
+		const QImage icon = pDock->findChild<QWidget*>("iconMixer"+key)->grab().toImage();
+		icons.insert(QByteArray(reinterpret_cast<const char*>(icon.constBits()), icon.sizeInBytes()));
+	}
+	CHECK_EQUAL(int(icons.size()), int(SoundMixer::CHANNEL_COUNT));
+
+	// Solo: the other lines are gray, and the clicks which are muted are heard without changing the setting
+	const auto isGray = [&](const char* szName) {return pDock->findChild<VolumeField*>(szName)->isSilenced();};
+	pDock->findChild<QToolButton*>("buttonMuteClick")->click();
+	CHECK(!pMetronome->getRhythm().bSound);
+	pDock->findChild<QToolButton*>("buttonSoloClick")->click();
+	CHECK(pMetronome->getRhythm().bSound && !pMetronome->getUserRhythm().bSound);
+	CHECK_EQUAL(pDock->findChild<QLabel*>("labelMixerClick")->text().toStdString(), std::string("-6 dB"));
+	CHECK(!isGray("labelMixerClick") && isGray("labelMixerMusic") && isGray("labelMixerGuitar"));
+	pDock->findChild<QToolButton*>("buttonSoloClick")->click();
+	CHECK(!pMetronome->getRhythm().bSound && !isGray("labelMixerGuitar"));
+	pDock->findChild<QToolButton*>("buttonMuteClick")->click();
+
+	// The music of the song too, and a solo is never hidden
+	const ExercisePlayer& rPlayer = bench.pWindow->findChild<Exercises*>()->getPlayer();
+	pExercises->setMusic(false);
+	CHECK(!rPlayer.isMusic());
+	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
+	bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "kick"}, {"solo", true}}}}});
+	CHECK(rPlayer.isMusic() && !pExercises->isMusic());
+	CHECK(getSlider("sliderMixerKick")->isVisible());
+	CHECK(!isGray("labelMixerKick") && !isGray("labelMixerDrums") && !isGray("labelMixerMusic") && isGray("labelMixerSnare") && isGray("labelMixerClick"));
+	CHECK(bench.use("get_mixer")["sounds"][SoundMixer::KICK]["solo"].toBool());
+	bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "kick"}, {"solo", false}}}}});
+	CHECK(!rPlayer.isMusic() && !isGray("labelMixerSnare"));
+	pExercises->setMusic(true);
+
+	// All the instruments but the drums at once
+	CHECK(getSlider("sliderMixerVocals")->isVisible());
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+	CHECK(!getSlider("sliderMixerVocals")->isVisible() && getSlider("sliderMixerBand")->isVisible());
+	pDock->findChild<QToolButton*>("buttonSoloBand")->click();
+	CHECK(!isGray("labelMixerBand") && !isGray("labelMixerVocals") && !isGray("labelMixerMusic") && isGray("labelMixerDrums"));
+	CHECK(!getSlider("sliderMixerVocals")->isVisible());
+	pDock->findChild<QToolButton*>("buttonSoloBand")->click();
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+
+	// The volume can be typed, on its number or on the slider
+	const auto press = [](QWidget* pWidget, int key, const QString& text=QString())
+	{
+		QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
+		QApplication::sendEvent(pWidget, &event);
+	};
+	const auto getEditor = [&]() {return pDock->findChild<QLineEdit*>("labelMixerBassEditor");};
+	QSlider* pBass = getSlider("sliderMixerBass");
+	VolumeField* pBassVolume = pDock->findChild<VolumeField*>("labelMixerBass");
+	pDock->findChild<QToolButton*>("buttonMuteBass")->click();
+	if (pBassVolume->text()!="Muted") {pDock->findChild<QToolButton*>("buttonMuteBass")->click();}
+	press(pBass, Qt::Key_Minus, "-");
+	CHECK(getEditor() && getEditor()->text()=="-");
+	getEditor()->insert("15");
+	press(getEditor(), Qt::Key_Return);
+	CHECK_EQUAL(pBass->value(), -15);
+	CHECK_EQUAL(pBassVolume->text().toStdString(), std::string("-15 dB")); // Heard at once
+	bench.wait(20);
+	CHECK(!getEditor());
+	QMouseEvent volumeClick(QEvent::MouseButtonPress, QPointF(5, 5), pBassVolume->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(pBassVolume, &volumeClick);
+	CHECK(getEditor() && getEditor()->selectedText()=="-15");
+	getEditor()->setText("3");
+	press(getEditor(), Qt::Key_Escape);
+	CHECK_EQUAL(pBass->value(), -15);
+	bench.wait(20);
+	CHECK(!getEditor());
+	press(pBass, Qt::Key_3, "3");
+	press(getEditor(), Qt::Key_Return);
+	CHECK_EQUAL(pBass->value(), 3);
+	CHECK_EQUAL(VolumeField::parse("-4,6 dB", -40, 6).value_or(99), -5);
+	CHECK_EQUAL(VolumeField::parse("12", -40, 6).value_or(99), -12);
+	CHECK_EQUAL(VolumeField::parse("+12", -40, 6).value_or(99), 6);
+	CHECK_EQUAL(VolumeField::parse("6", -40, 0).value_or(99), -6);
+	CHECK_EQUAL(VolumeField::parse("-90", -40, 6).value_or(99), -40);
+	CHECK(!VolumeField::parse("", -40, 6) && !VolumeField::parse("Muted", -40, 6) && !VolumeField::parse("nan", -40, 6));
+
+	// From a volume to another one: the second editor stays, and the slider only takes the focus after Enter
+	bench.pWindow->activateWindow();
+	bench.wait(50);
+	VolumeField* pGuitarVolume = pDock->findChild<VolumeField*>("labelMixerGuitar");
+	const auto getGuitarEditor = [&]() {return pDock->findChild<QLineEdit*>("labelMixerGuitarEditor");};
+	const auto clickVolume = [](VolumeField* pVolume)
+	{
+		QMouseEvent event(QEvent::MouseButtonPress, QPointF(5, 5), pVolume->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(pVolume, &event);
+	};
+	clickVolume(pGuitarVolume);
+	CHECK(getGuitarEditor() && getGuitarEditor()->hasFocus());
+	getGuitarEditor()->setText("-7");
+	clickVolume(pBassVolume);
+	bench.wait(20);
+	CHECK_EQUAL(getSlider("sliderMixerGuitar")->value(), -7);
+	CHECK(!getGuitarEditor() && getEditor() && getEditor()->hasFocus());
+	press(getEditor(), Qt::Key_Return);
+	CHECK(pBass->hasFocus());
+
+	// Nothing is typed: nothing changes. A sound can be muted and shown with its volume, by a solo
+	pDock->findChild<QToolButton*>("buttonMuteBass")->click();
+	pDock->findChild<QToolButton*>("buttonSoloBass")->click();
+	CHECK_EQUAL(pBassVolume->text().toStdString(), std::string("+3 dB"));
+	clickVolume(pBassVolume);
+	CHECK(getEditor());
+	getSlider("sliderMixerGuitar")->setFocus();
+	bench.wait(20);
+	CHECK(!getEditor());
+	pDock->findChild<QToolButton*>("buttonSoloBass")->click();
+	CHECK_EQUAL(pBassVolume->text().toStdString(), std::string("Muted"));
+	pDock->findChild<QToolButton*>("buttonMuteBass")->click();
+
+	// The editor goes with its line
+	clickVolume(pBassVolume);
+	const QPoint place = getEditor()->pos()-pBassVolume->pos();
+	pBassVolume->move(pBassVolume->pos()+QPoint(0, 15));
+	CHECK(getEditor()->pos()-pBassVolume->pos()==place);
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+	bench.wait(20);
+	CHECK(!getEditor());
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+
+	// Each dB of the music can be reached with the arrows, even if its tab has less percents
+	for (const char* szName : {"sliderMixerMusic", "sliderMixerDrums"})
+	{
+		getSlider(szName)->setValue(-34);
+		for (int volume=-35; volume>=-39; --volume)
+		{
+			press(getSlider(szName), Qt::Key_Left);
+			CHECK_EQUAL(getSlider(szName)->value(), volume);
+		}
+	}
+	pExercises->setMusicVolume(50);
+	CHECK_EQUAL(getSlider("sliderMixerMusic")->value(), -12);
+
+	// YARG is closed during a song: its situation does not stay
+	SoundProgram* pSoundProgram = bench.pWindow->findChild<SoundProgram*>();
+	YargListener* pYarg = bench.pWindow->findChild<YargListener*>();
+	QByteArray datagram(66, 0);
+	datagram.replace(0, 4, "GRAY");
+	datagram[4] = 5;
+	datagram[6] = 2;
+	datagram[7] = 1;
+	datagram[40] = 9;
+	pYarg->processDatagram(datagram, QHostAddress::LocalHost, 1000);
+	emit pYarg->signalSong("My Song");
+	CHECK_EQUAL(int(pSoundProgram->getSituation()), int(SoundProgram::IN_YARG));
+	bench.wait(4300);
+	CHECK_EQUAL(int(pSoundProgram->getSituation()), int(SoundProgram::ELSEWHERE));
+	pYarg->processDatagram(datagram, QHostAddress::LocalHost, 6000); // It was only very slow
+	bench.wait(1100);
+	CHECK_EQUAL(int(pSoundProgram->getSituation()), int(SoundProgram::IN_YARG));
+	datagram[6] = 1;
+	pYarg->processDatagram(datagram, QHostAddress::LocalHost, 7000);
+	CHECK_EQUAL(int(pSoundProgram->getSituation()), int(SoundProgram::ELSEWHERE));
+
+	// The level of the output, without the sound program. Too loud: it is shown until a volume is changed, or a click
+	OutputMeter* pMeter = pDock->findChild<OutputMeter*>("meterOutput1");
+	CHECK(pMeter->isVisible() && !pDock->findChild<OutputMeter*>("meterOutput2")->isVisible());
+	const auto play = [&bench](float peak)
+	{
+		AudioOutput::peaks[0] = AudioOutput::peaks[1] = peak;
+		bench.wait(150);
+	};
+	play(0);
+	CHECK(pMeter->getText().isEmpty() && !pMeter->isClipped());
+	play(0.5f);
+	CHECK_EQUAL(pMeter->getText().toStdString(), std::string("-7 dB")); // Never more than what it is
+	play(1);
+	CHECK_EQUAL(pMeter->getText().toStdString(), std::string("0 dB"));
+	play(1.5f);
+	play(0.1f);
+	CHECK_EQUAL(pMeter->getText().toStdString(), std::string("Clip +4 dB"));
+	QJsonObject level = bench.use("get_mixer")["levels"][0].toObject();
+	CHECK(level["clipped"].toBool() && level["loudest_db"].toDouble()==3.5);
+	getSlider("sliderMixerGuitar")->setValue(-3);
+	bench.wait(150);
+	CHECK(!pMeter->isClipped());
+	play(1.5f);
+	QMouseEvent click(QEvent::MouseButtonPress, QPointF(5, 5), pMeter->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(pMeter, &click);
+	bench.wait(150);
+	CHECK(!pMeter->isClipped());
+
+	// Each sound has its level, which goes away with the same click
+	SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+	OutputMeter* pGuitar = pDock->findChild<OutputMeter*>("meterGuitar");
+	CHECK(pGuitar->isVisible() && !pGuitar->isMoving());
+	pMixer->getLevels()->addPeak(SoundMixer::GUITAR, 1.2f);
+	bench.wait(150);
+	CHECK(pGuitar->isMoving() && pGuitar->isClipped() && !pDock->findChild<OutputMeter*>("meterBass")->isMoving());
+	CHECK_EQUAL(bench.use("get_mixer")["sounds"][SoundMixer::GUITAR]["loudest_db"].toDouble(), 1.6);
+	QApplication::sendEvent(pGuitar, &click);
+	bench.wait(150);
+	CHECK(!pGuitar->isClipped());
+
+	// Nothing is done while the tab is not seen, but what was too loud is still shown later
+	QTimer* pMeterTimer = nullptr;
+	for (QTimer* pTimer : pDock->findChildren<QTimer*>())
+	{
+		pMeterTimer = pTimer->parent()->inherits("MixerWidget") ? pTimer : pMeterTimer;
+	}
+	CHECK(pMeterTimer && pMeterTimer->isActive());
+	bench.pWindow->findChild<QDockWidget*>("dockWidgetMetronome")->raise();
+	for (int i=0; i<100 && pMeterTimer->isActive(); ++i) {bench.wait(100);}
+	CHECK(!pMeterTimer->isActive());
+	play(1.5f);
+	pDock->raise();
+	bench.wait(300);
+	CHECK(pMeterTimer->isActive() && pMeter->isClipped());
+	bench.use("try_mixer", QJsonObject{{"action", "reset_loudest"}});
+	level = bench.use("get_mixer")["levels"][0].toObject();
+	CHECK(!level["clipped"].toBool() && !level.contains("loudest_db"));
+
+	// A double click anywhere on a slider: 0 dB
+	for (const char* szName : {"sliderMixerBass", "sliderMixerMusic"})
+	{
+		QSlider* pSlider = getSlider(szName);
+		pSlider->setValue(-20);
+		const QPointF place(3, pSlider->height()/2.);
+		for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease})
+		{
+			QMouseEvent event(type, place, pSlider->mapToGlobal(place), Qt::LeftButton, type==QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(pSlider, &event);
+		}
+		CHECK_EQUAL(pSlider->value(), 0);
+	}
+	CHECK_EQUAL(pExercises->getMusicVolume(), 100);
+
+	// The slider at its lowest place does not jump
+	getSlider("sliderMixerDrums")->setValue(-30);
+	getSlider("sliderMixerDrums")->setValue(-40);
+	CHECK_EQUAL(pExercises->getSongDrumsVolume(), 0);
+	CHECK(getSlider("sliderMixerDrums")->value()<=-30);
+
+	// An assistant does the same, and nothing is changed by a wrong value
+	bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "guitar"}, {"volume_db", -12}}, QJsonObject{{"sound", "bass"}, {"muted", true}}}}});
+	CHECK_EQUAL(getSlider("sliderMixerGuitar")->value(), -12);
+	CHECK_EQUAL(pDock->findChild<QLabel*>("labelMixerBass")->text().toStdString(), std::string("Muted"));
+	CHECK(bench.refuse("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "guitar"}, {"volume_db", -3}}, QJsonObject{{"sound", "click"}, {"volume_db", 5}}}}}).contains("between"));
+	CHECK_EQUAL(getSlider("sliderMixerGuitar")->value(), -12);
+	CHECK(bench.refuse("set_mixer", QJsonObject{{"plugin", "Kit"}}).contains("Windows"));
+	CHECK(bench.refuse("try_mixer", QJsonObject{{"action", "play_note"}}).contains("Windows"));
+	CHECK(!bench.use("get_mixer")["plugins_possible"].toBool(true));
+
+	// The volume of a muted sound can be changed, it stays muted
+	const auto change = [&bench](const QJsonObject& sound) {bench.use("set_mixer", QJsonObject{{"sounds", QJsonArray{sound}}});};
+	for (const QString& sound : {"click", "score", "music", "drums"})
+	{
+		const SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+		const int channel = sound=="click" ? SoundMixer::CLICK : sound=="score" ? SoundMixer::SCORE : sound=="music" ? SoundMixer::MUSIC : SoundMixer::DRUMS;
+		change(QJsonObject{{"sound", sound}, {"volume_db", -3}, {"muted", false}});
+		change(QJsonObject{{"sound", sound}, {"volume_db", -10}, {"muted", true}});
+		CHECK(pMixer->getLine(channel).bMuted);
+		CHECK_EQUAL(pMixer->getLine(channel).volume, -10);
+		change(QJsonObject{{"sound", sound}, {"volume_db", -12}});
+		CHECK(pMixer->getLine(channel).bMuted);
+		change(QJsonObject{{"sound", sound}, {"muted", false}});
+		CHECK(!pMixer->getLine(channel).bMuted);
+		CHECK_EQUAL(pMixer->getLine(channel).volume, -12);
+	}
+}
+
+/// Of Qt, for its own tests: a click as the system sends it. Qt then remembers where the mouse is
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* pWindow, const QPointF& local, const QPointF& global, Qt::MouseButtons buttons, Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers modifiers, int timestamp);
+
+TEST(exercisewindow, "the menus with fields have the size of their content, and only close when the user wants it")
+{
+	const FakeAudioOutput::Installer installer;
+	WindowBench bench;
+	ExercisesWidget* pWidget = bench.pWindow->findChild<ExercisesWidget*>();
+	raiseDock(bench, "dockWidgetExercises");
+	selectExercise(bench, 2);
+	QMenu* pOptions = pWidget->findChild<QMenu*>("menuExerciseOptions");
+	QMenu* pMusic = pWidget->findChild<QMenu*>("menuExerciseMusic");
+	const auto getPanel = [](QMenu* pMenu) {return qobject_cast<QWidgetAction*>(pMenu->actions().front())->defaultWidget();};
+	const auto getHeight = [&](QMenu* pMenu) // Of the menu, and not of the small screen of the tests
+	{
+		pMenu->popup(QPoint(0, 0));
+		const int height = pMenu->sizeHint().height();
+		CHECK(height>=getPanel(pMenu)->sizeHint().height());
+		pMenu->close();
+		return height;
+	};
+
+	// What is shown in it changes between two openings
+	pWidget->setMusicState(true, true, false);
+	const int oneVolume = getHeight(pMusic);
+	pWidget->setMusicState(true, true, true);
+	CHECK(getHeight(pMusic)>oneVolume);
+	pWidget->setMusicState(true, true, false);
+	CHECK_EQUAL(getHeight(pMusic), oneVolume);
+	pWidget->setKitLimits(false, false, false, QStringList());
+	const int noLimit = getHeight(pOptions);
+	pWidget->setKitLimits(true, true, true, QStringList("A sound that this drum kit does not have"));
+	CHECK(getHeight(pOptions)>noLimit);
+
+	// A click beside a box, on a title or on a field which is disabled
+	const auto click = [](QWidget* pTarget, const QPoint& position)
+	{
+		for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+		{
+			QMouseEvent event(type, position, pTarget->mapToGlobal(position), Qt::LeftButton, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(pTarget, &event);
+		}
+	};
+	pWidget->findChild<QCheckBox*>("checkBoxForce")->setChecked(false);
+	pWidget->setMusic(false);
+	for (QWidget* pTarget : std::initializer_list<QWidget*>{getPanel(pOptions), getPanel(pOptions)->findChild<QLabel*>(), pWidget->findChild<QSpinBox*>("spinBoxGhosts"), pWidget->findChild<QSlider*>("sliderMusicVolume")})
+	{
+		QMenu* pMenu = pMusic->isAncestorOf(pTarget) ? pMusic : pOptions;
+		pMenu->popup(QPoint(0, 0));
+		bench.wait(50);
+		click(pTarget, QPoint(2, 2));
+		bench.wait(200);
+		CHECK(pMenu->isVisible());
+		pMenu->close();
+	}
+
+	// A second click on the button closes its menu, as the other ones. With a real mouse, Qt then does not send this click to the button which owns the menu: another one would open it again
+	pWidget->setKitLimits(false, false, false, QStringList()); // Small enough to be below the button on the screen of the tests
+	QToolButton* pButton = pWidget->findChild<QToolButton*>("buttonExerciseOptions");
+	CHECK(pButton->menu()==pOptions && pButton->popupMode()==QToolButton::InstantPopup);
+	qobject_cast<QScrollArea*>(pWidget->parentWidget()->parentWidget())->ensureWidgetVisible(pButton);
+	bench.pWindow->move(QPoint(100, 20)-pButton->mapTo(pButton->window(), QPoint()));
+	bench.wait(QApplication::doubleClickInterval()+50);
+	const auto sendAt = [pButton](QEvent::Type type, const QPointF& position) // As the system does: to the menu when it is open
+	{
+		QWidget* pPopup = QApplication::activePopupWidget();
+		QWindow* pTarget = (pPopup ? pPopup : pButton->window())->windowHandle();
+		qt_handleMouseEvent(pTarget, pTarget->mapFromGlobal(position), position, type==QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::LeftButton, type, Qt::NoModifier, 0);
+		QCoreApplication::processEvents();
+	};
+	const auto send = [&](QEvent::Type type) {sendAt(type, pButton->mapToGlobal(QPointF(pButton->rect().center())));};
+	bench.pWindow->activateWindow(); // Qt only sends the click again to an active window
+	bench.wait(50);
+	CHECK(QApplication::activeWindow());
+	pOptions->popup(QPoint(0, 0)); // This click is for nothing: Qt would send the next one again, because this test has closed menus by itself
+	for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {sendAt(type, QPointF(-5000, -5000));}
+	CHECK(!pOptions->isVisible());
+	bench.wait(QApplication::doubleClickInterval()+50);
+	bool bOpened = false;
+	QTimer::singleShot(100, pButton, [&]()
+	{
+		send(QEvent::MouseButtonRelease);
+		bOpened = pOptions->isVisible();
+		CHECK(!pOptions->geometry().contains(pButton->mapToGlobal(pButton->rect().center())));
+		send(QEvent::MouseButtonPress);
+	});
+	send(QEvent::MouseButtonPress);
+	bench.wait(150); // If the button does not wait for its menu
+	CHECK(bOpened && !pOptions->isVisible());
+	send(QEvent::MouseButtonRelease);
+	bench.wait(50);
+	CHECK(!pOptions->isVisible());
+	pOptions->close();
+}
+
+TEST(mixerwindow, "the sliders are vertical when the tab is wider than high")
+{
+	const MixerSettings settings;
+	ToolBench bench;
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMixer");
+	MixerWidget* pWidget = pDock->findChild<MixerWidget*>();
+	pDock->show();
+	pDock->raise();
+	pDock->setFloating(true);
+	const auto getPlace = [pDock, pWidget](const char* szName)
+	{
+		const QWidget* pChild = pDock->findChild<QWidget*>(szName);
+		CHECK(pChild && pChild->isVisible());
+		return pChild ? QRect(pChild->mapTo(pWidget, QPoint()), pChild->size()) : QRect();
+	};
+	const auto resize = [&](int width, int height)
+	{
+		pDock->resize(width, height);
+		bench.wait(50);
+	};
+
+	resize(420, 800);
+	CHECK(!pWidget->isVertical());
+	const QRect click = getPlace("sliderMixerClick");
+	CHECK(click.width()>click.height() && getPlace("meterClick").top()>=click.bottom());
+	CHECK(getPlace("sliderMixerMusic").top()>click.bottom());
+	bench.pWindow->findChild<SoundMixer*>()->setLine(SoundMixer::BASS, SoundMixer::Line{-9, false, SoundMixer::SAME});
+
+	// A wide one: strips from left to right, with everything in the height of the tab
+	for (int height : {500, 290})
+	{
+		resize(1250, height);
+		CHECK(pWidget->isVertical());
+		int right = -1;
+		for (const char* szName : {"Click", "Score", "Music", "Drums", "Band", "Guitar", "Bass", "Keys", "Vocals", "Others"})
+		{
+			const QString name = szName;
+			const QRect slider = getPlace(("sliderMixer"+name).toLatin1());
+			const QRect meter = getPlace(("meter"+name).toLatin1());
+			CHECK(slider.height()>slider.width() && slider.left()>right);
+			CHECK(meter.left()>=slider.right() && meter.top()==slider.top() && meter.height()==slider.height());
+			CHECK(getPlace(("iconMixer"+name).toLatin1()).bottom()<slider.top() && getPlace(("buttonSolo"+name).toLatin1()).bottom()<=slider.top());
+			CHECK(getPlace(("labelMixer"+name).toLatin1()).top()>=slider.bottom());
+			CHECK(pDock->widget()->rect().contains(getPlace(("labelMixer"+name).toLatin1())));
+			right = meter.right();
+		}
+		CHECK(getPlace("meterOutput1").height()>getPlace("meterOutput1").width()/2 && getPlace("meterOutput1").left()>right);
+		CHECK(getPlace("backMixerBand").contains(getPlace("sliderMixerGuitar")) && getPlace("backMixerBand").contains(getPlace("sliderMixerOthers")));
+		CHECK(!getPlace("backMixerBand").intersects(getPlace("sliderMixerBand")));
+	}
+	CHECK_EQUAL(pDock->findChild<QSlider*>("sliderMixerBass")->value(), -9);
+
+	// The groups and the volumes are used in the same way
+	pDock->findChild<QToolButton*>("buttonMixerBand")->click();
+	CHECK(!pDock->findChild<QWidget*>("sliderMixerBass")->isVisible() && !pDock->findChild<QWidget*>("backMixerBand")->isVisible());
+	CHECK(!pDock->findChild<QWidget*>("backMixerDrums")->isVisible());
+	pDock->findChild<QToolButton*>("buttonMixerDrums")->click();
+	CHECK(pDock->findChild<QWidget*>("backMixerDrums")->isVisible() && pDock->findChild<QWidget*>("sliderMixerKick")->isVisible());
+	QSlider* pKick = pDock->findChild<QSlider*>("sliderMixerKick");
+	pKick->setValue(-5);
+	CHECK_EQUAL(pDock->findChild<VolumeField*>("labelMixerKick")->text().toStdString(), std::string("-5 dB"));
+	QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(5, 5), pKick->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(pKick, &doubleClick);
+	CHECK_EQUAL(pKick->value(), 0);
+
+	// Small, it is a list again, with the same groups
+	resize(600, 400);
+	CHECK(!pWidget->isVertical());
+	CHECK(getPlace("sliderMixerKick").width()>getPlace("sliderMixerKick").height());
+	CHECK(!pDock->findChild<QWidget*>("backMixerDrums")->isVisible() && !pDock->findChild<QWidget*>("sliderMixerBass")->isVisible());
+	CHECK(getPlace("sliderMixerSnare").top()>getPlace("sliderMixerKick").bottom());
+}
+
+TEST(mixerwindow, "the volume of the muted drums is found again at the next start")
+{
+	const MixerSettings settings;
+	{
+		ToolBench bench;
+		SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+		pMixer->setLine(SoundMixer::DRUMS, SoundMixer::Line{-12, false, SoundMixer::SAME});
+		pMixer->setLine(SoundMixer::DRUMS, SoundMixer::Line{-12, true, SoundMixer::SAME});
+	}
+	ToolBench bench;
+	SoundMixer* pMixer = bench.pWindow->findChild<SoundMixer*>();
+	CHECK(pMixer->getLine(SoundMixer::DRUMS).bMuted);
+	CHECK_EQUAL(pMixer->getLine(SoundMixer::DRUMS).volume, -12);
+	bench.pWindow->findChild<QToolButton*>("buttonMuteDrums")->click();
+	ExercisesWidget* pExercises = bench.pWindow->findChild<Exercises*>()->getWidget();
+	CHECK_EQUAL(pExercises->getSongDrumsVolume(), 50);
+	pExercises->setSongDrumsVolume(0); // As in the other tests
+}
+
+#ifdef SOUND_PROGRAM
+TEST(mixerwindow, "the plugin and the sound card are chosen in the tab, or by an assistant")
+{
+	const MixerSettings settings;
+	RealSoundProgram program;
+	QDir(program.dir.path()).mkpath("VST3");
+	CHECK(QFile::copy(TEST_PLUGIN, program.dir.filePath("VST3/Kit.vst3")));
+	ToolBench bench;
+	const auto waitFor = [&bench](const std::function<bool()>& condition)
+	{
+		for (int i=0; i<1000 && !condition(); ++i)
+		{
+			bench.wait(10);
+		}
+		CHECK(condition());
+	};
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetMixer");
+	pDock->show();
+	pDock->raise();
+	SoundProgram* pProgram = bench.pWindow->findChild<SoundProgram*>();
+	QComboBox* pPlugins = pDock->findChild<QComboBox*>("comboBoxPlugin");
+	waitFor([&]() {return pPlugins->findText("eProDrums Test Kit")==1 && !pProgram->isSearching();}); // Searched when the tab is shown
+	CHECK_EQUAL(pPlugins->currentIndex(), 0);
+	CHECK(!pDock->findChild<QPushButton*>("buttonOpenPlugin")->isEnabled());
+	const auto choose = [](QComboBox* pComboBox, int index)
+	{
+		pComboBox->setCurrentIndex(index);
+		emit pComboBox->activated(index);
+	};
+	choose(pPlugins, 1);
+	waitFor([&]() {return pDock->findChild<QPushButton*>("buttonOpenPlugin")->isEnabled();});
+
+	// A hit of the drum kit is heard
+	pProgram->takePeak();
+	bench.send(0x99, NOTE_HIHAT_EDGE, 100);
+	bench.wait(60);
+	CHECK(pProgram->takePeak()>0.1f);
+	CHECK(bench.use("try_mixer", QJsonObject{{"action", "play_note"}, {"note", 38}})["peak"].toDouble()>0.1);
+
+	CHECK(bench.use("get_mixer")["levels"][0]["loudest_db"].toDouble()>-20);
+
+	// It is silent while another sound is solo
+	pDock->findChild<QToolButton*>("buttonSoloGuitar")->click();
+	bench.wait(60);
+	CHECK_EQUAL(bench.use("try_mixer", QJsonObject{{"action", "play_note"}, {"note", 38}})["peak"].toDouble(), 0.);
+	pDock->findChild<QToolButton*>("buttonSoloKit")->click();
+	CHECK(bench.use("try_mixer", QJsonObject{{"action", "play_note"}, {"note", 38}})["peak"].toDouble()>0.1);
+	pDock->findChild<QToolButton*>("buttonSoloKit")->click();
+	pDock->findChild<QToolButton*>("buttonSoloGuitar")->click();
+
+	// Settings of the plugin
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		CHECK_EQUAL(pDialog->objectName().toStdString(), std::string("dialogPlugin"));
+		for (QRadioButton* pButton : pDialog->findChildren<QRadioButton*>())
+		{
+			CHECK_EQUAL(pButton->isChecked(), pButton->objectName()=="radioNotesSame");
+		}
+		pDialog->findChild<QRadioButton*>("radioNotesGeneral")->click();
+		pDialog->findChild<QCheckBox*>("checkBoxHeardElsewhere")->click();
+		qobject_cast<QDialog*>(pDialog)->accept();
+	});
+	pDock->findChild<QPushButton*>("buttonPluginSettings")->click();
+	CHECK_EQUAL(int(pProgram->getNoteMode()), int(KitNotes::GENERAL_MIDI));
+	CHECK(!pProgram->isHeard(SoundProgram::ELSEWHERE) && pProgram->isHeard(SoundProgram::IN_YARG));
+
+	// The own notes of another drum kit are kept
+	pProgram->setNotes(KitNotes::CUSTOM, {{3, 77}});
+	int ownNote = -1;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		ownNote = pDialog->findChild<QTableWidget*>("tablePluginNotes")->item(0, 1)->text().toInt();
+		pDialog->findChild<QSpinBox*>("spinBoxNote0")->setValue(50);
+		qobject_cast<QDialog*>(pDialog)->accept();
+	});
+	pDock->findChild<QPushButton*>("buttonPluginSettings")->click();
+	CHECK(pProgram->getCustomNotes()==(QMap<int, int>{{3, 77}, {ownNote, 50}}));
+	const QJsonObject plugin = bench.use("set_mixer", QJsonObject{{"notes", "kit"}, {"heard", QJsonObject{{"elsewhere", true}}}})["plugin"].toObject();
+	CHECK_EQUAL(plugin["name"].toString().toStdString(), std::string("eProDrums Test Kit"));
+	CHECK(plugin["heard"]["elsewhere"].toBool() && plugin["notes"]=="kit");
+
+	// Sound card: its outputs can have names, then they are in the tab
+	onNextWindow([&](QWidget* pDialog)
+	{
+		CHECK_EQUAL(pDialog->objectName().toStdString(), std::string("dialogSoundCard"));
+		qobject_cast<QDialog*>(pDialog)->accept();
+	});
+	pDock->findChild<QPushButton*>("buttonSoundCard")->click();
+	Test::isDialogExpected() = false;
+	pProgram->setCard(SoundProgram::Card{false, "6"});
+	waitFor([&]() {return pProgram->getPairCount()==3;});
+	QComboBox* pOutput = pDock->findChild<QComboBox*>("comboBoxOutputGuitar");
+	CHECK(pOutput->isVisible());
+	CHECK_EQUAL(pOutput->count(), 4); // And the same as the song
+	bench.use("set_mixer", QJsonObject{{"output_names", QJsonArray{QJsonObject{{"output", 2}, {"name", "Headphones"}}}}, {"sounds", QJsonArray{QJsonObject{{"sound", "guitar"}, {"output", 2}}}}});
+	CHECK_EQUAL(pOutput->currentText().toStdString(), std::string("3-4 Headphones"));
+	choose(pOutput, 0);
+	CHECK_EQUAL(bench.use("get_mixer")["sounds"][SoundMixer::GUITAR]["output"].toString().toStdString(), std::string("same"));
+	CHECK(bench.refuse("set_mixer", QJsonObject{{"sounds", QJsonArray{QJsonObject{{"sound", "click"}, {"output", 4}}}}}).contains("1 to 3"));
+	bench.refuse("set_mixer", QJsonObject{{"plugin", "Unknown"}});
+	bench.refuse("set_mixer", QJsonObject{{"sound_card", "Unknown"}});
+
+	// The same drum kit for the score and for the exercises
+	DrumSoundsMenu* pMenu = bench.pWindow->findChild<DrumSoundsMenu*>();
+	const QString sounds = QSettings().value("TrainingSongs/Sounds").toString();
+	emit pMenu->aboutToShow();
+	QAction* pAction = pMenu->findChild<QAction*>("actionSoundsPlugin");
+	CHECK(pAction->isVisible() && pAction->isEnabled());
+	CHECK_EQUAL(pAction->text().toStdString(), std::string("Drum Kit of eProDrums Test Kit"));
+	pAction->trigger();
+	waitFor([&]() {return pMenu->getSounds().source==Songs::ExerciseSounds::PLUGIN;});
+	CHECK(pMenu->getSounds().bFound && pMenu->getSounds().missing.isEmpty() && pMenu->getWarning().isEmpty());
+	CHECK_EQUAL(bench.getValue("exercises.drum_sounds").toString().toStdString(), std::string("plugin"));
+
+	// Without a plugin: the user knows why they hear something else
+	choose(pPlugins, 0);
+	waitFor([&]() {return !pProgram->getState().bPluginReady;});
+	pMenu->load();
+	waitFor([&]() {return !pMenu->getWarning().isEmpty();});
+	CHECK(pMenu->getWarning().contains("No drum plugin"));
+
+	// This can be long with a real one: not tried again at each exercise, only if the user asks for it
+	int readCount = 0;
+	QObject::connect(pMenu, &DrumSoundsMenu::signalLoaded, bench.pWindow.get(), [&readCount]() {++readCount;});
+	pMenu->load();
+	bench.wait(200);
+	CHECK_EQUAL(readCount, 0);
+	pMenu->load(true);
+	pMenu->load(true); // Already being read
+	bench.wait(200);
+	CHECK_EQUAL(readCount, 1);
+	QSettings().setValue("TrainingSongs/Sounds", sounds);
+}
+#endif
+
+/**
+ * The tabs which are wider than high, for example at the bottom of the window.
+ */
+namespace
+{
+	/// The platform of the tests draws each character as a square: smaller ones have the usual width
+	struct SmallFont
+	{
+		explicit SmallFont(int size=7): old(QApplication::font())
+		{
+			QFont font = old;
+			font.setPixelSize(size);
+			QApplication::setFont(font);
+		}
+
+		~SmallFont() {QApplication::setFont(old);}
+
+		const QFont old;
+	};
+
+	struct WideTab
+	{
+		WideTab(WindowBench& rBench, const char* pName):
+			rBench(rBench),
+			pDock(rBench.pWindow->findChild<QDockWidget*>(pName))
+		{
+			pDock->show();
+			pDock->raise();
+			pDock->setFloating(true);
+		}
+
+		~WideTab() {pDock->setFloating(false);}
+
+		void resize(int width, int height)
+		{
+			pDock->resize(width, height);
+			rBench.wait(60);
+			if (const QScrollArea* pArea = qobject_cast<QScrollArea*>(pDock->widget()))
+			{
+				CHECK(pArea->widget()->width()<=pArea->viewport()->width()); // Nothing is cut on the right
+			}
+		}
+
+		QRect getPlace(const QWidget* pWidget) const
+		{
+			CHECK(pWidget && pWidget->isVisible());
+			return pWidget ? QRect(pWidget->mapTo(pDock->widget(), QPoint()), pWidget->size()) : QRect();
+		}
+
+		QRect getPlace(const char* pName) const {return getPlace(pDock->findChild<QWidget*>(pName));}
+
+		WindowBench&	rBench;
+		QDockWidget*	pDock;
+	};
+}
+
+TEST(columnswindow, "the color of the links follows the theme, also for the texts which are already displayed")
+{
+	WindowBench bench;
+	QLabel label;
+	label.setTextFormat(Qt::RichText);
+	QString clicked;
+	Songs::connectLinks(&label, [&clicked](const QString& id) {clicked = id;});
+	const QString text = Songs::toLink("7", "MMMMMMMM", "MMMMMMMM");
+	label.setText(text);
+	label.show();
+	const auto count = [&label](const QColor& color)
+	{
+		const QImage image = label.grab().toImage();
+		int result = 0;
+		for (int y=0; y<image.height(); ++y)
+		{
+			for (int x=0; x<image.width(); ++x)
+			{
+				result += image.pixelColor(x, y)==color;
+			}
+		}
+		return result;
+	};
+	for (const QColor& color : {QColor(255, 0, 0), QColor(0, 255, 0)})
+	{
+		QPalette palette = QApplication::palette();
+		palette.setColor(QPalette::Link, color);
+		QApplication::setPalette(palette);
+		for (int i=0; i<40 && count(color)==0; ++i) // The computer can be busy
+		{
+			bench.wait(50);
+		}
+		CHECK(count(color)>0);
+	}
+	CHECK_EQUAL(count(QColor(255, 0, 0)), 0);
+	CHECK_EQUAL(label.text().toStdString(), text.toStdString());
+	emit label.linkActivated("song:7");
+	CHECK_EQUAL(clicked.toStdString(), std::string("7"));
+	QApplication::setPalette(QPalette());
+	bench.wait(20);
+}
+
+TEST(columnswindow, "the groups of the metronome are side by side in a wide tab")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetMetronome");
+	const auto isStacked = [&tab]()
+	{
+		const QRect play = tab.getPlace("frameMetronomePlay"), rhythm = tab.getPlace("frameMetronomeRhythm"), sound = tab.getPlace("frameMetronomeSound");
+		return rhythm.top()>play.bottom() && sound.top()>rhythm.bottom() && play.left()==rhythm.left() && play.left()==sound.left();
+	};
+	tab.resize(420, 800);
+	CHECK(isStacked());
+	tab.resize(1250, 320);
+	const QRect play = tab.getPlace("frameMetronomePlay"), rhythm = tab.getPlace("frameMetronomeRhythm"), sound = tab.getPlace("frameMetronomeSound");
+	CHECK(rhythm.left()>play.right() && sound.left()>rhythm.right() && play.top()==rhythm.top() && play.top()==sound.top());
+	tab.resize(720, 320);
+	tab.resize(420, 800);
+	CHECK(isStacked());
+}
+
+TEST(columnswindow, "in a wide tab, the player of the exercises is beside the list")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetExercises");
+	selectExercise(bench, 0);
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("framePlay").top()>tab.getPlace("frameList").bottom());
+	for (const QSize& size : {QSize(1250, 320), QSize(820, 380), QSize(720, 340)})
+	{
+		tab.resize(size.width(), size.height());
+		const QRect list = tab.getPlace("frameList"), play = tab.getPlace("framePlay");
+		CHECK(play.left()>list.right() && play.top()==list.top() && list.width()>play.width());
+		CHECK(tab.getPlace("frameList").contains(tab.getPlace("treeExercises")));
+		CHECK(tab.pDock->widget()->rect().contains(tab.getPlace("buttonPlayExercise")));
+	}
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("framePlay").top()>tab.getPlace("frameList").bottom() && tab.getPlace("frameList").width()==tab.getPlace("framePlay").width());
+}
+
+TEST(columnswindow, "in a wide tab, the table of the timing is beside the distribution")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetTiming");
+	const auto getDistribution = [&tab]() {return tab.getPlace(tab.pDock->findChild<TimingDistribution*>());};
+	tab.resize(420, 800);
+	const QRect before = tab.getPlace("treeTiming");
+	CHECK(before.top()>getDistribution().bottom() && getDistribution().height()==100);
+	tab.resize(1250, 320);
+	const QRect tree = tab.getPlace("treeTiming");
+	CHECK(tree.left()>getDistribution().right() && tree.top()<getDistribution().top() && getDistribution().height()>100);
+	CHECK(tree.left()>tab.getPlace("pushButtonTimingClear").right() && tab.getPlace("pushButtonTimingClear").top()>getDistribution().bottom());
+	tab.resize(420, 800);
+	CHECK(tab.getPlace("treeTiming")==before && getDistribution().height()==100);
+}
+
+TEST(columnswindow, "in a wide tab, the button of the hi-hat is on the line of its tabs")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetPadSettings");
+	tab.resize(420, 800);
+	const QRect before = tab.getPlace("treeViewPadSettings");
+	CHECK(tab.getPlace("pushButtonLearnHiHat").top()>tab.getPlace("tabBarPadSettings").bottom() && tab.getPlace("pushButtonLearnHiHat").width()==before.width());
+	tab.resize(1250, 320);
+	const QRect button = tab.getPlace("pushButtonLearnHiHat");
+	CHECK(button.left()>tab.getPlace("tabBarPadSettings").left() && button.top()<tab.getPlace("tabBarPadSettings").bottom());
+
+	// The groups are in three trees, each one in only one of them, with its editors
+	const std::vector<const char*> names = {"treeViewPadSettings", "treeViewPadSettings2", "treeViewPadSettings3"};
+	const auto checkGroups = [&](int columns)
+	{
+		const QAbstractItemModel* pModel = tab.pDock->findChild<TreeViewParameters*>(names[0])->model();
+		int last = 0;
+		for (int i=0; i<pModel->rowCount(); ++i)
+		{
+			int column = -1;
+			for (int j=0; j<3; ++j)
+			{
+				const TreeViewParameters* pTree = tab.pDock->findChild<TreeViewParameters*>(names[size_t(j)]);
+				CHECK_EQUAL(pTree->isVisible(), j<columns);
+				if (pTree->isVisible() && !pTree->isRowHidden(i, QModelIndex()))
+				{
+					CHECK(column<0);
+					column = j;
+					const QModelIndex& group = pModel->index(i, 0);
+					CHECK(pModel->rowCount(group)==0 || pTree->indexWidget(pModel->index(0, 1, group)));
+				}
+			}
+			CHECK(column>=last);
+			last = column;
+		}
+		CHECK_EQUAL(last, columns-1);
+	};
+	checkGroups(3);
+	CHECK(tab.getPlace(names[0]).top()<before.top() && tab.getPlace(names[1]).left()>tab.getPlace(names[0]).right() && tab.getPlace(names[2]).left()>tab.getPlace(names[1]).right());
+	CHECK(std::abs(tab.getPlace(names[2]).width()-tab.getPlace(names[0]).width())<=1);
+
+	// A setting of the last tree is changed there, and a hit which is ignored because of it finds it
+	TreeViewParameters* pLast = tab.pDock->findChild<TreeViewParameters*>(names[2]);
+	const QAbstractItemModel* pModel = pLast->model();
+	const int lastRow = pModel->rowCount()-1;
+	const auto getProperty = [&]() {return pModel->index(lastRow, 1).data(Qt::EditRole).value<Parameter>().getProperty();};
+	TreeViewParameters* pFirst = tab.pDock->findChild<TreeViewParameters*>(names[0]);
+	CHECK(pFirst->selectProperty(getProperty()));
+	CHECK(pFirst->currentIndex().row()==lastRow && pLast->currentIndex().row()==lastRow && pLast->selectionModel()->isSelected(pLast->currentIndex()));
+	QCheckBox* pSwitch = pLast->indexWidget(pModel->index(lastRow, 1))->findChild<QCheckBox*>();
+	CHECK(pSwitch);
+	const bool bBefore = pLast->isExpanded(pModel->index(lastRow, 0));
+	pSwitch->click();
+	bench.wait(60);
+	CHECK(pLast->isExpanded(pModel->index(lastRow, 0))!=bBefore);
+	pLast->indexWidget(pModel->index(lastRow, 1))->findChild<QCheckBox*>()->click();
+	bench.wait(60);
+
+	// Each tab, without the button of the hi-hat in the other ones
+	QTabBar* pTabs = tab.pDock->findChild<QTabBar*>("tabBarPadSettings");
+	for (int i=1; i<pTabs->count(); ++i)
+	{
+		pTabs->setCurrentIndex(i);
+		bench.wait(60);
+		CHECK(!tab.pDock->findChild<QPushButton*>("pushButtonLearnHiHat")->isVisible());
+		checkGroups(3);
+	}
+	tab.resize(720, 340);
+	checkGroups(2);
+	tab.resize(420, 800);
+	checkGroups(1);
+	pTabs->setCurrentIndex(0);
+	bench.wait(60);
+	checkGroups(1);
+	CHECK(tab.getPlace(names[0])==before);
+}
+
+TEST(columnswindow, "the suggestions of the analysis are side by side in a wide tab")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetAnalysis");
+	AnalysisWidget* pWidget = tab.pDock->findChild<AnalysisWidget*>();
+	SessionAnalysis analysis;
+	analysis.number = 1;
+	for (int i=0; i<5; ++i)
+	{
+		SessionAdvisor::Suggestion suggestion;
+		suggestion.id = QString::number(i);
+		suggestion.title = QString("Suggestion %1").arg(i);
+		suggestion.evidence = QString("Some hits are not as they should be. ").repeated(3);
+		suggestion.group = i<3 ? SessionAdvisor::SETTINGS : SessionAdvisor::PLAYING;
+		suggestion.bIgnored = i==4;
+		analysis.result.suggestions.push_back(suggestion);
+	}
+	analysis.result.hitCount = 100;
+	analysis.result.suggestions[0].sources = QStringList({"A <song>", "An exercise"});
+	analysis.result.references.push_back({"A <song>", 0, 10, 5, 8, true});
+	analysis.result.songNames << "A <song>";
+	const auto getCards = [&]()
+	{
+		std::vector<QRect> places;
+		for (int i=0; i<5; ++i)
+		{
+			for (const QFrame* pCard : pWidget->findChildren<QFrame*>("analysisCard"))
+			{
+				if (pCard->property("suggestion").toString()==QString::number(i) && !pCard->isHidden())
+				{
+					places.push_back(tab.getPlace(pCard));
+				}
+			}
+		}
+		CHECK_EQUAL(int(places.size()), 5);
+		places.push_back(tab.getPlace("labelPadHistoryTitle")); // Always after the cards
+		return places;
+	};
+	const auto check = [&](bool bWide)
+	{
+		const std::vector<QRect>& places = getCards();
+		int columns = 1;
+		for (size_t i=1; i<places.size(); ++i)
+		{
+			const bool bNext = places[i].left()>places[i-1].right();
+			columns += bNext;
+			CHECK(bNext || places[i].top()>places[i-1].bottom());
+		}
+		CHECK(bWide ? columns==3 : columns==1);
+	};
+	tab.resize(440, 800);
+	pWidget->setAnalyses({analysis}, 0);
+	bench.wait(60);
+	check(false);
+	QLabel* pTitle = pWidget->findChild<QLabel*>("labelSuggestionTitle");
+	CHECK(pTitle->text().contains("<a href=\"song:A &lt;song&gt;\">A &lt;song&gt;</a>, <a href=\"exercise:An exercise\">An exercise</a></small>"));
+	CHECK(pWidget->findChild<QLabel*>("labelAnalysisResults")->text().contains("<a href=\"song:A &lt;song&gt;\">"));
+	CHECK_EQUAL(useMenu([pTitle]() {emit pTitle->linkActivated("song:A <song>");}).join(',').toStdString(), std::string("This song is not in the folders of YARG."));
+	tab.resize(1250, 320);
+	check(true);
+
+	// Another analysis while there are several columns: the cards are replaced
+	analysis.result.suggestions[1].title = "Something else";
+	pWidget->setAnalyses({analysis, analysis}, 1);
+	bench.wait(60);
+	check(true);
+	CHECK(pWidget->findChild<QComboBox*>("comboAnalyses")->isVisible());
+	tab.resize(440, 800);
+	check(false);
+	pWidget->setAnalyses({}, -1);
+	tab.resize(1250, 320);
+	for (const QFrame* pCard : pWidget->findChildren<QFrame*>("analysisCard")) {CHECK(pCard->isHidden());} // Deleted later
+	CHECK(tab.getPlace("labelAnalysisMessage").top()>tab.getPlace("buttonAnalyze").bottom());
+}
+
+TEST(columnswindow, "the progress and the report of a song are in several columns in a wide tab")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	const SmallFont font;
+	WindowBench bench;
+	{
+		WideTab tab(bench, "dockWidgetWeek");
+		tab.resize(420, 800);
+		CHECK(tab.getPlace("buttonWeekPrevious").top()>tab.getPlace("buttonPeriodWeek").bottom());
+		CHECK(tab.getPlace("labelWeekObjectives").left()==tab.getPlace(tab.pDock->findChild<QLabel*>("labelWeekSongs")->parentWidget()).left());
+		tab.resize(1250, 320);
+		CHECK(tab.getPlace("buttonWeekPrevious").left()>tab.getPlace("buttonPeriodAll").right() && tab.getPlace("buttonWeekPrevious").top()<tab.getPlace("buttonPeriodAll").bottom());
+		CHECK(tab.getPlace("labelWeekObjectivesHelp").left()==tab.getPlace("labelWeekObjectives").left());
+		CHECK(tab.getPlace("labelWeekObjectives").left()>tab.getPlace("labelWeekExercises").right());
+		tab.resize(720, 340);
+		tab.resize(420, 800);
+		CHECK(tab.getPlace("labelWeekObjectives").top()>tab.getPlace("labelWeekRecords").bottom());
+	}
+	{
+		WideTab tab(bench, "dockWidgetSong");
+		SongReport report;
+		report.result.song = "A Song";
+		report.result.noteCount = 100;
+		SongResult::Attempt attempt{};
+		attempt.key = "first";
+		for (int i=0; i<3; ++i)
+		{
+			report.result.attempts.push_back(attempt);
+		}
+		bench.pWindow->findChild<SongWidget*>()->setReport(report, -1);
+		for (const QSize& size : {QSize(420, 800), QSize(1250, 320), QSize(820, 380), QSize(720, 340), QSize(1900, 300), QSize(420, 800)})
+		{
+			tab.resize(size.width(), size.height());
+			CHECK(tab.getPlace("buttonThisSong").bottom()<tab.getPlace("labelSongName").top());
+		}
+		bench.pWindow->findChild<QPushButton*>("buttonAllSongs")->click();
+		for (const QSize& size : {QSize(420, 800), QSize(1250, 320), QSize(820, 380), QSize(420, 800)})
+		{
+			tab.resize(size.width(), size.height());
+		}
+	}
+}
+
+TEST(columnswindow, "with large characters, nothing is cut in a wide tab")
+{
+	const QTemporaryDir dir;
+	YargListener::defaultDirectory = dir.path();
+	for (int size : {12, 20})
+	{
+		const SmallFont font(size);
+		WindowBench bench;
+		for (const char* pName : {"dockWidgetExercises", "dockWidgetMetronome", "dockWidgetWeek", "dockWidgetAnalysis"})
+		{
+			WideTab tab(bench, pName);
+			bench.wait(60); // Its content can be written when it is displayed
+			const QWidget* pContent = qobject_cast<QScrollArea*>(tab.pDock->widget())->widget();
+			const int minimum = pContent->minimumSizeHint().width()+50; // One thing below the other
+			for (int width : {1250, 760, 1900, 820})
+			{
+				if (width>minimum)
+				{
+					tab.resize(width, 340);
+				}
+			}
+		}
+	}
+}
+
+TEST(columnswindow, "a tab which is moved to the bottom of the window, then back to the left")
+{
+	const SmallFont font;
+	WindowBench bench;
+	bench.pWindow->resize(1400, 900);
+	for (const char* pName : {"dockWidgetMetronome", "dockWidgetExercises", "dockWidgetPadSettings", "dockWidgetWeek", "dockWidgetTiming"})
+	{
+		QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>(pName);
+		const auto move = [&](Qt::DockWidgetArea area, const QSize& size)
+		{
+			bench.pWindow->addDockWidget(area, pDock);
+			pDock->show();
+			pDock->raise();
+			bench.pWindow->resizeDocks({pDock}, {size.width()}, Qt::Horizontal);
+			bench.pWindow->resizeDocks({pDock}, {size.height()}, Qt::Vertical);
+			bench.wait(80);
+			return TabShape::isWide(pDock->widget());
+		};
+		CHECK(move(Qt::BottomDockWidgetArea, QSize(1400, 300)));
+		CHECK(pDock->height()<400); // The content does not push the other ones
+		if (pDock->findChild<QWidget*>("framePlay"))
+		{
+			CHECK(pDock->findChild<QWidget*>("framePlay")->y()==pDock->findChild<QWidget*>("frameList")->y());
+		}
+		if (pDock->findChild<QWidget*>("treeViewPadSettings2"))
+		{
+			CHECK(pDock->findChild<QWidget*>("treeViewPadSettings2")->isVisible());
+		}
+		CHECK(!move(Qt::LeftDockWidgetArea, QSize(400, 800)));
+		if (pDock->findChild<QWidget*>("framePlay"))
+		{
+			CHECK(pDock->findChild<QWidget*>("framePlay")->y()>pDock->findChild<QWidget*>("frameList")->y());
+		}
+		if (pDock->findChild<QWidget*>("treeViewPadSettings2"))
+		{
+			CHECK(!pDock->findChild<QWidget*>("treeViewPadSettings2")->isVisible());
+		}
+	}
+}
+
+TEST(columnswindow, "a guide finds each pad setting, in any column")
+{
+	const SmallFont font;
+	WindowBench bench;
+	WideTab tab(bench, "dockWidgetPadSettings");
+	GuideTarget::Context context;
+	context.pWindow = bench.pWindow.get();
+	context.panels["pad_settings"] = tab.pDock;
+	QStringList narrow;
+	for (const QSize& size : {QSize(400, 800), QSize(1250, 320)})
+	{
+		tab.resize(size.width(), size.height());
+		for (const char* pItem : {"Open becomes", "Open by speed", "Maximum position"})
+		{
+			CHECK_EQUAL(GuideTarget::find(context, QJsonObject{{"item", pItem}, {"in", "pad_settings"}}, true).error.toStdString(), std::string());
+		}
+		// Each setting is listed once
+		QStringList items;
+		for (const QJsonValue& object : GuideTarget::list(context, "pad_settings")["objects"].toArray())
+		{
+			for (const QJsonValue& item : object["items"].toArray()) {items << item.toString();}
+		}
+		CHECK(items.size()>10);
+		CHECK(narrow.isEmpty() || narrow==items);
+		narrow = items;
+	}
+}
+
+TEST(guide, "the search in the guides, and their window")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	const Guide::Documents& provided = Guide::getProvided();
+	const auto getNames = [&provided](const QString& text)
+	{
+		QStringList names;
+		for (const Guide::Found& found : Guide::search(provided, text))
+		{
+			names << provided[size_t(found.index)].name;
+		}
+		return names;
+	};
+
+	// What a drummer types, and the guide which answers
+	const std::vector<std::pair<const char*, const char*>> questions =
+	{
+		{"double hits", "double-hits"}, {"DOUBLE  hit", "double-hits"}, {"hihat learn", "learn-hi-hat"}, {"hi-hat learn", "learn-hi-hat"}, {"Hi Hat half open", "hi-hat-settings"}, {"chameleon", "crashes"}, {"buffer", "crashes"},
+		{"loopmidi", "first-start"}, {"bluetooth", "sound-delay"}, {"vst", "drum-plugin"}, {"asio", "sound-card"}, {"pdf", "print-score"}, {"full screen", "full-screen"}, {"acoustic", "follow-score"}, {"playlist", "setlists"},
+		{"family", "players"}, {"backup", "backups"}, {"mcp", "assistant"}, {"dark", "window"}, {"undo", "configuration"}, {"flam", "flams"}, {"cross stick", "drum-zones"}, {"tap", "find-tempo"}, {"mute", "silent-measures"},
+		{"cymbals", "drum-zones"}, {"how to save", "configuration"}, {"remove the double hits", "double-hits"}, {"metronomes", "metronome"}, {"objectives", "objectives"},
+		{"solo", "mixer"}, {"ghost notes", "exercise-options"}, {"udp", "yarg"}, {"full combo", "objectives"}, {"statistics", "exercise-statistics"}, {"podium", "ranking"}, {"highway", "yarg-exercise"}
+	};
+	for (const auto& question : questions)
+	{
+		const QStringList names = getNames(question.first);
+		const int rank = int(names.indexOf(question.second));
+		if (rank<0 || rank>2)
+		{
+			std::cerr << "  " << question.first << ": " << names.mid(0, 4).join(", ").toStdString() << std::endl;
+		}
+		CHECK(rank>=0 && rank<=2);
+	}
+	CHECK(!getNames("toms").isEmpty() && !getNames("how to").isEmpty() && !getNames("bass").isEmpty());
+	CHECK(getNames("").isEmpty() && getNames(" - ").isEmpty() && getNames("double nothinglikethis").isEmpty());
+	CHECK(!getNames("at").contains("learn-hi-hat")); // The beginning of a word, not the middle of "hat"
+
+	Guide::Documents accents(1);
+	accents[0].title = QString::fromUtf8("R\xc3\xa9gler la caisse");
+	accents[0].steps.resize(3);
+	accents[0].steps[0].text = "Open the tab";
+	accents[0].steps[1].text = "Nothing";
+	accents[0].steps[2].title = "The snare";
+	accents[0].steps[2].text = "**Hit** it";
+	CHECK(Guide::search(accents, "regler").size()==1 && Guide::search(accents, QString::fromUtf8("R\xc3\x89GLER"))[0].step==-1);
+	CHECK(Guide::search(accents, "snare hit")[0].step==2 && Guide::search(accents, "regler snare")[0].step==2);
+
+	// The window: by category, then only what is searched
+	Guide::Document mine = accents[0];
+	CHECK(Guide::save(mine).isEmpty());
+	bool bChecked = false;
+	Test::isDialogExpected() = true;
+	onNextWindow([&](QWidget* pDialog)
+	{
+		CHECK_EQUAL(pDialog->objectName().toStdString(), std::string("dialogGuides"));
+		QTreeWidget* pTree = pDialog->findChild<QTreeWidget*>("treeGuides");
+		QLineEdit* pEdit = pDialog->findChild<QLineEdit*>("editGuideSearch");
+		QPushButton* pStart = pDialog->findChild<QPushButton*>("buttonStartGuide");
+		QLabel* pDetails = pDialog->findChild<QLabel*>("labelGuideDetails");
+		CHECK(pEdit->hasFocus());
+		int count = 0;
+		for (int i=0; i<pTree->topLevelItemCount(); ++i)
+		{
+			CHECK(pTree->topLevelItem(i)->isExpanded() && !(pTree->topLevelItem(i)->flags() & Qt::ItemIsSelectable));
+			count += pTree->topLevelItem(i)->childCount();
+		}
+		CHECK_EQUAL(count, int(provided.size())+1);
+		CHECK_EQUAL(pTree->topLevelItem(pTree->topLevelItemCount()-1)->text(0).toStdString(), std::string("My guides"));
+		CHECK(pDialog->findChild<QLabel*>("labelGuideCount")->text()==QString("%1 guides").arg(count));
+		CHECK(pTree->currentItem() && pStart->isEnabled() && pDetails->text().contains(provided[0].title));
+
+		// The arrows go from one guide to the next one, never on a category
+		for (QWidget* pFocus : {static_cast<QWidget*>(pEdit), static_cast<QWidget*>(pTree)})
+		{
+			for (int key : {Qt::Key_Down, Qt::Key_Up})
+			{
+				int moves = 0;
+				for (QTreeWidgetItem* pBefore = nullptr; pBefore!=pTree->currentItem() && moves<200; ++moves)
+				{
+					pBefore = pTree->currentItem();
+					QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+					QApplication::sendEvent(pFocus, &event);
+					CHECK(pStart->isEnabled());
+				}
+				CHECK_EQUAL(moves, count);
+			}
+			CHECK(pDetails->text().contains(provided[0].title));
+			for (int key : {Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp, Qt::Key_PageUp})
+			{
+				QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+				QApplication::sendEvent(pFocus, &event);
+				CHECK(pStart->isEnabled());
+			}
+			CHECK(pDetails->text().contains(provided[0].title));
+		}
+
+		pEdit->setText("double hits");
+		CHECK(pTree->topLevelItemCount()<count && pTree->currentItem()==pTree->topLevelItem(0) && pTree->topLevelItem(0)->text(0)=="Remove the double hits");
+		pEdit->setText("loud click late"); // Only in the text of a step
+		CHECK(pTree->topLevelItemCount()>0);
+		pEdit->setText("nothinglikethis");
+		CHECK(pTree->topLevelItemCount()==0 && !pStart->isEnabled() && pDetails->text().contains("help") && pDialog->findChild<QLabel*>("labelGuideCount")->text().startsWith("No guide"));
+		pStart->click();
+		CHECK(pDialog->isVisible());
+
+		// The arrows choose a guide while the focus stays in the search, and Enter starts it
+		pEdit->setText("metronome");
+		CHECK(pTree->topLevelItemCount()>2);
+		QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+		QApplication::sendEvent(pEdit, &down);
+		CHECK(pTree->currentItem()==pTree->topLevelItem(1));
+		const QString title = pTree->currentItem()->text(0);
+		QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(pEdit, &enter);
+		CHECK(!pDialog->isVisible());
+		bChecked = true;
+		QTimer::singleShot(0, qApp, [&, title]() {CHECK(pGuide->isRunning() && pGuide->getDocument().title==title);});
+	});
+	emit bench.pWindow->findChild<QMenu*>("menuGuides")->aboutToShow();
+	bench.pWindow->findChild<QAction*>("actionSearchGuide")->trigger();
+	bench.wait(50);
+	CHECK(bChecked && pGuide->isRunning());
+	pGuide->stop();
+
+	// Closed without a choice: no guide
+	onNextWindow([](QWidget*) {});
+	bench.pWindow->findChild<QAction*>("actionSearchGuide")->trigger();
+	CHECK(!pGuide->isRunning());
+	Test::isDialogExpected() = false;
+}
+
+namespace
+{
+	/// Follows a guide as a user: clicks on what each step shows, answers its questions, closes the windows at the end
+	class GuideWalker
+	{
+	public:
+		GuideWalker(WindowBench& rBench): _rBench(rBench), _pGuide(rBench.pWindow->getGuide()) {}
+
+		/// @return Steps whose target was never on the screen: "guide step: target"
+		QStringList walk(const Guide::Document& document, int step=0)
+		{
+			_missing.clear();
+			_step = -1;
+			++_run;
+			CHECK(_pGuide->start(document, step).isEmpty());
+			tick(_run);
+			QElapsedTimer clock;
+			clock.start();
+			while ((_pGuide->isRunning() || QApplication::activeModalWidget() || QApplication::activePopupWidget()) && clock.elapsed()<20000)
+			{
+				_rBench.wait(5);
+			}
+			CHECK(!_pGuide->isRunning() && !QApplication::activeModalWidget());
+			_pGuide->stop();
+			return _missing;
+		}
+
+		int getAssistantCount() const {return _assistants;}
+
+	private:
+		void closePopups()
+		{
+			while (QWidget* pPopup = QApplication::activePopupWidget())
+			{
+				pPopup->close();
+			}
+		}
+
+		/// A window opened by a click keeps the caller busy until it is closed: the next tick is asked first
+		void tick(int run)
+		{
+			QTimer::singleShot(15, qApp, [this, run]()
+			{
+				if (run!=_run)
+				{
+					return;
+				}
+				if (!_pGuide->isRunning())
+				{
+					closePopups();
+					if (QDialog* pDialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+					{
+						tick(run);
+						pDialog->reject();
+					}
+					return;
+				}
+				tick(run);
+				follow();
+			});
+		}
+
+		/// The assistant that a step shows is opened: the bubble, which waits for its target, must not be on its buttons
+		void openAssistant(const GuideTarget::Place& place)
+		{
+			_bAssistant = true;
+			QWidget* pBefore = QApplication::activeModalWidget();
+			QTimer::singleShot(800, qApp, [this, pBefore]()
+			{
+				QDialog* pDialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+				CHECK(pDialog && pDialog!=pBefore);
+				if (pDialog && pDialog!=pBefore)
+				{
+					const GuideBubble* pBubble = _pGuide->getBubble();
+					CHECK(pBubble->isVisible());
+					const QRect box = pBubble->geometry().adjusted(16, 16, -16, -16);
+					for (const QAbstractButton* pButton : pDialog->findChildren<QAbstractButton*>())
+					{
+						CHECK(!pButton->isVisible() || !box.intersects(QRect(pButton->mapToGlobal(QPoint(0, 0)), pButton->size())));
+					}
+					++_assistants;
+					pDialog->reject();
+				}
+				_bAssistant = false;
+			});
+			clickInGuide(place.pHost, place.getBounds().center());
+		}
+
+		void follow()
+		{
+			if (_bAssistant)
+			{
+				return;
+			}
+			const int index = _pGuide->getStep();
+			const Guide::Step step = _pGuide->getDocument().steps[size_t(index)];
+			if (index!=_step)
+			{
+				_step = index;
+				_waits = 0;
+				_clicks = 0;
+				if (!step.target.contains("menu"))
+				{
+					closePopups();
+				}
+			}
+			_pGuide->refresh();
+			const GuideTarget::Place place = _pGuide->getPlace();
+			if (!place.isFound() && !step.target.isEmpty() && ++_waits<12)
+			{
+				return;
+			}
+			if (!step.target.isEmpty() && !place.isFound())
+			{
+				_missing << QString("%1 %2: %3").arg(_pGuide->getDocument().name).arg(index+1).arg(QString(QJsonDocument(step.target).toJson(QJsonDocument::Compact)));
+				_pGuide->next();
+			}
+			else if (step.target["object"].toString().startsWith("pushButtonLearn") && !_clicks++)
+			{
+				openAssistant(place);
+			}
+			else if (!step.answers.empty())
+			{
+				findGuideAnswer(_pGuide, step.answers[0].text)->click();
+			}
+			else if (step.text.contains("**Right-click**", Qt::CaseInsensitive) && !_clicks++)
+			{
+				QWidget* pHost = place.pHost;
+				const QPoint position = place.getBounds().center().toPoint();
+				QWidget* pChild = pHost->childAt(position);
+				pChild = pChild ? pChild : pHost;
+				QContextMenuEvent event(QContextMenuEvent::Mouse, pChild->mapFrom(pHost, position), pHost->mapToGlobal(position));
+				QApplication::sendEvent(pChild, &event);
+			}
+			else if (step.isAdvancedByClick() && _clicks++<4)
+			{
+				if (QMenu* pMenu = qobject_cast<QMenu*>(place.pHost))
+				{
+					// The mouse has not moved since the menu is open: Qt would ignore the click
+					const QPointF position(10, place.getBounds().center().y()); // The screen of the tests is narrower than a menu
+					QAction* pAction = pMenu->actionAt(position.toPoint());
+					CHECK(pAction!=nullptr);
+					if (place.bOnTheWay)
+					{
+						pMenu->setActiveAction(pAction);
+						return;
+					}
+					QMouseEvent event(QEvent::MouseButtonPress, position, pMenu->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+					QApplication::sendEvent(pMenu, &event);
+					closePopups();
+					pAction->trigger();
+					return;
+				}
+				clickInGuide(place.pHost, place.getBounds().center());
+			}
+			else
+			{
+				_pGuide->next();
+			}
+		}
+
+		WindowBench&	_rBench;
+		Guide*			_pGuide;
+		QStringList		_missing;
+		int				_run = 0;
+		int				_step = -1;
+		int				_waits = 0;
+		int				_clicks = 0;
+		int				_assistants = 0;
+		bool			_bAssistant = false;
+	};
+}
+
+/**
+ * The guides speak about the real buttons: each one is followed until its end, and everything that it shows must be on the screen.
+ */
+TEST(guidesteps, "each provided guide can be followed in the window")
+{
+	GuideSandbox sandbox;
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	{
+#ifdef SOUND_PROGRAM
+		const MixerSettings settings;
+		RealSoundProgram program; // The plugin and the sound card are in the mixer
+#endif
+		ToolBench bench;
+		Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+		bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+		for (int i=0; i<500 && !(rSongs.getHistory().isRead() && !rSongs.getHistory().isReading()); ++i)
+		{
+			bench.wait(10);
+		}
+		FakeHistory history;
+		history.today = QDate::currentDate();
+		for (int song=0; song<6; ++song)
+		{
+			const QString title = QString("Song %1").arg(song+1);
+			history.addSong(title, song<4 ? "Rock" : "Metal", 3, 100+20*song);
+			for (int day : {20, 10, 2})
+			{
+				SongHistory::Play& rPlay = history.addPlay(title, day+song, song==5 ? 99.6 : 80+song*3);
+				history.addRow(rPlay, "0.0 0.5 24.5", SongBeats::MEDIUM, 100, {0.03, 0.03, 0.03});
+				if (song<4)
+				{
+					history.addRow(rPlay, "0.0 0.5 24.5 36.0", SongBeats::MEDIUM, 25, {0.1, 0.05, 0.05, 0.7});
+				}
+			}
+		}
+		rSongs.getHistory().setData(history.data);
+		selectExercise(bench, 0);
+		bench.send(0x99, inputNote(Pad::SNARE), 100); // A session to replay
+		bench.wait(100);
+
+		// What is only there after a song, or with two players: the guide says it, and these widgets exist
+		const QStringList later = {"songAdvice", "songCurve", "comboBoxSongCompare", "songHardSpots", "buttonSongScore", "buttonPlayer", "buttonRanking", "buttonMusic", "widgetBand"};
+#ifdef SOUND_PROGRAM
+		const QStringList mixer;
+#else
+		const QStringList mixer = {"comboBoxPlugin", "buttonOpenPlugin", "buttonPluginSettings", "sliderMixerKit", "buttonSoundCard", "radioWindows", "radioAsio", "tableOutputs", "Close"};
+#endif
+		for (const QString& name : later)
+		{
+			CHECK(bench.pWindow->findChild<QWidget*>(name)!=nullptr);
+		}
+		Test::isDialogExpected() = true;
+		GuideWalker walker(bench);
+		for (const Guide::Document& document : Guide::getProvided())
+		{
+			bench.pWindow->findChild<QTabBar*>("tabsLists")->setCurrentIndex(0); // My Scores is empty here
+			const bool bStopped = document.name=="first-start"; // The devices are only there when eProDrums is stopped, as the guide says
+			if (bStopped)
+			{
+				bench.clickOnRun("Running");
+			}
+			if (document.name=="exercise-report") // It tells to play an exercise first
+			{
+				selectExercise(bench, 0);
+				bench.pWindow->findChild<QSpinBox*>("spinBoxTempo")->setValue(290);
+				bench.pWindow->findChild<QPushButton*>("buttonPlayExercise")->click();
+				playExercise(bench);
+			}
+			if (document.name=="yarg-career") // With songs that the game can find
+			{
+				SongHistory::Data data = rSongs.getHistory().getData();
+				for (auto& rSong : data.songs)
+				{
+					rSong.second.path = "songs/"+rSong.first;
+					rSong.second.checksum = QCryptographicHash::hash(rSong.first.toUtf8(), QCryptographicHash::Sha1);
+				}
+				rSongs.getHistory().setData(data);
+			}
+			QStringList missing = walker.walk(document);
+			for (size_t i=0; i<document.steps.size(); ++i)
+			{
+				// The other answers of the questions
+				if (!document.steps[i].id.isEmpty())
+				{
+					missing << walker.walk(document, int(i));
+				}
+			}
+			// As the next guide expects the window: no exercise which plays, and the drum kit is started
+			bench.pWindow->findChild<Exercises*>()->stop();
+			if (!bench.pWindow->findChild<QWidget*>("scoreWindow")->isHidden())
+			{
+				bench.pWindow->findChild<QPushButton*>("buttonLeaveFullScreen")->click();
+			}
+			if (bench.pWindow->findChild<QPushButton*>("pushButtonRun")->text()=="Start")
+			{
+				bench.clickOnRun("Start");
+			}
+			missing.removeDuplicates();
+			for (const QString& step : missing)
+			{
+				const QString name = step.section("\"", 3, 3);
+				const bool bLater = later.contains(name) || mixer.contains(name);
+				if (!bLater)
+				{
+					std::cerr << "  not displayed: " << step.toStdString() << std::endl;
+				}
+				CHECK(bLater);
+			}
+		}
+		CHECK(walker.getAssistantCount()>=5); // Double hits, min velocity, hi-hat in two guides, sound delay
+		Test::isDialogExpected() = false;
+	}
+	YargListener::defaultDirectory = yargBefore;
+}
+
+/**
+ * The careers for YARG: the list, one career, its criteria, then YARG and the assistant.
+ */
+TEST(windowcareers, "careers for YARG")
+{
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	const QString edition = dir.filePath("release");
+	QDir().mkpath(edition+"/custom");
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	YargCareers& rCareers = rSongs.getYargCareers();
+	YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
+	QTabWidget* pTabs = bench.pWindow->findChild<QTabWidget*>("tabSongs");
+	bench.pWindow->resize(1300, 850);
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	pTabs->setCurrentWidget(pCareers);
+	for (int i=0; i<500 && (!rSongs.getHistory().isRead() || rSongs.getHistory().isReading()); ++i) {bench.wait(10);}
+
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	for (int i=0; i<80; ++i)
+	{
+		const QString title = QString("Song %1").arg(i, 2, 10, QChar('0'));
+		history.addSong(title, i%2 ? "Rock" : "Metal", i%7, 90+i, 150+i);
+		SongHistory::Song& rSong = history.data.songs[title];
+		rSong.artist = QString("Artist %1").arg(i);
+		rSong.path = dir.filePath(title);
+		rSong.checksum = QByteArray::number(1000+i);
+		for (int technique=0; technique<SongTechniques::COUNT; ++technique) {rSong.techniques.set(technique, 0);}
+		rSong.techniques.set(SongTechniques::TRIPLETS, i%3==0 ? 80 : 0);
+	}
+	history.addPlay("Song 01", 3, 97).result.editionDirectory = edition;
+	rSongs.getHistory().setData(history.data);
+	{
+		// Only the explanation, in the whole frame
+		const QLabel* pEmpty = pCareers->findChild<QLabel*>("labelNoCareer");
+		const QWidget* pHeader = pCareers->findChild<QWidget*>("headerCareers");
+		CHECK(pEmpty->isVisible() && !pHeader->isVisible());
+		CHECK(pEmpty->height()>pEmpty->parentWidget()->height()/2);
+	}
+	CHECK(!pCareers->findChild<QPushButton*>("buttonOpenCareer")->isEnabled());
+
+	// A career with one click
+	const auto click = [&](const char* szName, int index=0)
+	{
+		QList<QPushButton*> buttons = pCareers->findChildren<QPushButton*>(szName);
+		buttons.removeIf([](const QPushButton* pButton) {return !pButton->isVisible();});
+		CHECK(index<buttons.size());
+		if (index<buttons.size()) {buttons[index]->click();}
+		bench.wait(20);
+	};
+	const auto getCareer = [&](size_t index=0) -> const YargCareer& {return rCareers.getCareers()[index];};
+	click("buttonNewCareer");
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_NEW));
+	click("buttonCancelCareer");
+	CHECK(rCareers.getCareers().empty() && pCareers->getPage()==YargCareersWidget::PAGE_LIST);
+	click("buttonNewCareer");
+	click("buttonCreateCareer");
+	CHECK_EQUAL(int(rCareers.getCareers().size()), 1);
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_CAREER));
+	CHECK_EQUAL(getCareer().getSongCount(), 30);
+	const auto getVisible = [&](const char* szName)
+	{
+		QStringList texts;
+		for (const QLabel* pLabel : pCareers->findChildren<QLabel*>(szName))
+		{
+			if (pLabel->isVisible()) {texts << pLabel->text();}
+		}
+		return texts;
+	};
+	CHECK(getVisible("labelTierName")==QStringList({"Warm-up", "Steady", "Faster", "Solid", "Hard", "Final"}));
+	CHECK_EQUAL(int(getVisible("labelCareerSong").size()), 5); // Only the first tier is open
+	CHECK_EQUAL(getVisible("labelTileValue")[0].toStdString(), std::string("30"));
+
+	// Another song, a song less, then one more
+	const QString first = getCareer().tiers[0].songs[0].songId;
+	const QString second = getCareer().tiers[0].songs[1].songId;
+	click("buttonAnotherSong");
+	CHECK(!getCareer().contains(first) && getCareer().tiers[0].songs[0].bChosen);
+	const QString chosen = getCareer().tiers[0].songs[0].songId;
+	click("buttonRemoveSong", 1);
+	CHECK(!getCareer().contains(second));
+	CHECK_EQUAL(getCareer().getSongCount(), 29);
+	click("buttonCareerAdd");
+	QLineEdit* pEdit = pCareers->findChild<QLineEdit*>("editCareerSong");
+	CHECK(pEdit && pEdit->isVisible());
+	pEdit->setText(second);
+	bench.wait(20);
+	click("buttonAddSong");
+	CHECK(getCareer().contains(second) && getCareer().tiers[0].songs.back().songId==second);
+
+	// The settings choose other songs, without the ones of the user
+	QSpinBox* pTiers = pCareers->findChild<QSpinBox*>("spinCareerTiers");
+	pTiers->setValue(4);
+	bench.wait(20);
+	CHECK_EQUAL(int(getCareer().tiers.size()), 4);
+	CHECK(getCareer().contains(chosen) && getCareer().contains(second));
+	pCareers->findChild<QRadioButton*>("radioCareerSongs")->click();
+	bench.wait(20);
+	CHECK_EQUAL(getCareer().unlock, int(YargCareer::FINISHED_SONGS));
+	CHECK(getVisible("labelTierOpens")[1].contains("finished songs"));
+	pCareers->findChild<QRadioButton*>("radioCareerStars")->click();
+	bench.wait(20);
+
+	// The songs are not read yet: nothing is lost
+	{
+		const QJsonObject before = getCareer().toJson();
+		rSongs.getHistory().setData(SongHistory::Data());
+		pTiers->setValue(7);
+		bench.wait(50);
+		CHECK(getCareer().toJson()==before);
+		CHECK_EQUAL(pTiers->value(), 4);
+		CHECK(getVisible("labelCareerNotice").join(" ").contains("Nothing has changed"));
+		rSongs.getHistory().setData(history.data);
+		bench.wait(20);
+		CHECK(getVisible("labelCareerNotice").isEmpty());
+
+		// The page of the criteria follows the songs too
+		const QString oldCount = (click("buttonCareerCriteria"), pCareers->findChild<QLabel*>("labelCriteriaCount")->text());
+		rSongs.getHistory().setData(SongHistory::Data());
+		CHECK(pCareers->findChild<QLabel*>("labelCriteriaCount")->text().contains("0 songs are possible"));
+		CHECK(!pCareers->findChild<QPushButton*>("buttonCriteriaChoose")->isEnabled());
+		rSongs.getHistory().setData(history.data);
+		CHECK_EQUAL(pCareers->findChild<QLabel*>("labelCriteriaCount")->text().toStdString(), oldCount.toStdString());
+		CHECK(pCareers->findChild<QPushButton*>("buttonCriteriaChoose")->isEnabled());
+
+		// A long name does not change the size of the window
+		click("buttonCriteriaCancel");
+		const QString oldName = getCareer().name;
+		const int oldWidth = pCareers->minimumSizeHint().width();
+		rCareers.rename(getCareer().id, QString("Wonderful WOMBAT ").repeated(5));
+		click("buttonCareerCriteria");
+		pCareers->showCareer(getCareer().id);
+		bench.wait(20);
+		CHECK_EQUAL(pCareers->minimumSizeHint().width(), oldWidth);
+		for (int i=0; i<20; ++i) // Shortened after a letter, or after a space: it is still found
+		{
+			rCareers.rename(getCareer().id, QString("x").repeated(i)+QString(" long name").repeated(10));
+			CHECK(rCareers.findByName(getCareer().name)==&getCareer());
+		}
+		rCareers.rename(getCareer().id, oldName);
+		bench.wait(20);
+	}
+
+	// The criteria: nothing changes before the last button
+	click("buttonCareerCriteria");
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_CRITERIA));
+	YargCareerParts::WishControl* pWish = nullptr;
+	for (QWidget* pWidget : pCareers->findChildren<QWidget*>("wish_triplets")) {pWish = dynamic_cast<YargCareerParts::WishControl*>(pWidget);}
+	CHECK(pWish);
+	const auto avoid = [&]()
+	{
+		for (int i=0; i<2; ++i)
+		{
+			QKeyEvent event(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+			QApplication::sendEvent(pWish, &event);
+		}
+	};
+	avoid();
+	CHECK_EQUAL(pWish->getWish(), int(YargCareer::AVOID));
+	CHECK(pCareers->findChild<QLabel*>("labelCriteriaCount")->text().contains("53 songs are possible, 20 are needed"));
+	rCareers.addRefusal({QString(), QString(), "Artist 1"});
+	CHECK(pCareers->findChild<QLabel*>("labelCriteriaCount")->text().contains("52 songs"));
+	click("buttonRefusal");
+	CHECK(rCareers.getRefusals().empty());
+	click("buttonCriteriaCancel");
+	CHECK(getCareer().criteria.isEmpty());
+	click("buttonCareerCriteria");
+	CHECK_EQUAL(pWish->getWish(), int(YargCareer::ANY));
+	avoid();
+	click("buttonCriteriaChoose");
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_CAREER));
+	CHECK(pCareers->findChild<QLabel*>("labelCareerCriteria")->text().contains("Avoid: Triplets"));
+	for (const YargCareer::Tier& tier : getCareer().tiers)
+	{
+		for (const YargCareer::Song& song : tier.songs) {CHECK(song.bChosen || song.songId.mid(5).toInt()%3!=0);}
+	}
+
+	// Not enough songs
+	{
+		const YargCareer before = getCareer();
+		YargCareer career = before;
+		career.tiers.back().songs.clear();
+		rCareers.set(career);
+		CHECK(getVisible("labelCareerNotice").join(" ").contains("not enough songs"));
+		rCareers.set(before);
+		CHECK(getVisible("labelCareerNotice").isEmpty());
+	}
+
+	// In YARG, then its progress
+	pCareers->findChild<QAbstractButton*>("switchCareerInYarg")->click();
+	bench.wait(20);
+	CHECK_EQUAL(getCareer().edition.toStdString(), edition.toStdString());
+	const QStringList paths = YargCareerFile::find(edition, getCareer());
+	CHECK_EQUAL(int(paths.size()), 1);
+	rCareers.rename(getCareer().id, "Road to the stage");
+	CHECK(YargCareerFile::isUpToDate(edition, getCareer()) && YargCareerFile::find(edition, getCareer())!=paths);
+	CHECK(QFile::remove(YargCareerFile::find(edition, getCareer())[0]));
+	pCareers->showCareer(getCareer().id);
+	CHECK(getVisible("labelCareerNotice").join(" ").contains("last changes"));
+	click("buttonCareerSend");
+	CHECK(rCareers.isUpToDate(getCareer()) && getVisible("labelCareerNotice").isEmpty());
+	{
+		Scores scores(edition, true);
+		scores.addCareerTables();
+		const QDateTime now = QDateTime::currentDateTime();
+		scores.addCareerSave(1, getCareer().id, {"me"}, now.addDays(-1), now, false);
+		for (int i : {0, 1})
+		{
+			scores.add(now, getCareer().tiers[0].songs[size_t(i)].title, {QString("21, 3, 1, 4, 9%1, 10, 0, 0, 0.9%1").arg(i)});
+			scores.setProfile("me", "Me");
+			scores.addCompletion(1, getCareer().id, getCareer().tiers[0].songs[size_t(i)].getYargId(), 4, now);
+		}
+		scores.addCareerSave(2, getCareer().id, {"me", "somebody"}, now, now, false);
+		scores.addCompletion(2, getCareer().id, getCareer().tiers[1].songs[0].getYargId(), 5, now);
+	}
+	pCareers->showCareer(getCareer().id);
+	CHECK_EQUAL(getVisible("labelTileValue")[0].toStdString(), std::string("2 / 20"));
+	CHECK(getVisible("labelCareerNotice").join(" ").contains("7 more stars open"));
+	const QString finished = getCareer().tiers[0].songs[0].songId;
+	click("buttonCareerPractice");
+	CHECK(rSongs.getSelection()==QStringList(finished));
+	click("buttonCareerChange");
+	const QString other = getCareer().tiers[1].songs[0].songId;
+	for (int i=0; i<3; ++i)
+	{
+		click("buttonCareerChoose");
+		CHECK(getCareer().contains(finished) && getCareer().contains(other)); // Already finished in the game, also with another player: they stay
+	}
+	click("buttonCareerProgress");
+	CHECK_EQUAL(getVisible("labelTileValue")[0].toStdString(), std::string("2 / 20"));
+
+	// The profile of YARG belongs to somebody else, then to the player again
+	{
+		Players& rPlayers = rSongs.getPlayers();
+		CHECK_EQUAL(rCareers.getProgress(getCareer()).finishedCount, 2);
+		CHECK_EQUAL(rPlayers.setProfiles(rPlayers.getCurrent(), {Players::Profile{"nobody", "Nobody"}}).toStdString(), std::string());
+		CHECK_EQUAL(rCareers.getProgress(getCareer()).finishedCount, 0);
+		CHECK_EQUAL(rPlayers.setProfiles(rPlayers.getCurrent(), {Players::Profile{"me", "Me"}}).toStdString(), std::string());
+		CHECK_EQUAL(rCareers.getProgress(getCareer()).finishedCount, 2);
+		bench.wait(20);
+	}
+
+	// Several careers
+	click("buttonCareerBack");
+	QListWidget* pList = pCareers->findChild<QListWidget*>("listCareers");
+	CHECK_EQUAL(pList->count(), 1);
+	CHECK(getVisible("labelCareerProgress").join(" ").startsWith("2 / 20 songs"));
+	click("buttonDuplicateCareer");
+	CHECK_EQUAL(pList->count(), 2);
+	CHECK_EQUAL(getCareer(1).name.toStdString(), std::string("Road to the stage (2)"));
+	CHECK(getCareer(1).edition.isEmpty() && getCareer(1).tiers[0].id!=getCareer(0).tiers[0].id);
+	CHECK(getVisible("labelCareerProgress")[1]=="Not in YARG");
+	YargCareers reread(&rSongs);
+	CHECK_EQUAL(int(reread.getCareers().size()), 2);
+	CHECK(reread.getCareers()[0].toJson()==getCareer().toJson());
+
+	// The assistant
+	CHECK_EQUAL(int(bench.use("edit_yarg_career")["careers"].toArray().size()), 2);
+	QJsonObject career = bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"name", "Triplets"}, {"tiers", 3}, {"songs_in_each_tier", 4}, {"work_on", QJsonArray{"triplets"}}, {"no_styles", QJsonArray{"metal"}}, {"last_difficulty", 3}});
+	CHECK_EQUAL(int(career["tiers"].toArray().size()), 3);
+	CHECK_EQUAL(career["contents"].toObject()["songs"].toInt(), 12);
+	CHECK(career["contents"].toObject()["songs_to_work_on"].toInt()>=6);
+	CHECK(career["contents"].toObject()["styles"].toArray()==QJsonArray{"Rock"});
+	const QString song = career["tiers"].toArray()[0].toObject()["songs"].toArray()[0].toObject()["id"].toString();
+	career = bench.use("edit_yarg_career", QJsonObject{{"action", "another_song"}, {"name", "triplets"}, {"songs", QJsonArray{song}}});
+	CHECK(!rCareers.findByName("Triplets")->contains(song));
+	bench.use("edit_yarg_career", QJsonObject{{"action", "add"}, {"name", "Triplets"}, {"songs", QJsonArray{song}}, {"tier", 2}});
+	CHECK_EQUAL(rCareers.findByName("Triplets")->tiers[1].songs.back().songId.toStdString(), song.toStdString());
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "add"}, {"name", "Triplets"}, {"songs", QJsonArray{song}}, {"tier", 1}}).contains("already"));
+	bench.use("edit_yarg_career", QJsonObject{{"action", "remove"}, {"name", "Triplets"}, {"songs", QJsonArray{song}}});
+	CHECK(!rCareers.findByName("Triplets")->contains(song));
+	{
+		// A song whose folder is deleted: it can be removed, and not added
+		const QString lost = rCareers.findByName("Triplets")->tiers[0].songs[0].songId;
+		SongHistory::Data data = history.data;
+		data.songs[lost].path.clear();
+		rSongs.getHistory().setData(data);
+		data.songs.erase(lost);
+		rSongs.getHistory().setData(data);
+		bench.use("edit_yarg_career", QJsonObject{{"action", "remove"}, {"name", "Triplets"}, {"songs", QJsonArray{lost}}});
+		CHECK(!rCareers.findByName("Triplets")->contains(lost));
+		data.songs[lost] = history.data.songs[lost];
+		data.songs[lost].path.clear();
+		rSongs.getHistory().setData(data);
+		CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "add"}, {"name", "Triplets"}, {"songs", QJsonArray{lost}}, {"tier", 1}}).contains("can not find"));
+		rSongs.getHistory().setData(history.data);
+	}
+	const QJsonObject before = rCareers.findByName("Triplets")->toJson()["tiers"].toArray()[0].toObject();
+	career = bench.use("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Triplets"}, {"opens_with", "finished_songs"}, {"needed", 2}});
+	CHECK_EQUAL(career["tiers"].toArray()[2].toObject()["opens_with"].toInt(), 4);
+	CHECK(rCareers.findByName("Triplets")->toJson()["tiers"].toArray()[0].toObject()==before); // The same songs
+	bench.use("edit_yarg_career", QJsonObject{{"action", "rename_tier"}, {"name", "Triplets"}, {"tier", 1}, {"new_name", "Garage"}});
+	CHECK_EQUAL(rCareers.findByName("Triplets")->getTierName(0).toStdString(), std::string("Garage"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Triplets"}, {"no_styles", QJsonArray{"Polka"}}}).contains("Rock"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Triplets"}, {"which", "any"}}).contains("not_played"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Triplets"}, {"tiers", 50}}).contains("tiers"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Triplets"}, {"min_bpm", 200}, {"max_bpm", 100}}).contains("minimum"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "show"}, {"name", "Nothing"}}).contains("does not exist"));
+	CHECK_EQUAL(int(bench.use("edit_yarg_career", QJsonObject{{"action", "never_choose"}, {"songs", QJsonArray{song}}, {"artists", QJsonArray{"Artist 7"}}})["never_artists"].toArray().size()), 1);
+	CHECK_EQUAL(int(rCareers.getRefusals().size()), 2);
+	bench.use("edit_yarg_career", QJsonObject{{"action", "accept_again"}, {"songs", QJsonArray{song}}, {"artists", QJsonArray{"artist 7"}}});
+	CHECK(rCareers.getRefusals().empty());
+	CHECK(bench.use("edit_yarg_career", QJsonObject{{"action", "weak_techniques"}})["techniques"].toArray().isEmpty());
+
+	// What is written in YARG waits for the user
+	bench.use("edit_yarg_career", QJsonObject{{"action", "send_to_yarg"}, {"name", "Triplets"}});
+	CHECK(rCareers.findByName("Triplets")->edition.isEmpty());
+	bench.answer(true);
+	CHECK(!rCareers.findByName("Triplets")->edition.isEmpty());
+	CHECK_EQUAL(int(YargCareerFile::find(edition, *rCareers.findByName("Triplets")).size()), 1);
+	const YargCareer removed = *rCareers.findByName("Triplets");
+	bench.wait(700); // As a user who reads the next question
+	bench.use("edit_yarg_career", QJsonObject{{"action", "delete"}, {"name", "Triplets"}});
+	CHECK(rCareers.findByName("Triplets"));
+	bench.answer(true);
+	CHECK(!rCareers.findByName("Triplets") && YargCareerFile::find(edition, removed).isEmpty());
+	bench.wait(50);
+	CHECK_EQUAL(int(pCareers->getPage()), int(YargCareersWidget::PAGE_LIST)); // The page of a deleted career is closed
+	YargListener::defaultDirectory = yargBefore;
+}
+
+/**
+ * What the career knows about the user: their own difficulty, what to practice, songs which change after an easy tier, and what YARG shows.
+ */
+TEST(windowcareers, "a career which follows the user")
+{
+	const QTemporaryDir dir;
+	const QString yargBefore = YargListener::defaultDirectory;
+	YargListener::defaultDirectory = dir.path();
+	const QString edition = dir.filePath("release");
+	QDir().mkpath(edition+"/custom");
+	ToolBench bench;
+	Songs& rSongs = *bench.pWindow->findChild<Songs*>();
+	YargCareers& rCareers = rSongs.getYargCareers();
+	YargCareersWidget* pCareers = bench.pWindow->findChild<YargCareersWidget*>();
+	bench.pWindow->resize(1500, 950);
+	bench.pWindow->findChild<QPushButton*>("buttonSongs")->click();
+	bench.pWindow->findChild<QTabWidget*>("tabSongs")->setCurrentWidget(pCareers);
+	for (int i=0; i<500 && (!rSongs.getHistory().isRead() || rSongs.getHistory().isReading()); ++i) {bench.wait(10);}
+
+	FakeHistory history;
+	history.today = QDate::currentDate();
+	for (int i=0; i<160; ++i)
+	{
+		const QString title = QString("Song %1").arg(i, 3, 10, QChar('0'));
+		history.addSong(title, i%2 ? "Rock" : "Metal", i%7, 90+i%60, 150+i);
+		SongHistory::Song& rSong = history.data.songs[title];
+		rSong.artist = i<14 ? QString("The Regulars") : QString("Artist %1").arg(i);
+		rSong.year = QString::number(1970+i%50);
+		rSong.path = dir.filePath(title);
+		rSong.checksum = QByteArray::number(1000+i);
+		for (int technique=0; technique<SongTechniques::COUNT; ++technique) {rSong.techniques.set(technique, 0);}
+		for (const char* szPattern : {"0.5 24.5", "0.5 24.5 36.0"}) // The second one is missed by the user
+		{
+			if (rSong.beats.rows.empty() || i%4<2)
+			{
+				SongBeats::Row row;
+				row.pattern = szPattern;
+				row.speed = SongBeats::MEDIUM;
+				row.count = rSong.beats.rows.empty() ? 300 : 64;
+				row.noteCount = row.count*(rSong.beats.rows.empty() ? 2 : 3);
+				row.tempo = 120;
+				row.bar = 7;
+				rSong.beats.rows.push_back(row);
+			}
+		}
+		if (i<16)
+		{
+			SongHistory::Play& rPlay = history.addPlay(title, 20-i, 96);
+			rPlay.result.editionDirectory = edition;
+			history.addRow(rPlay, "0.5 24.5", SongBeats::MEDIUM, 200, {0.02, 0.02});
+			if (i%4<2) {history.addRow(rPlay, "0.5 24.5 36.0", SongBeats::MEDIUM, 80, {0.02, 0.02, 0.5});}
+		}
+	}
+	rSongs.getHistory().setData(history.data);
+	CHECK(rCareers.getLevels().isValid());
+	const auto getButtons = [&](const char* szName)
+	{
+		QList<QPushButton*> buttons = pCareers->findChildren<QPushButton*>(szName);
+		buttons.removeIf([](const QPushButton* pButton) {return !pButton->isVisible();});
+		return buttons;
+	};
+	const auto click = [&](const char* szName, int index=0)
+	{
+		const QList<QPushButton*> buttons = getButtons(szName);
+		CHECK(index<buttons.size());
+		if (index<buttons.size()) {buttons[index]->click();}
+		bench.wait(20);
+	};
+	const auto getVisible = [&](const char* szName)
+	{
+		QStringList texts;
+		for (const QLabel* pLabel : pCareers->findChildren<QLabel*>(szName))
+		{
+			if (pLabel->isVisible()) {texts << pLabel->text();}
+		}
+		return texts;
+	};
+	const auto getCareer = [&]() -> const YargCareer& {return rCareers.getCareers().back();};
+	const auto setCombo = [&](const char* szName, int index)
+	{
+		QComboBox* pCombo = pCareers->findChild<QComboBox*>(szName);
+		CHECK(pCombo && index<pCombo->count());
+		pCombo->setCurrentIndex(index);
+		emit pCombo->activated(index);
+		bench.wait(20);
+	};
+	const auto countSongs = [](const YargCareer& career, const std::function<bool(const QString&)>& match)
+	{
+		int count = 0;
+		for (const YargCareer::Tier& tier : career.tiers) {count += int(std::count_if(tier.songs.begin(), tier.songs.end(), [&match](const YargCareer::Song& song) {return match(song.songId);}));}
+		return count;
+	};
+
+	// What it is made with
+	SongHistory::Setlist setlist;
+	setlist.id = SongHistory::createSetlistId();
+	setlist.name = "Tonight";
+	for (const char* szSong : {"Song 003", "Song 002", "Song 020", "Song 021", "Song 034"})
+	{
+		SongHistory::Setlist::Item item;
+		item.songId = item.title = szSong;
+		setlist.items.push_back(item);
+	}
+	rSongs.getHistory().setSetlist(setlist);
+	click("buttonNewCareer");
+	CHECK(pCareers->findChild<QLabel*>("labelThemeYears")->text().contains("5 tiers: 40, 30, 30, 30 and 30 possible songs"));
+	setCombo("comboLastYears", 0);
+	CHECK(pCareers->findChild<QRadioButton*>(QString("radioTheme%1").arg(int(YargTheme::YEARS)))->isChecked());
+	CHECK(pCareers->findChild<QLabel*>("labelThemeYears")->text().startsWith("1 tier"));
+	setCombo("comboLastYears", 2);
+	click("buttonCreateCareer");
+	CHECK(getCareer().bForMe && getCareer().tiers.size()==3 && getCareer().getTierName(1)=="1980s" && getCareer().getSongCount()==15);
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeArtist", 0);
+	click("buttonCreateCareer");
+	CHECK_EQUAL(getCareer().name.toStdString(), std::string("The Regulars"));
+	CHECK(getCareer().getSongCount()>=12 && countSongs(getCareer(), [](const QString& id) {return id<"Song 014";})==getCareer().getSongCount());
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeSetlist", 0);
+	click("buttonCreateCareer");
+	CHECK(getCareer().name=="Tonight" && getCareer().getSongCount()==5 && getCareer().tiers.size()==2);
+	CHECK(!pCareers->findChild<QSpinBox*>("spinCareerSongs")->isEnabled() && !pCareers->findChild<QPushButton*>("buttonCareerCriteria")->isEnabled());
+	setCombo("comboCareerBonus", YargCareer::FAVORITES);
+	CHECK_EQUAL(getCareer().getSongCount(), 8);
+	{
+		const QJsonObject before = getCareer().toJson(); // Nothing is lost when the songs are not read yet
+		rSongs.getHistory().setData(SongHistory::Data());
+		pCareers->findChild<QSpinBox*>("spinCareerTiers")->setValue(1);
+		bench.wait(50);
+		CHECK(getCareer().toJson()==before);
+		setCombo("comboCareerBonus", YargCareer::CHALLENGE);
+		bench.wait(20);
+		CHECK(getCareer().toJson()==before && pCareers->findChild<QComboBox*>("comboCareerBonus")->currentIndex()==YargCareer::FAVORITES);
+		CHECK(getVisible("labelCareerNotice").join(" ").contains("Nothing has changed"));
+		rCareers.rename(getCareer().id, "Tomorrow");
+		CHECK(getCareer().tiers.back().usualMessage==YargCareer::fromJson(before).tiers.back().usualMessage);
+		rCareers.rename(getCareer().id, "Tonight");
+		rSongs.getHistory().setData(history.data);
+		bench.wait(20);
+	}
+	click("buttonCareerBack");
+	click("buttonNewCareer");
+	setCombo("comboThemeStyle", 0);
+	click("buttonCreateCareer");
+	CHECK(getCareer().getSongCount()==30 && countSongs(getCareer(), [&](const QString& id) {return history.data.songs[id].style==getCareer().name;})==30);
+	click("buttonCareerCriteria");
+	click("buttonOnly");
+	click("buttonCriteriaChoose");
+	CHECK(getCareer().criteria.onlyStyle.isEmpty());
+
+	// Its own difficulty, or the written one
+	while (!rCareers.getCareers().empty()) {rCareers.remove(rCareers.getCareers()[0].id);}
+	bench.wait(20);
+	click("buttonNewCareer");
+	pCareers->findChild<QRadioButton*>(QString("radioTheme%1").arg(int(YargTheme::ALL)))->click();
+	click("buttonCreateCareer");
+	CHECK(getVisible("labelSongMissed").join(" ").contains("about"));
+	YargCareerParts::ChoiceControl* pChoice = nullptr;
+	for (QWidget* pWidget : pCareers->findChildren<QWidget*>("choiceCareerDifficulty")) {pChoice = dynamic_cast<YargCareerParts::ChoiceControl*>(pWidget);}
+	CHECK(pChoice && pChoice->getChoice()==0);
+	QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &right);
+	bench.wait(20);
+	CHECK(!getCareer().bForMe && getVisible("labelSongSurprise").isEmpty());
+	QKeyEvent left(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+	QApplication::sendEvent(pChoice, &left);
+	bench.wait(20);
+	CHECK(getCareer().bForMe);
+
+	// The bonus
+	const YargCareer before = getCareer();
+	setCombo("comboCareerBonus", YargCareer::CHALLENGE);
+	CHECK(getCareer().tiers.size()==7 && getCareer().tiers.back().songs.size()==3 && getCareer().tiers[3].songs[2].songId==before.tiers[3].songs[2].songId);
+	CHECK_EQUAL(getVisible("labelTileValue")[0].toStdString(), std::string("30 + 3 bonus"));
+	CHECK(getVisible("labelTierOpens").last().contains("do not count"));
+	{
+		// The songs of the user stay with another bonus, or without it
+		const YargCareer career = getCareer();
+		CHECK(rCareers.replaceSong(career.id, 6, 0));
+		const QString mine = getCareer().tiers[6].songs[0].songId;
+		setCombo("comboCareerBonus", YargCareer::FAVORITES);
+		CHECK(getCareer().tiers.size()==7 && getCareer().tiers[6].id==career.tiers[6].id && getCareer().tiers[6].songs.size()==3 && getCareer().contains(mine));
+		setCombo("comboCareerBonus", YargCareer::NO_BONUS);
+		CHECK(getCareer().tiers.size()==6 && getCareer().tiers[5].songs.size()==6 && getCareer().contains(mine));
+		rCareers.set(career);
+		bench.wait(20);
+	}
+
+	// In the game: the focus stays in the message while the page is updated
+	click("buttonCareerGame");
+	QList<QLineEdit*> messages = pCareers->findChildren<QLineEdit*>("editGameMessage");
+	CHECK_EQUAL(int(messages.size()), 6);
+	CHECK(!messages[0]->text().isEmpty() && messages[0]->text()==rCareers.getMessage(getCareer(), 1));
+	const auto press = [&](int key, const QString& text=QString())
+	{
+		QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
+		QApplication::sendEvent(messages[0], &event);
+	};
+	messages[0]->setFocus();
+	messages[0]->selectAll();
+	press(0, "Louder");
+	rCareers.rename(getCareer().id, "Follow me");
+	CHECK_EQUAL(messages[0]->text().toStdString(), std::string("Louder"));
+	press(Qt::Key_Return);
+	CHECK(getCareer().tiers[1].message=="Louder" && getVisible("labelGameMessage")==QStringList("Louder"));
+	messages[0]->selectAll();
+	press(Qt::Key_Delete);
+	press(Qt::Key_Return);
+	CHECK(getCareer().tiers[1].message.isEmpty() && !messages[0]->text().isEmpty());
+	QList<QComboBox*> places = pCareers->findChildren<QComboBox*>("comboGameVenue");
+	CHECK_EQUAL(int(places.size()), 7);
+	places[2]->setCurrentIndex(YargCareer::CHURCH);
+	emit places[2]->activated(YargCareer::CHURCH);
+	CHECK_EQUAL(getCareer().getVenue(2), int(YargCareer::CHURCH));
+	pCareers->findChild<QAbstractButton*>("switchCareerVenues")->click();
+	CHECK(!getCareer().bVenues && !places[2]->isEnabled());
+	pCareers->findChild<QAbstractButton*>("switchCareerVenues")->click();
+	click("buttonCareerChange");
+	CHECK(pCareers->findChild<QSpinBox*>("spinCareerTiers")->isVisible());
+
+	// In YARG, the first tier is played very well
+	pCareers->findChild<QAbstractButton*>("switchCareerInYarg")->click();
+	bench.wait(20);
+	CHECK(rCareers.isUpToDate(getCareer()));
+	rCareers.getPictures().wait();
+	CHECK(!QDir(YargCareerFile::getPictureFolder(edition, getCareer())).entryList({"eProDrums-*.jpg"}).isEmpty());
+	Scores scores(edition, true);
+	scores.addCareerTables();
+	const QDateTime now = QDateTime::currentDateTime();
+	scores.addCareerSave(1, getCareer().id, {"me"}, now.addDays(-1), now, false);
+	const auto play = [&](int tier, int song, const char* szPercent)
+	{
+		const YargCareer::Song& item = getCareer().tiers[size_t(tier)].songs[size_t(song)];
+		scores.add(now, item.title, {QString("21, 3, 1, 5, 995, 5, 0, 0, %1").arg(szPercent)});
+		scores.setProfile("me", "Me");
+		scores.addCompletion(1, getCareer().id, item.getYargId(), 5, now);
+	};
+	for (int i=0; i<4; ++i) {play(0, i, "0.995");}
+	pCareers->showCareer(getCareer().id);
+	bench.wait(20);
+	CHECK(rCareers.getAdaptation(getCareer()).direction==0);
+	CHECK(getVisible("labelTraining").size()==1 && getVisible("labelTraining")[0].startsWith("Get ready for"));
+	CHECK(getVisible("labelTrainingHardest").size()==1);
+	CHECK_EQUAL(int(getButtons("buttonTrainingBars").size()), 1);
+	play(0, 4, "0.995");
+	pCareers->showCareer(getCareer().id);
+	bench.wait(20);
+	const YargCareers::Adaptation adaptation = rCareers.getAdaptation(getCareer());
+	CHECK(adaptation.direction==1 && adaptation.changes.size()>=2 && adaptation.bFiveStars);
+	CHECK(getVisible("labelTraining").isEmpty() && getVisible("labelAdaptation").size()==1 && getVisible("labelAdaptation")[0].contains("harder"));
+	const YargCareer old = getCareer();
+	const QString kept = old.tiers[adaptation.changes[0].tier].songs[adaptation.changes[0].song].songId;
+	const QString replaced = old.tiers[adaptation.changes[1].tier].songs[adaptation.changes[1].song].songId;
+	click("buttonCareerUndo");
+	CHECK_EQUAL(getButtons("buttonCareerUndo")[0]->text().toStdString(), std::string("Change"));
+
+	// A refused song is not proposed any more, and the proposal comes back with it
+	{
+		const YargCareer::Song& proposed = adaptation.changes[0].newSong;
+		const QString proposedId = proposed.songId;
+		const YargRefusal refusal = {proposed.songId, proposed.title, proposed.artist};
+		const auto isProposed = [&]()
+		{
+			const std::vector<YargCareers::Adaptation::Change>& changes = rCareers.getAdaptation(getCareer()).changes;
+			return std::any_of(changes.begin(), changes.end(), [&proposedId](const YargCareers::Adaptation::Change& change) {return change.newSong.songId==proposedId;});
+		};
+		CHECK(isProposed());
+		rCareers.addRefusal(refusal);
+		CHECK(!isProposed());
+		rCareers.removeRefusal(refusal);
+		CHECK(isProposed());
+	}
+
+	// The assistant sees the same proposal, and nothing changes before its answer
+	QJsonObject shown = bench.use("edit_yarg_career", QJsonObject{{"action", "show"}, {"name", "follow me"}});
+	CHECK_EQUAL(int(shown["proposal"].toObject()["changes"].toArray().size()), int(adaptation.changes.size()));
+	CHECK(shown["get_ready"].toObject()["tier"].toInt()>1 && shown["bonus"]=="challenge" && shown["difficulty"]=="for_me");
+	CHECK(getCareer().toJson()==old.toJson());
+	click("buttonCareerAdapt");
+	CHECK(getCareer().contains(kept) && !getCareer().contains(replaced));
+	CHECK(rCareers.getAdaptation(getCareer()).direction==0 && rCareers.isUpToDate(getCareer()));
+	for (size_t i=0; i<5; ++i) {CHECK(getCareer().tiers[0].songs[i].songId==old.tiers[0].songs[i].songId);}
+	CHECK(getCareer().getTarget(3)>old.getTarget(3));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "adapt"}, {"name", "Follow me"}}).contains("no proposal"));
+
+	// The other things of the assistant
+	shown = bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "years"}, {"min_year", 1984}, {"max_year", 2001}, {"name", "Old and new"}, {"songs_in_each_tier", 3}, {"bonus", "favorites"}, {"difficulty", "written"}});
+	CHECK(shown["tiers"].toArray().size()==4 && shown["order"]=="years" && shown["difficulty"]=="written" && shown["tiers"].toArray()[2].toObject()["name"]=="2000s");
+	CHECK(shown["tiers"].toArray()[3].toObject()["bonus"].toBool());
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "artist"}}).contains("made_with_name"));
+	shown = bench.use("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 2}, {"message", "Hello"}, {"place", "church"}});
+	CHECK(shown["tiers"].toArray()[1].toObject()["message"]=="Hello" && shown["tiers"].toArray()[1].toObject()["place"]=="church");
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 1}, {"message", "Hello"}}).contains("always open"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set_tier"}, {"name", "Old and new"}, {"tier", 2}, {"place", "moon"}}).contains("festival"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "None"}}).contains("setlist"));
+	CHECK_EQUAL(bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "tonight"}})["contents"].toObject()["songs"].toInt(), 5);
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Tonight"}, {"min_bpm", 100}}).contains("setlist"));
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "setlist"}, {"made_with_name", "tonight"}, {"min_bpm", 100}}).contains("no criteria"));
+	const int careerCount = int(rCareers.getCareers().size());
+	CHECK(bench.refuse("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "style"}, {"made_with_name", "metal"}, {"min_year", 2099}}).contains("No song"));
+	CHECK_EQUAL(int(rCareers.getCareers().size()), careerCount);
+	CHECK_EQUAL(bench.use("edit_yarg_career", QJsonObject{{"action", "create"}, {"made_with", "style"}, {"made_with_name", "metal"}, {"min_year", 1985}})["criteria"].toObject()["min_year"].toInt(), 1985);
+	CHECK(bench.use("edit_yarg_career", QJsonObject{{"action", "set"}, {"name", "Old and new"}, {"bonus", "none"}})["tiers"].toArray().size()==3);
+	rCareers.getPictures().wait();
+	YargListener::defaultDirectory = yargBefore;
 }

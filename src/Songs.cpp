@@ -22,20 +22,25 @@
 #include "Songs.h"
 #include "DrumSamples.h"
 #include "Exercises.h"
+#include "HistoryImport.h"
 #include "PatternsWidget.h"
 #include "SongInfo.h"
 #include "SongWidget.h"
 #include "SongsWidget.h"
+#include "YargCareers.h"
 #include "YargExerciseDlg.h"
 #include "YargListener.h"
 #include "YargPlaylist.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QEvent>
 #include <QtCore/QFileInfo>
 #include <QtCore/QPointer>
+#include <QtWidgets/QLabel>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -43,12 +48,14 @@
 #include <iostream>
 
 const char* const Songs::SIMPLE_SOUNDS = "simple";
+const char* const Songs::PLUGIN_SOUNDS = "plugin";
 
 Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWidget, const std::function<QString()>& getKitName, QWidget* pParent):QObject(pParent),
 	_pListener(pListener),
 	_pExercises(pExercises),
 	_pSongWidget(pSongWidget),
 	_getKitName(getKitName),
+	_pYargCareers(nullptr),
 	_pWidget(nullptr),
 	_pTab(nullptr),
 	_exerciseCount(-1),
@@ -72,7 +79,14 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 			_patternsDate = QDate();
 		}
 		emit signalChanged();
+		if (_history.isRead())
+		{
+			resolveProfiles();
+		}
 	});
+	updatePlayer();
+	connect(&getPlayers(), &Players::signalPlayer, this, &Songs::updatePlayer);
+	connect(&getPlayers(), &Players::signalChanged, this, &Songs::updatePlayer);
 	connect(&_history, &SongHistory::signalProgress, this, &Songs::signalProgress);
 	connect(_pExercises, &Exercises::signalPlayInYarg, this, [this](const std::vector<int>& ids) {showExerciseWindow(ids, false);});
 	connect(_pListener, &YargListener::signalResult, this, [this](const SongResult& result)
@@ -82,14 +96,17 @@ Songs::Songs(YargListener* pListener, Exercises* pExercises, SongWidget* pSongWi
 		const SongHistory::Setlist* pSetlist = _history.findSetlist(_history.onResult(result));
 		if (pSetlist)
 		{
-			const int next = pSetlist->getNext();
-			emit signalSetlist(next<0 ? tr("Setlist \"%1\" finished").arg(pSetlist->name) : tr("Next song of the setlist: %1").arg(pSetlist->items[size_t(next)].title));
+			SongHistory::Setlist setlist = *pSetlist; // Of the one who has played the song, who can be another one than the current player
+			setlist.setPlayer(_history.getPlayer(), getPlayers().getOwner(result));
+			const int next = setlist.getNext();
+			emit signalSetlist(next<0 ? tr("Setlist \"%1\" finished").arg(setlist.name) : tr("Next song of the setlist: %1").arg(setlist.items[size_t(next)].title));
 		}
 		if (_bUsed)
 		{
 			refresh();
 		}
 	});
+	_pYargCareers = new YargCareers(this);
 	_pWidget = new SongsWidget(this, pParent);
 	_pTab = new SongTab(this, pSongWidget, pParent);
 }
@@ -98,6 +115,61 @@ Songs::~Songs()
 {
 	delete _pWidget;
 	delete _pTab;
+}
+
+Players& Songs::getPlayers() const {return _pExercises->getPlayers();}
+
+/// The plays, the setlists and the practices of the current player
+void Songs::updatePlayer()
+{
+	const Players* pPlayers = &getPlayers();
+	_history.setPlayer(pPlayers->getCurrent(), [pPlayers](const SongResult& result) {return pPlayers->getOwner(result);});
+}
+
+std::vector<Ranking::Input> Songs::getRankingInputs() const
+{
+	const Statistics& statistics = _pExercises->getStatistics();
+	std::vector<Ranking::Input> inputs;
+	for (const Players::Player& player : getPlayers().getPlayers())
+	{
+		inputs.push_back(Ranking::Input{player.id, &_history.getPlays(player.id), &statistics.getAttempts(player.id), &statistics.getObjectives(player.id)});
+	}
+	return inputs;
+}
+
+std::vector<Players::Profile> Songs::toProfiles(const std::vector<SongHistory::Profile>& profiles)
+{
+	std::vector<Players::Profile> result;
+	for (const SongHistory::Profile& profile : profiles) {result.push_back(Players::Profile{profile.id, profile.name});}
+	return result;
+}
+
+void Songs::resolveProfiles()
+{
+	const QString& importDirectory = _pListener->getImportDirectory();
+	const auto isPlayedHere = [&importDirectory](const SongHistory::Play& play) {return !HistoryImport::isImported(play.result.editionDirectory, importDirectory);};
+	getPlayers().resolveProfiles(toProfiles(_history.getProfiles()), toProfiles(_history.getProfiles(isPlayedHere)));
+}
+
+QString Songs::removePlayer(qint64 player, qint64 giveTo)
+{
+	const Players::Player* pPlayer = getPlayers().find(player);
+	const std::vector<Players::Player>& players = getPlayers().getPlayers();
+	const bool bDeleted = giveTo==Players::GUEST && pPlayer && pPlayer->bOthers; // Whose songs are deleted is not known
+	const bool bNobody = players.size()==2 && std::none_of(players.begin(), players.end(), [](const Players::Player& other) {return other.bOthers;}); // The last player must not receive the songs of nobody
+	if ((bDeleted || bNobody) && !_history.isRead())
+	{
+		use();
+		return tr("The songs of YARG are still being read. Try again in a moment.");
+	}
+	const std::vector<Players::Profile>& profiles = toProfiles(_history.getProfiles());
+	resolveProfiles(); // The profiles of a removed player must be known
+	const QString& error = getPlayers().remove(player, giveTo, profiles);
+	if (error.isEmpty())
+	{
+		_history.removePlayer(player, giveTo);
+	}
+	return error;
 }
 
 void Songs::use()
@@ -128,10 +200,7 @@ void Songs::setFilter(const SongAnalysis::Filter& filter)
 		_patternsDate = QDate();
 		emit signalChanged();
 	}
-	else
-	{
-		emit signalListChanged();
-	}
+	emit signalListChanged();
 }
 
 void Songs::setSelection(const QStringList& songIds)
@@ -219,6 +288,26 @@ void Songs::toggleTechnique(int technique)
 
 std::vector<SongAnalysis::Song> Songs::getSongs(const SongAnalysis::Filter& filter) const {return SongAnalysis::getSongs(_history.getData(), filter, &getProfile());}
 
+std::vector<SongAnalysis::Song> Songs::searchSongs(const QString& text) const
+{
+	SongAnalysis::Filter filter;
+	filter.kind = SongAnalysis::ALL;
+	filter.search = text.simplified();
+	if (filter.search.isEmpty())
+	{
+		return std::vector<SongAnalysis::Song>();
+	}
+	std::vector<SongAnalysis::Song> songs = getSongs(filter);
+	const auto getRank = [&filter](const SongAnalysis::Song& song)
+	{
+		return song.pSong->title.startsWith(filter.search, Qt::CaseInsensitive) ? 0 : song.pSong->title.contains(filter.search, Qt::CaseInsensitive) ? 1 : 2;
+	};
+	std::stable_sort(songs.begin(), songs.end(), [&getRank](const SongAnalysis::Song& a, const SongAnalysis::Song& b) {return getRank(a)<getRank(b);});
+	const size_t MAX_SONGS = 100;
+	songs.resize(std::min(songs.size(), MAX_SONGS));
+	return songs;
+}
+
 SongReport Songs::createReport(const QString& songId) const
 {
 	SongReport report;
@@ -236,6 +325,55 @@ SongReport Songs::createReport(const QString& songId) const
 		report.bDetailed = !pSong->path.isEmpty();
 	}
 	return report;
+}
+
+std::vector<SongReport> Songs::findReports(const QString& songId, const QString& name) const
+{
+	std::vector<SongReport> reports;
+	if (songId.isEmpty())
+	{
+		for (const auto& item : _history.getData().songs)
+		{
+			if (!item.second.path.isEmpty() && ExerciseList::toName(item.second.getName())==name)
+			{
+				reports.push_back(createReport(item.first));
+			}
+		}
+		return reports;
+	}
+	SongReport report = createReport(songId);
+	if (report.bDetailed)
+	{
+		return {report};
+	}
+	const QString path = findSongPath(songId);
+	if (!path.isEmpty()) // The songs of YARG are not read yet, but this one is known
+	{
+		const QByteArray checksum = QByteArray::fromHex(songId.toLatin1());
+		report.result.checksum = QString::fromLatin1(checksum.toHex())==songId ? checksum : QByteArray();
+		report.result.song = report.result.checksum.isEmpty() ? songId : name;
+		report.result.instrument = 21; // Pro Drums
+		report.result.difficulty = SongChart::EXPERT;
+		report.songPath = path;
+		report.info = SongInfo::read(path, false);
+		report.bDetailed = true;
+		reports.push_back(report);
+	}
+	return reports;
+}
+
+QString Songs::findSongPath(const QString& songId) const
+{
+	const auto it = _songPaths.find(songId);
+	return it!=_songPaths.end() ? it->second : _history.findPath(songId);
+}
+
+void Songs::rememberSongPath(const SongReport& report)
+{
+	if (!report.songPath.isEmpty())
+	{
+		_songPaths[SongPassage::getSongId(report)] = report.songPath;
+	}
 }
 
 const SongHistory::Play* Songs::findPlay(const QString& songId) const
@@ -267,6 +405,160 @@ PatternTraining::Progress Songs::getProgress(const SongHistory::Practice& practi
 	return PatternTraining::getProgress(practice, _pExercises->getStatistics().getAttempts(), getPlays(SCOPE_ALL), _filter.kit);
 }
 
+namespace
+{
+	const char* const SONG_LINK = "song:";
+	const char* const EXERCISE_LINK = "exercise:";
+	const char* const PATTERN_LINK = "pattern:";
+
+	QString createLink(const char* szScheme, const QString& id, const QString& name, const QString& text)
+	{
+		return QString("<a href=\"%1%2\">%3</a>%4").arg(szScheme, id.toHtmlEscaped(), name.toHtmlEscaped(), text.mid(name.size()).toHtmlEscaped());
+	}
+
+	/// The color of a link is read once, when its text is set: it is set again when the theme changes
+	class LinkColorUpdater : public QObject
+	{
+	public:
+		LinkColorUpdater(QLabel* pLabel):QObject(pLabel), _pLabel(pLabel) {pLabel->installEventFilter(this);}
+
+	protected:
+		bool eventFilter(QObject* pObject, QEvent* pEvent) override
+		{
+			if (pObject==_pLabel && pEvent->type()==QEvent::PaletteChange)
+			{
+				QTimer::singleShot(0, _pLabel, [pLabel = _pLabel]()
+				{
+					const QString text = pLabel->text();
+					pLabel->setText(QString()); // Nothing is done with the same text
+					pLabel->setText(text);
+				});
+			}
+			return QObject::eventFilter(pObject, pEvent);
+		}
+
+	private:
+		QLabel* _pLabel;
+	};
+}
+
+QString Songs::toLink(const QString& songId, const QString& name, const QString& text)
+{
+	return songId.isEmpty() ? text.toHtmlEscaped() : createLink(SONG_LINK, songId, name, text);
+}
+
+QString Songs::toExerciseLink(const QString& key, const QString& name) {return createLink(EXERCISE_LINK, key, name, name);}
+QString Songs::toPatternLink(const QString& family, const QString& name, const QString& text) {return createLink(PATTERN_LINK, family, name, text);}
+
+void Songs::connectLinks(QLabel* pLabel, const OnLink& onSong, const OnLink& onExercise, const OnLink& onPattern)
+{
+	pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+	new LinkColorUpdater(pLabel);
+	connect(pLabel, &QLabel::linkActivated, pLabel, [onSong, onExercise, onPattern](const QString& link)
+	{
+		for (const auto& item : {std::make_pair(SONG_LINK, onSong), std::make_pair(EXERCISE_LINK, onExercise), std::make_pair(PATTERN_LINK, onPattern)})
+		{
+			if (item.second && link.startsWith(item.first))
+			{
+				item.second(link.mid(int(qstrlen(item.first))));
+				return;
+			}
+		}
+	});
+}
+
+/**
+ * The next one to play: the first which is not done, or the one that was played a long time ago.
+ * @return Index in the exercises of the practice, -1 if it has none. Some of them can be removed from the list
+ */
+int Songs::findNextExercise(const SongHistory::Practice& practice) const
+{
+	int oldest = -1;
+	QDateTime oldestDate;
+	for (int i=0; i<int(practice.exercises.size()); ++i)
+	{
+		const QString& key = practice.exercises[i];
+		const ExerciseList::Node* pNode = _pExercises->find(key);
+		if (pNode ? _pExercises->getProgress(*pNode).grade!=ExerciseReport::DONE : size_t(i)>=practice.scores.size() || !_pExercises->isDone(practice.scores[size_t(i)]))
+		{
+			return i;
+		}
+		QDateTime date;
+		for (const Statistics::Attempt& attempt : _pExercises->getStatistics().getAttempts())
+		{
+			date = attempt.exercise==key ? attempt.date : date;
+		}
+		if (oldest<0 || date<oldestDate)
+		{
+			oldest = i;
+			oldestDate = date;
+		}
+	}
+	return oldest;
+}
+
+/// A pattern to write its exercises. It is empty if it is not known
+SongAnalysis::WeakPattern Songs::describePattern(const QString& family) const
+{
+	SongAnalysis::WeakPattern pattern = SongAnalysis::describe(getPlays(_selection.size()>1 ? SCOPE_SELECTED : SCOPE_ALL), family);
+	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(getPlays(SCOPE_ALL), family) : pattern;
+	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(SongAnalysis::select(_history.getData(), SongAnalysis::Filter()), family) : pattern; // The tab Progress has another period and another drum kit
+	const SongHistory::Practice* pPractice = findPractice(family);
+	if (pattern.pattern.isEmpty() && pPractice)
+	{
+		pattern.family = family;
+		pattern.pattern = SongPattern::fromKey(pPractice->pattern);
+		pattern.note = pPractice->note;
+		pattern.tempo = pPractice->tempo;
+		pattern.cause = pPractice->cause;
+	}
+	return pattern;
+}
+
+QString Songs::showScore(const QString& family, const std::function<void(const QString&)>& callback)
+{
+	const SongHistory::Practice* pPractice = findPractice(family);
+	if (pPractice)
+	{
+		const int next = findNextExercise(*pPractice);
+		const ExerciseList::Node* pNode = next>=0 ? _pExercises->find(pPractice->exercises[next]) : nullptr;
+		if (pNode)
+		{
+			return _pExercises->select(pNode->id, callback);
+		}
+		if (next>=0 && size_t(next)<pPractice->scores.size()) // Removed from the list, or another exercise pack is open
+		{
+			return _pExercises->showPattern(SongPattern::fromKey(pPractice->pattern).getName(pPractice->note), pPractice->scores[size_t(next)], callback);
+		}
+	}
+	const SongAnalysis::WeakPattern& pattern = describePattern(family);
+	QString error;
+	const std::vector<SongPassage::Exercise>& exercises = PatternTraining::createExercises(pattern, _history.getData(), &error);
+	return exercises.empty() ? error : _pExercises->showPattern(pattern.getName(), exercises[0], callback);
+}
+
+QString Songs::practiceAll(const QStringList& families, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
+{
+	QStringList sorted = families;
+	std::stable_partition(sorted.begin(), sorted.end(), [this](const QString& family)
+	{
+		const SongHistory::Practice* pPractice = findPractice(family);
+		const PatternTraining::Progress& progress = pPractice ? getProgress(*pPractice) : PatternTraining::Progress();
+		return !pPractice || progress.doneCount<progress.exerciseCount;
+	});
+	QString error;
+	for (qsizetype i=sorted.size()-1; i>=0; --i) // The last one is displayed
+	{
+		std::vector<int> ids;
+		error = practice(sorted[i], i==0 ? callback : std::function<void(const QString&)>(), &ids);
+		if (pIds)
+		{
+			pIds->insert(pIds->begin(), ids.begin(), ids.end());
+		}
+	}
+	return error;
+}
+
 QString Songs::practice(const QString& family, const std::function<void(const QString&)>& callback, std::vector<int>* pIds)
 {
 	const auto show = [&](int id)
@@ -291,11 +583,7 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 	}
 	if (pPractice)
 	{
-		// The next one to play: the first which is not done, or the one that was played a long time ago
 		std::vector<int> ids;
-		int next = ExerciseList::ROOT;
-		int oldest = ExerciseList::ROOT;
-		QDateTime oldestDate;
 		for (const QString& key : pPractice->exercises)
 		{
 			const ExerciseList::Node* pNode = _pExercises->find(key);
@@ -305,18 +593,6 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 				break;
 			}
 			ids.push_back(pNode->id);
-			const Exercises::Progress& progress = _pExercises->getProgress(*pNode);
-			next = next==ExerciseList::ROOT && progress.grade!=ExerciseReport::DONE ? pNode->id : next;
-			QDateTime date;
-			for (const Statistics::Attempt& attempt : _pExercises->getStatistics().getAttempts())
-			{
-				date = attempt.exercise==key ? attempt.date : date;
-			}
-			if (oldest==ExerciseList::ROOT || date<oldestDate)
-			{
-				oldest = pNode->id;
-				oldestDate = date;
-			}
 		}
 		if (!ids.empty())
 		{
@@ -324,20 +600,11 @@ QString Songs::practice(const QString& family, const std::function<void(const QS
 			{
 				*pIds = ids;
 			}
-			return show(next!=ExerciseList::ROOT ? next : oldest);
+			return show(ids[size_t(findNextExercise(*pPractice))]);
 		}
 	}
 
-	SongAnalysis::WeakPattern pattern = SongAnalysis::describe(getPlays(_selection.size()>1 ? SCOPE_SELECTED : SCOPE_ALL), family);
-	pattern = pattern.pattern.isEmpty() ? SongAnalysis::describe(getPlays(SCOPE_ALL), family) : pattern;
-	if (pattern.pattern.isEmpty() && pPractice)
-	{
-		pattern.family = family;
-		pattern.pattern = SongPattern::fromKey(pPractice->pattern);
-		pattern.note = pPractice->note;
-		pattern.tempo = pPractice->tempo;
-		pattern.cause = pPractice->cause;
-	}
+	const SongAnalysis::WeakPattern& pattern = describePattern(family);
 	QString error;
 	const std::vector<SongPassage::Exercise>& exercises = PatternTraining::createExercises(pattern, _history.getData(), &error);
 	if (exercises.empty())
@@ -525,15 +792,11 @@ QString Songs::getEdition() const
 {
 	// Not a folder of the songs played on another computer: YARG does not read it
 	const QString& importDirectory = _pListener->getImportDirectory();
-	const auto isImported = [&importDirectory](const QString& edition)
+	const auto isImported = [&importDirectory](const QString& edition) {return HistoryImport::isImported(edition, importDirectory);};
+	const SongHistory::Play* pLast = _history.findLastPlay([&isImported](const SongHistory::Play& play) {return !isImported(play.result.editionDirectory);});
+	if (pLast)
 	{
-		return !importDirectory.isEmpty() && QDir::cleanPath(edition).startsWith(QDir::cleanPath(importDirectory)+"/", Qt::CaseInsensitive);
-	};
-	const std::vector<SongHistory::Play>& plays = _history.getData().plays;
-	const auto itLast = std::find_if(plays.rbegin(), plays.rend(), [&](const SongHistory::Play& play) {return !isImported(play.result.editionDirectory);});
-	if (itLast!=plays.rend())
-	{
-		return itLast->result.editionDirectory;
+		return pLast->result.editionDirectory;
 	}
 	QStringList editions;
 	for (const QString& directory : _pListener->getSavedDirectories())
@@ -689,7 +952,7 @@ bool Songs::isKnownByYarg(const QString& directory) const
 
 QString Songs::ExerciseSounds::getName() const
 {
-	return isSimple() ? tr("Simple sounds") : source==YARG ? tr("Drums of YARG") : tr("My sounds");
+	return isSimple() ? tr("Simple sounds") : source==YARG ? tr("Drums of YARG") : source==PLUGIN ? pluginName : tr("My sounds");
 }
 
 QString Songs::ExerciseSounds::getText() const
@@ -702,6 +965,10 @@ QString Songs::ExerciseSounds::getText() const
 	{
 		return source==YARG ? tr("The sounds of YARG are not found on this computer.") : error;
 	}
+	if (missing.isEmpty() && source==PLUGIN)
+	{
+		return tr("Found: the drum kit of %1, with what you have chosen in its window").arg(pluginName);
+	}
 	if (missing.isEmpty())
 	{
 		return source==YARG ? tr("Found: the %1 sounds of YARG").arg(fileCount) : fileCount==1 ? tr("Found: one sound with all the pads") : tr("Found: %1 sounds, for all the pads").arg(fileCount);
@@ -710,17 +977,23 @@ QString Songs::ExerciseSounds::getText() const
 	return tr("%1 pads found, %2 missing: %3.").arg(padCount-int(missing.size())).arg(missing.size()).arg(missing.join(", "));
 }
 
-Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& yargFolder, bool bFilled)
+Songs::SoundsSource Songs::getSoundsSource(const QString& sounds, bool bFilled) const
 {
+	return SoundsSource{sounds, getYargFolder(), bFilled, sounds==PLUGIN_SOUNDS ? getPluginSounds() : PluginSounds()};
+}
+
+Songs::ExerciseSounds Songs::readSounds(const SoundsSource& source)
+{
+	const QString& sounds = source.sounds;
 	ExerciseSounds result;
 	std::shared_ptr<DrumSamples> pSamples = std::make_shared<DrumSamples>();
 	result.pSamples = pSamples;
-	result.source = sounds.isEmpty() ? ExerciseSounds::YARG : sounds==SIMPLE_SOUNDS ? ExerciseSounds::SIMPLE : ExerciseSounds::USER;
+	result.source = sounds.isEmpty() ? ExerciseSounds::YARG : sounds==SIMPLE_SOUNDS ? ExerciseSounds::SIMPLE : sounds==PLUGIN_SOUNDS ? ExerciseSounds::PLUGIN : ExerciseSounds::USER;
 	if (result.source==ExerciseSounds::SIMPLE)
 	{
 		return result;
 	}
-	const QString yarg = result.source==ExerciseSounds::YARG || bFilled ? DrumSamples::findYarg(yargFolder) : QString();
+	const QString yarg = result.source==ExerciseSounds::YARG || source.bFilled ? DrumSamples::findYarg(source.yargFolder) : QString();
 	if (!yarg.isEmpty())
 	{
 		pSamples->load(yarg); // Before the sounds of the user: theirs replace them
@@ -729,6 +1002,12 @@ Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& ya
 	{
 		result.bFound = !yarg.isEmpty() && pSamples->getFileCount()>0;
 		result.directory = result.bFound ? yarg : QString();
+	}
+	else if (result.source==ExerciseSounds::PLUGIN)
+	{
+		result.pluginName = source.plugin.name;
+		result.error = source.plugin.load ? source.plugin.load(*pSamples) : tr("No drum plugin is chosen in the Mixer tab.");
+		result.bFound = result.error.isEmpty();
 	}
 	else
 	{
@@ -748,10 +1027,8 @@ Songs::ExerciseSounds Songs::readSounds(const QString& sounds, const QString& ya
 
 void Songs::loadSounds(QObject* pContext, const std::function<void(const ExerciseSounds&)>& callback) const
 {
-	const QString sounds = getExerciseSounds();
-	const QString yargFolder = getYargFolder();
-	const bool bFilled = isFilledWithYarg();
-	QtConcurrent::run([sounds, yargFolder, bFilled]() {return readSounds(sounds, yargFolder, bFilled);}).then(pContext, callback);
+	const SoundsSource source = getSoundsSource();
+	QtConcurrent::run([source]() {return readSounds(source);}).then(pContext, callback);
 }
 
 QString Songs::getNewExerciseTitle() const
@@ -890,15 +1167,13 @@ void Songs::writeExercise(const YargExercise::Recipe& recipe, const QString& rep
 		QString					text;
 		YargExercise::Result	result;
 	};
-	const QString sounds = getExerciseSounds();
-	const QString yargFolder = getYargFolder();
-	const bool bFilled = isFilledWithYarg();
+	const SoundsSource source = getSoundsSource();
 	const QString directory = getExerciseDirectory();
 	const bool bKnown = isKnownByYarg(directory);
-	QtConcurrent::run([recipe, replaced, sounds, yargFolder, bFilled, directory, bKnown]()
+	QtConcurrent::run([recipe, replaced, source, directory, bKnown]()
 	{
 		Output output;
-		const ExerciseSounds& loaded = readSounds(sounds, yargFolder, bFilled);
+		const ExerciseSounds& loaded = readSounds(source);
 		if (!loaded.bFound && loaded.source!=ExerciseSounds::SIMPLE)
 		{
 			// Never other sounds than the ones that the user chose

@@ -1,0 +1,14 @@
+{
+	"title": "Make an exercise for YARG",
+	"description": "From the patterns that you miss to an exercise in the list of songs of YARG",
+	"icon": "game",
+	"keywords": ["highway", "reading", "colors", "fills", "custom song", "play in YARG", "patterns"],
+	"steps": [
+		{"title": "All my songs", "text": "The exercise is made from what you miss in the songs played in YARG. Click here.", "target": {"object": "buttonAllSongs"}, "icon": "song", "advance": "click"},
+		{"title": "Prepare the exercise", "text": "This frame tells what the exercise would have. Nothing is written yet: click on this button.", "target": {"object": "buttonYargExercise"}, "icon": "game", "advance": "click"},
+		{"title": "The parts", "text": "The exercise is a list of parts:\n- a pattern that you miss, in a groove\n- real bars of your songs\n- short fills\nSelect a part to change it or to remove it.", "target": {"object": "listYargParts"}},
+		{"title": "Name and tempo", "text": "The name is the one that YARG shows in its list of songs.", "target": {"object": "editYargTitle"}},
+		{"title": "Write it", "text": "This button writes the exercise in the folder of songs of YARG: drums and metronome only, no music.", "target": {"object": "buttonYargWrite"}, "style": "success", "advance": "next"},
+		{"title": "In YARG", "text": "Scan the songs in the settings of YARG, then look for the name of the exercise. At the end, eProDrums shows your result in the tab **Song**.", "icon": "game"}
+	]
+}

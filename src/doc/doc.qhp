@@ -25,13 +25,23 @@
 				</section>
 				<section title="Graph and sessions" ref="graph-sessions.html" />
 				<section title="Metronome" ref="graph-sessions.html#metronome" />
+				<section title="Mixer and drum plugin" ref="mixer.html">
+					<section title="Hear your plugin in YARG" ref="mixer.html#yarg" />
+					<section title="Sound card, ASIO and outputs" ref="mixer.html#card" />
+				</section>
 				<section title="Timing" ref="graph-sessions.html#timing" />
-				<section title="Analysis" ref="graph-sessions.html#analysis" />
+				<section title="Analysis" ref="graph-sessions.html#analysis">
+					<section title="Find some hits yourself" ref="graph-sessions.html#find-hits" />
+				</section>
 				<section title="Songs, patterns and setlists" ref="songs.html" />
 				<section title="Your progress" ref="progress.html">
 					<section title="Your objectives" ref="progress.html#objectives" />
 					<section title="Fastest tempo of each technique" ref="progress.html#speeds" />
 				</section>
+				<section title="Several players" ref="players.html">
+					<section title="The ranking" ref="players.html#ranking" />
+				</section>
+				<section title="Guides" ref="guides.html" />
 				<section title="Copies of your statistics" ref="exercises.html#backups" />
 				<section title="Add an export to your history" ref="graph-sessions.html#import-history" />
 				<section title="Exercises" ref="exercises.html">

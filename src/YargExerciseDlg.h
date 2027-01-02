@@ -92,7 +92,8 @@ private:
 	{
 		SOUNDS_YARG,
 		SOUNDS_SIMPLE,
-		SOUNDS_USER
+		SOUNDS_USER,
+		SOUNDS_PLUGIN ///< Only if a plugin is chosen
 	};
 
 	QWidget* createPartsGroup();

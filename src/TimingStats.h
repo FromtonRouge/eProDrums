@@ -55,6 +55,14 @@ public:
 		bool				bMetronome;		///< Compared with the metronome, otherwise with the song
 	};
 
+	/// One hit
+	struct Difference
+	{
+		size_t	rank;		///< In the order of addHit(), if no hit was forgotten since
+		double	value;
+		bool	bBetween;	///< Too far from a note: not counted in the report
+	};
+
 public:
 	TimingStats();
 
@@ -81,6 +89,9 @@ public:
 	bool isEmpty() const {return _hits.empty() && _beats.empty();}
 
 	Report compute() const;
+
+	/// Each hit which can be compared with a note, also the ones which are between two notes
+	std::vector<Difference> getDifferences() const;
 
 	/// Hits needed to compute an offset
 	static const int MIN_OFFSET_HITS = 16;

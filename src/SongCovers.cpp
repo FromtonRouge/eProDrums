@@ -33,6 +33,7 @@ SongCovers::SongCovers(QObject* pParent):QObject(pParent),
 {
 	const int THREAD_COUNT = 2;
 	_pool.setMaxThreadCount(THREAD_COUNT);
+	_pool.setThreadPriority(QThread::LowPriority); // Not the one of the window, see MidiEngine
 }
 
 SongCovers::~SongCovers()

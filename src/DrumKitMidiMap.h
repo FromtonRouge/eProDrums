@@ -172,6 +172,7 @@ public:
 	void setHiHatControlCC(unsigned short note) {_hiHatControlCC = note;}
 	void select(size_t i) {_selectedId = i;}
 	size_t getSelectedId() const {return _selectedId;}
+	size_t getCount() const {return _descriptions.size();}
 
 	/**
 	 * The triggers are the physical elements of the drum kit: they are the same for all the descriptions.

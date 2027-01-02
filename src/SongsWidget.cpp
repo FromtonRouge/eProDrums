@@ -21,10 +21,17 @@
 
 #include "SongsWidget.h"
 #include "EProPlot.h"
+#include "GroupFrame.h"
 #include "Icons.h"
+#include "MusicKey.h"
+#include "Rehearsal.h"
 #include "SongCards.h"
 #include "SongTags.h"
 #include "Songs.h"
+#include "SoundMixer.h"
+#include "Theme.h"
+#include "WrapLayout.h"
+#include "YargCareersWidget.h"
 
 #include <QtCore/QEvent>
 #include <QtCore/QLocale>
@@ -34,6 +41,7 @@
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QButtonGroup>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QHeaderView>
@@ -43,6 +51,7 @@
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStackedLayout>
 #include <QtWidgets/QStyledItemDelegate>
 #include <QtWidgets/QTabWidget>
@@ -61,6 +70,7 @@ namespace
 	const int DOT_COUNT = 6;
 	const int DOT_SIZE = 7;
 	const int NEXT_COVER_SIZE = 96;
+	const int NOTE_WIDTH = 220;
 	const int MAX_SUGGESTIONS = 12;
 	const int MAX_RESULTS = 5;
 
@@ -77,6 +87,9 @@ namespace
 		SETLIST_NUMBER,
 		SETLIST_SONG,
 		SETLIST_CONTAINS,	///< Only if the songs were chosen for a technique
+		SETLIST_KEY,		///< Only if the setlist has a setting for the rehearsals
+		SETLIST_SPEED,
+		SETLIST_NOTE,
 		SETLIST_LENGTH,
 		SETLIST_RESULT
 	};
@@ -143,7 +156,7 @@ namespace
 			(pWidget ? pWidget->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &background, pPainter, pWidget);
 
 			const bool bSelected = option.state & QStyle::State_Selected;
-			const bool bLightSelection = QApplication::style()->name().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
+			const bool bLightSelection = Theme::getStyleName().startsWith("windows", Qt::CaseInsensitive); // The rows stay clear in the styles of Windows
 			const QColor color = option.palette.color(bSelected && !bLightSelection ? QPalette::HighlightedText : QPalette::Text);
 			QColor lightColor = color;
 			lightColor.setAlphaF(0.65f);
@@ -339,6 +352,8 @@ void SongGroupsView::paintEvent(QPaintEvent*)
 SongsWidget::SongsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pSongs(pSongs),
 	_bUpdating(false),
+	_listRevision(-1),
+	_bSetlistDirty(false),
 	_bTagPressed(false),
 	_pTabs(new QTabWidget(this))
 {
@@ -347,14 +362,26 @@ SongsWidget::SongsWidget(Songs* pSongs, QWidget* pParent):QWidget(pParent),
 	_pTabs->setDocumentMode(true);
 	_pTabs->addTab(createSongsPage(), tr("Songs"));
 	_pTabs->addTab(createSetlistsPage(), tr("Setlists"));
+	_pCareers = new YargCareersWidget(_pSongs, this);
+	_pTabs->addTab(_pCareers, Icons::get(Icons::GAME), tr("YARG Careers"));
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
 	pLayout->setContentsMargins(4, 4, 4, 0);
 	pLayout->addWidget(_pTabs);
 	const auto update = [this]()
 	{
-		updateSongs();
+		if (_listRevision!=_pSongs->getHistory().getRevision()) // Not for the setlists
+		{
+			updateSongs();
+		}
 		updateSetlists();
 	};
+	connect(_pTabs, &QTabWidget::currentChanged, this, [this]()
+	{
+		if (_bSetlistDirty && _pTreeSetlist->isVisible())
+		{
+			updateSetlists();
+		}
+	});
 	connect(_pSongs, &Songs::signalChanged, this, update);
 	connect(_pSongs, &Songs::signalListChanged, this, &SongsWidget::updateSongs);
 	connect(&_pSongs->getCovers(), &SongCovers::signalLoaded, this, [this]()
@@ -489,12 +516,13 @@ QWidget* SongsWidget::createSongsPage()
 		if (!getSelectedIds().isEmpty())
 		{
 			QMenu menu;
-			fillSetlistMenu(&menu, getSelectedIds());
 			if (getSelectedIds().size()==1)
 			{
-				const QString songId = getSelectedIds()[0];
-				menu.addSeparator();
-				menu.addAction(tr("Set as an Objective..."), this, [this, songId]() {emit _pSongs->signalObjectiveRequested(songId);})->setObjectName("actionSongObjective");
+				fillSongMenu(&menu, getSelectedIds()[0]);
+			}
+			else
+			{
+				fillSetlistMenu(&menu, getSelectedIds());
 			}
 			menu.exec(_pTree->viewport()->mapToGlobal(position));
 		}
@@ -641,6 +669,9 @@ QWidget* SongsWidget::createSetlistsPage()
 	QWidget* pPage = new QWidget(this);
 	QVBoxLayout* pLayout = new QVBoxLayout(pPage);
 	pLayout->setContentsMargins(0, 6, 0, 4);
+	// What acts on the setlist, then its songs
+	QVBoxLayout* pLayoutSetlist = GroupFrame::add(pLayout, "frameSetlist");
+	QVBoxLayout* pLayoutSongs = GroupFrame::add(pLayout, "frameSetlistSongs", QString(), 1);
 	QHBoxLayout* pLayoutTop = new QHBoxLayout();
 	const auto createButton = [&](const char* szName, const QString& text, const QString& toolTip, QBoxLayout* pLayoutButtons)
 	{
@@ -729,7 +760,35 @@ QWidget* SongsWidget::createSetlistsPage()
 			}
 		}
 	});
-	pLayout->addLayout(pLayoutTop);
+	pLayoutSetlist->addLayout(pLayoutTop);
+	QHBoxLayout* pLayoutPlay = new QHBoxLayout();
+	_pButtonRehearse = createButton("buttonRehearse", tr("Rehearse"), tr("With your band: the songs one after the other on the full screen, the score scrolls and nothing is checked"), pLayoutPlay);
+	_pButtonRehearse->setIcon(Icons::get(Icons::BAND));
+	connect(_pButtonRehearse, &QPushButton::clicked, this, [this]() {emit signalRehearse(getSetlist(), 0);});
+	_pButtonStart = createButton("buttonStartSetlist", QString(), tr("eProDrums displays the next song, and ticks each song that you play in YARG. Choose the songs in YARG as usual"), pLayoutPlay);
+	connect(_pButtonStart, &QPushButton::clicked, this, [this]()
+	{
+		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+		if (pSetlist)
+		{
+			const QString id = pSetlist->id;
+			pSetlist->bStarted ? _pSongs->stopSetlist(id) : _pSongs->startSetlist(id);
+		}
+	});
+	_pButtonSend = createButton("buttonSendSetlist", tr("Send to YARG"), tr("The setlist becomes a playlist of YARG, at its next start. Your favorites and your other playlists do not change"), pLayoutPlay);
+	_pButtonSend->setIcon(Icons::get(Icons::GAME));
+	connect(_pButtonSend, &QPushButton::clicked, this, [this]()
+	{
+		QString text;
+		const QString& error = _pSongs->sendToYarg(getSetlist(), &text);
+		error.isEmpty() ? QMessageBox::information(this, tr("Send to YARG"), text) : QMessageBox::warning(this, tr("Send to YARG"), error);
+	});
+	pLayoutPlay->addStretch(1);
+	_pLabelSetlist = new QLabel(pPage);
+	_pLabelSetlist->setObjectName("labelSetlist");
+	pLayoutPlay->addWidget(_pLabelSetlist);
+	pLayoutSetlist->addLayout(pLayoutPlay);
+	pLayoutSetlist->addWidget(createBand(pPage));
 
 	_pEditSetlistSearch = new QLineEdit(pPage);
 	_pEditSetlistSearch->setObjectName("editSetlistSearch");
@@ -738,14 +797,14 @@ QWidget* SongsWidget::createSetlistsPage()
 	_pEditSetlistSearch->setClearButtonEnabled(true);
 	_pEditSetlistSearch->installEventFilter(this);
 	connect(_pEditSetlistSearch, &QLineEdit::textChanged, this, &SongsWidget::updateSearch);
-	pLayout->addWidget(_pEditSetlistSearch);
+	pLayoutSongs->addWidget(_pEditSetlistSearch);
 	_pSearchResults = new SongCards(_pSongs, MAX_RESULTS, pPage);
 	_pSearchResults->setObjectName("setlistSearchResults");
 	_pSearchResults->hide();
 	connect(_pSearchResults, &SongCards::signalAdd, this, [this](const QString& songId) {addToSetlist(songId);});
 	connect(_pSearchResults, &SongCards::signalTechnique, this, &SongsWidget::onTechniqueClicked);
 	connect(_pSearchResults, &SongCards::signalClicked, this, [this](const QString& songId) {_pSongs->setSelection(QStringList(songId));});
-	pLayout->addWidget(_pSearchResults);
+	pLayoutSongs->addWidget(_pSearchResults);
 
 	// Seen from the drum kit
 	_pNext = new QWidget(pPage);
@@ -763,7 +822,8 @@ QWidget* SongsWidget::createSetlistsPage()
 	pLayoutCover->addLayout(pLayoutNext, 1);
 	_pLabelNext = new QLabel(_pNext);
 	_pLabelNext->setObjectName("labelNextSong");
-	_pLabelNext->setTextFormat(Qt::PlainText);
+	_pLabelNext->setTextFormat(Qt::RichText);
+	Songs::connectLinks(_pLabelNext, [this](const QString& songId) {emit _pSongs->signalSongClicked(songId);});
 	_pLabelNext->setWordWrap(true);
 	QFont font = _pLabelNext->font();
 	font.setPointSizeF(font.pointSizeF()*2.6);
@@ -778,9 +838,9 @@ QWidget* SongsWidget::createSetlistsPage()
 	pLayoutNext->addWidget(_pLabelNextInfo);
 	pLayoutNext->addWidget(_pLabelNext);
 	pLayoutNext->addStretch(1);
-	pLayout->addWidget(_pNext);
+	pLayoutSongs->addWidget(_pNext);
 
-	_pTreeSetlist = createTree("treeSetlist", {QString(), tr("Song"), tr("Contains"), tr("Length"), tr("Result")}, pPage);
+	_pTreeSetlist = createTree("treeSetlist", {QString(), tr("Song"), tr("Contains"), tr("Key"), tr("Tempo"), tr("Note"), tr("Length"), tr("Result")}, pPage);
 	_pTreeSetlist->setItemDelegate(new SongDelegate(_pSongs, SETLIST_SONG, -1, _pTreeSetlist));
 	_pTreeSetlist->viewport()->installEventFilter(this);
 	_pTreeSetlist->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -789,12 +849,42 @@ QWidget* SongsWidget::createSetlistsPage()
 	_pTreeSetlist->setDefaultDropAction(Qt::MoveAction);
 	_pTreeSetlist->setToolTip(tr("Move the songs with the mouse to change their order"));
 	connect(_pTreeSetlist->model(), &QAbstractItemModel::rowsRemoved, this, [this]() {onItemsMoved();}, Qt::QueuedConnection);
-	pLayout->addWidget(_pTreeSetlist, 1);
-	QAction* pActionRemove = new QAction(tr("Remove"), _pTreeSetlist);
+	pLayoutSongs->addWidget(_pTreeSetlist, 1);
+	QHBoxLayout* pLayoutRemove = new QHBoxLayout();
+	_pButtonRemove = createButton("buttonRemoveFromSetlist", tr("Remove the Song"), tr("Remove the selected songs from the setlist"), pLayoutRemove);
+	connect(_pButtonRemove, &QPushButton::clicked, this, [this]() {removeItems();});
+	pLayoutRemove->addStretch(1);
+	_pButtonSheet = createButton("buttonRehearsalSheet", tr("Print for the Band..."), tr("One page for each musician: the order of the songs, their keys, their tempos and the notes"), pLayoutRemove);
+	connect(_pButtonSheet, &QPushButton::clicked, this, [this]() {emit signalPrintRehearsal(getSetlist());});
+	pLayoutSongs->addWidget(createRehearsalSong(pPage));
+	connect(_pTreeSetlist, &QTreeWidget::itemSelectionChanged, this, &SongsWidget::updateRehearsalSong);
+	pLayoutSongs->addLayout(pLayoutRemove);
+	QAction* pActionRemove = new QAction(tr("Remove the Song"), _pTreeSetlist);
 	pActionRemove->setShortcut(QKeySequence::Delete);
 	pActionRemove->setShortcutContext(Qt::WidgetShortcut);
 	connect(pActionRemove, &QAction::triggered, this, [this]() {removeItems();});
 	_pTreeSetlist->addAction(pActionRemove);
+	_pTreeSetlist->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(_pTreeSetlist, &QWidget::customContextMenuRequested, this, [this, pActionRemove](const QPoint& position)
+	{
+		const QList<QTreeWidgetItem*>& items = _pTreeSetlist->selectedItems();
+		if (!items.isEmpty())
+		{
+			QMenu menu;
+			menu.setObjectName("menuSetlistSong");
+			if (items.size()==1)
+			{
+				const QString songId = items[0]->data(SETLIST_SONG, ROLE_ID).toString();
+				fillSongMenu(&menu, songId);
+				menu.addAction(tr("Show in Songs"), this, [this, songId]() {showInList(songId);})->setObjectName("actionShowInSongs");
+				const int index = _pTreeSetlist->indexOfTopLevelItem(items[0]);
+				menu.addAction(Icons::get(Icons::BAND), tr("Rehearse from This Song"), this, [this, index]() {emit signalRehearse(getSetlist(), index);})->setObjectName("actionRehearseFrom");
+				menu.addSeparator();
+			}
+			menu.addAction(pActionRemove);
+			menu.exec(_pTreeSetlist->viewport()->mapToGlobal(position));
+		}
+	});
 
 	_pSetlistSuggestions = new SongCards(_pSongs, 2, pPage);
 	_pSetlistSuggestions->setObjectName("setlistSuggestions");
@@ -802,34 +892,7 @@ QWidget* SongsWidget::createSetlistsPage()
 	connect(_pSetlistSuggestions, &SongCards::signalAdd, this, [this](const QString& songId) {addToSetlist(songId);});
 	connect(_pSetlistSuggestions, &SongCards::signalTechnique, this, &SongsWidget::onTechniqueClicked);
 	connect(_pSetlistSuggestions, &SongCards::signalClicked, this, [this](const QString& songId) {_pSongs->setSelection(QStringList(songId));});
-	pLayout->addWidget(_pSetlistSuggestions);
-
-	QHBoxLayout* pLayoutBottom = new QHBoxLayout();
-	_pButtonStart = createButton("buttonStartSetlist", QString(), tr("eProDrums displays the next song, and ticks each song that you play in YARG. Choose the songs in YARG as usual"), pLayoutBottom);
-	connect(_pButtonStart, &QPushButton::clicked, this, [this]()
-	{
-		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
-		if (pSetlist)
-		{
-			const QString id = pSetlist->id;
-			pSetlist->bStarted ? _pSongs->stopSetlist(id) : _pSongs->startSetlist(id);
-		}
-	});
-	_pButtonSend = createButton("buttonSendSetlist", tr("Send to YARG"), tr("The setlist becomes a playlist of YARG, at its next start. Your favorites and your other playlists do not change"), pLayoutBottom);
-	_pButtonSend->setIcon(Icons::get(Icons::GAME));
-	connect(_pButtonSend, &QPushButton::clicked, this, [this]()
-	{
-		QString text;
-		const QString& error = _pSongs->sendToYarg(getSetlist(), &text);
-		error.isEmpty() ? QMessageBox::information(this, tr("Send to YARG"), text) : QMessageBox::warning(this, tr("Send to YARG"), error);
-	});
-	_pButtonRemove = createButton("buttonRemoveFromSetlist", tr("Remove"), tr("Remove the selected songs from the setlist"), pLayoutBottom);
-	connect(_pButtonRemove, &QPushButton::clicked, this, [this]() {removeItems();});
-	pLayoutBottom->addStretch(1);
-	_pLabelSetlist = new QLabel(pPage);
-	_pLabelSetlist->setObjectName("labelSetlist");
-	pLayoutBottom->addWidget(_pLabelSetlist);
-	pLayout->addLayout(pLayoutBottom);
+	pLayoutSongs->addWidget(_pSetlistSuggestions);
 	return pPage;
 }
 
@@ -1015,6 +1078,7 @@ void SongsWidget::updateSongs()
 	{
 		return;
 	}
+	_listRevision = _pSongs->getHistory().getRevision();
 	_bUpdating = true;
 	updateCombos();
 	SongAnalysis::Filter filter = _pSongs->getFilter();
@@ -1024,8 +1088,8 @@ void SongsWidget::updateSongs()
 	const QStringList selection = _pSongs->getSelection();
 
 	_pTree->setUpdatesEnabled(false);
-	_pTree->setSortingEnabled(false);
 	_pTree->clear();
+	_pTree->setSortingEnabled(false); // After clear(): it computes the width of the columns with all the rows
 	int playCount = 0;
 	int playedCount = 0;
 	const QColor newColor = SongCards::getNewColor(palette());
@@ -1111,7 +1175,7 @@ void SongsWidget::updateSongs()
 	}
 	_pTree->addTopLevelItems(items);
 	_pTree->setSortingEnabled(true);
-	for (QTreeWidgetItem* pItem : items)
+	for (QTreeWidgetItem* pItem : selection.isEmpty() ? QList<QTreeWidgetItem*>() : items)
 	{
 		pItem->setSelected(selection.contains(pItem->data(COLUMN_SONG, ROLE_ID).toString()));
 	}
@@ -1141,7 +1205,8 @@ void SongsWidget::updateSongs()
 QStringList SongsWidget::getSelectedIds() const
 {
 	QStringList ids;
-	for (int i=0; i<_pTree->topLevelItemCount(); ++i)
+	const bool bSelection = _pTree->selectionModel()->hasSelection();
+	for (int i=0; bSelection && i<_pTree->topLevelItemCount(); ++i)
 	{
 		const QTreeWidgetItem* pItem = _pTree->topLevelItem(i);
 		if (pItem->isSelected())
@@ -1208,27 +1273,32 @@ void SongsWidget::showSong(const QString& songId)
 	_pSongs->setSelection(QStringList(songId));
 }
 
+void SongsWidget::showInList(const QString& songId)
+{
+	_pTabs->setCurrentIndex(0);
+	showSong(songId);
+}
+
+void SongsWidget::fillSongMenu(QMenu* pMenu, const QString& songId)
+{
+	QAction* pActionScore = pMenu->addAction(Icons::get(Icons::SONG), tr("Play on Its Full Score"), this, [this, songId]() {emit _pSongs->signalScore(songId);});
+	pActionScore->setObjectName("actionSongScore");
+	QMenu* pMenuSetlist = pMenu->addMenu(Icons::get(Icons::ADD), tr("Add to a Setlist"));
+	pMenuSetlist->setObjectName("menuSongSetlist");
+	fillSetlistMenu(pMenuSetlist, QStringList(songId));
+	pMenu->addAction(tr("Set as an Objective..."), this, [this, songId]() {emit _pSongs->signalObjectiveRequested(songId);})->setObjectName("actionSongObjective");
+}
+
 void SongsWidget::updateSearch()
 {
 	const QString text = _pEditSetlistSearch->text().simplified();
 	std::vector<SongCards::Card> cards;
-	if (!text.isEmpty())
+	const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+	for (const SongAnalysis::Song& song : _pSongs->searchSongs(text))
 	{
-		SongAnalysis::Filter filter;
-		filter.kind = SongAnalysis::ALL;
-		filter.search = text;
-		std::vector<SongAnalysis::Song> songs = _pSongs->getSongs(filter);
-		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
-		songs.erase(std::remove_if(songs.begin(), songs.end(), [pSetlist](const SongAnalysis::Song& song) {return pSetlist && pSetlist->contains(song.pSong->id);}), songs.end());
-		const auto getRank = [&text](const SongAnalysis::Song& song)
+		if (!pSetlist || !pSetlist->contains(song.pSong->id))
 		{
-			return song.pSong->title.startsWith(text, Qt::CaseInsensitive) ? 0 : song.pSong->title.contains(text, Qt::CaseInsensitive) ? 1 : 2;
-		};
-		std::stable_sort(songs.begin(), songs.end(), [&getRank](const SongAnalysis::Song& a, const SongAnalysis::Song& b) {return getRank(a)<getRank(b);});
-		const size_t MAX_CARDS = 100;
-		for (size_t i=0; i<std::min(MAX_CARDS, songs.size()); ++i)
-		{
-			cards.push_back(SongCards::createCard(songs[i]));
+			cards.push_back(SongCards::createCard(song));
 		}
 	}
 	_pSearchResults->setCards(cards, tr("No other song with this text."));
@@ -1269,6 +1339,12 @@ void SongsWidget::propose(int proposal, int minutes, int technique)
 	showSetlist(_pSongs->createSetlist(SongAnalysis::getProposalName(proposal, technique), songs, proposal==SongAnalysis::TECHNIQUE ? technique : -1));
 }
 
+void SongsWidget::showYargCareer(const QString& id)
+{
+	_pTabs->setCurrentWidget(_pCareers);
+	_pCareers->showCareer(id);
+}
+
 void SongsWidget::showSetlist(const QString& id)
 {
 	_pTabs->setCurrentIndex(id.isEmpty() ? 0 : 1);
@@ -1280,6 +1356,27 @@ void SongsWidget::showSetlist(const QString& id)
 }
 
 QString SongsWidget::getSetlist() const {return _pComboSetlist->currentData().toString();}
+
+/// The color of the text is written because a style sheet keeps the one of the previous theme
+void SongsWidget::updateColors()
+{
+	const bool bEnabled = _pButtonRehearse->isEnabled();
+	const QString style = QString("QPushButton {color: %1; background-color: rgba(%2); border: none; border-radius: 4px; padding: 5px 10px;} QPushButton:hover {background-color: rgba(%3);}")
+		.arg(palette().color(bEnabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText).name(), bEnabled ? "34, 197, 94, 70" : "128, 128, 128, 40", bEnabled ? "34, 197, 94, 110" : "128, 128, 128, 40");
+	if (_pButtonRehearse->styleSheet()!=style)
+	{
+		_pButtonRehearse->setStyleSheet(style);
+	}
+}
+
+void SongsWidget::changeEvent(QEvent* pEvent)
+{
+	if (pEvent->type()==QEvent::PaletteChange && _pButtonRehearse)
+	{
+		updateColors();
+	}
+	QWidget::changeEvent(pEvent);
+}
 
 void SongsWidget::updateSetlists()
 {
@@ -1310,8 +1407,9 @@ void SongsWidget::updateSetlists()
 		ids << pSetlist->items[i].songId;
 		bResults = bResults || pSetlist->items[i].percent>=0;
 	}
+	_bSetlistDirty = !_pTreeSetlist->isVisible();
 	std::map<QString, SongAnalysis::Song> songs;
-	if (!bResults && !ids.isEmpty())
+	if (!bResults && !ids.isEmpty() && !_bSetlistDirty)
 	{
 		SongAnalysis::Filter filter;
 		filter.kind = SongAnalysis::ALL;
@@ -1324,6 +1422,10 @@ void SongsWidget::updateSetlists()
 	const int technique = pSetlist ? pSetlist->technique : -1;
 	_pTreeSetlist->setColumnHidden(SETLIST_CONTAINS, technique<0);
 	_pTreeSetlist->headerItem()->setText(SETLIST_CONTAINS, SongTechniques::getName(technique));
+	const auto isUsed = [pSetlist](const std::function<bool(const SongHistory::Setlist::Item&)>& check) {return pSetlist && std::any_of(pSetlist->items.begin(), pSetlist->items.end(), check);};
+	_pTreeSetlist->setColumnHidden(SETLIST_KEY, !isUsed([](const SongHistory::Setlist::Item& item) {return item.key!=0;}));
+	_pTreeSetlist->setColumnHidden(SETLIST_SPEED, !isUsed([](const SongHistory::Setlist::Item& item) {return item.speed!=100;}));
+	_pTreeSetlist->setColumnHidden(SETLIST_NOTE, !isUsed([](const SongHistory::Setlist::Item& item) {return !item.note.isEmpty();}));
 	_pTreeSetlist->headerItem()->setText(SETLIST_RESULT, bResults ? tr("Result") : tr("Best"));
 	for (size_t i=0; pSetlist && i<pSetlist->items.size(); ++i)
 	{
@@ -1335,6 +1437,11 @@ void SongsWidget::updateSetlists()
 		pItem->setData(SETLIST_SONG, ROLE_ARTIST, item.artist);
 		pItem->setData(SETLIST_SONG, ROLE_ID, item.songId);
 		pItem->setText(SETLIST_LENGTH, item.length>0 ? getLengthText(item.length) : QString());
+		pItem->setText(SETLIST_KEY, item.key==0 ? QString() : MusicKey::getText(getSongKey ? getSongKey(item.songId) : int(MusicKey::UNKNOWN), item.key));
+		pItem->setToolTip(SETLIST_KEY, MusicKey::getToneText(item.key));
+		pItem->setText(SETLIST_SPEED, item.speed==100 ? QString() : tr("%1 %").arg(item.speed));
+		pItem->setText(SETLIST_NOTE, fontMetrics().elidedText(item.note, Qt::ElideRight, NOTE_WIDTH));
+		pItem->setToolTip(SETLIST_NOTE, item.note.toHtmlEscaped());
 		pItem->setText(SETLIST_RESULT, item.percent>=0 ? getPercentText(item.percent) : QString());
 		if (const SongHistory::Song* pSong = technique>=0 ? _pSongs->getHistory().getData().find(item.songId) : nullptr)
 		{
@@ -1369,26 +1476,29 @@ void SongsWidget::updateSetlists()
 	{
 		const SongHistory::Setlist::Item& item = pSetlist->items[size_t(next)];
 		_pLabelNextInfo->setText(tr("Next song, %1 of %2").arg(next+1).arg(pSetlist->items.size()));
-		_pLabelNext->setText(item.artist.isEmpty() ? item.title : item.title+"\n"+item.artist);
+		_pLabelNext->setText(Songs::toLink(item.songId, item.title, item.title)+(item.artist.isEmpty() ? QString() : "<br>"+item.artist.toHtmlEscaped()));
 	}
 	updateNextCover();
 	const bool bSongs = pSetlist && !pSetlist->items.empty();
 	const bool bStarted = pSetlist && pSetlist->bStarted;
 	_pButtonStart->setText(bStarted ? tr("Stop") : tr("Follow in eProDrums"));
 	_pButtonStart->setIcon(Icons::get(bStarted ? Icons::STOP : Icons::PLAY));
-	for (QPushButton* pButton : {_pButtonStart, _pButtonSend, _pButtonRemove})
+	for (QPushButton* pButton : {_pButtonRehearse, _pButtonStart, _pButtonSend, _pButtonRemove, _pButtonSheet})
 	{
 		pButton->setEnabled(bSongs);
 	}
+	updateColors();
 	_pButtonRename->setEnabled(pSetlist!=nullptr);
 	_pButtonDelete->setEnabled(pSetlist!=nullptr);
 	const int minutes = pSetlist ? int(std::ceil(pSetlist->getLength()/60)) : 0;
 	_pLabelSetlist->setText(!pSetlist ? tr("No setlist yet") : pSetlist->items.empty() ? tr("Add songs with the field above, or from the list of the songs")
 		: (bExact ? tr("%1 songs, %2 min") : tr("%1 songs, more than %2 min")).arg(pSetlist->items.size()).arg(minutes));
+	updateBand();
 	_bUpdating = false;
+	updateRehearsalSong();
 
 	std::vector<SongCards::Card> cards;
-	if (!ids.isEmpty() && !bStarted && isVisible())
+	if (!ids.isEmpty() && !bStarted && !_bSetlistDirty)
 	{
 		for (const SongAnalysis::Suggestion& suggestion : SongAnalysis::findSimilar(_pSongs->getHistory().getData(), _pSongs->getProfile(), ids, MAX_SUGGESTIONS))
 		{
@@ -1398,6 +1508,179 @@ void SongsWidget::updateSetlists()
 	_pSetlistSuggestions->setCards(cards);
 	_pSetlistSuggestions->setVisible(!cards.empty());
 	updateSearch();
+}
+
+/// Who plays during a rehearsal
+QWidget* SongsWidget::createBand(QWidget* pParent)
+{
+	_pBand = new QWidget(pParent);
+	_pBand->setObjectName("widgetBand");
+	WrapLayout* pLayout = new WrapLayout(_pBand);
+	pLayout->setContentsMargins(0, 0, 0, 0);
+	QLabel* pLabel = new QLabel(tr("Who plays in the rehearsal:"), _pBand);
+	pLayout->addWidget(pLabel);
+	const auto change = [this](const std::function<void(SongHistory::Setlist&)>& function)
+	{
+		const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+		if (pSetlist && !_bUpdating)
+		{
+			SongHistory::Setlist setlist = *pSetlist;
+			function(setlist);
+			_pSongs->getHistory().setSetlist(setlist);
+		}
+	};
+	for (int channel : Rehearsal::getChannels())
+	{
+		const QString key = SoundMixer::getKey(channel);
+		QCheckBox* pCheckBox = new QCheckBox(SoundMixer::getName(channel), _pBand);
+		pCheckBox->setObjectName("checkBoxBand_"+key);
+		pCheckBox->setToolTip(tr("A musician of the band plays it: its sound is removed from the music of the songs"));
+		connect(pCheckBox, &QCheckBox::toggled, this, [change, key](bool state)
+		{
+			change([&key, state](SongHistory::Setlist& rSetlist)
+			{
+				rSetlist.band.removeAll(key);
+				if (state) {rSetlist.band << key;}
+			});
+		});
+		pLayout->addWidget(pCheckBox);
+	}
+	QCheckBox* pClicks = new QCheckBox(tr("Clicks during the songs"), _pBand);
+	pClicks->setObjectName("checkBoxRehearsalClicks");
+	pClicks->setToolTip(tr("The bar of clicks before a song is always heard"));
+	connect(pClicks, &QCheckBox::toggled, this, [change](bool state) {change([state](SongHistory::Setlist& rSetlist) {rSetlist.bClicks = state;});});
+	pLayout->addWidget(pClicks);
+	return _pBand;
+}
+
+void SongsWidget::updateBand()
+{
+	const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(getSetlist());
+	for (int channel : Rehearsal::getChannels())
+	{
+		const QString key = SoundMixer::getKey(channel);
+		_pBand->findChild<QCheckBox*>("checkBoxBand_"+key)->setChecked(pSetlist && pSetlist->band.contains(key));
+	}
+	_pBand->findChild<QCheckBox*>("checkBoxRehearsalClicks")->setChecked(pSetlist && pSetlist->bClicks);
+	_pBand->setVisible(pSetlist && !pSetlist->items.empty());
+}
+
+/// Settings of the selected song for the rehearsals
+QWidget* SongsWidget::createRehearsalSong(QWidget* pParent)
+{
+	_pRehearsalSong = new QWidget(pParent);
+	_pRehearsalSong->setObjectName("widgetRehearsalSong");
+	WrapLayout* pLayout = new WrapLayout(_pRehearsalSong);
+	pLayout->setContentsMargins(0, 2, 0, 2);
+	pLayout->addWidget(new QLabel(tr("For the rehearsal:"), _pRehearsalSong));
+	_pRehearsalKey = new KeyControl("Setlist", _pRehearsalSong);
+	_pRehearsalKey->setObjectName("keySetlist");
+	connect(_pRehearsalKey, &KeyControl::signalChanged, this, [this](int semitones) {changeSelectedItem([semitones](SongHistory::Setlist::Item& rItem) {rItem.key = semitones;});});
+	pLayout->addWidget(_pRehearsalKey);
+	_pRehearsalSongKey = KeyControl::createSongKeys(_pRehearsalSong);
+	_pRehearsalSongKey->setObjectName("comboSetlistSongKey");
+	_pRehearsalSongKey->setToolTip(tr("Key of the song in its original version: eProDrums then shows the name of the new key"));
+	_pRehearsalSongKey->setFocusPolicy(Qt::StrongFocus);
+	_pRehearsalSongKey->installEventFilter(this);
+	connect(_pRehearsalSongKey, &QComboBox::activated, this, [this]()
+	{
+		if (!_rehearsalSongId.isEmpty())
+		{
+			emit signalSongKey(_rehearsalSongId, _pRehearsalSongKey->currentData().toInt());
+		}
+	});
+	pLayout->addWidget(_pRehearsalSongKey);
+	_pRehearsalSpeed = new QSpinBox(_pRehearsalSong);
+	_pRehearsalSpeed->setObjectName("spinBoxSetlistTempo");
+	_pRehearsalSpeed->setRange(SongHistory::MIN_SPEED, SongHistory::MAX_SPEED);
+	_pRehearsalSpeed->setSingleStep(Rehearsal::SPEED_STEP);
+	_pRehearsalSpeed->setPrefix(tr("Tempo "));
+	_pRehearsalSpeed->setSuffix(tr(" %"));
+	_pRehearsalSpeed->setKeyboardTracking(false);
+	_pRehearsalSpeed->setFocusPolicy(Qt::StrongFocus);
+	_pRehearsalSpeed->installEventFilter(this);
+	connect(_pRehearsalSpeed, &QSpinBox::valueChanged, this, [this](int value)
+	{
+		if (!_bUpdating)
+		{
+			changeSelectedItem([value](SongHistory::Setlist::Item& rItem) {rItem.speed = value;});
+		}
+	});
+	pLayout->addWidget(_pRehearsalSpeed);
+	_pRehearsalNote = new QLineEdit(_pRehearsalSong);
+	_pRehearsalNote->setObjectName("editSetlistNote");
+	_pRehearsalNote->setPlaceholderText(tr("Note for the band: chorus twice at the end..."));
+	_pRehearsalNote->setMinimumWidth(220);
+	_pRehearsalNote->setMaxLength(200);
+	connect(_pRehearsalNote, &QLineEdit::editingFinished, this, &SongsWidget::saveNote);
+	pLayout->addWidget(_pRehearsalNote);
+	return _pRehearsalSong;
+}
+
+void SongsWidget::changeSelectedItem(const std::function<void(SongHistory::Setlist::Item&)>& change)
+{
+	const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(_rehearsalSetlistId);
+	if (pSetlist)
+	{
+		SongHistory::Setlist setlist = *pSetlist;
+		for (SongHistory::Setlist::Item& rItem : setlist.items)
+		{
+			if (rItem.songId==_rehearsalSongId)
+			{
+				change(rItem);
+			}
+		}
+		_pSongs->getHistory().setSetlist(setlist);
+	}
+}
+
+void SongsWidget::saveNote()
+{
+	const QString note = _pRehearsalNote->text().trimmed();
+	if (_pRehearsalNote->isModified())
+	{
+		_pRehearsalNote->setModified(false);
+		changeSelectedItem([&note](SongHistory::Setlist::Item& rItem) {rItem.note = note;});
+	}
+}
+
+void SongsWidget::updateRehearsalSong()
+{
+	if (_bUpdating || !_pRehearsalSong)
+	{
+		return;
+	}
+	const QList<QTreeWidgetItem*>& items = _pTreeSetlist->selectedItems();
+	const QString songId = items.size()==1 ? items[0]->data(SETLIST_SONG, ROLE_ID).toString() : QString();
+	if (songId!=_rehearsalSongId || getSetlist()!=_rehearsalSetlistId)
+	{
+		saveNote(); // Of the previous song
+	}
+	_rehearsalSongId = songId;
+	_rehearsalSetlistId = getSetlist();
+	const SongHistory::Setlist* pSetlist = _pSongs->getHistory().findSetlist(_rehearsalSetlistId);
+	const SongHistory::Setlist::Item* pItem = nullptr;
+	for (size_t i=0; pSetlist && i<pSetlist->items.size(); ++i)
+	{
+		pItem = pSetlist->items[i].songId==songId ? &pSetlist->items[i] : pItem;
+	}
+	_pRehearsalSong->setVisible(pItem!=nullptr);
+	if (!pItem)
+	{
+		return;
+	}
+	const bool bUpdating = _bUpdating;
+	_bUpdating = true;
+	const int songKey = getSongKey ? getSongKey(songId) : int(MusicKey::UNKNOWN);
+	_pRehearsalKey->setSongKey(songKey);
+	_pRehearsalKey->setValue(pItem->key);
+	_pRehearsalSongKey->setCurrentIndex(std::max(0, _pRehearsalSongKey->findData(songKey)));
+	_pRehearsalSpeed->setValue(pItem->speed);
+	if (!_pRehearsalNote->isModified()) // The user is writing
+	{
+		_pRehearsalNote->setText(pItem->note);
+	}
+	_bUpdating = bUpdating;
 }
 
 void SongsWidget::updateNextCover()

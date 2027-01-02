@@ -42,6 +42,7 @@
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QScreen>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
@@ -74,10 +75,12 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	_bKitApplied(false)
 {
 	setupUi(this);
+	new QTreeWidgetItem(treeWidget, QStringList(tr("Players")));
+	stackedWidget->addWidget(new QWidget(this)); // See setPlayersPage()
 	createAssistantPage();
 
 	// Setting item index data, same order as SettingIndex
-	const Icons::Type icons[] = {Icons::TRIGGER, Icons::DRUM, Icons::GRAPH, Icons::SLOTS, Icons::GAME, Icons::ASSISTANT};
+	const Icons::Type icons[] = {Icons::TRIGGER, Icons::DRUM, Icons::GRAPH, Icons::SLOTS, Icons::GAME, Icons::PLAYERS, Icons::ASSISTANT};
 	treeWidget->setRootIsDecorated(false); // No child
 	treeWidget->setIconSize(QSize(18, 18));
 	for (int i=0;i<treeWidget->topLevelItemCount();++i)
@@ -91,7 +94,7 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	}
 
 	// boost connections
-	_connectionToSettings = _pSettings->signalKitDefined.connect(boost::bind(&SettingsDlg::onDrumKitLoaded, this, _1, _2));
+	_connectionToSettings = _pSettings->signalKitDefined.connect(boost::bind(&SettingsDlg::onKitDefined, this, _1, _2));
 
 	// Qt connections
 	connect(this, SIGNAL(onMidiIn(const MidiMessage&)), _pTriggerItemDelegate.get(), SIGNAL(onMidiIn(const MidiMessage&)));
@@ -106,12 +109,15 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	// Building the trigger view
 	tableViewTriggers->setModel(_pTriggerItemModel.get());
 	tableViewTriggers->setItemDelegate(_pTriggerItemDelegate.get());
-	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 172);
-	for (int column : {TriggerItemModel::COLUMN_MINIMUM_VELOCITY, TriggerItemModel::COLUMN_MASK_TIME, TriggerItemModel::COLUMN_RETRIG_LEVEL, TriggerItemModel::COLUMN_IGNORED})
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_ELEMENT, 118);
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_PAD, 144);
+	for (int column : {TriggerItemModel::COLUMN_MINIMUM_VELOCITY, TriggerItemModel::COLUMN_MASK_TIME, TriggerItemModel::COLUMN_RETRIG_LEVEL})
 	{
-		tableViewTriggers->setColumnWidth(column, 84); // More space for the notes
+		tableViewTriggers->setColumnWidth(column, 82); // More space for the notes
 	}
-	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Stretch);
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_RETRIG_WINDOW, 106);
+	tableViewTriggers->setColumnWidth(TriggerItemModel::COLUMN_IGNORED, 70);
+	tableViewTriggers->horizontalHeader()->setSectionResizeMode(TriggerItemModel::COLUMN_NOTES, QHeaderView::Fixed); // See TriggerTableView::updateNotesWidth()
 	connect(_pTriggerItemModel.get(), SIGNAL(triggersChanged()), this, SLOT(onTriggersChanged()));
 	connect(tableViewTriggers->selectionModel(), SIGNAL(currentRowChanged(const QModelIndex&, const QModelIndex&)), this, SLOT(updateHits()));
 	connect(tableViewTriggers, &TriggerTableView::learnRequested, this, [this]() {on_pushButtonLearn_clicked();});
@@ -171,6 +177,7 @@ SettingsDlg::SettingsDlg(Settings* pSettings, HitHistory* pHitHistory, QWidget* 
 	// Load the drumkit
 	_pSettings->loadDrumKitMidiMap(_pSettings->getDrumKitConfigPath());
 	setTriggersFile(_pSettings->getTriggersConfigFile());
+	resize(size().boundedTo(screen()->availableSize())); // Small screens, or a high scale of the display
 	_savedTriggers = getTriggerConfig().toXml();
 	connect(_pDrumKitItemModel.get(), &QAbstractItemModel::dataChanged, this, &SettingsDlg::updateSaveButtons);
 	connect(spinBoxCC, SIGNAL(valueChanged(int)), this, SLOT(updateSaveButtons()));
@@ -250,6 +257,14 @@ void SettingsDlg::setAssistant(const QString& address, bool bDirect, const QStri
 void SettingsDlg::forwardMidiIn(const MidiMessage& msg)
 {
 	emit onMidiIn(msg);
+}
+
+void SettingsDlg::setPlayersPage(QWidget* pPage)
+{
+	QWidget* pPrevious = stackedWidget->widget(SETTING_PLAYERS);
+	stackedWidget->insertWidget(SETTING_PLAYERS, pPage);
+	stackedWidget->removeWidget(pPrevious);
+	delete pPrevious;
 }
 
 void SettingsDlg::showPage(SettingIndex page)
@@ -495,7 +510,7 @@ void SettingsDlg::on_pushButtonSetupNotes_clicked(bool)
 		tableViewTriggers->selectRow(row);
 
 		// Clear the dialog first and set trigger info
-		Pad::MidiDescription padDescription(trigger.padType);
+		Pad::MidiDescription padDescription(trigger.getZonePadType());
 		padDescription.inputNotes = trigger.inputNotes;
 		dlg.clear();
 		dlg.setWindowTitle(trigger.name);
@@ -840,6 +855,24 @@ void SettingsDlg::on_pushButtonSaveAs_clicked(bool)
 	if (fileDlg.exec())
 	{
 		saveDrumKit(fileDlg.selectedFiles().front());
+	}
+}
+
+void SettingsDlg::onKitDefined(DrumKitMidiMap* pDrumKit, const fs::path& pathConfig)
+{
+	if (!_pSettings->isHandChange())
+	{
+		onDrumKitLoaded(pDrumKit, pathConfig);
+		return;
+	}
+
+	// Another player: what is changed in this window stays, it is only saved by the user
+	const bool bSaved = getDrumKitXml()==_savedDrumKit;
+	selectDescription(pDrumKit->getSelectedId());
+	if (bSaved)
+	{
+		_savedDrumKit = getDrumKitXml();
+		updateSaveButtons();
 	}
 }
 

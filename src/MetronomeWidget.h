@@ -61,6 +61,7 @@ signals:
 	void signalOptionsChanged(int delay, bool bStopWithDrums);
 	void signalAverageRequested(); ///< To compute the sound delay, see addDelay()
 	void signalLearnRequested(); ///< The assistant which finds the sound delay
+	void signalSongClicked(const QString& name); ///< The last song played in YARG
 	void signalClockChanged(const QString& deviceName); ///< Empty if the midi clock is not used
 
 public:

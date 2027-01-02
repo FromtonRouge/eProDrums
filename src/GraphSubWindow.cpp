@@ -42,8 +42,11 @@
 #include <qwt_text.h>
 #include <qwt_plot_zoneitem.h>
 #include <qwt_plot_marker.h>
+#include <qwt_plot_item.h>
 #include <qwt_scale_map.h>
 #include <QtGui/QAction>
+#include <QtGui/QFontMetricsF>
+#include <QtGui/QPainter>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QVBoxLayout>
 #include <QtGui/QKeyEvent>
@@ -52,13 +55,57 @@
 #include <boost/format.hpp>
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <iterator>
 
 namespace
 {
 	const int MOMENT_LENGTH(2000);				// ms, see showMoment()
+	const int FRAME_MARGIN(7);					// Pixels on each side of the hits, see showHits()
 	const char* const ANALYSIS_COLOR("#c9a227");	// Lines and parts of the analyses of the session
+
+	/// Frame around some hits, with a text beside it
+	class HitFrameItem : public QwtPlotItem
+	{
+	public:
+		/// @return Top and bottom of the lanes of the hits
+		typedef std::function<std::pair<double, double>(const QwtScaleMap&, const QRectF&)> GetLanes;
+
+		HitFrameItem(int begin, int end, const QString& text, const GetLanes& getLanes): _begin(begin), _end(end), _text(text), _getLanes(getLanes) {setZ(200);}
+
+		void draw(QPainter* pPainter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const QRectF& canvas) const override
+		{
+			const std::pair<double, double> lanes = _getLanes(yMap, canvas);
+			const QRectF frame = QRectF(QPointF(xMap.transform(_begin)-FRAME_MARGIN, lanes.first), QPointF(xMap.transform(_end)+FRAME_MARGIN, lanes.second)).adjusted(0, 1, 0, -1);
+			if (frame.right()<canvas.left() || frame.left()>canvas.right())
+			{
+				return;
+			}
+			pPainter->setRenderHint(QPainter::Antialiasing);
+			pPainter->setPen(QPen(Qt::white, 2));
+			pPainter->setBrush(Qt::NoBrush);
+			pPainter->drawRoundedRect(frame, 4, 4);
+			const QFontMetricsF metrics(pPainter->font());
+			const QSizeF size(metrics.horizontalAdvance(_text)+10, metrics.height()+4);
+			const double left = frame.right()+6+size.width()<=canvas.right() ? frame.right()+6 : std::max(canvas.left(), frame.left()-6-size.width());
+			const QRectF label(QPointF(left, std::max(canvas.top(), std::min(frame.center().y()-size.height()/2, canvas.bottom()-size.height()))), size);
+			QColor background(EProPlot::COLOR_BACKGROUND); // The text stays clear over the hits
+			background.setAlpha(210);
+			pPainter->setPen(Qt::NoPen);
+			pPainter->setBrush(background);
+			pPainter->drawRoundedRect(label, 3, 3);
+			pPainter->setPen(Qt::white);
+			pPainter->drawText(label, Qt::AlignCenter, _text);
+		}
+
+	private:
+		int			_begin;
+		int			_end;
+		QString		_text;
+		GetLanes	_getLanes;
+	};
+
 	/// State of the hi-hat and the setting that decided it, saved with the points of the curves
 	struct HiHatInfo
 	{
@@ -366,6 +413,105 @@ void GraphSubWindow::showMoment(int time)
 	_pPlotMarker->setValue(time, 0);
 	_pPlotMarker->setVisible(true);
 	replot();
+}
+
+QRectF GraphSubWindow::getZoneRect(int begin, int end, const std::vector<int>& pads) const
+{
+	const QWidget* pCanvas = _pPlot->canvas();
+	const QRectF canvas = pCanvas->contentsRect();
+	const std::pair<double, double> lanes = getLanes(pads, _pPlot->canvasMap(QwtPlot::yLeft), canvas);
+	const QwtScaleMap xMap = _pPlot->canvasMap(QwtPlot::xBottom);
+	const QRectF zone = QRectF(QPointF(xMap.transform(begin), lanes.first), QPointF(xMap.transform(end), lanes.second)).normalized() & canvas;
+	return zone.width()<1 || zone.height()<1 ? QRectF() : QRectF(pCanvas->mapTo(this, zone.topLeft().toPoint()), zone.size());
+}
+
+/// @return Top and bottom of the lanes of these pads, or of the canvas if none of them is displayed
+std::pair<double, double> GraphSubWindow::getLanes(const std::vector<int>& pads, const QwtScaleMap& yMap, const QRectF& canvas) const
+{
+	double top = canvas.top();
+	double bottom = canvas.bottom();
+	if (_pPlot->isLanesVisible() && !pads.empty())
+	{
+		bool bFound = false;
+		top = canvas.bottom();
+		bottom = canvas.top();
+		for (int type : pads)
+		{
+			const auto it = _curves.find(type);
+			const int lane = it==_curves.end() ? -1 : _pPlot->getLane(it->second);
+			if (lane>=0)
+			{
+				const QwtScaleMap map = _pPlot->getLaneMap(lane, yMap);
+				top = std::min(top, map.transform(127)-3);
+				bottom = std::max(bottom, map.transform(0)+3);
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			std::swap(top, bottom);
+		}
+	}
+	return std::make_pair(top, bottom);
+}
+
+void GraphSubWindow::showHits(int begin, int end, int around, const std::vector<int>& pads, const QString& text)
+{
+	frameHits(begin, end, pads, text);
+	_pPlotMarker->setVisible(false);
+	const int middle = (begin+end)/2;
+	_pPlot->setAxisScale(QwtPlot::xBottom, middle-around/2, middle+around/2);
+	replot();
+}
+
+void GraphSubWindow::frameHits(int begin, int end, const std::vector<int>& pads, const QString& text)
+{
+	hideHits();
+	_pFrameHits = new HitFrameItem(begin, end, text, [this, pads](const QwtScaleMap& yMap, const QRectF& canvas) {return getLanes(pads, yMap, canvas);});
+	_pFrameHits->attach(_pPlot);
+	replot();
+}
+
+void GraphSubWindow::hideHits()
+{
+	if (_pFrameHits)
+	{
+		_pFrameHits->detach();
+		delete _pFrameHits;
+		_pFrameHits = nullptr;
+		replot();
+	}
+}
+
+bool GraphSubWindow::getHitPosition(const std::vector<int>& pads, int time, int tolerance, QPointF& rPosition) const
+{
+	const QWidget* pCanvas = _pPlot->canvas();
+	double best = tolerance+1;
+	for (int type : pads)
+	{
+		const auto it = _curves.find(type);
+		const EProPlotCurve* pCurve = it==_curves.end() ? nullptr : it->second;
+		const int count = pCurve && pCurve->isVisible() ? int(pCurve->dataSize()) : 0;
+		// The points are sorted by time
+		int first = 0;
+		int last = count;
+		while (first<last)
+		{
+			const int middle = (first+last)/2;
+			pCurve->x(middle)<time-tolerance ? first = middle+1 : last = middle;
+		}
+		for (int i=first; i<count && pCurve->x(i)<=time+tolerance; ++i)
+		{
+			QPointF pixel;
+			const double distance = std::abs(pCurve->x(i)-time);
+			if (distance<best && pCurve->toPixel(i, pixel) && QRectF(pCanvas->contentsRect()).contains(pixel))
+			{
+				best = distance;
+				rPosition = pCanvas->mapTo(this, pixel.toPoint());
+			}
+		}
+	}
+	return best<=tolerance;
 }
 
 void GraphSubWindow::setAnalyses(const std::vector<std::pair<int, QString>>& marks, int zoneBegin, int zoneEnd)
