@@ -22,6 +22,7 @@
 #include "Bench.h"
 #include "Test.h"
 
+#include "HitSearch.h"
 #include "PadHistory.h"
 #include "SessionAdvisor.h"
 #include "SongEstimate.h"
@@ -133,6 +134,386 @@ namespace
 	ScoreMatcher::Expected note(double time, int padType, Score::HiHat hiHat=Score::HIHAT_ANY)
 	{
 		return ScoreMatcher::Expected{time, padType, hiHat, false, Score::FORCE_ANY, 0};
+	}
+}
+
+TEST(hitsearch, "close, weak, strong, removed, together and alone")
+{
+	AdvisorBench bench;
+	Trigger::List triggers = bench.kit.getTriggers();
+	const auto itTom = std::find_if(triggers.begin(), triggers.end(), [](const Trigger& trigger) {return trigger.padType==Pad::TOM1;});
+	itTom->maskTime = 30;
+	bench.kit.setTriggers(triggers);
+	const QString snare = bench.getTrigger(Pad::SNARE).name;
+	const QString tom = itTom->name;
+	const QString kick = bench.getTrigger(Pad::BASS_DRUM).name;
+	bench.hit(1000, Pad::SNARE, 127);
+	bench.hit(1038, Pad::SNARE, 116);
+	bench.hit(2000, Pad::SNARE, 111);
+	bench.hit(2023, Pad::SNARE, 47);
+	bench.hit(2500, Pad::TOM1, 100);
+	bench.hit(2512, Pad::TOM1, 20); // Removed by the mask time
+	bench.hit(3000, Pad::SNARE, 90);
+	bench.hit(3008, Pad::BASS_DRUM, 12);
+	bench.hit(9000, Pad::BASS_DRUM, 30);
+	for (int i=0; i<6; ++i)
+	{
+		bench.hit(15000+30*i, Pad::SNARE, 100-i);
+	}
+	std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+	HitSearch search;
+	CHECK(search.find(HitSearch::Query()).empty());
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	const auto getTexts = [&search](const HitSearch::Query& query)
+	{
+		QStringList texts;
+		for (const HitSearch::Item& item : search.find(query))
+		{
+			texts << QString(item.text).replace(QChar(0x2192), '>');
+		}
+		return texts.join('|').toStdString();
+	};
+
+	HitSearch::Query close(HitSearch::CLOSE);
+	close.trigger = snare;
+	CHECK_EQUAL(getTexts(close), "127 > 116, 38 ms|111 > 47, 23 ms|100 > 99 > 98 > 97... 6 hits, 150 ms");
+	close.maximumVelocity = 60; // Of the hits after the first one
+	CHECK_EQUAL(getTexts(close), "111 > 47, 23 ms");
+	close.maximumVelocity = 127;
+	close.time = 24;
+	CHECK_EQUAL(getTexts(close), "111 > 47, 23 ms");
+	close.time = 23;
+	CHECK_EQUAL(getTexts(close), "");
+	close = HitSearch::Query(HitSearch::CLOSE);
+	close.begin = 1010;
+	close.end = 5000;
+	CHECK_EQUAL(getTexts(close), snare.toStdString()+": 111 > 47, 23 ms");
+
+	CHECK_EQUAL(getTexts(HitSearch::Query(HitSearch::WEAK)), kick.toStdString()+": velocity 12"); // The one which is removed is not sent
+	CHECK_EQUAL(getTexts(HitSearch::Query(HitSearch::STRONG)), snare.toStdString()+": velocity 127");
+
+	HitSearch::Query removed(HitSearch::REMOVED);
+	CHECK_EQUAL(getTexts(removed), tom.toStdString()+": velocity 20, mask time, 12 ms after the previous one");
+	removed.reason = MidiMessage::IGNORED_BECAUSE_MASK_TIME;
+	removed.trigger = tom;
+	CHECK_EQUAL(getTexts(removed), "Velocity 20, mask time, 12 ms after the previous one");
+	removed.reason = MidiMessage::IGNORED_BECAUSE_RETRIG;
+	CHECK_EQUAL(getTexts(removed), "");
+
+	HitSearch::Query together(HitSearch::TOGETHER);
+	const std::string both = snare.toStdString()+" 90, "+kick.toStdString()+" 12, 8 ms";
+	CHECK_EQUAL(getTexts(together), both);
+	together.trigger = kick;
+	together.otherTrigger = snare;
+	CHECK_EQUAL(getTexts(together), both);
+	together.otherTrigger = tom;
+	CHECK_EQUAL(getTexts(together), "");
+	together.otherTrigger.clear();
+	together.minimumVelocity = 13; // Of the weaker one
+	CHECK_EQUAL(getTexts(together), "");
+
+	HitSearch::Query alone(HitSearch::ALONE);
+	alone.trigger = kick;
+	CHECK_EQUAL(getTexts(alone), "Velocity 30, nothing for "+QLocale().toString(5.9, 'f', 1).toStdString()+" s before, "+QLocale().toString(6., 'f', 1).toStdString()+" s after");
+	alone.time = 6000;
+	CHECK_EQUAL(getTexts(alone), "");
+
+	// The graph shows a short time for what is close
+	const HitSearch::Items items = search.find(HitSearch::Query(HitSearch::CLOSE));
+	CHECK(items.size()==3 && items[1].begin==2000 && items[1].end==2023 && items[1].around==500 && items[1].pads==std::vector<int>(1, Pad::SNARE) && items[1].song.isEmpty() && items[1].bar==0);
+}
+
+TEST(hitsearch, "the songs, their bars, and the hits which are early or late")
+{
+	AdvisorBench bench;
+	const QString snare = bench.getTrigger(Pad::SNARE).name;
+	const auto addSong = [&bench](int begin, const QString& name, int beatCount, bool bResult)
+	{
+		bench.messages.push_back(MidiSession::Message{begin, MidiSession::STATUS_SONG, 0, 0, name});
+		for (int i=0; i<beatCount; ++i)
+		{
+			const int time = begin+1000+500*i;
+			bench.messages.push_back(MidiSession::Message{time, MidiSession::STATUS_BEAT, i%4==0 ? MidiSession::BEAT_MEASURE : MidiSession::BEAT_STRONG, MidiSession::SOURCE_YARG, QString()});
+			bench.hit(time+(i==9 ? 45 : i==14 ? -38 : (i*7)%23-11), Pad::SNARE, 90);
+		}
+		if (bResult)
+		{
+			bench.messages.push_back(MidiSession::Message{begin+1000+500*beatCount, MidiSession::STATUS_SONG, MidiSession::SONG_RESULT, 0, "{}"});
+		}
+	};
+	addSong(10000, "First Song", 24, true);
+	addSong(50000, "Second Song", 24, false);
+	bench.hit(100000, Pad::SNARE, 90);
+	std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+	HitSearch search;
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	CHECK(search.getSongs().size()==2 && search.getSongs()[0].result==23000 && search.getSongs()[1].result==-1 && search.getSongs()[1].end==64500);
+
+	HitSearch::Query query(HitSearch::OFF_BEAT);
+	HitSearch::Items items = search.find(query);
+	CHECK_EQUAL(items.size(), 4);
+	if (items.size()==4)
+	{
+		CHECK_EQUAL(items[0].text.toStdString(), snare.toStdString()+": 45 ms late (between two notes), velocity 90");
+		CHECK(items[0].song=="First Song" && items[0].bar==3 && items[1].text.startsWith(snare+": 38 ms early") && items[1].bar==4 && items[2].song=="Second Song" && items[2].bar==3);
+	}
+	query.side = HitSearch::EARLY;
+	CHECK_EQUAL(search.find(query).size(), 2);
+	query.begin = search.getSongs()[1].begin;
+	query.end = search.getSongs()[1].end;
+	CHECK_EQUAL(search.find(query).size(), 1);
+
+	const HitSearch::Items strong = search.find([]() {HitSearch::Query all(HitSearch::STRONG); all.minimumVelocity = 90; return all;}());
+	CHECK(strong.size()==49 && strong[0].bar==1 && strong[16].bar==5 && strong.back().song.isEmpty() && strong.back().bar==0); // The last one is played after the song
+	CHECK_EQUAL(HitSearch::getTimeText(3723400).toStdString(), "1:02:03");
+}
+
+TEST(hitsearch, "the hi-hat with its pedal")
+{
+	AdvisorBench bench;
+	HiHatPedalElement& rPedal = *boost::dynamic_pointer_cast<HiHatPedalElement>(bench.pSlot->getPads()[Pad::HIHAT_PEDAL]);
+	rPedal.isBlueDetectionBySpeed->set(false);
+	rPedal.isBlueDetectionByAcceleration->set(false);
+	rPedal.isBlueDetectionByAccent->set(false);
+	rPedal.isHalfOpenModeEnabled->set(false);
+	rPedal.isFootCancel->set(false);
+	rPedal.isFootCancelAfterPedalHit->set(false);
+	rPedal.isBlueDetectionByPosition->set(true);
+	rPedal.controlPosDelayTime->set(0);
+	rPedal.securityPosition->set(5);
+	rPedal.controlPosThreshold->set(40);
+	const auto move = [&bench](int time, int position) {bench.messages.push_back(MidiSession::Message{time, 0xB9, 4, 127-position, QString()});};
+	const auto play = [&bench, &move](int time, int count, int position)
+	{
+		for (int i=0; i<count; ++i)
+		{
+			move(time+250*i-20, position);
+			bench.hit(time+250*i, Pad::HIHAT, 90);
+		}
+	};
+	// Open hits: one alone, two together, then one closed hit between open ones
+	play(1000, 6, 0);
+	play(2500, 1, 100);
+	play(2750, 8, 0);
+	play(4750, 2, 100);
+	play(5250, 4, 0);
+	play(6250, 4, 100);
+	play(7250, 1, 36);
+	play(7500, 4, 100);
+	HitSearch search;
+	const auto load = [&bench, &search]()
+	{
+		std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+		search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	};
+	const auto getTexts = [&search](const HitSearch::Query& query)
+	{
+		QStringList texts;
+		for (const HitSearch::Item& item : search.find(query))
+		{
+			texts << QString("%1 %2").arg(item.begin).arg(item.text);
+		}
+		return texts.join('|').toStdString();
+	};
+	load();
+	HitSearch::Query query(HitSearch::OPEN_CLOSED);
+	CHECK_EQUAL(getTexts(query), "2500 Open (position), pedal at 100, velocity 90|7250 Closed (under the position threshold), pedal at 36, velocity 90");
+	query.hiHat = HitSearch::OPEN_HITS;
+	CHECK_EQUAL(search.find(query).size(), 11);
+	query.maximumVelocity = 50;
+	CHECK_EQUAL(search.find(query).size(), 0);
+	query.maximumVelocity = 127;
+	query.hiHat = HitSearch::CLOSED_HITS;
+	CHECK_EQUAL(search.find(query).size(), 19);
+	query.hiHat = HitSearch::HALF_OPEN_HITS;
+	CHECK_EQUAL(search.find(query).size(), 0);
+	query.hiHat = HitSearch::NEAR_LIMIT;
+	CHECK_EQUAL(getTexts(query), "7250 Closed (under the position threshold), pedal at 36 for a limit at 40, velocity 90");
+	query.difference = 4;
+	CHECK_EQUAL(getTexts(query), "");
+	CHECK_EQUAL(search.getSessionProblem(query).toStdString(), "");
+
+	// An open hit in each bar is the rhythm of the song
+	bench.messages.clear();
+	for (int bar=0; bar<4; ++bar)
+	{
+		play(1000+2000*bar, 7, 0);
+		play(2750+2000*bar, 1, 100);
+	}
+	play(9000, 3, 0);
+	load();
+	query = HitSearch::Query(HitSearch::OPEN_CLOSED);
+	CHECK_EQUAL(getTexts(query), "");
+	query.hiHat = HitSearch::OPEN_HITS;
+	CHECK_EQUAL(search.find(query).size(), 4);
+
+	// Hits of the pedal: the foot goes down, does not move, stays open, then two hits for one movement
+	bench.messages.clear();
+	const auto step = [&](int time, int from, int to)
+	{
+		move(time-60, from);
+		move(time-30, (from+to)/2);
+		move(time+20, to); // After the hit
+		bench.hit(time, Pad::HIHAT_PEDAL, 60);
+	};
+	step(2000, 90, 0);
+	bench.hit(4000, Pad::HIHAT_PEDAL, 20);
+	step(6000, 110, 60);
+	step(8000, 90, 0);
+	bench.hit(8040, Pad::HIHAT_PEDAL, 30);
+	load();
+	CHECK_EQUAL(getTexts(HitSearch::Query(HitSearch::FALSE_PEDAL)), "4000 The pedal does not go down, it stays at 0, velocity 20|6000 The pedal stays open, at 60, velocity 60|8040 40 ms after the previous one, velocity 30");
+
+	// What a drum kit can't do
+	CHECK(HitSearch::getProblem(HitSearch::OPEN_CLOSED, bench.kit).isEmpty() && HitSearch::getProblem(HitSearch::WEAK, bench.kit).isEmpty());
+	DrumKitMidiMap kit(bench.kit);
+	kit.setHiHatControlCC(DrumKitMidiMap::NO_HIHAT_CONTROL);
+	CHECK(HitSearch::getProblem(HitSearch::OPEN_CLOSED, kit).contains("position") && HitSearch::getProblem(HitSearch::FALSE_PEDAL, kit).isEmpty() && HitSearch::getProblem(HitSearch::HOLE, kit).isEmpty());
+	Trigger::List triggers = kit.getTriggers();
+	triggers.erase(std::remove_if(triggers.begin(), triggers.end(), [](const Trigger& trigger) {return trigger.padType==Pad::HIHAT_PEDAL;}), triggers.end());
+	kit.setTriggers(triggers);
+	CHECK(HitSearch::getProblem(HitSearch::FALSE_PEDAL, kit).contains("pedal"));
+	bench.messages.clear();
+	bench.hit(1000, Pad::HIHAT, 90);
+	load();
+	CHECK(search.getSessionProblem(HitSearch::Query(HitSearch::OPEN_CLOSED)).contains("not received") && search.getSessionProblem(HitSearch::Query(HitSearch::HOLE)).isEmpty());
+}
+
+TEST(hitsearch, "holes and uneven hands on the hi-hat")
+{
+	AdvisorBench bench;
+	Trigger::List triggers = bench.kit.getTriggers();
+	std::find_if(triggers.begin(), triggers.end(), [](const Trigger& trigger) {return trigger.padType==Pad::HIHAT;})->minimumVelocity = 10;
+	bench.kit.setTriggers(triggers);
+	const auto play = [&bench](int begin, int count, int interval, const std::vector<int>& missing, int weaker=0)
+	{
+		for (int i=0; i<count; ++i)
+		{
+			if (std::find(missing.begin(), missing.end(), i)==missing.end())
+			{
+				bench.hit(begin+interval*i+(i*7)%15-7, Pad::HIHAT, 100-(i%2)*weaker-i%3);
+			}
+		}
+	};
+	play(1000, 32, 250, {11, 24});
+	bench.hit(1000+24*250, Pad::LEFT_CRASH, 110);	// Instead of the hi-hat
+	play(20000, 32, 250, {9, 17, 25});				// The rhythm of the song
+	play(40000, 12, 250, {6});
+	bench.hit(40000+6*250, Pad::HIHAT, 5);			// Removed
+	play(60000, 6, 250, {3});						// Too short
+	std::stable_sort(bench.messages.begin(), bench.messages.end(), [](const MidiSession::Message& a, const MidiSession::Message& b) {return a.time<b.time;});
+	HitSearch search;
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	HitSearch::Query hole(HitSearch::HOLE);
+	const HitSearch::Items holes = search.find(hole);
+	CHECK_EQUAL(holes.size(), 2);
+	if (holes.size()==2)
+	{
+		CHECK(holes[0].hits.size()==2 && std::abs(holes[0].begin-3500)<10 && std::abs(holes[0].end-4000)<10 && holes[0].text.startsWith("Nothing for ") && holes[0].text.contains("instead of a hit every 25"));
+		CHECK(std::abs(holes[1].begin-41250)<10 && holes[1].text.endsWith("the hit is removed: minimum velocity"));
+	}
+	hole.begin = 30000;
+	hole.end = 50000;
+	CHECK_EQUAL(search.find(hole).size(), 1);
+	CHECK(search.find(HitSearch::Query(HitSearch::UNEVEN_HANDS)).empty());
+
+	bench.messages.clear();
+	play(1000, 40, 125, {}, 30);
+	play(10000, 40, 125, {}, 8);
+	play(20000, 40, 300, {}, 30);	// Slow: one hand
+	play(40000, 7, 125, {}, 30);	// Too short
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	HitSearch::Query hands(HitSearch::UNEVEN_HANDS);
+	HitSearch::Items found = search.find(hands);
+	CHECK_EQUAL(found.size(), 1);
+	if (!found.empty())
+	{
+		CHECK_EQUAL(found[0].text.toStdString(), "One hit in two is weaker: 99 and 69, 40 hits");
+		CHECK_EQUAL(found[0].hits.size(), 16);
+	}
+	hands.difference = 5;
+	CHECK_EQUAL(search.find(hands).size(), 2);
+	hands.time = 400;
+	CHECK_EQUAL(search.find(hands).size(), 3);
+}
+
+TEST(hitsearch, "the hits of a suggestion, with the hit before")
+{
+	AdvisorBench bench;
+	for (int i=0; i<5; ++i)
+	{
+		bench.hit(1000+i*1000, Pad::SNARE, 120);
+		bench.hit(1009+i*1000, Pad::SNARE, 20);
+		bench.hit(1016+i*1000, Pad::SNARE, 18);
+	}
+	const SessionAdvisor::Result result = bench.analyze();
+	HitSearch search;
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	CHECK_EQUAL(result.suggestions.size(), 1);
+	if (!result.suggestions.empty())
+	{
+		const HitSearch::Items items = search.find(result.suggestions[0]);
+		CHECK_EQUAL(items.size(), 5); // Ten false hits
+		CHECK(!items.empty() && items[0].begin==1000 && items[0].end==1016 && QString(items[0].text).replace(QChar(0x2192), '>')=="120 > 20 > 18, 16 ms");
+		SessionAdvisor::Suggestion freeze;
+		freeze.id = "freezes";
+		freeze.title = "A freeze";
+		freeze.times = {1500, 2000};
+		const HitSearch::Items others = search.find(freeze);
+		CHECK(others.size()==2 && others[0].text=="A freeze" && others[0].hits.empty() && others[1].hits.size()==1 && others[1].text==bench.getTrigger(Pad::SNARE).name+" 120");
+	}
+
+	// Long session: the search follows the fields
+	for (int i=0; i<20000; ++i)
+	{
+		bench.hit(10000+i*100, Pad::SNARE, 20+i%100);
+		if (i%2==0) {bench.messages.push_back(MidiSession::Message{10000+i*100, MidiSession::STATUS_BEAT, MidiSession::BEAT_STRONG, MidiSession::SOURCE_METRONOME, QString()});}
+	}
+	QElapsedTimer timer;
+	timer.start();
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	const qint64 loaded = timer.elapsed();
+	size_t count = 0;
+	for (int kind=0; kind<HitSearch::KIND_COUNT; ++kind)
+	{
+		HitSearch::Query all{HitSearch::Kind(kind)};
+		all.minimumVelocity = 1;
+		count += search.find(all).size();
+	}
+	std::cout << "    20000 hits: " << loaded << " ms to read them, " << timer.elapsed()-loaded << " ms for all the searches, " << count << " results" << std::endl;
+}
+
+TEST(advisor, "a pad which vibrates sends a burst of weak hits, not a roll")
+{
+	AdvisorBench bench;
+	const QString tom = bench.getTrigger(Pad::TOM1).name;
+	for (int i=0; i<3; ++i)
+	{
+		bench.hit(1000+i*1000, Pad::TOM1, 127);
+		for (int j=1; j<=6; ++j)
+		{
+			bench.hit(1000+i*1000+7*j, Pad::TOM1, 15+j);
+		}
+	}
+	for (int i=0; i<12; ++i)
+	{
+		bench.hit(5000+i*100, Pad::TOM1, 90); // Fast notes
+	}
+	for (int i=0; i<8; ++i)
+	{
+		bench.hit(8000+i*30, Pad::SNARE, i==0 ? 120 : 40); // A buzz roll: its hits are neither so near nor so weak
+		bench.hit(9000+i*12, Pad::TOM3, 110); // All strong
+	}
+
+	const SessionAdvisor::Result result = bench.analyze();
+	const SessionAdvisor::Suggestion* pSuggestion = result.find("double_hits:"+tom);
+	CHECK(pSuggestion && result.suggestions.size()==1);
+	if (pSuggestion)
+	{
+		CHECK_EQUAL(pSuggestion->count, 18);
+		CHECK_EQUAL(pSuggestion->evidence.toStdString(), "18 hits follow another one by less than 43 ms, and are weaker. Up to 6 of them come after the same hit: no drummer plays this, the pad vibrates.");
+		CHECK_EQUAL(pSuggestion->check.toStdString(), "Checked with the same hits: 18 removed, no other hit changed");
+		CHECK_EQUAL(bench.countIgnored(pSuggestion->changes, Pad::TOM1), 18);
 	}
 }
 
@@ -742,6 +1123,17 @@ TEST(advisor, "the hits of YARG are found in the session, with two clocks and a 
 	CHECK(changed[30].pad==SongChart::KICK && std::abs(changed[30].time-hits[30].time)<0.002 && changed[29].pad==hits[29].pad && changed[29].time==hits[29].time);
 	CHECK(changed.back().pad==SongChart::RED && std::abs(changed.back().time-(hits.back().time+(60000-sent.back().time)/1000.0))<0.002);
 
+	// YARG dates its hits with an error: all of them are found, up to 12 ms before or after
+	std::vector<YargReplay::Hit> moved(hits);
+	for (size_t i=0; i<moved.size(); ++i)
+	{
+		moved[i].time += (int(i*7%25)-12)/1000.0;
+	}
+	SongEstimate late;
+	CHECK(late.match(moved, sent, 15000));
+	CHECK_EQUAL(late.getMatchedCount(), 120);
+	CHECK(late.findSent(3.4+moved[20].time-hits[20].time, SongChart::GREEN)==nullptr);
+
 	// The replay of another song, or of another day
 	std::vector<YargReplay::Hit> others;
 	for (int i=0; i<120; ++i)
@@ -799,6 +1191,25 @@ TEST(advisor, "a song of YARG is counted again with the settings: the open hi-ha
 	CHECK_EQUAL(song.player.rightCount, 82); // The 14 open notes are missed
 	CHECK_EQUAL(song.player.extraHitCount, 14);
 	bench.songs.push_back(song);
+
+	// Its errors are found in the session
+	HitSearch search;
+	search.load(bench.messages, bench.kit, *bench.pSlot, SessionReplay::Settings{0, 0, 0});
+	HitSearch::Query errors(HitSearch::YARG_ERROR);
+	CHECK(search.find(errors).empty());
+	CHECK(search.addErrors(song));
+	CHECK_EQUAL(search.find(errors).size(), 28);
+	errors.error = HitSearch::MISSED_NOTES;
+	const HitSearch::Items missed = search.find(errors);
+	CHECK(missed.size()==14 && missed[0].hits.empty() && std::abs(missed[0].begin-(songBegin+3*250+6))<=8 && missed[0].song=="Invented Song" && missed[0].bar==1 && missed[2].bar==2);
+	CHECK(!missed.empty() && missed[0].text=="Missed note: Blue cymbal" && missed[0].pads==std::vector<int>(1, Pad::RIDE));
+	errors.trigger = bench.getTrigger(Pad::HIHAT).name;
+	CHECK(search.find(errors).empty()); // The notes of the ride are missed, and the hi-hat gives the extra hits
+	errors.error = HitSearch::EXTRA_HITS;
+	CHECK(search.find(errors).size()==14 && search.find(errors)[0].hits.size()==1 && search.find(errors)[0].begin==songBegin+3*250+6);
+	SessionAdvisor::Song cutSong(song);
+	cutSong.player.hits.resize(5);
+	CHECK(!search.addErrors(cutSong));
 
 	QElapsedTimer timer;
 	timer.start();

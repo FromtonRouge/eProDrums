@@ -136,11 +136,12 @@ public:
 	/// A song played in YARG during the session, with what YARG has received and its rules
 	struct Song
 	{
-		Song(): begin(0), end(0) {}
+		Song(): begin(0), end(0), mode(SongChart::PRO) {}
 
 		QString				name;
 		int					begin;	///< Time of the session when YARG has given its name, in ms
 		int					end;	///< Time of its result
+		int					mode;	///< See SongChart::Mode
 		SongChart			chart;
 		SongChart::Track	track;	///< The one which was played
 		YargReplay::Player	player;
@@ -193,7 +194,7 @@ public:
 	{
 		QString	trigger;
 		int		hits = 0;		///< Not removed by the settings
-		int		doubleHits = 0;	///< Same count as in the analysis: the ones which are not removed
+		int		doubleHits = 0;	///< Same count as in the analysis, without the bursts: the ones which are not removed
 		int		weakHits = 0;	///< Very weak false hits
 		int		clipped = 0;	///< Hits at the maximum velocity
 	};

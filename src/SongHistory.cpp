@@ -58,6 +58,7 @@ namespace
 {
 	const int VERSION(5);			// PRAGMA user_version
 	const int BEATS_VERSION(1);		// To change with SongBeats::compute(): the replays and the songs are read again
+	const int RULES_VERSION(100*BEATS_VERSION+1);	// To change with the rules of YARG in SongPlay: only the plays which were not counted as YARG are read again
 	const int LIBRARY_VERSION(100*BEATS_VERSION+6);	// To change with SongTechniques::compute(): only the songs are read again
 	const qint64 FIRST_PLAYER(1);	// See Statistics
 	const int BUSY_TIMEOUT(5000);	// ms, the other thread writes for a short time
@@ -747,8 +748,8 @@ SongHistory::Data SongHistory::read(const QString& path, const QStringList& dire
 			indexes[data.plays[i].result.getKey()] = i;
 		}
 		std::vector<bool> known(data.plays.size(), false);
-		Statement statement(pDatabase, "SELECT key, problem, song_path, beats FROM plays WHERE version=?");
-		statement << BEATS_VERSION;
+		Statement statement(pDatabase, "SELECT key, problem, song_path, beats FROM plays WHERE version=CASE problem WHEN '' THEN ? ELSE ? END");
+		statement << BEATS_VERSION << RULES_VERSION;
 		while (statement.next())
 		{
 			const auto it = indexes.find(statement.toText(0));
@@ -789,7 +790,7 @@ SongHistory::Data SongHistory::read(const QString& path, const QStringList& dire
 			continue; // The next time
 		}
 		(Statement(pDatabase, "INSERT OR REPLACE INTO plays (key, version, problem, song_path, beats) VALUES (?, ?, ?, ?, ?)")
-			<< rPlay.result.getKey() << BEATS_VERSION << rPlay.problem << song.path << (rPlay.bRead ? ::toString(rPlay.beats) : QString(""))).execute();
+			<< rPlay.result.getKey() << (rPlay.bRead ? BEATS_VERSION : RULES_VERSION) << rPlay.problem << song.path << (rPlay.bRead ? ::toString(rPlay.beats) : QString(""))).execute();
 	}
 	sqlite3_close(pDatabase);
 	return data;

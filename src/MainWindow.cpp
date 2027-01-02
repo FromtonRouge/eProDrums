@@ -918,6 +918,7 @@ void MainWindow::onMidiEngineStarted()
 	_pGrapSubWindow->replot();
 	_pTimingWidget->clear();
 	forgetAnalyses(true);
+	refreshFoundHits(true);
 }
 
 void MainWindow::onMidiEngineStopped()
@@ -1404,6 +1405,10 @@ void MainWindow::showSession(const QString& szName)
 	updateSessionLabel();
 	showScore(false);
 	forgetAnalyses(false);
+	if (getSessionId()!=_searchSession)
+	{
+		refreshFoundHits(true);
+	}
 
 	_pTimerReplay->stop();
 	_pTimeBar->setTimes(start, messages.back().time);
@@ -1411,6 +1416,7 @@ void MainWindow::showSession(const QString& szName)
 	_pTimingWidget->clear();
 	_midiEngine.replay(messages);
 	_pGrapSubWindow->endReplay(std::max(0, start-500));
+	refreshFoundHits(false);
 }
 
 void MainWindow::updateSessionLabel()
@@ -1486,6 +1492,7 @@ void MainWindow::onReplayTimeout()
 	_pTimingWidget->clear();
 	_midiEngine.replay(_pSession->getMessages());
 	_pGrapSubWindow->endReplay(-1);
+	refreshFoundHits(false);
 }
 
 void MainWindow::on_actionQuit_triggered()

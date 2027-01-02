@@ -66,6 +66,7 @@ public:
 		bool			bKicks = true;
 		bool			bLanes = true;		///< Rolls are easier
 		bool			bNoOverlap = false;	///< No star power gained while it is active
+		bool			bUnisonBonus = true;	///< Not in the replay, see SongPlay::findUnisonBonus()
 		double			laneTime = 0;		///< In s, longest time between two hits of a roll
 		double			laneProtection = 0;	///< In s, no extra hit near a roll
 		Window			window;

@@ -47,6 +47,7 @@
 #include "HiHatLearnDrummer.h"
 #include "HitGraphWidget.h"
 #include "HitHistory.h"
+#include "HitSearchWidget.h"
 #include "MainWindow.h"
 #include "MixerWidget.h"
 #include "OutputMeter.h"
@@ -320,6 +321,31 @@ namespace
 			if (beat%2==0 && beat%6!=0)
 			{
 				session.hit(time+late+13+int(random()%5), KICK, 24+int(random()%9));
+			}
+		}
+		return session;
+	}
+
+	/// The foot goes up too early in two places: two open hits in a rhythm with a closed hi-hat
+	Performance createOpenHitsSession()
+	{
+		Performance session;
+		session.movePedal(0, 40, 90, 2);
+		for (int i=0; i<128; ++i)
+		{
+			const int time = 400+i*250;
+			if (i==29 || i==86)
+			{
+				session.movePedal(time-110, 80, 2, 100).movePedal(time+80, 70, 100, 2);
+			}
+			session.hit(time, HIHAT_EDGE, i%2 ? 74 : 96);
+			if (i%4==0)
+			{
+				session.hit(time+2, KICK, 104);
+			}
+			else if (i%4==2)
+			{
+				session.hit(time+2, SNARE, 110);
 			}
 		}
 		return session;
@@ -1410,6 +1436,23 @@ namespace
 			bench.setTimeRange(28500, 33500);
 			writer.save("screen-analysis-graph.png", pPlot->grab().toImage());
 
+			// Search of the double hits
+			{
+				QPushButton* pFind = bench.pWindow->findChild<QPushButton*>("buttonFindHits");
+				HitResults* pFound = bench.pWindow->findChild<HitResults*>();
+				pFind->click();
+				wait(100);
+				writer.check(pFound->getItems().size()>3, "some hits are found");
+				pFound->selectNext();
+				pFound->selectNext();
+				wait(100);
+				const QImage image = pWidget->grab().toImage();
+				writer.save("screen-find-hits.png", image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio()))));
+				writer.save("screen-find-hits-graph.png", pPlot->grab().toImage());
+				pFind->click();
+				wait(100);
+			}
+
 			// The pads of five sessions: the snare has more and more double hits, the crosstalk of the floor tom is gone
 			{
 				const QTemporaryDir padDir;
@@ -1463,6 +1506,23 @@ namespace
 				}
 			}
 			writer.check(pAnalysis->windowTitle()=="Analysis (2)", "the suggestions of the analysis are reverted");
+
+			// Search of the open hits which are alone
+			{
+				QPushButton* pFind = bench.pWindow->findChild<QPushButton*>("buttonFindHits");
+				HitResults* pFound = bench.pWindow->findChild<HitResults*>();
+				bench.replay(createOpenHitsSession());
+				pFind->click();
+				bench.pWindow->findChild<QToolButton*>("buttonFind_open_or_closed")->click();
+				wait(100);
+				writer.check(pFound->getItems().size()==2, "two open hits are found");
+				pFound->selectNext();
+				wait(100);
+				const QImage image = pWidget->grab().toImage();
+				writer.save("screen-find-hits-hihat.png", image.copy(0, 0, image.width(), std::min(image.height(), int((pFound->mapTo(pWidget, QPoint()).y()+pFound->height()+6)*image.devicePixelRatio()))));
+				bench.pWindow->findChild<QToolButton*>("buttonFind_close_together")->click();
+				pFind->click();
+			}
 		}
 		pPadSettings->show();
 		bench.pWindow->findChild<QDockWidget*>("dockWidgetSlots")->raise();

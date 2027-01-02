@@ -26,6 +26,7 @@
 #include "Exercises.h"
 #include "ExercisesWidget.h"
 #include "ExportVisit.h"
+#include "HitSearchWidget.h"
 #include "HitText.h"
 #include "MainWindow.h"
 #include "Metronome.h"
@@ -85,6 +86,7 @@
 namespace
 {
 	const int MAX_HITS(200);		// Sent to the assistant
+	const int MAX_FOUND_HITS(100);
 	const int DENSITY_TIME(10000);	///< In ms
 	const int MAX_EVENTS(60);
 	const int MAX_SCAN(50);
@@ -1003,7 +1005,7 @@ void ApplicationTools::addPrompts()
 				(session.isEmpty() ? QString("Analyze my latest session in eProDrums (list_sessions gives it first).") : QString("Analyze my session \"%1\" in eProDrums.").arg(session)),
 				"0. If the session is the one which is in eProDrums, begin with get_advice: it finds the usual problems and settings which are already checked. Go on with the next steps for what it does not explain.",
 				"1. read_session: look at the hits removed and why, the shortest interval between two hits of each pad, the notes which are not in the drum kit, the states of the hi-hat and the timing.",
-				"2. For each suspect thing, look at the real hits (content \"hits\", with max_interval_ms for the double ones) before you conclude: fast notes and flams that I played look like double hits.",
+				"2. For each suspect thing, look at the real hits (content \"hits\", with max_interval_ms for the double ones, or find_hits for the session which is in eProDrums) before you conclude: fast notes and flams that I played look like double hits.",
 				"3. If a setting is the cause, find a better value with try_on_session and scan_values. Check that it does not remove or change the good hits.",
 				"4. Tell me the result, then propose the changes that are really useful with change_settings or change_kit."}, arguments);
 		});
@@ -2218,6 +2220,157 @@ void ApplicationTools::addSessionTools()
 			result["analysis"] = pAnalysis->getName();
 			result["help"] = "apply_advice changes the settings of the suggestions of kind \"setting\", after the agreement of the user. The other kinds are advice to give to the user. show_view with from_ms and to_ms shows a hit.";
 			reply(result, QString());
+		});
+
+	QStringList kinds;
+	for (int kind=0; kind<HitSearch::KIND_COUNT; ++kind)
+	{
+		kinds << HitSearch::getKey(kind);
+	}
+	const QStringList HI_HATS{"open", "half_open", "closed", "one_among_others", "near_limit"}; // As HitSearch::HiHat
+	add("find_hits", "Same as the button Find Hits of the tab Analysis: finds hits in the session which is in eProDrums, with the current settings. The search and its results are displayed to the user, who sees each one in the graph with a click. "
+		"close_together: several hits of a trigger, each one less than time_ms after the previous one (double hits, flams). weak, strong: see the velocities. removed: not sent to the game, and why. "
+		"two_pads_together: two triggers less than time_ms apart (crosstalk, two hands which are not together), the velocities are the ones of the weaker hit. alone: no other hit during time_ms before and after. "
+		"early_or_late: at least time_ms from the nearest note of the beats. error_in_yarg: missed notes and extra hits of the songs, if YARG has kept their replays. "
+		"The next ones are about the hi-hat. open_or_closed: see hihat. false_pedal_hit: a hit of the pedal without the movement of the foot, or two hits for only one movement. "
+		"hole_in_a_run: one hit is missing in regular hits, what comes back at the same interval is not listed. uneven_hands: one hit in two is weaker in a run faster than time_ms; no drum kit says which hand has played. "
+		"100 results at most in one call.",
+		Exercises::createSchema(QJsonObject
+		{
+			{"kind", choice(kinds, "What to look for")},
+			{"trigger", text("Name of a trigger of get_kit, all of them by default. Not for the searches about the hi-hat")},
+			{"hihat", choice(HI_HATS, "open_or_closed: one open hit between closed ones or the opposite (by default), the pedal near the position which opens the hi-hat, or all the hits with this state")},
+			{"difference", integer("near_limit: less than this distance from the limit, 10 by default, the pedal goes from 0 to 127. uneven_hands: at least this difference between the velocities, 15 by default")},
+			{"other_trigger", text("two_pads_together: the other trigger, any other one by default")},
+			{"time_ms", integer("By default 40 for close_together, 20 for two_pads_together, 2000 for alone, 30 for early_or_late, 250 between two hits for uneven_hands")},
+			{"minimum_velocity", integer("1 by default, 127 for strong")},
+			{"maximum_velocity", integer("127 by default, 20 for weak")},
+			{"side", choice({"early", "late"}, "early_or_late: both by default")},
+			{"error", choice({"missed_notes", "extra_hits"}, "error_in_yarg: both by default")},
+			{"from_ms", integer("In the hits after this time of the session")},
+			{"to_ms", integer("In the hits before this time")},
+			{"show_result", integer("Number of the result to show in the graph, from 1. Not while the user is playing")}
+		}, {"kind"}), false, [this, kinds, HI_HATS](const QJsonObject& arguments, const Reply& reply)
+		{
+			MainWindow& w = *_pWindow;
+			const int kind = int(kinds.indexOf(arguments["kind"].toString()));
+			if (kind<0)
+			{
+				reply(QJsonObject(), QString("\"kind\" must be one of these: %1.").arg(kinds.join(", ")));
+				return;
+			}
+			if (w._pSession->getMessages().empty())
+			{
+				reply(QJsonObject(), "There is no session in eProDrums: see list_sessions and open_session.");
+				return;
+			}
+			HitSearch::Query query{HitSearch::Kind(kind)};
+			const QString& problem = HitSearch::getProblem(kind, *w._pSettings->getDrumKitMidiMap());
+			if (!problem.isEmpty())
+			{
+				reply(QJsonObject(), problem);
+				return;
+			}
+			if (HitSearch::isHiHatKind(kind) && arguments.contains("trigger"))
+			{
+				reply(QJsonObject(), "This search is only about the hi-hat: no trigger is needed.");
+				return;
+			}
+			if (arguments.contains("hihat"))
+			{
+				query.hiHat = int(HI_HATS.indexOf(arguments["hihat"].toString()));
+				if (query.hiHat<0)
+				{
+					reply(QJsonObject(), QString("\"hihat\" must be one of these: %1.").arg(HI_HATS.join(", ")));
+					return;
+				}
+			}
+			query.difference = std::max(1, std::min(127, arguments["difference"].toInt(query.difference)));
+			query.trigger = arguments["trigger"].toString();
+			query.otherTrigger = arguments["other_trigger"].toString();
+			const Trigger::List& triggers = w._pSettings->getDrumKitMidiMap()->getTriggers();
+			for (const QString& name : {query.trigger, query.otherTrigger})
+			{
+				if (!name.isEmpty() && std::none_of(triggers.begin(), triggers.end(), [&name](const Trigger& trigger) {return trigger.name==name;}))
+				{
+					reply(QJsonObject(), QString("The trigger \"%1\" does not exist: see get_kit.").arg(name));
+					return;
+				}
+			}
+			query.time = std::max(1, arguments["time_ms"].toInt(query.time));
+			query.minimumVelocity = std::max(1, std::min(127, arguments["minimum_velocity"].toInt(query.minimumVelocity)));
+			query.maximumVelocity = std::max(1, std::min(127, arguments["maximum_velocity"].toInt(query.maximumVelocity)));
+			if (query.minimumVelocity>query.maximumVelocity)
+			{
+				reply(QJsonObject(), "minimum_velocity is over maximum_velocity.");
+				return;
+			}
+			const QString side = arguments["side"].toString();
+			query.side = side=="early" ? HitSearch::EARLY : side=="late" ? HitSearch::LATE : HitSearch::EARLY_AND_LATE;
+			const QString error = arguments["error"].toString();
+			query.error = error=="missed_notes" ? HitSearch::MISSED_NOTES : error=="extra_hits" ? HitSearch::EXTRA_HITS : HitSearch::ALL_ERRORS;
+			if (arguments.contains("from_ms") || arguments.contains("to_ms"))
+			{
+				query.begin = std::max(0, arguments["from_ms"].toInt(0));
+				query.end = arguments["to_ms"].toInt(w._pSession->getMessages().back().time);
+				if (query.end<query.begin)
+				{
+					reply(QJsonObject(), "to_ms is before from_ms.");
+					return;
+				}
+			}
+			const int shown = arguments["show_result"].toInt(0);
+			w.searchHits(query, [this, reply, shown](const HitSearch::Items& items, const QString& message)
+			{
+				QJsonArray results;
+				for (const HitSearch::Item& item : items)
+				{
+					if (results.size()>=MAX_FOUND_HITS)
+					{
+						break;
+					}
+					QJsonObject object{{"from_ms", item.begin}, {"to_ms", item.end}, {"found", item.text}};
+					if (!item.song.isEmpty())
+					{
+						object["song"] = item.song;
+					}
+					if (item.bar>0)
+					{
+						object["bar"] = item.bar;
+					}
+					results.append(object);
+				}
+				QJsonObject result{{"count", int(items.size())}, {"results", results}};
+				if (!message.isEmpty())
+				{
+					result["warning"] = message;
+				}
+				if (int(items.size())>results.size())
+				{
+					result["next_from_ms"] = items[results.size()].begin;
+				}
+				if (shown>0 && shown<=int(items.size()))
+				{
+					// The user can have asked for something else while the replays were read
+					HitResults* pResults = _pWindow->_pAnalysisWidget->getHitResults();
+					const HitSearch::Items& displayed = pResults->getItems();
+					if (displayed.size()==items.size() && displayed[shown-1].begin==items[shown-1].begin && displayed[shown-1].text==items[shown-1].text)
+					{
+						pResults->setCurrent(shown-1);
+						_pWindow->showFoundHit(shown-1);
+					}
+					else
+					{
+						result["warning"] = "The user displays something else now: this result is not shown in the graph.";
+					}
+				}
+				else if (shown>0)
+				{
+					reply(QJsonObject(), QString("There is no result %1: %2 found.").arg(shown).arg(items.size()));
+					return;
+				}
+				reply(result, QString());
+			});
 		});
 
 	add("apply_advice", "Applies suggestions of the analysis which is displayed in the tab Analysis (see get_advice), after the agreement of the user: same as Apply and Apply All.",

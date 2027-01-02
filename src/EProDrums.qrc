@@ -35,6 +35,7 @@
     <file>guides/exercise-statistics.guide.json</file>
     <file>guides/exercise.guide.json</file>
     <file>guides/export.guide.json</file>
+    <file>guides/find-hits.guide.json</file>
     <file>guides/find-tempo.guide.json</file>
     <file>guides/first-slot.guide.json</file>
     <file>guides/first-start.guide.json</file>

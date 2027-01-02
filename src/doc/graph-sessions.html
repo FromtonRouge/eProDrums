@@ -345,13 +345,13 @@
 <li>Each card says <b>what was seen</b>, then the setting with its value before and after.</li>
 <li>The green line is the check: before a value is proposed, eProDrums plays <b>the same hits</b> again with it. A value which removes real notes, or which gives a worse result in your exercises and your songs, is not proposed.</li>
 <li><b>Apply</b> changes the setting, and <b>Revert</b> puts the previous value back. Only the settings of the slot are also in the list of Undo: for the triggers, the sound delay and the offset of the beats, use Revert.</li>
-<li><b>Show</b> displays one of the hits in the graph, and the next one at each click.</li>
+<li><b>Show</b> lists the hits of the card under it and displays one of them in the graph, the next one at each click.</li>
 <li><b>Ignore</b> moves the card to the bottom: it is not counted anymore, also in the next analyses. <b>Restore</b> brings it back.</li>
 <li><b>Apply All</b> applies all the settings at once. They were also tried all together: a card which makes the result worse with the others says it, and is left out.</li>
 </ul>
 <p>What is looked for:</p>
 <ul>
-<li><b>Double hits</b>: one or two weak hits less than 40 ms after a stronger one on the same pad. The mask time, the retrig window and the retrig level of the <a href="triggers.html">trigger</a> are proposed. If no value removes them without removing real notes, the card only tells you to look at the drum module.</li>
+<li><b>Double hits</b>: one or two weak hits less than 40 ms after a stronger one on the same pad. The mask time, the retrig window and the retrig level of the <a href="triggers.html">trigger</a> are proposed. If no value removes them without removing real notes, the card only tells you to look at the drum module. A <b>burst</b> is also found: more than two very weak hits after the same strong one, each one less than 25 ms after the previous one. No drummer plays this, the pad vibrates.</li>
 <li><b>Very weak hits</b> at the same time as a much stronger hit on another pad: the vibrations go from one pad to the other. The minimum velocity of the trigger is proposed.</li>
 <li><b>All your hits early or late</b> by the same time. With the metronome it is the <a href="#sound-delay">sound delay</a>; with a song of YARG it is the <a href="#beat-offset">offset of the beats</a>, which only moves the beats in eProDrums.</li>
 <li><b>Wrong state of the hi-hat</b>: closed when the score or the song asks for an open one, or the opposite. The settings of the <a href="hi-hat.html">hi-hat</a> of the slot are searched with your hits. If no setting gives more right notes, the card says that it comes from the foot.</li>
@@ -374,6 +374,31 @@
 <li><b>Songs of YARG</b>: for example "91.2 % in YARG, about 96.4 %". It is an estimate: the hits are converted again with the new settings, then counted with the rules of YARG. It is displayed only if the same computation with your current settings gives exactly the result of YARG.</li>
 </ul>
 <p>For the songs, eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the song must have ended while eProDrums was running: a session opened later has no song. A song played at another speed is not counted. All of this was tested with written sessions: compare the estimate with your next result in YARG before you trust it.</p>
+
+<h3><a name="find-hits"></a>Find some hits yourself</h3>
+<p>To look at something that you have noticed, or to check what a setting removes, click on <b>Find Hits</b>. Choose what you look for: only its own fields are displayed, and the list changes at once.</p>
+<p align="center"><img src="images/screen-find-hits.png" alt="Search of the hits which are close together, with its results" /></p>
+<ul>
+<li><b>Close together</b>: several hits of the same trigger, each one just after the previous one. Double hits, flams, rolls.</li>
+<li><b>Weak</b> and <b>Strong</b>: ghost notes and false hits, or the pads which are often at 127.</li>
+<li><b>Removed</b>: the hits that the game did not receive, with the setting which removed them. To check that a mask time does not remove real notes.</li>
+<li><b>Two pads together</b>: two triggers nearly at the same time. With a low velocity, it is a vibration which goes from one pad to the other; otherwise, two hands which are not together.</li>
+<li><b>Alone</b>: no other hit before nor after. A foot which rests on a pedal, for example.</li>
+<li><b>Early or late</b>: far from the nearest note of the beats, in a song of YARG or with the metronome. The notes are found from your hits: a hit <i>between two notes</i> can also be a note of another rhythm.</li>
+<li><b>Error in YARG</b>: the missed notes and the extra hits of the songs which were played until their end. eProDrums needs the <a href="#yarg-folder">folder of YARG</a>, and the replay that YARG has saved. It also works with an older session. A song that eProDrums does not count exactly as YARG is left out, and a line under the list says it.</li>
+</ul>
+<p>The searches of the second group are only about the <b>hi-hat</b>:</p>
+<p align="center"><img src="images/screen-find-hits-hihat.png" alt="Search of the open hits which are alone among closed ones" /></p>
+<ul>
+<li><b>Open or closed</b>: in <b>Hits</b>, choose <i>One alone among the others</i> to find an open hit in the middle of closed ones, or the opposite. An open hit which comes back at the same interval is a part of the rhythm: it is not listed. <i>Near the limit</i> gives the hits whose pedal was near the position which opens the hi-hat in your settings (0 is closed, 127 is open): the same movement can give an open hit or a closed one. You can also list all the open hits, all the half-open ones or all the closed ones, with the setting which decided.</li>
+<li><b>False pedal hit</b>: the pedal sends a hit but the foot did not go down, or stayed up, or two hits for only one movement.</li>
+<li><b>Hole in a run</b>: in regular hits, one is missing. Nothing is listed if another cymbal is played there, or if the hole comes back at the same interval. If a setting has removed the hit, the result says which one.</li>
+<li><b>Uneven hands</b>: in a fast run, one hit in two is weaker. Your drum kit does not say which hand has played: one hand which accents one hit in two gives the same result.</li>
+</ul>
+<p>What your drum kit can't send is grayed: without the position of the pedal, <b>Open or closed</b> is not possible. The last two searches work with all the drum kits.</p>
+<p>Each result has its time, a small drawing of its hits, the song and the bar. Click on a result, or use the two arrows: the graph moves to it and its hits are in a white frame. The name of the song is a link.</p>
+<p align="center"><img src="images/screen-find-hits-graph.png" alt="Two hits of the bass drum in a white frame in the graph" /></p>
+<p>All the searches look at the hits <b>sent to the game with the current settings</b>, except Removed. Change a setting of a replayed session, and the list changes with it. In <b>In</b>, choose the whole session, the analysis which is displayed or a song.</p>
 
 <h3><a name="pad-history"></a>Pads, from one session to the next</h3>
 <p>A pad which wears out, a cable which moves or a setting changed on the drum module is hard to see in one evening. Each time a session is <a href="#sessions">recorded</a>, eProDrums counts the hits of each trigger, its double hits, its very weak false hits and its hits at 127, and keeps these numbers. At the bottom of the tab <b>Analysis</b>, the last session is compared with the ones before:</p>

@@ -1,0 +1,13 @@
+{
+	"title": "Find some hits in the session",
+	"description": "Double hits, weak or strong hits, removed hits, errors in YARG: each one in the graph",
+	"icon": "analysis",
+	"keywords": ["search", "find", "close together", "flam", "ghost notes", "crosstalk", "two pads", "alone", "early", "late", "missed notes", "extra hits", "removed", "hi-hat", "open", "closed", "pedal", "hole", "hands"],
+	"steps": [
+		{"title": "Find Hits", "text": "Play something or open a session, then click here. The tab Analysis is behind the exercises.", "target": {"object": "buttonFindHits"}, "advance": "click"},
+		{"title": "What do you look for?", "text": "One search at a time. Keep the mouse on a button to know what it finds: **Close together** gives the double hits and the flams, **Removed** the hits that the game did not receive.", "target": {"object": "buttonFind_close_together"}, "advance": "next"},
+		{"title": "The hi-hat", "text": "These ones are only about the hi-hat: an open hit alone among closed ones, a false hit of the pedal, a hole, a hand which is weaker. What your drum kit can not send is grayed.", "target": {"object": "buttonFind_open_or_closed"}, "advance": "next"},
+		{"title": "Only one trigger?", "text": "Choose it here. The other fields depend on the search: a time, a velocity, a song. The list changes at once.", "target": {"object": "comboFindTrigger"}, "advance": "next"},
+		{"title": "The results", "text": "A click on a result moves the graph to it, with a **white frame** around its hits. The arrow shows the next one. The name of the song is a link.", "target": {"panel": "analysis"}, "style": "success"}
+	]
+}

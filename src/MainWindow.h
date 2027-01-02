@@ -30,6 +30,7 @@
 #include "UserSettings.h"
 #include "SlotItemModel.h"
 #include "AnalysisWidget.h"
+#include "HitSearch.h"
 #include "Ranking.h"
 #include "WeekReport.h"
 #include "HistoryImport.h"
@@ -273,11 +274,29 @@ private:
 	SessionAdvisor::Result runAdvisor(const SessionAnalysis& analysis, int begin, int end);
 	/// The songs of YARG of a part of the session which have a replay and their notes
 	std::vector<SessionAdvisor::Song> findAnalysisSongs(int begin, int end);
+	/// The replay and the notes of a play, in any thread. @return Without any hit if they can't be read
+	static SessionAdvisor::Song readPlayedSong(const SongReport& report);
+
+	// Search of hits in the session, see MainWindowHits.cpp
+	typedef std::function<void(const HitSearch::Items& items, const QString& message)> FoundHits;	///< message: what is missing
+	void		createHitSearch();
+	void		updateHitSearch();
+	void		showFoundHits(const FoundHits& answer=FoundHits());
+	void		showFoundHit(int index);
+	/// Search of an assistant: it is displayed in the form
+	void		searchHits(const HitSearch::Query& query, const FoundHits& answer);
+	void		refreshFoundHits(bool bNew);
+	std::vector<HitSearch::Song> getUnreadSongs() const;
+	/// To be called after updateHitSearch(). The errors of YARG can be known later, the other hits are given at once
+	void		findHits(const HitSearch::Query& query, const FoundHits& answer);
+	void		findErrors(const HitSearch::Query& query, const FoundHits& answer);
 	/// @param id Empty: all the suggestions which are waiting. @return Error message, empty if the settings are changed
 	QString		applyAdvice(const QString& id);
 	QString		revertAdvice(const QString& id);
 	void		ignoreAdvice(const QString& id, bool bIgnored);
 	void		showAdvice(const QString& id);
+	/// Another analysis: the hits of a suggestion are not displayed anymore
+	void		hideAdvice();
 	void		selectAnalysis(int index);
 	void		updateAnalyses();
 	QString		applyChanges(const SessionAdvisor::Changes& changes, const Slot::Ptr& pSlot);
@@ -364,7 +383,10 @@ private:
 	int						_analysisSerial;	///< See SessionAnalysis::serial
 	QString					_analysisSession;	///< First message of the session of the analyses: another session has its own ones
 	QStringList				_ignoredAdvice;		///< Suggestions that the user does not want, see SessionAdvisor::Suggestion::id
-	std::map<QString, int>	_shownAdvice;		///< Next hit to show for each suggestion
+	HitSearch				_hitSearch;			///< Session of the last search
+	QString					_searchSession;		///< See getSessionId()
+	int						_searchSerial = 0;	///< Of the results which are displayed
+	std::map<int, SessionAdvisor::Song> _searchSongs;	///< Replays of the session, by time of their result. Without any hit if it can't be read
 	std::vector<SongReport>	_songReports;		///< The last songs played in YARG: their replays say what YARG has received
 	std::map<QString, SessionAdvisor::Song> _analysisSongs;	///< Already read, by replay
 };

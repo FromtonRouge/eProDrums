@@ -63,11 +63,11 @@ namespace
 		}
 		return unique;
 	}
+}
 
-	bool isSame(const SongResult& a, const SongResult& b)
-	{
-		return a.song==b.song && a.score==b.score && a.rightCount==b.rightCount && a.noteCount==b.noteCount && a.instrument==b.instrument && a.difficulty==b.difficulty;
-	}
+bool YargExport::isSamePlay(const SongResult& a, const SongResult& b)
+{
+	return a.song==b.song && a.score==b.score && a.rightCount==b.rightCount && a.noteCount==b.noteCount && a.instrument==b.instrument && a.difficulty==b.difficulty;
 }
 
 std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& sessions, const QStringList& directories)
@@ -97,7 +97,7 @@ std::vector<SongResult> YargExport::findPlays(const std::vector<QByteArray>& ses
 		// The last one: the same score twice is very rare
 		for (size_t i=all.size(); i>0; --i)
 		{
-			if (!used[i-1] && isSame(all[i-1], result))
+			if (!used[i-1] && isSamePlay(all[i-1], result))
 			{
 				used[i-1] = true;
 				break;

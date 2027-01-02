@@ -259,16 +259,18 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	report.mode = std::max(0, std::min(MODE_COUNT-1, result.instrument-FIRST_DRUMS));
 
 	// Several persons can play together
-	const YargReplay::Player* pPlayer = replay.findPlayer(result.instrument, result.difficulty, result.score, result.rightCount, result.noteCount);
-	if (!pPlayer)
+	const YargReplay::Player* pFound = replay.findPlayer(result.instrument, result.difficulty, result.score, result.rightCount, result.noteCount);
+	if (!pFound)
 	{
 		report.problem = tr("The replay of this song is not the one of this result.");
 		return report;
 	}
 
-	const SongChart::Track& track = chart.getTrack(SongChart::Mode(report.mode), result.difficulty, pPlayer->bAllActivators, pPlayer->bKicks);
-	const SongPlay& play = SongPlay::compute(chart, track, *pPlayer);
-	if (track.chords.empty() || !play.isExact(*pPlayer))
+	YargReplay::Player player(*pFound);
+	const SongChart::Track& track = chart.getTrack(SongChart::Mode(report.mode), result.difficulty, player.bAllActivators, player.bKicks);
+	SongPlay::findUnisonBonus(chart, track, player);
+	const SongPlay& play = SongPlay::compute(chart, track, player);
+	if (track.chords.empty() || !play.isExact(player))
 	{
 		// Wrong numbers are worse than nothing
 		report.problem = tr("eProDrums does not find the same count of right notes as YARG in this song: it has a rule which is not known yet.");
@@ -280,7 +282,7 @@ SongReport SongReport::create(const SongResult& result, const SongChart& chart, 
 	}
 	report.bDetailed = true;
 	report.longestStreak = play.longestStreak;
-	report.bKicks = pPlayer->bKicks;
+	report.bKicks = player.bKicks;
 	report.length = track.chords.back().time;
 
 	// Parts of the song. The notes before the first one are in a part without a name

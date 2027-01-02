@@ -105,6 +105,8 @@ set(EPRODRUMS_HEADERS
     ScoreWindow.h
     SettingsProposal.h
     SessionReplay.h
+    HitSearch.h
+    HitSearchWidget.h
     SessionAdvisor.h
     SongEstimate.h
     AnalysisWidget.h
@@ -328,10 +330,14 @@ set(EPRODRUMS_SOURCES
     ScoreWindow.cpp
     SettingsProposal.cpp
     SessionReplay.cpp
+    HitSearch.cpp
+    HitSearchHiHat.cpp
+    HitSearchWidget.cpp
     SessionAdvisor.cpp
     SongEstimate.cpp
     AnalysisWidget.cpp
     MainWindowAnalysis.cpp
+    MainWindowHits.cpp
     PadHistory.cpp
     MainWindowHistory.cpp
     MainWindowWeek.cpp

@@ -276,7 +276,7 @@ namespace
 				}
 				else if (current.bPhraseEnd && isRight(chord))
 				{
-					_starPower = std::min(_starPower+_quarterBar, 4*_quarterBar);
+					_starPower = std::min(_starPower+(current.bUnison && _player.bUnisonBonus ? 2 : 1)*_quarterBar, 4*_quarterBar);
 					++_rPlay.phraseCount;
 				}
 			}
@@ -575,6 +575,16 @@ namespace
 bool SongPlay::isExact(const YargReplay::Player& player) const
 {
 	return rightCount==player.rightCount && noteCount==player.noteCount && int(extraHits.size())==player.extraHitCount && longestStreak==player.longestStreak;
+}
+
+void SongPlay::findUnisonBonus(const SongChart& chart, const SongChart::Track& track, YargReplay::Player& rPlayer)
+{
+	rPlayer.bUnisonBonus = true;
+	if (std::any_of(track.chords.begin(), track.chords.end(), [](const SongChart::Chord& chord) {return chord.bUnison;}) && !compute(chart, track, rPlayer).isExact(rPlayer))
+	{
+		rPlayer.bUnisonBonus = false;
+		rPlayer.bUnisonBonus = !compute(chart, track, rPlayer).isExact(rPlayer);
+	}
 }
 
 SongPlay SongPlay::compute(const SongChart& chart, const SongChart::Track& track, const YargReplay::Player& player)

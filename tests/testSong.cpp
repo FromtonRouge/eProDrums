@@ -548,6 +548,87 @@ TEST(song, "two attempts of a song are compared")
 	CHECK(SongComparison::create(other, after).problem.contains("has not the same notes"));
 }
 
+TEST(song, "a phrase shared with another instrument fills the gauge twice")
+{
+	const auto read = [](const QString& others)
+	{
+		const QTemporaryDir dir;
+		QString notes;
+		for (int i=0; i<48; ++i)
+		{
+			notes += QString("  %1 = N 1 0\n").arg(i*192);
+		}
+		// Three phrases of the drums, then a fill before the note 24
+		notes += "  768 = S 2 384\n  2304 = S 2 384\n  6144 = S 2 384\n  3840 = S 64 672\n";
+		QFile file(dir.filePath("notes.chart"));
+		CHECK(file.open(QIODevice::WriteOnly));
+		file.write((QString(SIMPLE_CHART).arg(notes)+others).toUtf8());
+		file.close();
+		SongChart chart;
+		CHECK(SongChart::read(dir.path(), chart));
+		return chart;
+	};
+	const auto getUnisons = [](const SongChart& chart)
+	{
+		std::set<int> phrases;
+		for (const SongChart::Chord& chord : chart.getTrack(SongChart::PRO, SongChart::EXPERT).chords)
+		{
+			if (chord.bUnison)
+			{
+				phrases.insert(chord.phrase);
+			}
+		}
+		std::string text;
+		for (int phrase : phrases)
+		{
+			text += std::to_string(phrase);
+		}
+		return text;
+	};
+	CHECK_EQUAL(getUnisons(read("")), "");
+	const QString guitar = "[EasySingle]\n{\n  0 = N 0 0\n  800 = S 2 384\n  4000 = S 2 384\n  6144 = S 2 384\n}\n";
+	CHECK_EQUAL(getUnisons(read(guitar)), "02"); // 32 ticks later: less than a sixteenth note
+	CHECK_EQUAL(getUnisons(read("[EasyDoubleBass]\n{\n  768 = S 2 430\n  2352 = S 2 384\n}\n")), "0"); // The second one is a sixteenth note later
+	CHECK_EQUAL(getUnisons(read("[ExpertSingle]\n{\n  768 = S 2 384\n}\n")), ""); // YARG looks at the first difficulty
+	const QString copy = "{\n  768 = S 2 384\n  2304 = S 2 384\n  6144 = S 2 384\n}\n";
+	CHECK_EQUAL(getUnisons(read("[EasyKeyboard]\n"+copy)), ""); // The same phrases as the drums
+	CHECK_EQUAL(getUnisons(read("[EasyKeyboard]\n"+copy+guitar)), "02");
+
+	// The first phrase is enough for the star power when it is shared
+	const SongChart& chart = read(guitar);
+	const SongChart::Track& track = chart.getTrack(SongChart::PRO, SongChart::EXPERT);
+	std::vector<YargReplay::Hit> hits;
+	for (int i=0; i<48; ++i)
+	{
+		if (i!=12 && i!=13) // The second phrase is missed
+		{
+			hits.push_back({0.5*i+0.005, SongChart::RED, 1});
+		}
+	}
+	YargReplay::Player player = createReplay(hits, 0, 0, 0, 0).players[0];
+	const SongPlay& play = SongPlay::compute(chart, track, player);
+	CHECK(play.phraseCount==2 && play.activationCount==1);
+	player.bUnisonBonus = false;
+	const SongPlay& other = SongPlay::compute(chart, track, player);
+	CHECK(other.phraseCount==2 && other.activationCount==0);
+
+	// The numbers of YARG say if it was given: the note at the end of a fill is not missed when the drummer could use the star power
+	player.hits.erase(std::remove_if(player.hits.begin(), player.hits.end(), [](const YargReplay::Hit& hit) {return hit.time>12 && hit.time<12.1;}), player.hits.end());
+	for (bool bBonus : {false, true})
+	{
+		player.bUnisonBonus = bBonus;
+		const SongPlay& counted = SongPlay::compute(chart, track, player);
+		CHECK_EQUAL(counted.rightCount, bBonus ? 46 : 45);
+		player.rightCount = counted.rightCount;
+		player.noteCount = counted.noteCount;
+		player.extraHitCount = int(counted.extraHits.size());
+		player.longestStreak = counted.longestStreak;
+		SongPlay::findUnisonBonus(chart, track, player);
+		CHECK_EQUAL(player.bUnisonBonus, bBonus);
+		CHECK(SongPlay::compute(chart, track, player).isExact(player));
+	}
+}
+
 TEST(song, "the bars missed in most of the attempts are the hard spots")
 {
 	const QTemporaryDir dir;

@@ -57,6 +57,9 @@ namespace YargExport
 	 */
 	std::vector<SongResult> findPlays(const std::vector<QByteArray>& sessions, const QStringList& directories);
 
+	/// @return true if these two results are the ones of the same play: a result of a session has no date
+	bool isSamePlay(const SongResult& a, const SongResult& b);
+
 	/**
 	 * Can be long: a song which is not known is searched in the folders of YARG. Nothing is changed in the files of YARG.
 	 * @param findSong Folder or package of a song if it is already known, otherwise empty

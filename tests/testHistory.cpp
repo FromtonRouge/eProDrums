@@ -1106,6 +1106,21 @@ TEST(history, "all the songs played, with their beats")
 	CHECK_EQUAL(missedCount, data.plays[0].result.noteCount-data.plays[0].result.rightCount);
 	CHECK(noteCount>=data.plays[0].result.noteCount);
 
+	// A play which was not counted as YARG with the rules of an older version is read again, not with the ones of now
+	const auto writeProblem = [&database, &data](const char* szVersion)
+	{
+		sqlite3* pDatabase = nullptr;
+		CHECK_EQUAL(sqlite3_open(database.toUtf8().constData(), &pDatabase), SQLITE_OK);
+		const QString& query = QString("UPDATE plays SET problem='a rule is not known', beats='', version=%1 WHERE key='%2'").arg(szVersion, data.plays[0].result.getKey());
+		CHECK_EQUAL(sqlite3_exec(pDatabase, query.toUtf8().constData(), nullptr, nullptr, nullptr), SQLITE_OK);
+		CHECK_EQUAL(sqlite3_changes(pDatabase), 1);
+		sqlite3_close(pDatabase);
+	};
+	writeProblem("(SELECT MAX(version) FROM plays)"); // The one of the problem of another play
+	CHECK(!SongHistory::read(database, {edition}).plays[0].bRead);
+	writeProblem("1");
+	CHECK(SongHistory::read(database, {edition}).plays[0].bRead);
+
 	// Nothing is read again, even without the replays
 	QDir(edition+"/scores/replays").removeRecursively();
 	const SongHistory::Data& again = SongHistory::read(database, {edition});
@@ -1462,4 +1477,64 @@ TEST(history, "setlists, drum kits and practiced patterns are kept")
 	CHECK(!history.findSetlist(id)->bStarted); // Finished
 	history.removeSetlist(id);
 	CHECK(history.getSetlists().empty());
+}
+
+/// Expected from the engine of YARG, asked with the same tracks
+TEST(history, "the phrases of a midi file shared with another instrument are the ones of YARG")
+{
+	typedef std::vector<std::pair<int, int>> Phrases; // First and last tick
+	const Phrases drumPhrases{{1920, 3840}, {5760, 7680}, {9600, 11520}};
+	const auto read = [&drumPhrases](const std::vector<std::pair<QByteArray, Phrases>>& tracks, int pitch=116)
+	{
+		MidiEvents drums;
+		for (int beat=0; beat<32; ++beat)
+		{
+			addMidiNote(drums, 480*beat, 97);
+		}
+		for (const auto& phrase : drumPhrases)
+		{
+			addMidiNote(drums, phrase.first, 116, phrase.second-phrase.first);
+		}
+		QByteArray data = createMidi(drums);
+		for (const auto& track : tracks)
+		{
+			MidiEvents events;
+			for (const auto& phrase : track.second)
+			{
+				addMidiNote(events, phrase.first, pitch, phrase.second-phrase.first);
+			}
+			const QByteArray& other = createMidi(events);
+			// Its second track, with another name
+			const QByteArray content = other.mid(other.lastIndexOf("MTrk")+8+4+12).prepend(track.first).prepend(char(track.first.size())).prepend(QByteArray("\x80\x80\x00\xFF\x03", 5));
+			const int size = int(content.size());
+			data += QByteArray("MTrk")+char(0)+char(0)+char(size>>8)+char(size&0xFF)+content;
+			data[11] = char(data[11]+1);
+		}
+		const SongChart& chart = readMidi(data);
+		std::string text;
+		int phrase = -1;
+		for (const SongChart::Chord& chord : chart.getTrack(SongChart::PRO, SongChart::EXPERT).chords)
+		{
+			if (chord.phrase!=phrase && chord.bUnison)
+			{
+				text += std::to_string(chord.phrase);
+			}
+			phrase = chord.phrase;
+		}
+		return text;
+	};
+	const Phrases first{{1920, 3840}};
+	const Phrases last{{9600, 11520}};
+	CHECK_EQUAL(read({}), "");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART BASS", last}}), "02");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART BASS", drumPhrases}}), "0"); // A copy of the drums
+	CHECK_EQUAL(read({{"PART GUITAR", first}}, 103), ""); // Solos
+	CHECK_EQUAL(read({{"PART VOCALS", first}}), "");
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", {}}, {"PART REAL_KEYS_X", first}}), "0");
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", first}, {"PART REAL_KEYS_X", first}, {"PART REAL_KEYS_H", last}}), "02"); // One phrase, not two
+	CHECK_EQUAL(read({{"PART REAL_KEYS_E", {{5640, 9000}}}, {"PART REAL_KEYS_X", {{5640, 9000}}}}), "");
+	CHECK_EQUAL(read({{"T1 GEMS", first}, {"PART GUITAR", last}}), "2");
+	CHECK_EQUAL(read({{"PART GUITAR", last}, {"T1 GEMS", first}}), "2");
+	CHECK_EQUAL(read({{"PART GUITAR", first}, {"PART GUITAR", last}}), "2");
+	CHECK_EQUAL(read({{"PART BASS", first}, {"PART BASS", last}}), "0");
 }

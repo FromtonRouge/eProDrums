@@ -27,6 +27,7 @@
 #include "MetronomeWidget.h"
 #include "MidiSession.h"
 #include "Settings.h"
+#include "SongPlay.h"
 #include "SongReport.h"
 #include "YargListener.h"
 #include "SlotParameter.h"
@@ -97,18 +98,43 @@ void MainWindow::createAnalysisTab()
 	connect(_pAnalysisWidget, &AnalysisWidget::signalApplyRequested, this, [this, report](const QString& id) {report(applyAdvice(id));});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalRevertRequested, this, [this, report](const QString& id) {report(revertAdvice(id));});
 	connect(_pAnalysisWidget, &AnalysisWidget::signalIgnoreRequested, this, &MainWindow::ignoreAdvice);
+	createHitSearch();
 	connect(_pYargListener, &YargListener::signalReport, this, [this](const SongReport& report, int play)
 	{
 		// Only the song which has just been played, with the same count of right notes as YARG
 		if (play<0 && report.bDetailed)
 		{
 			_songReports.push_back(report);
+			for (auto it=_searchSongs.begin(); it!=_searchSongs.end();) // Searched too early: YARG had not written its replay yet
+			{
+				it = it->second.player.hits.empty() ? _searchSongs.erase(it) : std::next(it);
+			}
 			if (_songReports.size()>MAX_SONG_REPORTS)
 			{
 				_songReports.erase(_songReports.begin());
 			}
 		}
 	});
+}
+
+SessionAdvisor::Song MainWindow::readPlayedSong(const SongReport& report)
+{
+	SessionAdvisor::Song song;
+	YargReplay replay;
+	if (YargReplay::read(report.result.replayPath, replay) && replay.speed==1 && SongChart::read(report.songPath, song.chart))
+	{
+		const SongResult& played = report.result;
+		const YargReplay::Player* pPlayer = replay.findPlayer(played.instrument, played.difficulty, played.score, played.rightCount, played.noteCount);
+		if (pPlayer)
+		{
+			song.name = played.song;
+			song.mode = report.mode;
+			song.player = *pPlayer;
+			song.track = song.chart.getTrack(SongChart::Mode(report.mode), played.difficulty, pPlayer->bAllActivators, pPlayer->bKicks);
+			SongPlay::findUnisonBonus(song.chart, song.track, song.player);
+		}
+	}
+	return song;
 }
 
 /**
@@ -146,20 +172,7 @@ std::vector<SessionAdvisor::Song> MainWindow::findAnalysisSongs(int begin, int e
 		const QString key = itReport->result.replayPath;
 		if (_analysisSongs.count(key)==0)
 		{
-			SessionAdvisor::Song song;
-			YargReplay replay;
-			if (YargReplay::read(key, replay) && replay.speed==1 && SongChart::read(itReport->songPath, song.chart))
-			{
-				const SongResult& played = itReport->result;
-				const YargReplay::Player* pPlayer = replay.findPlayer(played.instrument, played.difficulty, played.score, played.rightCount, played.noteCount);
-				if (pPlayer)
-				{
-					song.name = played.song;
-					song.player = *pPlayer;
-					song.track = song.chart.getTrack(SongChart::Mode(itReport->mode), played.difficulty, pPlayer->bAllActivators, pPlayer->bKicks);
-				}
-			}
-			_analysisSongs[key] = song; // Also if it can't be read: not tried again
+			_analysisSongs[key] = readPlayedSong(*itReport); // Also if it can't be read: not tried again
 		}
 		SessionAdvisor::Song song = _analysisSongs[key];
 		if (!song.player.hits.empty())
@@ -193,7 +206,7 @@ void MainWindow::forgetAnalyses(bool bNew)
 		_analyses.clear();
 		_analysisCount = 0;
 		_currentAnalysis = -1;
-		_shownAdvice.clear();
+		hideAdvice();
 		updateAnalyses();
 	}
 }
@@ -361,7 +374,7 @@ QString MainWindow::analyzeSession(bool bWhole)
 	}
 	_analyses.push_back(analysis);
 	_currentAnalysis = int(_analyses.size())-1;
-	_shownAdvice.clear();
+	hideAdvice();
 	updateAnalyses();
 	dockWidgetAnalysis->show();
 	dockWidgetAnalysis->raise();
@@ -371,6 +384,7 @@ QString MainWindow::analyzeSession(bool bWhole)
 void MainWindow::selectAnalysis(int index)
 {
 	_currentAnalysis = index;
+	hideAdvice();
 	SessionAnalysis* pAnalysis = getAnalysis();
 	if (pAnalysis && pAnalysis->bStale)
 	{
@@ -533,6 +547,10 @@ void MainWindow::ignoreAdvice(const QString& id, bool bIgnored)
 	_ignoredAdvice.removeAll(id);
 	if (bIgnored)
 	{
+		if (_pAnalysisWidget->getShownSuggestion()==id)
+		{
+			hideAdvice();
+		}
 		_ignoredAdvice << id;
 	}
 	for (size_t i=0; i<_analyses.size(); ++i)
@@ -555,21 +573,4 @@ void MainWindow::ignoreAdvice(const QString& id, bool bIgnored)
 		}
 	}
 	updateAnalyses();
-}
-
-void MainWindow::showAdvice(const QString& id)
-{
-	const SessionAnalysis* pAnalysis = getAnalysis();
-	const SessionAdvisor::Suggestion* pSuggestion = pAnalysis ? pAnalysis->result.find(id) : nullptr;
-	if (!pSuggestion || pSuggestion->times.empty())
-	{
-		return;
-	}
-	int& rNext = _shownAdvice[id];
-	const int time = pSuggestion->times[rNext%pSuggestion->times.size()];
-	++rNext;
-	showScore(false);
-	const MidiSession::List& messages = _pSession->getMessages();
-	_pTimeBar->setTimes(time, std::max(time, messages.empty() ? 0 : messages.back().time));
-	_pGrapSubWindow->showMoment(time);
 }

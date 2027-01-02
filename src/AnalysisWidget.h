@@ -33,6 +33,8 @@
 #include <vector>
 
 class ColumnFlow;
+class HitResults;
+class HitSearchForm;
 class QComboBox;
 class QFrame;
 class QLabel;
@@ -93,6 +95,9 @@ signals:
 	void signalRevertRequested(const QString& id);
 	void signalIgnoreRequested(const QString& id, bool bIgnored);
 
+	/// The form of the search is displayed or hidden
+	void signalFindVisible(bool bVisible);
+
 public:
 	explicit AnalysisWidget(QWidget* pParent=nullptr);
 
@@ -101,6 +106,20 @@ public:
 
 	/// Instead of the suggestions, for example when nothing was played
 	void setMessage(const QString& text);
+
+	HitSearchForm* getSearchForm() const {return _pSearchForm;}
+	HitResults* getHitResults() const {return _pHitResults;}
+
+	bool isFindVisible() const;
+	void setFindVisible(bool bVisible);
+
+	/// The results are under the card of a suggestion, or under the form of the search without an id. They are hidden when this place does not exist
+	void showHitResults(const QString& id=QString());
+	void hideHitResults();
+
+	/// @return Suggestion whose hits are displayed, empty if it is a search or if there is none
+	const QString& getShownSuggestion() const {return _shownSuggestion;}
+	bool isHitResultsVisible() const {return _bResults;}
 
 	/// Under the analysis: the pads of the last recorded session compared with the sessions before, see PadHistory
 	void setPadHistory(const PadHistory::State& state);
@@ -115,7 +134,12 @@ private:
 private:
 	QPushButton*	_pButtonAnalyze;
 	QPushButton*	_pButtonWhole;
+	QPushButton*	_pButtonFind;
 	QComboBox*		_pCombo;
+	HitSearchForm*	_pSearchForm;
+	HitResults*		_pHitResults;
+	bool			_bResults = false;
+	QString			_shownSuggestion;
 	QLabel*			_pLabelRange;
 	QFrame*			_pFrameResults;	///< Around the results
 	QLabel*			_pLabelResults;

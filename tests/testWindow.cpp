@@ -57,6 +57,7 @@
 #include "DrumKitItemModel.h"
 #include "HitGraphWidget.h"
 #include "HitHistoryItemModel.h"
+#include "HitSearchWidget.h"
 #include "MidiSession.h"
 #include "TriggerItemModel.h"
 #include "Icons.h"
@@ -4874,7 +4875,7 @@ TEST(mcp, "an assistant reads a result and proposes some settings")
 	CHECK_EQUAL(QJsonDocument::fromJson(content["text"].toString().toUtf8()).object()["exercise_state"].toString().toStdString(), "no exercise");
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "eprodrums://exercise/result"}})["result"]["contents"][0]["text"].toString().contains("nothing"));
 	CHECK(client.call("resources/read", QJsonObject{{"uri", "file:///C:/"}}).contains("error"));
-	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 69);
+	CHECK_EQUAL(int(client.call("tools/list")["result"].toObject()["tools"].toArray().size()), 70);
 
 	// The programs check the schemas, a tool which has been used must not change them
 	client.useTool("list_exercises", QJsonObject());
@@ -5566,7 +5567,7 @@ TEST(yargexercise, "window, manager and assistant")
 /**
  * An invented history: the list, the patterns of several songs, their exercises, a setlist. By the user, then by the assistant.
  */
-TEST(window, "songs, patterns and setlists")
+TEST(windowsongs, "songs, patterns and setlists")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();
@@ -6182,7 +6183,7 @@ TEST(window, "songs, patterns and setlists")
 	CHECK_EQUAL(rSongs.getHistory().findSetlist(first)->name.toStdString(), std::string("CONCERT"));
 }
 
-TEST(window, "the exercises of a pattern stay the same in another pack")
+TEST(windowsongs, "the exercises of a pattern stay the same in another pack")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();
@@ -6259,7 +6260,7 @@ TEST(window, "the exercises of a pattern stay the same in another pack")
 	CHECK(rExercises.getCurrentNode() && ids.front()<=rExercises.getCurrentNode()->id);
 }
 
-TEST(window, "the report of a song of the list, and another folder of YARG")
+TEST(windowsongs, "the report of a song of the list, and another folder of YARG")
 {
 	const QTemporaryDir dir;
 	const QString edition = dir.filePath("other/release");
@@ -6309,7 +6310,7 @@ TEST(window, "the report of a song of the list, and another folder of YARG")
 	CHECK_EQUAL(rSongs.getSelection().join(',').toStdString(), rSongs.getHistory().getData().plays[2].songId.toStdString());
 }
 
-TEST(window, "the music of a song is known at the start, and an old full score finds its song")
+TEST(windowsongs, "the music of a song is known at the start, and an old full score finds its song")
 {
 	const QTemporaryDir dir;
 	const QString song = dir.filePath("song");
@@ -6400,7 +6401,7 @@ TEST(window, "the music of a song is known at the start, and an old full score f
 /**
  * Two songs are in the scores of YARG: the last one has all its files, YARG has not saved the replay of the other one.
  */
-TEST(window, "report of the songs in the tab Song")
+TEST(windowsongs, "report of the songs in the tab Song")
 {
 	const QTemporaryDir dir;
 	const QString song = QString(TEST_SONGS_DIR)+"/chart";
@@ -6820,7 +6821,7 @@ TEST(window, "report of the songs in the tab Song")
 	bench.use("take_screenshot", QJsonObject{{"part", "song"}});
 }
 
-TEST(window, "two attempts of a song are compared in the tab Song")
+TEST(windowsongs, "two attempts of a song are compared in the tab Song")
 {
 	const QTemporaryDir dir;
 	const QString song = QString(TEST_SONGS_DIR)+"/chart";
@@ -7138,7 +7139,7 @@ TEST(window, "two attempts of a song are compared in the tab Song")
 	CHECK(pCombo->currentIndex()==0 && !pFrame->isVisibleTo(pWidget));
 }
 
-TEST(window, "the timing at the end of a song")
+TEST(windowsongs, "the timing at the end of a song")
 {
 	SongResult result;
 	result.rightCount = result.noteCount = 10;
@@ -7404,9 +7405,23 @@ TEST(analysis, "the tab proposes the settings of a part of the session, and appl
 	EProPlot* pPlot = window.findChild<EProPlot*>();
 	getCardButton(window, doubles, "buttonShow")->click();
 	CHECK(pPlot->isVisible());
-	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()), 22018-1000);
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()), 22009-250);
 	getCardButton(window, doubles, "buttonShow")->click();
-	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().maxValue()), 22418+1000);
+	CHECK_EQUAL(int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().maxValue()), 22409+250);
+
+	// All its hits are in a list under the card
+	HitResults* pFound = window.findChild<HitResults*>();
+	bench.wait(20);
+	CHECK(pFound->isVisible() && pFound->getItems().size()==8 && pFound->getCurrent()==1);
+	CHECK_EQUAL(getPlainText(window.findChild<QLabel*>("labelFoundHits")->text()).toStdString(), ("8 results Double hits on "+snare).toStdString());
+	CHECK_EQUAL(window.findChild<QLabel*>("labelFoundPosition")->text().toStdString(), "2 / 8");
+	window.findChild<QPushButton*>("buttonPreviousHit")->click();
+	CHECK(pFound->getCurrent()==0 && int(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue())==22009-250);
+	window.findChild<QPushButton*>("buttonPreviousHit")->click();
+	CHECK_EQUAL(pFound->getCurrent(), 7); // It begins again
+	window.findChild<QToolButton*>("buttonCloseHits")->click();
+	bench.wait(20);
+	CHECK(!pFound->isVisible());
 
 	// Nothing more was played
 	pAnalyze->click();
@@ -7617,6 +7632,136 @@ TEST(analysis, "an exercise of the session says what the hi-hat should have been
 	CHECK(pPedal->controlPosThreshold->get()!=applied);
 }
 
+TEST(analysis, "some hits are searched in the session, by the user and by an assistant")
+{
+	ToolBench bench;
+	MainWindow& window = *bench.pWindow;
+	bench.use("show_view", QJsonObject{{"tab", "analysis"}});
+	QPushButton* pFind = window.findChild<QPushButton*>("buttonFindHits");
+	HitSearchForm* pForm = window.findChild<HitSearchForm*>();
+	HitResults* pFound = window.findChild<HitResults*>();
+	QListView* pList = window.findChild<QListView*>("listFoundHits");
+	QLabel* pTitle = window.findChild<QLabel*>("labelFoundHits");
+	QLabel* pMessage = window.findChild<QLabel*>("labelFoundMessage");
+	CHECK(!pForm->isVisible() && !pFound->isVisible());
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "weak"}}).contains("open_session"));
+	pFind->click();
+	bench.wait(20);
+	CHECK(pForm->isVisible() && pFound->isVisible() && getPlainText(pTitle->text())=="No result" && pMessage->text().startsWith("There is nothing to search yet"));
+
+	// Another drum kit without any session
+	const QToolButton* pOpenClosed = window.findChild<QToolButton*>("buttonFind_open_or_closed");
+	const int control = bench.use("get_kit")["hihat_control_cc"].toInt();
+	CHECK(control>=0 && pOpenClosed->isEnabled());
+	for (int cc : {-1, control})
+	{
+		bench.use("change_kit", QJsonObject{{"hihat_control_cc", cc}, {"reason", "Test"}});
+		bench.answer(true);
+		bench.wait(20);
+		CHECK_EQUAL(pOpenClosed->isEnabled(), cc>=0);
+	}
+
+	// The list follows the session, then the fields
+	SessionFile file;
+	file.play(1000, 30, 8);
+	file.load(window);
+	bench.wait(20);
+	CHECK(getPlainText(pTitle->text())=="8 results" && !pMessage->isVisible() && pFound->getCurrent()==-1);
+	CHECK_EQUAL(window.findChild<QLabel*>("labelFoundPosition")->text().toStdString(), QString("%1 / 8").arg(QChar(0x2013)).toStdString());
+	QSpinBox* pTime = window.findChild<QSpinBox*>("spinBoxFindTime");
+	QComboBox* pOther = window.findChild<QComboBox*>("comboFindOther");
+	CHECK(pTime->isVisible() && pTime->value()==40 && !pOther->isVisible());
+	pTime->setValue(18);
+	CHECK_EQUAL(pFound->getItems().size(), 8); // Not at each digit
+	bench.wait(400);
+	CHECK_EQUAL(pFound->getItems().size(), 0);
+	pTime->setValue(19);
+	bench.wait(400);
+	CHECK_EQUAL(pFound->getItems().size(), 8);
+
+	// A click on a result shows it in the graph
+	EProPlot* pPlot = window.findChild<EProPlot*>();
+	const QRect row = pList->visualRect(pList->model()->index(2, 0));
+	clickOn(pList->viewport(), row.topLeft()+QPoint(20, 10));
+	const int shown = pFound->getItems()[2].begin;
+	CHECK(pFound->getCurrent()==2 && std::abs(pPlot->axisScaleDiv(QwtPlot::xBottom).interval().minValue()-(shown+9-250))<2);
+	QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+	QApplication::sendEvent(pList, &down);
+	CHECK(pFound->getCurrent()==3 && pPlot->axisScaleDiv(QwtPlot::xBottom).interval().contains(pFound->getItems()[3].begin));
+
+	// Each kind has its own fields and keeps its values. The trigger is the same for all of them
+	QComboBox* pTrigger = window.findChild<QComboBox*>("comboFindTrigger");
+	CHECK(pTrigger->count()>5 && pTrigger->currentIndex()==0);
+	pTrigger->setCurrentIndex(1);
+	const QString trigger = pTrigger->currentData().toString();
+	window.findChild<QToolButton*>("buttonFind_two_pads_together")->click();
+	bench.wait(20);
+	CHECK(pOther->isVisible() && pTime->value()==20 && pTrigger->currentIndex()==1 && pForm->getQuery().kind==HitSearch::TOGETHER && pForm->getQuery().trigger==trigger);
+	window.findChild<QToolButton*>("buttonFind_removed")->click();
+	bench.wait(20);
+	CHECK(!pOther->isVisible() && !pTime->isVisible() && window.findChild<QComboBox*>("comboFindReason")->isVisible());
+	window.findChild<QToolButton*>("buttonFind_close_together")->click();
+	CHECK(pTime->value()==19 && pForm->getQuery().trigger==trigger);
+	window.findChild<QToolButton*>("buttonFind_error_in_yarg")->click();
+	bench.wait(20);
+	CHECK(pMessage->text()=="No song of YARG in this part of the session." && !window.findChild<QSpinBox*>("spinBoxFindMinimum")->isVisible());
+
+	// An assistant: its search is in the form
+	const QJsonObject found = bench.use("find_hits", QJsonObject{{"kind", "close_together"}, {"time_ms", 30}, {"to_ms", 22500}, {"show_result", 2}});
+	CHECK(found["count"].toInt()==2 && found["results"].toArray().size()==2 && found["results"][0]["from_ms"].toInt()==22000 && found["results"][0]["to_ms"].toInt()==22018 && found["results"][0]["found"].toString().endsWith("18 ms"));
+	CHECK(pForm->getQuery().time==30 && pForm->getQuery().end==22500 && pFound->getCurrent()==1 && pTrigger->currentIndex()==0);
+	QComboBox* pPart = window.findChild<QComboBox*>("comboFindPart");
+	CHECK(pPart->currentText()=="From 0:00:00 to 0:00:22");
+	const int partCount = pPart->count();
+	window.findChild<QToolButton*>("buttonFind_weak")->click(); // Still in this part of the session
+	bench.wait(20);
+	CHECK(pPart->currentText()=="From 0:00:00 to 0:00:22" && pPart->count()==partCount && pForm->getQuery().end==22500);
+	pPart->setCurrentIndex(0);
+	window.findChild<QToolButton*>("buttonFind_close_together")->click();
+	bench.wait(20);
+	CHECK(pPart->count()==partCount-1 && pForm->getQuery().end<pForm->getQuery().begin);
+	bench.use("find_hits", QJsonObject{{"kind", "close_together"}, {"time_ms", 30}, {"to_ms", 22500}});
+	pForm->setSession(DrumKitMidiMap(), std::vector<HitSearchForm::Part>(), true); // Another session
+	CHECK(pPart->count()==1 && pForm->getQuery().end<pForm->getQuery().begin);
+	window.findChild<QToolButton*>("buttonFind_close_together")->click(); // Read again
+	bench.wait(20);
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "funny"}}).contains("two_pads_together"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "weak"}, {"trigger", "Cowbell of someone"}}).contains("get_kit"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "close_together"}, {"show_result", 99}}).contains("There is no result 99"));
+
+	// The hi-hat: no trigger, and only what the drum kit can do
+	QToolButton* pOpen = window.findChild<QToolButton*>("buttonFind_open_or_closed");
+	QComboBox* pHiHat = window.findChild<QComboBox*>("comboFindHiHat");
+	QSpinBox* pDifference = window.findChild<QSpinBox*>("spinBoxFindDifference");
+	CHECK(!pHiHat->isVisible() && !pDifference->isVisible() && pOpen->isEnabled());
+	pOpen->click();
+	bench.wait(20);
+	CHECK(pHiHat->isVisible() && !pDifference->isVisible() && !pTrigger->isVisible() && pMessage->text().contains("was not received in this session"));
+	pHiHat->setCurrentIndex(pHiHat->findData(HitSearch::NEAR_LIMIT));
+	CHECK(pDifference->isVisible() && pDifference->value()==10 && pForm->getQuery().hiHat==HitSearch::NEAR_LIMIT);
+	window.findChild<QToolButton*>("buttonFind_uneven_hands")->click();
+	CHECK(pDifference->isVisible() && pDifference->value()==15 && pTime->isVisible() && !pHiHat->isVisible());
+	window.findChild<QToolButton*>("buttonFind_hole_in_a_run")->click();
+	CHECK(!pDifference->isVisible() && !pTime->isVisible() && !window.findChild<QSpinBox*>("spinBoxFindMinimum")->isVisible());
+	CHECK(bench.use("find_hits", QJsonObject{{"kind", "open_or_closed"}, {"hihat", "closed"}})["count"].toInt()==0 && pHiHat->currentData().toInt()==HitSearch::CLOSED_HITS);
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "open_or_closed"}, {"hihat", "funny"}}).contains("near_limit"));
+	CHECK(bench.refuse("find_hits", QJsonObject{{"kind", "hole_in_a_run"}, {"trigger", trigger}}).contains("only about the hi-hat"));
+	DrumKitMidiMap kit; // Another one, while this kind of search is displayed
+	Trigger hiHat;
+	hiHat.name = "My Hi-Hat";
+	hiHat.padType = Pad::HIHAT;
+	hiHat.inputNotes.insert(DrumNote(42));
+	kit.setTriggers(Trigger::List(1, hiHat));
+	kit.setHiHatControlCC(DrumKitMidiMap::NO_HIHAT_CONTROL);
+	pForm->setSession(kit, std::vector<HitSearchForm::Part>());
+	CHECK(pForm->getQuery().kind==HitSearch::CLOSE && pTrigger->isVisible() && !window.findChild<QToolButton*>("buttonFind_false_pedal_hit")->isEnabled());
+	CHECK(!pOpen->isEnabled() && pOpen->toolTip().contains("does not send the position") && window.findChild<QToolButton*>("buttonFind_hole_in_a_run")->isEnabled());
+
+	pFind->click();
+	bench.wait(20);
+	CHECK(!pForm->isVisible() && !pFound->isVisible());
+}
+
 TEST(analysis, "a song played in YARG is counted again with the suggestions")
 {
 	ToolBench bench;
@@ -7701,6 +7846,10 @@ TEST(analysis, "a song played in YARG is counted again with the suggestions")
 	CHECK_EQUAL(getCards(window).size(), 1);
 	CHECK(!window.findChild<QLabel*>("labelAnalysisResults")->isVisible());
 
+	// Nothing is known about the errors, then the replay says them
+	const QJsonObject unknown = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}});
+	CHECK(unknown["count"].toInt(-1)==0 && unknown["warning"].toString().startsWith("The errors of 1 song are not known"));
+
 	// YARG has given the result of the song: its replay says what YARG has received
 	emit window.findChild<YargListener*>()->signalReport(report, -1);
 	window.findChild<QPushButton*>("buttonAnalyzeWhole")->click();
@@ -7715,6 +7864,11 @@ TEST(analysis, "a song played in YARG is counted again with the suggestions")
 	CHECK_EQUAL(advice["songs"][0]["song"].toString().toStdString(), replay.song.toStdString());
 	CHECK(advice["songs"][0]["right_in_yarg"].toInt()==player.rightCount && advice["songs"][0]["right_with_all_the_changes_estimate"].toInt()==player.rightCount);
 	CHECK(advice["suggestions"][0]["right_notes_won"].toInt(-1)==0);
+	const QJsonObject errors = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}});
+	CHECK_EQUAL(errors["count"].toInt(), player.noteCount-player.rightCount+player.extraHitCount);
+	CHECK(!errors.contains("warning") && errors["results"][0]["bar"].toInt()>0 && errors["results"][0]["song"].toString()==replay.song);
+	const QJsonObject missed = bench.use("find_hits", QJsonObject{{"kind", "error_in_yarg"}, {"error", "missed_notes"}});
+	CHECK(missed["count"].toInt()==player.noteCount-player.rightCount && missed["results"][0]["found"].toString().startsWith("Missed note: "));
 }
 
 TEST(mcp, "the display and the metronome change at once, the other settings after the agreement")
@@ -8491,7 +8645,7 @@ TEST(mcpfiles, "the server starts when all the tools are ready")
 	CHECK_EQUAL(rServer.isRunning(), bFree);
 	if (bFree)
 	{
-		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 69);
+		CHECK_EQUAL(McpClient(rServer.getAddress()).call("tools/list")["result"]["tools"].toArray().size(), 70);
 	}
 }
 
@@ -10213,7 +10367,7 @@ TEST(reportsettings, "the user plays faster if the exercise is too easy")
 	rPlayer.stop();
 }
 
-TEST(window, "the tab Progress tells what was done in a week, a month, a year or since the beginning, with its charts")
+TEST(windowsongs, "the tab Progress tells what was done in a week, a month, a year or since the beginning, with its charts")
 {
 	const QTemporaryDir dir;
 	YargListener::defaultDirectory = dir.path();

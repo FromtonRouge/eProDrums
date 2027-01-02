@@ -31,6 +31,7 @@ Features
 - **Mixer**: your hits play a VST3 drum kit, also in YARG, without any other program. Windows sound or ASIO, and a volume and an output for each sound. Windows only for now.
 - **Timing**: early or late, and how regular, for each pad.
 - **Analysis**: one click proposes the settings to change. Each value is tried with your own hits first. It also finds the freezes of the computer, and the pads that get worse.
+- **Find Hits**: double hits, removed hits, early hits, strange hi-hat hits, errors in YARG... Each result is one click away in the graph.
 - **Export Everything**: one file with your sessions, settings and results, to open on another computer or to add to your history there.
 
 ![Timing of an exercise: average, regularity and result of each pad](src/doc/images/readme-timing.png)

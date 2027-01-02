@@ -23,8 +23,10 @@
 #include "BorderFrame.h"
 #include "ChartView.h"
 #include "ColumnFlow.h"
+#include "HitSearchWidget.h"
 #include "Songs.h"
 #include "Icons.h"
+#include "WrapLayout.h"
 
 #include <QtCore/QLocale>
 #include <QtWidgets/QComboBox>
@@ -123,6 +125,10 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pButtonAnalyze->setToolTip(tr("Looks at what was played since the last analysis, and proposes the settings which correct the problems"));
 	_pButtonWhole = new QPushButton(tr("Analyze Whole Session"), this);
 	_pButtonWhole->setObjectName("buttonAnalyzeWhole");
+	_pButtonFind = new QPushButton(Icons::get(Icons::ANALYSIS), tr("Find Hits"), this);
+	_pButtonFind->setObjectName("buttonFindHits");
+	_pButtonFind->setCheckable(true);
+	_pButtonFind->setToolTip(tr("Looks for some hits in the session: too close, weak, removed, early, wrong in YARG... A click on a result shows it in the graph"));
 	_pCombo = new QComboBox(this);
 	_pCombo->setObjectName("comboAnalyses");
 	_pCombo->setToolTip(tr("The analyses of this session"));
@@ -133,6 +139,12 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pCards->setObjectName("analysisCards");
 	_pFlow = new ColumnFlow(_pCards);
 	_pCards->layout()->setContentsMargins(0, 0, 0, 0);
+	_pSearchForm = new HitSearchForm(_pCards);
+	_pSearchForm->setObjectName("hitSearchForm");
+	_pSearchForm->hide();
+	_pHitResults = new HitResults(_pCards);
+	_pHitResults->setObjectName("hitResults");
+	_pHitResults->hide();
 	_pFrameResults = new BorderFrame(_pCards, QColor(), QColor(DONE_COLOR));
 	QVBoxLayout* pLayoutResults = new QVBoxLayout(_pFrameResults);
 	pLayoutResults->setContentsMargins(6, 6, 6, 6);
@@ -143,9 +155,10 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	_pLabelMessage = createLabel(QString(), _pCards);
 	_pLabelMessage->setObjectName("labelAnalysisMessage");
 
-	QHBoxLayout* pButtons = new QHBoxLayout;
+	WrapLayout* pButtons = new WrapLayout;
 	pButtons->addWidget(_pButtonAnalyze);
 	pButtons->addWidget(_pButtonWhole);
+	pButtons->addWidget(_pButtonFind);
 	pButtons->addStretch();
 	pButtons->addWidget(_pCombo);
 	QVBoxLayout* pLayout = new QVBoxLayout(this);
@@ -176,6 +189,16 @@ AnalysisWidget::AnalysisWidget(QWidget* pParent): QWidget(pParent)
 	connect(_pButtonAnalyze, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(false);});
 	connect(_pButtonWhole, &QPushButton::clicked, this, [this]() {emit signalAnalyzeRequested(true);});
 	connect(_pCombo, QOverload<int>::of(&QComboBox::activated), this, &AnalysisWidget::signalSelected);
+	connect(_pButtonFind, &QPushButton::toggled, this, [this](bool bVisible)
+	{
+		if (!bVisible && _shownSuggestion.isEmpty())
+		{
+			_bResults = false;
+		}
+		placeCards();
+		emit signalFindVisible(bVisible);
+	});
+	connect(_pHitResults, &HitResults::signalSongClicked, this, &AnalysisWidget::signalSongClicked);
 	setAnalyses(std::vector<SessionAnalysis>(), -1);
 }
 
@@ -269,6 +292,33 @@ void AnalysisWidget::clearCards()
 	placeCards();
 }
 
+bool AnalysisWidget::isFindVisible() const
+{
+	return _pButtonFind->isChecked();
+}
+
+void AnalysisWidget::setFindVisible(bool bVisible)
+{
+	_pButtonFind->setChecked(bVisible);
+}
+
+void AnalysisWidget::showHitResults(const QString& id)
+{
+	if (!_bResults || _shownSuggestion!=id)
+	{
+		_bResults = true;
+		_shownSuggestion = id;
+		placeCards();
+	}
+}
+
+void AnalysisWidget::hideHitResults()
+{
+	_bResults = false;
+	_shownSuggestion.clear();
+	placeCards();
+}
+
 /// The cards, then what does not depend on the analysis
 void AnalysisWidget::placeCards()
 {
@@ -283,12 +333,29 @@ void AnalysisWidget::placeCards()
 		_pFlow->addBreak(bTitle);
 		pLayout->addWidget(pWidget);
 	};
+	bool bPlaced = false;
+	const auto addResults = [&]()
+	{
+		add(_pHitResults, false);
+		bPlaced = true;
+	};
+	add(_pSearchForm, false);
+	if (_bResults && _shownSuggestion.isEmpty() && isFindVisible())
+	{
+		addResults();
+	}
 	add(_pFrameResults, false);
 	add(_pLabelMessage, false);
 	for (const auto& card : _cards)
 	{
 		add(card.first, card.second);
+		if (_bResults && !_shownSuggestion.isEmpty() && card.first->property("suggestion").toString()==_shownSuggestion)
+		{
+			addResults();
+		}
 	}
+	_pSearchForm->setVisible(isFindVisible());
+	_pHitResults->setVisible(bPlaced);
 	add(_pPads, false);
 	add(_pLabelPadTable, false);
 }
@@ -406,7 +473,7 @@ QFrame* AnalysisWidget::createCard(const SessionAnalysis& analysis, const Sessio
 	}
 	if (!suggestion.times.empty())
 	{
-		addButton(tr("Show"), "buttonShow", tr("Shows one of these hits in the graph, the next one at each click"), [this, id]() {emit signalShowRequested(id);});
+		addButton(tr("Show"), "buttonShow", tr("Lists these hits and shows one of them in the graph, the next one at each click"), [this, id]() {emit signalShowRequested(id);});
 	}
 	if (!bApplied)
 	{

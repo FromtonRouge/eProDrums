@@ -42,6 +42,7 @@ class DrumKitMidiMap;
 struct UserSettings;
 class QwtPlotMarker;
 class QwtPlotItem;
+class QwtScaleMap;
 
 /**
  * GraphSubWindow.
@@ -85,6 +86,17 @@ public:
 
 	/// One second around this time, with the line of the cursor on it
 	void showMoment(int time);
+
+	/**
+	 * A frame around some hits, in the middle of the graph. It stays until hideHits() or the next ones.
+	 * @param around Duration to display, in ms
+	 * @param pads Types of the pads of these hits
+	 */
+	void showHits(int begin, int end, int around, const std::vector<int>& pads, const QString& text);
+
+	/// Only the frame: the graph does not move
+	void frameHits(int begin, int end, const std::vector<int>& pads, const QString& text);
+	void hideHits();
 
 	/**
 	 * Place of a part of the graph in this widget, for a guide.
@@ -173,6 +185,9 @@ private:
 	virtual void keyPressEvent(QKeyEvent* pEvent);
 
 private:
+	std::pair<double, double> getLanes(const std::vector<int>& pads, const QwtScaleMap& yMap, const QRectF& canvas) const;
+
+private:
 	UserSettings*		_pUserSettings;
 
 	EProPlot*			_pPlot;
@@ -200,4 +215,5 @@ private:
 
 	QwtPlotMarker*		_pPlotMarker;
 	std::vector<QwtPlotItem*>	_analysisItems;	///< See setAnalyses()
+	QwtPlotItem*				_pFrameHits = nullptr;	///< See showHits()
 };

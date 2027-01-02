@@ -25,6 +25,7 @@
 #include <QtCore/QString>
 
 #include <array>
+#include <set>
 #include <vector>
 
 /**
@@ -128,6 +129,7 @@ public:
 		double				time = 0;			///< In s
 		int					phrase = -1;		///< Star power phrase
 		bool				bPhraseEnd = false;
+		bool				bUnison = false;	///< This phrase is shared with another instrument: it fills the gauge twice
 		bool				bFreeEnding = false;///< Big rock ending: the hits are free
 		std::vector<Note>	notes;
 	};
@@ -280,6 +282,7 @@ private:
 	enum Type {PHRASE_STAR_POWER, PHRASE_FILL, PHRASE_ENDING, PHRASE_TREMOLO, PHRASE_TRILL, PHRASE_KICK_LANE};
 	enum Drums {DRUMS_UNKNOWN, DRUMS_FOUR_LANES, DRUMS_FIVE_LANES};
 	static const int DIFFICULTY_COUNT = 4; // From easy to expert
+	static const int OTHER_COUNT = 10; ///< Instruments which are not drums, see findOther()
 
 	struct RawNote
 	{
@@ -359,6 +362,10 @@ private:
 	void addEvent(quint32 tick, const QString& text);	///< Sections and endings
 	void finish();
 	Track getEliteTrack(int difficulty, bool bKicks) const;
+	/// @param name Of a midi track, or of a section of notes.chart without its difficulty. @return Index in _others, -1 for something else
+	static int findOther(const QString& name);
+	/// @return Star power phrases of the drums which are also the ones of another instrument, as YARG finds them
+	std::set<const Phrase*> findUnisons(const std::vector<Phrase>& phrases) const;
 
 	quint32 toMeasureTick(quint32 tick) const;
 
@@ -368,6 +375,7 @@ private:
 	quint32							_snap = 0;			///< Greatest distance between the notes of a chord, in ticks
 	std::array<RawTrack, DIFFICULTY_COUNT>	_tracks;
 	std::array<EliteTrack, DIFFICULTY_COUNT>	_elite;
+	std::array<std::vector<Hints::Part>, OTHER_COUNT> _others;	///< Star power of the other instruments
 	std::vector<Phrase>				_eliteLanes;		///< Rolls of all the difficulties, the type is the pad
 	std::vector<Hints::Part>		_eliteFills;		///< Only the ones of a free ending after finish()
 	std::vector<Tempo>				_tempos;

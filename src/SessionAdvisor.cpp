@@ -51,8 +51,10 @@ namespace
 	// A double hit: one or two hits just after a stronger one
 	const int CLUSTER_TIME(40);			// ms between a hit and its false hits: more is a fast note of the drummer
 	const int MASK_MARGIN(3);			// ms after the last false hit
-	const int MAX_CLUSTER(3);			// More is a buzz roll
+	const int MAX_CLUSTER(3);			// More is a buzz roll...
 	const int MAX_FALSE_LEVEL(60);		// %
+	const int BURST_INTERVAL(25);		// ms, on average: ... or the pad which vibrates, if the hits are nearer than the ones of a roll
+	const int BURST_LEVEL(30);			// % of the first hit, for all the other ones
 
 	// A freeze: nothing comes from the drum kit, then the hits played meanwhile come in the same instant
 	const int STALL_BURST_TIME(5);		// ms
@@ -583,15 +585,20 @@ namespace
 			std::vector<int> times;
 			QStringList sources;
 			int maxInterval = 0;
+			int longestBurst = 0;
 			for (size_t begin=0; begin<hits.size();)
 			{
 				size_t end = begin+1;
 				while (end<hits.size() && hits[end]->time-hits[end-1]->time<CLUSTER_TIME) {++end;}
-				bool bFalse = end-begin>=2 && int(end-begin)<=MAX_CLUSTER;
+				const int count = int(end-begin);
+				// Not in the history of the pads: its older sessions were counted without them
+				const bool bBurst = !_bMeasure && count>MAX_CLUSTER && hits[end-1]->time-hits[begin]->time<=BURST_INTERVAL*(count-1);
+				const int maxLevel = bBurst ? BURST_LEVEL : MAX_FALSE_LEVEL;
+				bool bFalse = count>=2 && (count<=MAX_CLUSTER || bBurst);
 				for (size_t i=begin+1; i<end && bFalse; ++i)
 				{
 					// A hit which is a note of an exercise is real, whatever its velocity
-					bFalse = 100*hits[i]->velocity<=MAX_FALSE_LEVEL*hits[begin]->velocity && _found.count(getPadKey(*hits[i]))==0;
+					bFalse = 100*hits[i]->velocity<=maxLevel*hits[begin]->velocity && _found.count(getPadKey(*hits[i]))==0;
 				}
 				for (size_t i=begin; i<end; ++i)
 				{
@@ -616,6 +623,7 @@ namespace
 				if (bFalse)
 				{
 					learner.endGroup();
+					longestBurst = bBurst ? std::max(longestBurst, count-1) : longestBurst;
 				}
 				begin = end;
 			}
@@ -653,6 +661,10 @@ namespace
 				return;
 			}
 			suggestion.evidence = tr("%1 hits follow another one by less than %2 ms, and are weaker.").arg(suggestion.count).arg(maxInterval+1);
+			if (longestBurst>0)
+			{
+				suggestion.evidence += ' '+tr("Up to %1 of them come after the same hit: no drummer plays this, the pad vibrates.").arg(longestBurst);
+			}
 			suggestion.times = times;
 			suggestion.sources = sources;
 			int removed = 0;

@@ -56,6 +56,12 @@ struct SongPlay
 	/// Same numbers as in YARG: the notes are the ones of the replay
 	bool isExact(const YargReplay::Player& player) const;
 
+	/**
+	 * YARG fills the gauge twice for a phrase which is shared with another instrument. In a band, all the players of this phrase must have it:
+	 * the other ones are not read, so the numbers of YARG say if the bonus was given.
+	 */
+	static void findUnisonBonus(const SongChart& chart, const SongChart::Track& track, YargReplay::Player& rPlayer);
+
 	static SongPlay compute(const SongChart& chart, const SongChart::Track& track, const YargReplay::Player& player);
 
 	std::vector<Note>		notes;		///< In the order of the song

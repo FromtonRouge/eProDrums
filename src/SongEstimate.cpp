@@ -30,10 +30,10 @@
 
 namespace
 {
-	const int VOTE_HITS(120);			// Hits of YARG used to find the offset of the clocks
 	const int MIN_VOTES(8);
-	const int VOTE_WIDTH(3);			// ms on each side
-	const int TOLERANCE(8);				// ms between a hit of YARG and its hit of the session
+	const int VOTE_WIDTH(10);			// ms on each side: YARG dates the hits with an error of 10 ms
+	const int TOLERANCE(12);			// ms between a hit of YARG and its hit of the session
+	const int WIDE_TOLERANCE(20);		// The same on the right pad
 	const int MAX_FAILURES(6);			// In a row, before the offset is searched again: the song was paused
 	const int TIME_BEFORE(15000);		// ms, the song can begin before YARG gives its name
 	const int TIME_AFTER(90000);
@@ -63,34 +63,67 @@ bool SongEstimate::vote(size_t first, int minimum, int maximum, int& rOffset) co
 		return false;
 	}
 	std::vector<int> votes(size_t(maximum-minimum)+1, 0);
-	const size_t last = std::min(_hits.size(), first+VOTE_HITS);
+	std::vector<int> counts(votes.size(), 0);
+	const size_t last = std::min(_hits.size(), first+size_t(_voteHits));
 	for (size_t i=first; i<last; ++i)
 	{
 		const int time = toMs(_hits[i].time);
+		const int velocity = int(std::lround(127*_hits[i].velocity));
 		auto it = std::lower_bound(_sent.begin(), _sent.end(), time+minimum, [](const Sent& sent, int value) {return sent.time<value;});
 		for (; it!=_sent.end() && it->time-time<=maximum; ++it)
 		{
-			++votes[size_t(it->time-time-minimum)];
+			votes[size_t(it->time-time-minimum)] += it->velocity==velocity ? 1+_velocityVotes : 1;
+			++counts[size_t(it->time-time-minimum)];
 		}
 	}
 	int best = 0;
+	int bestCount = 0;
 	for (int i=0; i<int(votes.size()); ++i)
 	{
 		int sum = 0;
+		int count = 0;
+		int moment = 0;
 		for (int j=std::max(0, i-VOTE_WIDTH); j<=std::min(int(votes.size())-1, i+VOTE_WIDTH); ++j)
 		{
 			sum += votes[size_t(j)];
+			count += counts[size_t(j)];
+			moment += votes[size_t(j)]*(j-i);
 		}
 		if (sum>best)
 		{
 			best = sum;
-			rOffset = minimum+i;
+			bestCount = count;
+			rOffset = minimum+i+int(std::lround(double(moment)/sum));
 		}
 	}
-	return best>=std::min(MIN_VOTES, int(last-first));
+	return bestCount>=std::min(MIN_VOTES, int(last-first));
 }
 
+/**
+ * In a regular rhythm many offsets look right, and the velocities say which one is the good one. But if the song was paused near its beginning,
+ * they can choose the offset after the pause, except with less hits: the best of these ways is kept.
+ */
 bool SongEstimate::match(const std::vector<YargReplay::Hit>& hits, const List& sent, int songTime)
+{
+	bool bMatched = false;
+	SongEstimate best;
+	for (const std::pair<int, int>& way : {std::make_pair(120, 0), std::make_pair(120, 3), std::make_pair(30, 3)})
+	{
+		SongEstimate estimate;
+		estimate._voteHits = way.first;
+		estimate._velocityVotes = way.second;
+		const bool bOk = estimate.tryMatch(hits, sent, songTime);
+		if (best._voteHits==0 || estimate._matchedCount>best._matchedCount)
+		{
+			best = estimate;
+			bMatched = bOk;
+		}
+	}
+	*this = best;
+	return bMatched;
+}
+
+bool SongEstimate::tryMatch(const std::vector<YargReplay::Hit>& hits, const List& sent, int songTime)
 {
 	_hits = hits;
 	_sent = sent;
@@ -114,9 +147,11 @@ bool SongEstimate::match(const std::vector<YargReplay::Hit>& hits, const List& s
 	size_t searched = 0;	// Hit from which the offset was searched again
 	size_t next = 0;		// First hit of the session which is still free
 	std::map<std::pair<int, int>, int> pairs; // Sent pad and pad of YARG
+	std::vector<int> times(hits.size(), 0); // Of the hits of YARG, in the session
 	for (size_t i=0; i<hits.size(); ++i)
 	{
 		const int time = toMs(hits[i].time)+int(std::lround(current));
+		times[i] = time;
 		while (next<sent.size() && sent[next].time<time-TOLERANCE)
 		{
 			++next;
@@ -174,6 +209,42 @@ bool SongEstimate::match(const std::vector<YargReplay::Hit>& hits, const List& s
 		{
 			rCount = pair.second;
 			_pads[pair.first.first] = pair.first.second;
+		}
+	}
+
+	// Again, now that the pads are known: the surest pairs first, then what is left. A hit is not taken by its neighbour
+	_matches.assign(sent.size(), -1);
+	_offsets.assign(sent.size(), 0);
+	_used.assign(hits.size(), false);
+	_matchedCount = 0;
+	for (int pass=0; pass<3; ++pass)
+	{
+		const int tolerance = pass<2 ? WIDE_TOLERANCE : TOLERANCE;
+		for (size_t i=0; i<hits.size(); ++i)
+		{
+			if (_used[i])
+			{
+				continue;
+			}
+			const int velocity = int(std::lround(127*hits[i].velocity));
+			int found = -1;
+			auto it = std::lower_bound(sent.begin(), sent.end(), times[i]-tolerance, [](const Sent& hit, int value) {return hit.time<value;});
+			for (; it!=sent.end() && it->time<=times[i]+tolerance; ++it)
+			{
+				const int j = int(it-sent.begin());
+				const bool bPossible = pass==2 || (getPad(it->pad)==hits[i].pad && (pass==1 || it->velocity==velocity));
+				if (_matches[size_t(j)]<0 && bPossible && (found<0 || std::abs(it->time-times[i])<std::abs(sent[size_t(found)].time-times[i])))
+				{
+					found = j;
+				}
+			}
+			if (found>=0)
+			{
+				_matches[size_t(found)] = int(i);
+				_offsets[size_t(found)] = sent[size_t(found)].time-toMs(hits[i].time);
+				_used[i] = true;
+				++_matchedCount;
+			}
 		}
 	}
 	return 100*_matchedCount>=MIN_MATCHED_PERCENT*int(hits.size());

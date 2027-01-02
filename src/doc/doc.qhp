@@ -30,7 +30,9 @@
 					<section title="Sound card, ASIO and outputs" ref="mixer.html#card" />
 				</section>
 				<section title="Timing" ref="graph-sessions.html#timing" />
-				<section title="Analysis" ref="graph-sessions.html#analysis" />
+				<section title="Analysis" ref="graph-sessions.html#analysis">
+					<section title="Find some hits yourself" ref="graph-sessions.html#find-hits" />
+				</section>
 				<section title="Songs, patterns and setlists" ref="songs.html" />
 				<section title="Your progress" ref="progress.html">
 					<section title="Your objectives" ref="progress.html#objectives" />

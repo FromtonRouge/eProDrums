@@ -304,6 +304,7 @@ private:
 		QString name;
 		bool bDrums = false;
 		bool bElite = false;
+		int other = -1; // Another instrument
 		bool bDynamics = false;
 		bool bToms = false;
 		std::map<int, std::pair<quint32, int>> notes; // Pitch and channel: start and velocity
@@ -366,6 +367,16 @@ private:
 					rbFound = rbFound || bDrums;
 					bElite = !_bElite && name=="PART ELITE_DRUMS";
 					_bElite = _bElite || bElite;
+					other = findOther(name);
+					if (name=="PART GUITAR") // It replaces the guitar of the first songs
+					{
+						_rChart._others[other].clear();
+					}
+					else if (other>=0 && _otherTracks.count(other)>0 && !name.startsWith("PART REAL_KEYS")) // One track for each difficulty of these ones
+					{
+						other = -1;
+					}
+					_otherTracks.insert(other);
 				}
 				else if (type==0x51 && bTempo && length==3)
 				{
@@ -408,7 +419,8 @@ private:
 				const int type = status&0xF0;
 				const int pitch = get8(position++);
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
-				if ((!bDrums && !bElite) || (type!=0x80 && type!=0x90))
+				const bool bOther = other>=0 && pitch==_rChart._starPowerNote;
+				if ((!bDrums && !bElite && !bOther) || (type!=0x80 && type!=0x90))
 				{
 					continue;
 				}
@@ -420,6 +432,11 @@ private:
 					{
 						notes[key] = {quint32(tick), velocity};
 					}
+				}
+				else if (it!=notes.end() && bOther)
+				{
+					_rChart._others[other].push_back({it->second.first, quint32(tick)});
+					notes.erase(it);
 				}
 				else if (it!=notes.end() && bElite)
 				{
@@ -594,6 +611,7 @@ private:
 	const QByteArray&	_data;
 	bool				_bGreen = false;
 	bool				_bElite = false;	///< The track of the Elite Drums is found
+	std::set<int>		_otherTracks;		///< Instruments already read
 	bool				_bStrictHat = false;	///< Its author keeps the pedal of the hi-hat under a note of the hi-hat
 };
 
@@ -656,6 +674,10 @@ public:
 			else if (section=="[Events]" && words.value(0)=="E")
 			{
 				_rChart.addEvent(tick, withoutBrackets(value.mid(1).trimmed().remove('"')));
+			}
+			else if (section.startsWith("[Easy") && words.value(0)=="S" && words.value(1)=="2" && findOther(section.mid(5).chopped(1))>=0) // YARG looks only at the first difficulty
+			{
+				_rChart._others[findOther(section.mid(5).chopped(1))].push_back({tick, quint32(std::min<quint64>(quint64(tick)+words.value(2).toUInt(), NO_END-1))});
 			}
 			else if (DIFFICULTIES.contains(section))
 			{
@@ -1118,6 +1140,11 @@ void SongChart::finish()
 		}
 	}
 
+	for (std::vector<Hints::Part>& rParts : _others)
+	{
+		std::stable_sort(rParts.begin(), rParts.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+		rParts.erase(std::unique(rParts.begin(), rParts.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start==b.start;}), rParts.end()); // The first one is right
+	}
 	for (EliteTrack& rTrack : _elite)
 	{
 		std::stable_sort(rTrack.notes.begin(), rTrack.notes.end(), byTick);
@@ -1219,6 +1246,67 @@ double SongChart::getTempo(quint32 tick) const
 	return 60/(it->secondsPerTick*_resolution);
 }
 
+int SongChart::findOther(const QString& name)
+{
+	static const std::map<QString, int> NAMES =
+	{
+		{"PART GUITAR", 0}, {"T1 GEMS", 0}, {"PART GUITAR COOP", 1}, {"PART RHYTHM", 2}, {"PART BASS", 3}, {"PART KEYS", 4},
+		{"PART GUITAR GHL", 5}, {"PART GUITAR COOP GHL", 6}, {"PART RHYTHM GHL", 7}, {"PART BASS GHL", 8},
+		{"PART REAL_KEYS_X", 9}, {"PART REAL_KEYS_H", 9}, {"PART REAL_KEYS_M", 9}, {"PART REAL_KEYS_E", 9}, // YARG gives the star power of each one to all of them: it is usually only in the first one
+		{"Single", 0}, {"DoubleGuitar", 1}, {"DoubleRhythm", 2}, {"DoubleBass", 3}, {"Keyboard", 4},
+		{"GHLGuitar", 5}, {"GHLCoop", 6}, {"GHLRhythm", 7}, {"GHLBass", 8}
+	};
+	const auto it = NAMES.find(name);
+	return it==NAMES.end() ? -1 : it->second;
+}
+
+/// As EngineManager::GetUnisonPhrases() of YARG. This bonus is also given to a drummer who plays alone
+std::set<const SongChart::Phrase*> SongChart::findUnisons(const std::vector<Phrase>& phrases) const
+{
+	const quint32 tolerance = quint32(std::max(_resolution/4-1, 0));
+	const auto isNear = [tolerance](quint32 a, quint32 b) {return std::max(a, b)-std::min(a, b)<=tolerance;};
+	const auto isSame = [&](const std::vector<Hints::Part>& a, const std::vector<Hints::Part>& b)
+	{
+		return std::equal(a.begin(), a.end(), b.begin(), b.end(), [&](const Hints::Part& x, const Hints::Part& y) {return isNear(x.start, y.start) && isNear(x.end, y.end);});
+	};
+	std::vector<std::vector<Hints::Part>> tracks(1);
+	for (const Phrase& phrase : phrases)
+	{
+		if (phrase.type==PHRASE_STAR_POWER)
+		{
+			tracks[0].push_back({phrase.tick, phrase.end});
+		}
+	}
+	for (const std::vector<Hints::Part>& other : _others)
+	{
+		// An instrument with exactly the same phrases as another one is its copy, also if it is the one of the drums
+		if (std::none_of(tracks.begin(), tracks.end(), [&](const std::vector<Hints::Part>& track) {return isSame(other, track);}))
+		{
+			tracks.push_back(other);
+		}
+	}
+
+	std::set<const Phrase*> unisons;
+	for (const Phrase& phrase : phrases)
+	{
+		if (phrase.type!=PHRASE_STAR_POWER)
+		{
+			continue;
+		}
+		std::vector<Hints::Part> group{{phrase.tick, phrase.end}};
+		for (size_t i=1; i<tracks.size(); ++i)
+		{
+			std::copy_if(tracks[i].begin(), tracks[i].end(), std::back_inserter(group), [&](const Hints::Part& part) {return isNear(part.start, phrase.tick);});
+		}
+		const Hints::Part first = *std::min_element(group.begin(), group.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
+		if (std::count_if(group.begin(), group.end(), [&](const Hints::Part& part) {return isNear(part.end, first.end);})>=2)
+		{
+			unisons.insert(&phrase);
+		}
+	}
+	return unisons;
+}
+
 SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivators, bool bKicks) const
 {
 	if (mode==ELITE)
@@ -1233,6 +1321,8 @@ SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivat
 		return track;
 	}
 	const RawTrack& raw = _tracks[index];
+
+	const std::set<const Phrase*> unisons = findUnisons(raw.phrases);
 
 	// Notes
 	size_t flip = 0;
@@ -1349,6 +1439,7 @@ SongChart::Track SongChart::getTrack(Mode mode, int difficulty, bool bAllActivat
 		{
 			phraseCount += pStarPower!=pPrevious;
 			chord.phrase = phraseCount-1;
+			chord.bUnison = unisons.count(pStarPower)>0;
 			pPrevious = pStarPower;
 		}
 		if (_snap>0 && !track.chords.empty() && chord.tick-track.chords.back().tick<=_snap)
