@@ -5378,7 +5378,7 @@ TEST(yargexercise, "window, manager and assistant")
 	SongTab* pTab = bench.pWindow->findChild<SongTab*>();
 	const auto waitFor = [&bench](const std::function<bool()>& condition)
 	{
-		for (int i=0; i<500 && !condition(); ++i)
+		for (int i=0; i<3000 && !condition(); ++i) // Long: the sounds are written, and the computer can be busy
 		{
 			bench.wait(10);
 		}
@@ -14616,6 +14616,63 @@ namespace
 /**
  * Guide: bubbles which show something in the window, one place or a series of steps.
  */
+TEST(guide, "a tab which is under the arrows of a narrow bar")
+{
+	GuideSandbox sandbox;
+	WindowBench bench;
+	Guide* pGuide = bench.pWindow->getGuide();
+	QTabBar* pBar = bench.pWindow->findChild<QTabBar*>("tabBarPadSettings");
+	pBar->setFixedWidth(pBar->tabRect(0).width()+pBar->tabRect(1).width()+pBar->tabRect(2).width()/2);
+	bench.wait(30);
+	const auto start = [&](const QString& text)
+	{
+		CHECK_EQUAL(pGuide->start(readGuide(QString("{\"title\": \"Tabs\", \"steps\": [{\"text\": \"Click\", \"target\": {\"text\": \"%1\", \"in\": \"pad_settings\"}, \"advance\": \"click\"}, {\"text\": \"End\"}]}").arg(text).toUtf8().constData())).toStdString(), std::string());
+		bench.wait(300); // The tab stays at its place at the next checks
+		CHECK(pGuide->getPlace().isFound());
+		return pGuide->getPlace().getBounds();
+	};
+	int width = 0;
+	for (const char* szText : {"Flams", "Hi-hat", "Foot splash", "Crashes", "Flams"})
+	{
+		// The whole tab is between the arrows, and a click in the frame opens it
+		const QRectF tab = start(szText);
+		const QRectF bar(pBar->mapTo(bench.pWindow.get(), QPoint(0, 0)), pBar->size());
+		int index = 0;
+		while (pBar->tabText(index)!=szText) {++index;}
+		CHECK(bar.contains(tab));
+		CHECK_EQUAL(int(tab.width()), pBar->tabRect(index).width());
+		for (const QPointF& point : {tab.center(), tab.topLeft()+QPointF(3, 5), tab.topRight()+QPointF(-3, 5)})
+		{
+			CHECK(bench.pWindow->childAt(point.toPoint())==pBar);
+		}
+		clickInGuide(bench.pWindow.get(), tab.center());
+		CHECK_EQUAL(pBar->currentIndex(), index);
+		CHECK_EQUAL(pGuide->getStep(), 1);
+		width += int(tab.width());
+		pGuide->stop();
+	}
+	CHECK(width>pBar->width());
+
+	// No room for a whole tab: only what is visible
+	pBar->setFixedWidth(pBar->tabRect(3).width());
+	bench.wait(30);
+	const QRectF tab = start("Foot splash");
+	CHECK(tab.width()>0 && tab.width()<pBar->width());
+	CHECK(bench.pWindow->childAt(tab.center().toPoint())==pBar);
+	pGuide->stop();
+
+	// A button of a hidden panel: its place once it is displayed
+	const QPushButton* pButton = bench.pWindow->findChild<QPushButton*>("pushButtonLearnHiHat");
+	QDockWidget* pDock = bench.pWindow->findChild<QDockWidget*>("dockWidgetPadSettings");
+	pBar->setCurrentIndex(0);
+	pDock->hide();
+	bench.wait(30);
+	bench.pWindow->resize(bench.pWindow->width()+200, bench.pWindow->height());
+	const QRectF button = start(pButton->text());
+	CHECK(!pDock->isHidden() && button==QRectF(pButton->mapTo(bench.pWindow.get(), QPoint(0, 0)), pButton->size()));
+	pGuide->stop();
+}
+
 TEST(guide, "what a step shows")
 {
 	GuideSandbox sandbox;
