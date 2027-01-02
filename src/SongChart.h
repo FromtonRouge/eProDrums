@@ -26,6 +26,7 @@
 
 #include <array>
 #include <set>
+#include <map>
 #include <vector>
 
 /**
@@ -196,6 +197,7 @@ public:
 	{
 		double	time;		///< In s
 		QString	text;
+		double	end = -1;	///< Of its note. -1 if the file does not tell it
 	};
 
 public:
@@ -399,6 +401,7 @@ private:
 	bool							_bLyrics = false;	///< They are asked
 	std::vector<std::pair<quint32, QString>> _rawLyrics;
 	std::vector<Hints::Part>		_rawPhrases;
+	std::map<quint32, quint32>		_rawVocals;			///< Notes of the singer: start and end
 	std::vector<Lyric>				_lyrics;
 	std::vector<Range>				_lyricPhrases;
 };

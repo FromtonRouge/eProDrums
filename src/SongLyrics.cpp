@@ -28,6 +28,7 @@
 namespace
 {
 	const double LAST_SYLLABLE(1);	///< Shortest time of a line after its last syllable, in s
+	const double SYLLABLE(0.5);		///< Longest estimated time of a syllable
 	const double PAUSE(1.5);		///< Without phrases in the file, a silence ends the line
 	const size_t MAX_SYLLABLES(16);
 }
@@ -82,9 +83,10 @@ SongLyrics::SongLyrics(const SongChart& chart)
 		const QString text = clean(lyric.text, bJoined);
 		if (text.isEmpty())
 		{
-			if (lyric.text.trimmed().startsWith('+') && !_lines.empty() && _lines.back().end<lyric.time)
+			if (lyric.text.trimmed().startsWith('+') && !_lines.empty())
 			{
-				_lines.back().end = lyric.time;
+				_lines.back().end = std::max(_lines.back().end, lyric.time);
+				_lines.back().syllables.back().end = std::max(lyric.time, lyric.end);
 			}
 			continue;
 		}
@@ -97,12 +99,21 @@ SongLyrics::SongLyrics(const SongChart& chart)
 			linePhrase = current;
 		}
 		Line& rLine = _lines.back();
-		rLine.syllables.push_back(Syllable{lyric.time, bJoined ? text : text+" "});
+		rLine.syllables.push_back(Syllable{lyric.time, bJoined ? text : text+" ", lyric.end});
 		rLine.end = std::max(lyric.time+LAST_SYLLABLE, current>=0 ? phrases[size_t(current)].end : 0);
 	}
 	for (size_t i=0; i+1<_lines.size(); ++i)
 	{
 		_lines[i].end = std::min(_lines[i].end, _lines[i+1].begin);
+	}
+	for (Line& rLine : _lines)
+	{
+		for (size_t i=0; i<rLine.syllables.size(); ++i)
+		{
+			Syllable& rSyllable = rLine.syllables[i];
+			const double next = i+1<rLine.syllables.size() ? rLine.syllables[i+1].time : rLine.end;
+			rSyllable.end = std::max(rSyllable.time, std::min(next, rSyllable.end<0 ? rSyllable.time+SYLLABLE : rSyllable.end));
+		}
 	}
 }
 

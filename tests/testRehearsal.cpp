@@ -87,6 +87,16 @@ TEST(rehearsal, "the words of a song are read by lines, without the signs of the
 	CHECK_EQUAL(content.current.trimmed().toStdString(), std::string("boats"));
 	CHECK_EQUAL(content.next.trimmed().toStdString(), std::string("Turn around"));
 	CHECK(content.after.isEmpty() && !content.bEmpty);
+	const LyricsWindow::Content following = LyricsWindow::getContent(lyrics, 4);
+	CHECK(content.line==0 && following.line==1);
+	CHECK(LyricsWindow::isNextLine(content, following) && !LyricsWindow::isNextLine(following, content) && !LyricsWindow::isNextLine(content, content)); // The lines only go up
+	CHECK(LyricsWindow::isNextLine(following, LyricsWindow::getContent(lyrics, 1000))); // The last one goes away too
+	// The color goes through a syllable while it is sung, and the sign + makes it longer
+	CHECK_EQUAL(content.syllable, 4);
+	CHECK(std::abs(content.progress-0.2)<0.01 && std::abs(content.getSungLength()-2.6)<0.01);
+	CHECK(std::abs(LyricsWindow::getContent(lyrics, 1.125).progress-0.5)<0.01);
+	CHECK(LyricsWindow::getContent(lyrics, 1.4).progress==1 && LyricsWindow::getContent(lyrics, 1.4).getSungLength()==12);
+	CHECK(LyricsWindow::getContent(lyrics, 0.2).getSungLength()==0);
 	content = LyricsWindow::getContent(SongLyrics(createChart(QString())), 1);
 	CHECK(content.bEmpty);
 	content = LyricsWindow::getContent(lyrics, 1000);
@@ -99,6 +109,50 @@ TEST(rehearsal, "a long silence of the singer is counted")
 	CHECK_EQUAL(LyricsWindow::getContent(lyrics, 0.3).wait, 0); // The beginning of the song is short
 	CHECK_EQUAL(LyricsWindow::getContent(lyrics, 5).wait, 5);
 	CHECK_EQUAL(LyricsWindow::getContent(lyrics, 9.8).wait, 0);
+}
+
+TEST(rehearsal, "a syllable lasts as long as its note in a midi file")
+{
+	const auto getNumber = [](quint32 value)
+	{
+		QByteArray bytes(1, char(value&0x7F));
+		for (value>>=7; value>0; value>>=7) {bytes.prepend(char((value&0x7F)|0x80));}
+		return bytes;
+	};
+	const auto createTrack = [&](const QByteArray& name, const std::vector<std::pair<quint32, QByteArray>>& events)
+	{
+		const auto getText = [&](int type, const QByteArray& text) {return QByteArray("\xFF")+char(type)+getNumber(quint32(text.size()))+text;};
+		QByteArray data = getNumber(0)+getText(3, name);
+		quint32 tick = 0;
+		for (const auto& event : events)
+		{
+			data += getNumber(event.first-tick)+(event.second.startsWith("\x90") ? event.second : getText(5, event.second));
+			tick = event.first;
+		}
+		data += QByteArray("\x00\xFF\x2F\x00", 4);
+		const int size = int(data.size());
+		return QByteArray("MTrk")+char(0)+char(0)+char(size>>8)+char(size&0xFF)+data;
+	};
+	const auto note = [](int pitch, bool bOn) {return QByteArray("\x90")+char(pitch)+char(bOn ? 100 : 0);};
+
+	// 120 bpm, 480 ticks for a beat of 0.5 s
+	const QTemporaryDir dir;
+	QFile file(dir.filePath("notes.mid"));
+	CHECK(file.open(QIODevice::WriteOnly));
+	file.write(QByteArray("MThd\x00\x00\x00\x06\x00\x01\x00\x03\x01\xE0", 14)+createTrack("song", {})
+		+createTrack("PART DRUMS", {{0, note(97, true)}, {120, note(97, false)}, {3840, note(97, true)}, {3960, note(97, false)}})
+		+createTrack("PART VOCALS", {{480, note(105, true)}, {480, "Low"}, {480, note(60, true)}, {600, note(60, false)}, {960, "tide"}, {960, note(62, true)}, {1440, note(62, false)},
+			{1440, "+"}, {1440, note(64, true)}, {2400, note(64, false)}, {2880, note(105, false)}}));
+	file.close();
+	SongChart chart;
+	QString error;
+	CHECK(SongChart::read(dir.path(), chart, &error, true));
+	const SongLyrics lyrics(chart);
+	CHECK_EQUAL(int(lyrics.getLines().size()), 1);
+	const std::vector<SongLyrics::Syllable>& syllables = lyrics.getLines()[0].syllables;
+	CHECK_EQUAL(int(syllables.size()), 2);
+	CHECK(std::abs(syllables[0].time-0.5)<0.001 && std::abs(syllables[0].end-0.625)<0.001); // Short, then a silence
+	CHECK(std::abs(syllables[1].time-1)<0.001 && std::abs(syllables[1].end-2.5)<0.001);
 }
 
 TEST(rehearsal, "the lines are found without their limits")

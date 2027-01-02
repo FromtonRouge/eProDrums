@@ -427,7 +427,8 @@ private:
 				const int velocity = type==0xC0 || type==0xD0 ? 0 : get8(position++);
 				const bool bOther = other>=0 && pitch==_rChart._starPowerNote;
 				const bool bPhrase = bVocals && (pitch==105 || pitch==106);
-				if ((!bDrums && !bElite && !bOther && !bPhrase) || (type!=0x80 && type!=0x90))
+				const bool bSung = bVocals && pitch>=36 && pitch<=84;
+				if ((!bDrums && !bElite && !bOther && !bPhrase && !bSung) || (type!=0x80 && type!=0x90))
 				{
 					continue;
 				}
@@ -443,6 +444,11 @@ private:
 				else if (it!=notes.end() && bPhrase)
 				{
 					_rChart._rawPhrases.push_back({it->second.first, quint32(tick)});
+					notes.erase(it);
+				}
+				else if (it!=notes.end() && bSung)
+				{
+					_rChart._rawVocals[it->second.first] = quint32(tick);
 					notes.erase(it);
 				}
 				else if (it!=notes.end() && bOther)
@@ -1096,7 +1102,11 @@ void SongChart::finish()
 	_signatures = signatures;
 
 	std::stable_sort(_rawLyrics.begin(), _rawLyrics.end(), [](const auto& a, const auto& b) {return a.first<b.first;});
-	for (const auto& lyric : _rawLyrics) {_lyrics.push_back(Lyric{toTime(lyric.first), lyric.second});}
+	for (const auto& lyric : _rawLyrics)
+	{
+		const auto it = _rawVocals.find(lyric.first);
+		_lyrics.push_back(Lyric{toTime(lyric.first), lyric.second, it!=_rawVocals.end() ? toTime(it->second) : -1});
+	}
 	std::stable_sort(_rawPhrases.begin(), _rawPhrases.end(), [](const Hints::Part& a, const Hints::Part& b) {return a.start<b.start;});
 	for (size_t i=0; i<_rawPhrases.size(); ++i) // Some songs have no end, or two players with the same phrases
 	{

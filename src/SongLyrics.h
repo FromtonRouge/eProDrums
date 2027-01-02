@@ -37,6 +37,7 @@ public:
 	{
 		double	time;		///< In s in the song
 		QString	text;		///< With a space at the end of a word
+		double	end;		///< Estimated if the file does not tell it
 	};
 
 	struct Line

@@ -133,6 +133,7 @@
 #include "ZipWriter.h"
 
 #include <QtCore/QDir>
+#include <QtGui/QBackingStore>
 #include <QtGui/QTextDocumentFragment>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
@@ -6364,7 +6365,8 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		}
 		// The last chart has no drums
 		file.write(QString("[Song]\n{\n  Resolution = 192\n}\n[SyncTrack]\n{\n  0 = TS 4\n  0 = B 240000\n}\n[Events]\n{\n  0 = E \"section Intro\"\n  768 = E \"section Chorus\"\n  1536 = E \"section Bridge\"\n  %2 = E \"section Solo\"\n"
-			"  192 = E \"phrase_start\"\n  192 = E \"lyric La\"\n  384 = E \"phrase_end\"\n}\n%1").arg(song==3 ? QString() : "[ExpertDrums]\n{\n"+notes+"}\n").arg(768*(barCount-1)).toUtf8());
+			"  192 = E \"phrase_start\"\n  192 = E \"lyric La\"\n  384 = E \"phrase_end\"\n  576 = E \"phrase_start\"\n  576 = E \"lyric Paper\"\n  768 = E \"lyric lanterns on the water tonight\"\n  2304 = E \"phrase_end\"\n"
+			"  2496 = E \"phrase_start\"\n  2496 = E \"lyric Count the windows one by one\"\n  2688 = E \"phrase_end\"\n}\n%1").arg(song==3 ? QString() : "[ExpertDrums]\n{\n"+notes+"}\n").arg(768*(barCount-1)).toUtf8());
 		file.close();
 		QFile ini(folder+"/song.ini");
 		CHECK(ini.open(QIODevice::WriteOnly) && ini.write(QString("[song]\nname = Tune %1\nartist = Band\n").arg(song).toUtf8())>0);
@@ -6596,13 +6598,61 @@ TEST(rehearsalwindow, "a rehearsal: the songs of a setlist, their keys, their pa
 		LyricsWindow* pLyrics = rRehearsal.getLyricsWindow();
 		pView->findChild<QPushButton*>("buttonRehearsalLyrics")->click();
 		bench.wait(50);
-		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().getLines().size()==1);
+		CHECK(pLyrics->isVisible() && pLyrics->getLyrics().getLines().size()==3);
 		for (const bool bPlaying : {true, false}) // The singer has the keyboard
 		{
 			QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
 			QCoreApplication::sendEvent(pLyrics, &space);
 			CHECK_EQUAL(rPlayer.isPlaying(), bPlaying);
 		}
+		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
+		// The next line takes the place of the current one little by little
+		CHECK(!pLyrics->isMoving());
+		bench.use("rehearse", QJsonObject{{"action", "play"}, {"part", "beginning"}});
+		playSound();
+		const auto getImage = [pLyrics]() {return pLyrics->grab().toImage();};
+		waitFor([&]() {return pLyrics->isMoving();});
+		const QImage beginning = getImage();
+		bench.wait(100);
+		CHECK(pLyrics->isMoving() && getImage()!=beginning);
+		waitFor([&]() {return !pLyrics->isMoving();});
+		CHECK(rPlayer.isPlaying() && getImage()!=beginning);
+
+		// The color goes through the letters
+		const auto countSung = [&getImage]()
+		{
+			const QImage image = getImage();
+			int count = 0;
+			for (int y=0; y<image.height(); ++y)
+			{
+				for (int x=0; x<image.width(); ++x) {count += image.pixelColor(x, y)==QColor(255, 196, 60);}
+			}
+			return count;
+		};
+		std::vector<int> counts;
+		for (int i=0; i<5; ++i)
+		{
+			counts.push_back(countSung());
+			bench.wait(40);
+		}
+		CHECK(std::is_sorted(counts.begin(), counts.end()) && std::set<int>(counts.begin(), counts.end()).size()>=3);
+
+		// Only a part of the window was drawn each time: it is the same as all at once
+		const auto isClean = [&]()
+		{
+			const QImage* pScreen = pLyrics->backingStore() ? dynamic_cast<const QImage*>(pLyrics->backingStore()->paintDevice()) : nullptr;
+			const QImage image = getImage().convertToFormat(QImage::Format_RGB32);
+			return pScreen && pScreen->convertToFormat(QImage::Format_RGB32).copy(image.rect())==image;
+		};
+		bool bClean = false;
+		for (int i=0; i<20 && !bClean; ++i)
+		{
+			bench.wait(15);
+			bClean = isClean();
+		}
+		CHECK(bClean && !pLyrics->isMoving());
+		rExercises.stop();
+		CHECK(!pLyrics->isMoving());
 		waitFor([&]() {return rRehearsal.getState()==Rehearsal::READY;});
 		bench.use("rehearse", QJsonObject{{"lyrics", false}});
 		CHECK(!pLyrics->isVisible());
