@@ -43,6 +43,7 @@
 #include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QTabWidget>
+#include <QtWidgets/QToolButton>
 #include <QtWidgets/QTreeView>
 
 namespace GuideTarget
@@ -205,7 +206,40 @@ namespace
 	{
 		QWidget*	pWidget;
 		QRect		rect;	///< In the widget
+		int			tab = -1;
 	};
+
+	/// Where the tabs of a bar are visible: its arrows are over the tabs when it is too narrow
+	QRect getTabArea(const QTabBar* pTabs)
+	{
+		QRect area = pTabs->rect();
+		for (const QToolButton* pArrow : pTabs->findChildren<QToolButton*>(QRegularExpression("^Scroll(Left|Right)Button$"), Qt::FindDirectChildrenOnly))
+		{
+			if (!pArrow->isHidden())
+			{
+				const QRect arrow = pArrow->geometry();
+				arrow.center().x()>pTabs->rect().center().x() ? area.setRight(std::min(area.right(), arrow.left()-1)) : area.setLeft(std::max(area.left(), arrow.right()+1));
+			}
+		}
+		return area;
+	}
+
+	/// Moves the tabs as the user does, with the arrows
+	void showTab(const QTabBar* pTabs, int tab)
+	{
+		const auto isOutside = [pTabs, tab](bool bRight)
+		{
+			const QRect rect = pTabs->tabRect(tab);
+			const QRect area = getTabArea(pTabs);
+			return bRight ? rect.right()>area.right() : rect.left()<area.left();
+		};
+		const bool bRight = isOutside(true);
+		QToolButton* pArrow = pTabs->findChild<QToolButton*>(bRight ? "ScrollRightButton" : "ScrollLeftButton", Qt::FindDirectChildrenOnly);
+		for (int i=0; pArrow && !pArrow->isHidden() && i<pTabs->count() && isOutside(bRight); ++i)
+		{
+			pArrow->click();
+		}
+	}
 
 	void findText(QWidget* pRoot, const QString& wanted, std::vector<Match>& rMatches)
 	{
@@ -219,7 +253,7 @@ namespace
 				{
 					if (pTabs->isTabVisible(i) && simplify(pTabs->tabText(i))==wanted)
 					{
-						rMatches.push_back({pWidget, pTabs->tabRect(i)});
+						rMatches.push_back({pWidget, pTabs->tabRect(i) & getTabArea(pTabs), i});
 					}
 				}
 			}
@@ -839,25 +873,33 @@ static GuideTarget::Place findPlace(const GuideTarget::Context& context, const Q
 		{
 			findText(pRoot, simplify(name), matches);
 		}
+		// First the ones which are on the screen
+		std::stable_partition(matches.begin(), matches.end(), [](const Match& match) {return isShown(match.pWidget);});
 		for (const Match& match : matches)
 		{
-			if (isShown(match.pWidget))
-			{
-				return toPlace(match.pWidget, match.rect, FRAME);
-			}
-		}
-		for (const Match& match : matches)
-		{
-			if (bReveal)
+			QRect rect = match.rect;
+			if (bReveal && !isShown(match.pWidget))
 			{
 				reveal(match.pWidget);
-			}
-			if (isShown(match.pWidget))
-			{
-				// The geometry of a tab can change when its bar is shown
-				std::vector<Match> again;
+				std::vector<Match> again; // Its size can change when it is shown
 				findText(match.pWidget, simplify(name), again);
-				return toPlace(match.pWidget, again.empty() ? match.rect : again[0].rect, FRAME);
+				rect = again.empty() ? rect : again[0].rect;
+			}
+			if (!isShown(match.pWidget))
+			{
+				continue;
+			}
+			if (const QTabBar* pTabs = match.tab>=0 ? qobject_cast<const QTabBar*>(match.pWidget) : nullptr)
+			{
+				if (bReveal)
+				{
+					showTab(pTabs, match.tab);
+				}
+				rect = pTabs->tabRect(match.tab) & getTabArea(pTabs);
+			}
+			if (!rect.isEmpty())
+			{
+				return toPlace(match.pWidget, rect, FRAME);
 			}
 		}
 		return fail(matches.empty() ? QString("Nothing has the text \"%1\" in the window.").arg(name) : QString("\"%1\" is not on the screen.").arg(name));
